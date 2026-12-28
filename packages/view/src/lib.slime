@@ -4,7 +4,7 @@ use wire.*
 use field.*
 use sim.*
 use cast.{pose as move_body, skeleton, rows, at_rest, between, cue, Cue, Pose, Rig}
-use land.{Yard, open_yard, gather, casts, prop_casts}
+use land.{Yard, open_yard, gather, stir, casts, prop_casts}
 pub mod frame
 pub use frame.*
 pub mod atelier
@@ -64,11 +64,11 @@ fn walkers(w: World, focus: vec3, mut d: Deck) {
             n += 1usize } }
     knobs(mut d, vec4(at[0].x, at[0].y, at[1].x, at[1].y), vec4(at[2].x, at[2].y, at[3].x, at[3].y), vec4(at[4].x, at[4].y, at[5].x, at[5].y), vec4(at[6].x, at[6].y, at[7].x, at[7].y))
 }
-fn field_map(w: World, mut d: Deck, team: i32) {
+fn field_map(w: World, recent: [f32; 9216], mut d: Deck, team: i32) {
     let at = d.room(LAND * LAND)
     let bit = if team == 1 { 2 } else { 1 }
     for i in 0usize..9216usize { let v = w.land[i]
-        d.word(at + i.to_i32(), pack4(v, 0.0 - v, 0.0, if (w.sight[i].to_i32() & bit) != 0 { 1.0 } else { 0.0 })) }
+        d.word(at + i.to_i32(), pack4(v, 0.0 - v, recent[i], if (w.sight[i].to_i32() & bit) != 0 { 1.0 } else { 0.0 })) }
     d.pixels(X_BLOOM_FIELD, 0, 0, LAND, LAND, at)
 }
 /// One posed figure: writes its bones and its place among the instances.
@@ -105,7 +105,8 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     let team = if seat >= 5 { 1 } else { 0 }
     s.air.viewer = team.to_f32()
     s.air.lamp_n = 0
-    field_map(w, mut d, team)
+    stir(mut s.yard, w.land, dt)
+    field_map(w, s.yard.recent, mut d, team)
     // figures, grouped by mesh
     let bones = d.room(480 * 192)
     let at = d.room(16 * 300)

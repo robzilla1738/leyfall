@@ -1,5 +1,5 @@
 //! Everything that stands or grows, kept sorted by kind, and each picture only what the camera sees of it.
-//! The view calls `open_yard` once and `gather` once a picture (before any pass), then draws `prop_n[k]` instances
+//! The view calls `open_yard` once, and `stir` and `gather` once a picture (before any pass), then draws `prop_n[k]` instances
 //! from `prop_at[k]` in buffer B_PROPS for every prop kind k, and the same with `flora_n`, `flora_at` in B_FLORA.
 use kit.*
 use wire.*
@@ -15,6 +15,7 @@ pub struct Yard {
     kind_of: [u8; 24000],
     pub prop_at: [i32; 40], pub prop_n: [i32; 40],
     pub flora_at: [i32; 40], pub flora_n: [i32; 40],
+    was: [f32; 9216], pub recent: [f32; 9216], watched: bool,
 }
 /// Fills a yard that starts out as zeros.
 pub fn open_yard(mut y: Yard) {
@@ -40,6 +41,15 @@ pub fn open_yard(mut y: Yard) {
         y.sprig[k + 1usize] = vec4(g.side, g.hue, g.phase, g.at.y)
         y.kind_of[y.sprig_n.to_usize()] = kind.to_u8()
         y.sprig_n += 1 } }
+}
+/// Remembers where the land changed hands lately: `recent` rises to 1 where it is changing and fades within a second or two.
+/// It goes into the blue of the bloom field, where grass and leaves shiver and the border burns brighter.
+pub fn stir(mut y: Yard, land: [f32; 9216], dt: f32) {
+    let fade = max(1.0 - dt * 1.3, 0.0)
+    for i in 0usize..9216usize { let d = if y.watched { abs(land[i] - y.was[i]) } else { 0.0 }
+        y.was[i] = land[i]
+        y.recent[i] = min(y.recent[i] * fade + d * 5.0, 1.0) }
+    y.watched = true
 }
 /// How far a kind of prop reaches from its foot, at size 1: enough for its shadow too.
 fn girth(kind: i32) -> f32 { if kind < CRAG || kind >= CANDLES { 2.4 } else if kind == RIVER_STONE { 1.2 } else { 5.0 } }
