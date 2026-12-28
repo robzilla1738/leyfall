@@ -1,0 +1,74 @@
+//! What moves the lens in a match: following, looking about, the wheel, and being shaken.
+use kit.*
+use wire.*
+use field.*
+use sim.*
+use crate.frame.*
+
+pub const NEAREST: f32 = 26.0
+pub const FARTHEST: f32 = 44.0
+
+/// What the player's hands want this picture. Everything zero means: just follow.
+@copy
+pub struct Hands {
+    pub pan: vec2,         // -1..1, x to the right, y down the screen: pointer at an edge, or arrow keys
+    pub wheel: f32,        // notches, positive moves away
+    pub point: vec2,       // where the pointer is, -1..1 from the middle, x right, y down
+    pub free: bool,        // the camera stays where it was put; otherwise it follows
+    pub home: bool,        // held: back to one's champion
+    pub jump: bool, pub to: vec2,      // the map was clicked: look there
+}
+pub fn hands() -> Hands { Hands { pan: vec2(0.0), wheel: 0.0, point: vec2(0.0), free: false, home: false, jump: false, to: vec2(0.0) } }
+
+pub struct Camera {
+    pub open: bool,
+    pub at: vec2, pub slide: vec2, pub lean: vec2,      // where it looks, how fast it is sliding, the push toward the pointer
+    pub away: f32, pub want: f32,
+    pub kick: vec3, pub kick_v: vec3, pub age: f32,
+}
+/// Moves the lens of `air` on by `dt`. `k` is how far between the last two ticks we are.
+pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32, k: f32) {
+    let u = w.units[seat.to_usize()]
+    let jumped = dist(u.pos, u.old) > 1.6
+    let me = if jumped { u.pos } else { u.old + (u.pos - u.old) * k }
+    if !c.open { c.open = true
+        c.at = me
+        c.want = 34.0
+        c.away = 34.0 }
+    // each notch is a tenth of the distance, and the glass takes a moment to follow
+    c.want = clamp(c.want * (1.0 + 0.1 * clamp(h.wheel, -4.0, 4.0)), NEAREST, FARTHEST)
+    c.away = blend(c.away, c.want, chase(9.0, dt))
+    if h.jump { c.at = h.to
+        c.slide = vec2(0.0) }
+    if h.free && !h.home {
+        let goal = h.pan * (c.away * 1.05)
+        c.slide = c.slide + (goal - c.slide) * chase(if dist_sq(h.pan, vec2(0.0)) > 0.0 { 11.0 } else { 16.0 }, dt)
+        c.at = c.at + c.slide * dt
+        c.lean = c.lean * (1.0 - chase(6.0, dt))
+    } else {
+        c.slide = vec2(0.0)
+        // far away it hurries, close by it is glued on
+        let gap = dist(c.at, me)
+        c.at = if h.home || gap < 0.02 { me } else { c.at + (me - c.at) * chase(if gap > 6.0 { 26.0 } else { 16.0 }, dt) }
+        let push = vec2(clamp(h.point.x, -1.0, 1.0), clamp(h.point.y, -1.0, 1.0))
+        c.lean = c.lean + (push * (c.away * 0.035) - c.lean) * chase(3.5, dt)
+    }
+    let side = HALF - c.away * 0.24
+    c.at = vec2(clamp(c.at.x, 0.0 - side, side), clamp(c.at.y, 0.0 - HALF + c.away * 0.16, HALF - c.away * 0.12))
+    air.lens = Lens { focus: vec3(c.at.x + c.lean.x, 0.0, c.at.y + c.lean.y), yaw: 0.0, pitch: 0.95 - 0.07 * ramp(FARTHEST, NEAREST, c.away), away: c.away, fov: 0.44 }
+}
+/// Something struck: the picture jerks along `way` and swings back. `much` 1 is as hard as it gets.
+pub fn jerk(mut c: Camera, way: vec2, much: f32) { let l = dir2(way) * (much * 13.0)
+    c.kick_v = c.kick_v + vec3(l.x, much * 5.0, l.y) }
+/// Lets it swing out. `shake` is the unrest of the moment, 0..1. Returns how far the eye is off its place.
+pub fn settle(mut c: Camera, shake: f32, dt: f32) -> vec3 {
+    let mut left = min(dt, 0.1)
+    while left > 0.0 { let h = min(left, 0.01)
+        c.kick_v = c.kick_v + (c.kick * -620.0 - c.kick_v * 21.0) * h
+        c.kick = c.kick + c.kick_v * h
+        left -= h }
+    c.age += dt
+    let t = c.age * 17.0
+    let s = shake * shake * 0.42
+    c.kick + vec3((noise2(t, 1.5, 31u32) - 0.5) * s * 2.0, (noise2(t, 7.5, 32u32) - 0.5) * s, (noise2(t, 13.5, 33u32) - 0.5) * s * 2.0)
+}

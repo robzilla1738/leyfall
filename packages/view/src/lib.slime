@@ -1,10 +1,10 @@
-//! Turns the state of a match into a picture.
+//! Turns the state of a match into a picture. The order of a picture: figures posed, shadows, ground, feet, figures, stones, plants,
+//! sky, water, marks, ghosts, motes, then glow and grading. See docs/LIGHT.md.
 use kit.*
 use wire.*
 use field.*
 use sim.*
-use cast.{pose as move_body, skeleton, rows, at_rest, between, cue, Cue, Pose, Rig}
-use land.{sprigs, stands, Sprig, Stand}
+use cast.{pose as move_body, skeleton, rows, at_rest, tall, Cue}
 pub mod frame
 pub use frame.*
 pub mod atelier
@@ -13,15 +13,23 @@ pub mod fx
 pub use fx.*
 pub mod ear
 pub use ear.*
+pub mod bodies
+pub use bodies.*
+pub mod scenery
+use scenery.*
+pub mod camera
+pub use camera.*
 
 const GLOWS: i32 = 6
+const LEYFALL: f32 = 840.0
+/// Side of one head in X_FACES, four to a row.
+pub const FACE: i32 = 256
 
 pub struct Stage {
-    pub air: Air, pub fx: Fx, pub ear: Ear,
+    pub air: Air, pub fx: Fx, pub ear: Ear, pub camera: Camera, pub troupe: Troupe, pub scenery: Scenery,
     pub w: i32, pub h: i32, pub made: bool,
-    pub shake: f32,
-    pub sprig_n: [i32; 40], pub sprig_at: [i32; 40],
-    pub stand_n: [i32; 40], pub stand_at: [i32; 40],
+    pub hover: i32,         // the unit to outline, plus one; 0 for none
+    pub crackle: f32, pub next_bolt: f32, pub blow: f32,
 }
 /// Fills a stage that starts out as zeros.
 pub fn open_stage(mut s: Stage) {
@@ -45,48 +53,24 @@ fn tables(mut s: Stage, mut d: Deck, w: i32, h: i32) {
         d.tap(3, X_BONES)
         d.tap(4, X_SHADE)
         d.tap(7, X_PIGMENT)
-        plant(mut s, mut d)
-        settle(mut s, mut d)
+        plant(mut s.scenery)
+        faces(mut s, mut d)
     }
-    if s.w != w || s.h != h {
-        s.w = w
-        s.h = h
-        d.canvas(w, h)
-        d.texture(X_COLOR, F_RGBA16F, w, h, 1, T_LINEAR)
-        d.texture(X_DEPTH, F_DEPTH24, w, h, 1, 0)
-        d.target(S_SCENE, w, h, X_COLOR, -1, X_DEPTH, 4)
-        for i in 0..GLOWS { let k = 1 << (i + 1).to_u32()
-            d.texture(X_GLOW0 + i, F_R11G11B10F, max(w / k, 1), max(h / k, 1), 1, T_LINEAR)
-            d.target(S_GLOW0 + i, max(w / k, 1), max(h / k, 1), X_GLOW0 + i, -1, -1, 1) }
-    }
+    if s.w != w || s.h != h { d.canvas(w, h)
+        easel(mut s, mut d, w, h) }
 }
-fn plant(mut s: Stage, mut d: Deck) {
-    let mut all: Vec<Sprig> = Vec.new()
-    sprigs(mut all)
-    let at = d.room(all.len().to_i32() * 8)
-    let mut n = 0
-    for kind in 0..40 { s.sprig_at[kind.to_usize()] = n
-        for i in 0usize..all.len() { let g = all[i]
-            if g.kind == kind { d.put4(at + n * 8, vec4(g.at.x, g.at.z, g.size, g.yaw))
-                d.put4(at + n * 8 + 4, vec4(g.side, g.hue, g.phase, g.at.y))
-                n += 1 } }
-        s.sprig_n[kind.to_usize()] = n - s.sprig_at[kind.to_usize()] }
-    d.buffer(B_FLORA, at, n * 8)
-}
-fn settle(mut s: Stage, mut d: Deck) {
-    let mut all: Vec<Stand> = Vec.new()
-    stands(mut all)
-    let at = d.room(all.len().to_i32() * 16)
-    let mut n = 0
-    for kind in 0..40 { s.stand_at[kind.to_usize()] = n
-        for i in 0usize..all.len() { let g = all[i]
-            if g.kind == kind { d.put4(at + n * 16, on(g.at, g.size))
-                d.put4(at + n * 16 + 4, vec4(sine(g.yaw), cosine(g.yaw), -1.0, hash1(i.to_i32(), 3u32)))
-                d.put4(at + n * 16 + 8, vec4(1.0))
-                d.put4(at + n * 16 + 12, vec4(0.0, 0.0, 0.0, 1.0))
-                n += 1 } }
-        s.stand_n[kind.to_usize()] = n - s.stand_at[kind.to_usize()] }
-    d.buffer(B_PROPS, at, n * 16)
+/// Makes everything that has the size of the picture.
+fn easel(mut s: Stage, mut d: Deck, w: i32, h: i32) {
+    s.w = w
+    s.h = h
+    s.air.w = w.to_f32()
+    s.air.h = h.to_f32()
+    d.texture(X_COLOR, F_RGBA16F, w, h, 1, T_LINEAR)
+    d.texture(X_DEPTH, F_DEPTH24, w, h, 1, 0)
+    d.target(S_SCENE, w, h, X_COLOR, -1, X_DEPTH, 4)
+    for i in 0..GLOWS { let k = 1 << (i + 1).to_u32()
+        d.texture(X_GLOW0 + i, F_R11G11B10F, max(w / k, 1), max(h / k, 1), 1, T_LINEAR)
+        d.target(S_GLOW0 + i, max(w / k, 1), max(h / k, 1), X_GLOW0 + i, -1, -1, 1) }
 }
 fn field_map(w: World, mut d: Deck, team: i32) {
     let at = d.room(LAND * LAND)
@@ -95,144 +79,213 @@ fn field_map(w: World, mut d: Deck, team: i32) {
         d.word(at + i.to_i32(), pack4(v, 0.0 - v, 0.0, if (w.sight[i].to_i32() & bit) != 0 { 1.0 } else { 0.0 })) }
     d.pixels(X_BLOOM_FIELD, 0, 0, LAND, LAND, at)
 }
-/// One posed figure: writes its bones and its place among the instances.
-fn figure(mut d: Deck, bones: i32, line: i32, mesh: i32, c: Cue) {
-    let r = skeleton(mesh)
-    let mut p = at_rest()
-    move_body(mesh, c, mut p)
-    let mut out = [vec4(0.0); 120]
-    rows(r, p, mut out)
-    for i in 0..r.n * 3 { d.put4(bones + line * 480 + i * 4, out[i.to_usize()]) }
-}
-pub fn mesh_of(u: Unit) -> i32 {
-    match u.kind {
-        1 => u.form,
-        2 => mesh_minion(u.form, u.team),
-        3 => mesh_beast(u.form),
-        4 => mesh_tower(u.team),
-        5 => mesh_well(u.team),
-        6 => mesh_extra(if u.owner >= 0 && u.owner < 10 { u.owner } else { 0 }, 0),
-        _ => -1,
-    }
-}
+
 /// Once per tick of the rules, right after it: effects and sounds follow from the events.
 pub fn notice(mut s: Stage, w: World, seat: i32, mut d: Deck) {
+    heed(mut s.troupe, w)
+    felt(mut s, w, seat)
     feel(mut s.fx, w, seat)
     hear(mut s.ear, w, s.air, seat, mut d)
 }
+/// What the player feels in the picture itself: a jerk, a red edge, a flash.
+fn felt(mut s: Stage, w: World, seat: i32) {
+    let me = w.units[seat.to_usize()]
+    let mid = s.camera.at
+    for i in 0usize..w.event_n.to_usize() { let e = w.events[i]
+        if e.kind == E_HIT && e.target == seat {
+            let share = e.amount / max(me.hp_max, 1.0)
+            s.air.hurt = min(s.air.hurt + share * 3.2, 1.0)
+            if share > 0.05 { let from = if e.who >= 0 && e.who < UNITS { me.pos - w.units[e.who.to_usize()].pos } else { vec2(0.0, 1.0) }
+                jerk(mut s.camera, from, min(share * 2.4, 0.9)) } }
+        else if e.kind == E_HIT && e.who == seat && (e.b & 1) != 0 { jerk(mut s.camera, w.units[max(e.target, 0).to_usize()].pos - me.pos, 0.16) }
+        else if e.kind == E_SURGE && e.target >= 0 && dist(w.units[e.target.to_usize()].pos, mid) < 16.0 { jerk(mut s.camera, w.units[e.target.to_usize()].pos - mid, 0.22) }
+        else if e.kind == E_TOWER && dist(e.at, mid) < 24.0 { jerk(mut s.camera, vec2(0.0, 1.0), 0.8)
+            s.blow = 0.35 }
+        else if e.kind == E_END { s.blow = 1.0 } }
+}
+/// The mood of the picture: pain, death, and the sky during the Leyfall.
+fn weather(mut s: Stage, w: World, seat: i32, dt: f32) {
+    let me = w.units[seat.to_usize()]
+    let hp = sat(me.hp / max(me.hp_max, 1.0))
+    let dead = me.act == A_DEATH
+    s.air.hurt = near(s.air.hurt, if dead || me.kind == K_NONE { 0.0 } else { 0.55 * ramp(0.30, 0.08, hp) * (0.75 + 0.25 * sine(s.air.time * 5.5)) }, dt * 1.5)
+    s.air.grey = near(s.air.grey, if dead { 0.9 } else { 0.0 }, dt * (if dead { 0.9 } else { 2.5 }))
+    s.air.leyfall = ramp(LEYFALL - 2.0, LEYFALL + 9.0, w.clock)
+    // the sky strikes when it likes: two quick flares, then dark
+    if s.air.leyfall > 0.2 && s.air.time > s.next_bolt { s.next_bolt = s.air.time + 2.4 + 7.0 * hash1((s.air.time * 10.0).trunc_i32(), 71u32)
+        s.crackle = 1.0 }
+    s.crackle = max(s.crackle - dt * 1.9, 0.0)
+    let flare = if s.crackle > 0.86 { 1.0 } else if s.crackle > 0.74 { 0.15 } else { s.crackle * s.crackle * 1.5 }
+    s.blow = max(s.blow - dt * 1.6, 0.0)
+    s.air.flash = s.blow * s.blow
+    let deep = s.air.leyfall
+    s.air.daylight(deep, flare * 0.8)
+}
+/// Moves the camera of a match by what the hands do. Call it once before `draw`; whoever would rather place the lens
+/// himself sets `s.air.lens` instead.
+pub fn look(mut s: Stage, w: World, seat: i32, h: Hands, dt: f32, k: f32) { steer(mut s.camera, mut s.air, w, seat, h, dt, k) }
+
 /// Draws the match. `k` is how far between the last two ticks we are, 0..1.
 pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, width: i32, height: i32) {
     tables(mut s, mut d, width, height)
-    s.air.w = width.to_f32()
-    s.air.h = height.to_f32()
     s.air.time += dt
     let team = if seat >= 5 { 1 } else { 0 }
     s.air.viewer = team.to_f32()
     s.air.lamp_n = 0
     s.air.stage = 0.0
+    weather(mut s, w, seat, dt)
+    s.air.nudge = settle(mut s.camera, s.fx.shake, dt)
+    s.fx.shake = max(s.fx.shake - dt * 1.7, 0.0)
+    s.air.aim()
     field_map(w, mut d, team)
-    // figures, grouped by mesh
+    // everything alive, posed and sorted
+    s.troupe.hover = s.hover
     let bones = d.room(480 * 192)
-    let at = d.room(16 * 300)
-    let mut n = 0
-    let mut line = 0
-    let mut first = [0; 56]
-    let mut count = [0; 56]
-    for m in 0..56 {
-        first[m.to_usize()] = n
-        for i in 0usize..300usize { let u = w.units[i]
-            if u.kind == K_NONE || u.act == A_DEATH && u.act_t > 3.0 || !u.seen[team.to_usize()] || mesh_of(u) != m || line >= 192 { continue }
-            let p = u.old + (u.pos - u.old) * k
-            let yaw = u.old_face + wrap_angle(u.face - u.old_face) * k
-            let mut c = cue()
-            c.act = u.act
-            c.since = u.act_t
-            c.t = if u.act_len > 0.0 { sat(u.act_t / u.act_len) } else { 0.0 }
-            c.time = s.air.time + i.to_f32() * 0.37
-            c.pace = if u.act == A_RUN { 1.0 } else { 0.0 }
-            c.stride = s.air.time * u.speed * 0.6
-            figure(mut d, bones, line, m, c)
-            let o = at + n * 16
-            d.put4(o, vec4(p.x, height_at(p) + u.lift, p.y, u.grow))
-            d.put4(o + 4, vec4(sine(yaw), cosine(yaw), line.to_f32(), 0.0))
-            let ink = if u.team == 0 { hex(0xff8a3cu32) } else if u.team == 1 { hex(0x4fe3e8u32) } else { hex(0xe8d9a0u32) }
-            d.put4(o + 8, on(ink, 1.0))
-            d.put4(o + 12, vec4(0.0, 0.0, 0.0, 1.0))
-            line += 1
-            n += 1 }
-        count[m.to_usize()] = n - first[m.to_usize()] }
+    gather(mut s.troupe, w, s.air, mut d, bones, dt, k, seat)
+    if s.troupe.row > 0 { d.pixels(X_BONES, 0, 0, 120, s.troupe.row, bones) }
+    let at = d.room(16 * 900)
+    let still = line_up(mut s.troupe, mut d, at)
     // one plain place for things that stand at the origin
-    let still = n
-    d.put4(at + n * 16, vec4(0.0, 0.0, 0.0, 1.0))
-    d.put4(at + n * 16 + 4, vec4(0.0, 1.0, -1.0, 0.0))
-    d.put4(at + n * 16 + 8, vec4(1.0))
-    d.put4(at + n * 16 + 12, vec4(0.0, 0.0, 0.0, 1.0))
-    n += 1
-    if line > 0 { d.pixels(X_BONES, 0, 0, 120, line, bones) }
-    d.buffer(B_FIGURES, at, n * 16)
+    put_thing(mut d, at + still * 16, vec4(0.0, 0.0, 0.0, 1.0), vec4(0.0, 1.0, -1.0, 0.0), vec4(1.0), vec4(0.0, 0.0, 0.0, 1.0))
+    d.buffer(B_FIGURES, at, (still + 1) * 16)
+    survey(mut s.scenery, s.air, mut d)
     drift(mut s.fx, w, mut s.air, dt, k, seat)
     score(mut s.ear, w, seat, dt, mut d)
     load(mut s.fx, mut d)
-    s.air.aim()
     s.air.send(mut d)
     // shadows
     d.pass(S_SHADE, 2, vec4(0.0))
-    for m in 0..56 { d.draw(P_FIGURE_SHADE, m, B_FIGURES, first[m.to_usize()], count[m.to_usize()]) }
-    for i in 0..40 { d.draw(P_FIGURE_SHADE, mesh_prop(i), B_PROPS, s.stand_at[i.to_usize()], s.stand_n[i.to_usize()]) }
+    for m in 0usize..56usize { let i = m.to_i32()
+        d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.first[m], s.troupe.count[m])
+        d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.ghost_first[m], s.troupe.ghost_count[m]) }
+    for i in 0usize..40usize { d.draw(P_FIGURE_SHADE, mesh_prop(i.to_i32()), B_PROPS, s.scenery.stand_first[i], s.scenery.stand_n[i]) }
     d.draw(P_FIGURE_SHADE, MESH_GROUND, B_FIGURES, still, 1)
+    for i in 0usize..40usize { d.draw(P_FLORA_SHADE, mesh_flora(i.to_i32()), B_FLORA, s.scenery.sprig_first[i], s.scenery.sprig_n[i]) }
     // the scene
     d.pass(S_SCENE, 3, vec4(0.02, 0.02, 0.04, 1.0))
-    for m in 0..56 { d.draw(P_FIGURE, m, B_FIGURES, first[m.to_usize()], count[m.to_usize()]) }
-    for i in 0..40 { d.draw(P_FIGURE, mesh_prop(i), B_PROPS, s.stand_at[i.to_usize()], s.stand_n[i.to_usize()]) }
+    for m in 0usize..56usize { d.draw(P_FIGURE, m.to_i32(), B_FIGURES, s.troupe.first[m], s.troupe.count[m]) }
+    if s.troupe.edge_mesh >= 0 { d.draw(P_EDGE, s.troupe.edge_mesh, B_FIGURES, s.troupe.edge, 1) }
+    for i in 0usize..40usize { d.draw(P_FIGURE, mesh_prop(i.to_i32()), B_PROPS, s.scenery.stand_first[i], s.scenery.stand_n[i]) }
     d.draw(P_GROUND, MESH_GROUND, B_FIGURES, still, 1)
-    for i in 0..40 { d.draw(P_FLORA, mesh_flora(i), B_FLORA, s.sprig_at[i.to_usize()], s.sprig_n[i.to_usize()]) }
+    for i in 0usize..40usize { d.draw(P_FLORA, mesh_flora(i.to_i32()), B_FLORA, s.scenery.sprig_first[i], s.scenery.sprig_n[i]) }
     d.bare(P_SKY, 3, -1, 0, 1)
     d.draw(P_WATER, MESH_WATER, B_FIGURES, still, 1)
+    d.draw(P_FOOT, MESH_DISC, B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)
     marks(s.fx, mut d)
+    ghosts(s.troupe, mut d)
     motes(s.fx, mut d)
     d.resolve(S_SCENE, true, true)
     finish(mut s, mut d, S_SCREEN, vec4(0.0, 0.0, 1.0, 1.0), 1.0)
 }
-/// Draws one creature on a round of ground. The lens is `s.air.lens`.
+/// What one can see through, what fades and what falls apart: first only its depth, so nobody sees his own back through his chest.
+fn ghosts(t: Troupe, mut d: Deck) {
+    for pipe in [P_HOLLOW, P_GHOST] { for m in 0usize..56usize { let i = m.to_i32()
+        if glassy(i) { d.draw(pipe, i, B_FIGURES, t.first[m], t.count[m]) }
+        d.draw(pipe, i, B_FIGURES, t.ghost_first[m], t.ghost_count[m]) } }
+}
+
+/// Draws one creature on a round of ground. The lens is `s.air.lens`; seen as steeply as in a match it gets the light of a match.
 pub fn portrait(mut s: Stage, mut d: Deck, who: Sitter, width: i32, height: i32) {
     tables(mut s, mut d, width, height)
-    s.air.w = width.to_f32()
-    s.air.h = height.to_f32()
+    pose_alone(mut s, mut d, who)
+    finish(mut s, mut d, S_SCREEN, vec4(0.0, 0.0, 1.0, 1.0), 0.0)
+}
+fn pose_alone(mut s: Stage, mut d: Deck, who: Sitter) {
+    let wall = who.mesh == MESH_SWATCH
     s.air.time = who.time
     s.air.lamp_n = 0
-    s.air.stage = if who.mesh == MESH_SWATCH && who.n == 0 { 3.0 } else { 1.0 }
+    s.air.nudge = vec3(0.0)
+    s.air.hurt = 0.0
+    s.air.grey = 0.0
+    s.air.flash = 0.0
+    s.air.leyfall = 0.0
+    s.air.stage = if wall && who.n == 0 { 3.0 } else { 1.0 }
     s.air.side = who.land
+    if wall || s.air.lens.pitch > 0.8 { s.air.daylight(0.0, 0.0) } else { s.air.studio(who.land)
+        // the ground of its own magic throws some light up at it
+        s.air.lamp(vec3(0.0, 0.25, 1.3), 4.0, blend3(vec3(0.16, 0.15, 0.17), if who.land >= 0.0 { vec3(0.60, 0.27, 0.09) } else { vec3(0.08, 0.26, 0.52) }, abs(who.land))) }
     let f = d.room(LAND * LAND)
     for i in 0..LAND * LAND { d.word(f + i, pack4(who.land, 0.0 - who.land, 0.0, 1.0)) }
     d.pixels(X_BLOOM_FIELD, 0, 0, LAND, LAND, f)
     let bones = d.room(480)
-    figure(mut d, bones, 0, who.mesh, sitter_cue(who))
+    let r = skeleton(who.mesh)
+    let mut p = at_rest()
+    move_body(who.mesh, sitter_cue(who), mut p)
+    let mut out = [vec4(0.0); 120]
+    rows(r, p, mut out)
+    for i in 0..r.n * 3 { d.put4(bones + i * 4, out[i.to_usize()]) }
     d.pixels(X_BONES, 0, 0, 120, 1, bones)
-    let at = d.room(32)
-    let ink = if who.team == 0 { hex(0xff8a3cu32) } else { hex(0x4fe3e8u32) }
-    let m = if who.mesh == MESH_SWATCH && who.n > 0 { vec3(5.1 - ((who.n - 1) % 7).to_f32() * 1.7, 0.0, 2.7 - ((who.n - 1) / 7).to_f32() * 1.8) } else { vec3(0.0) }
-    d.put4(at, vec4(m.x * cosine(who.yaw) + m.z * sine(who.yaw), 0.0, m.z * cosine(who.yaw) - m.x * sine(who.yaw), 1.0))
-    d.put4(at + 4, vec4(sine(who.yaw), cosine(who.yaw), 0.0, 0.0))
-    d.put4(at + 8, on(ink, 1.0))
-    d.put4(at + 12, vec4(0.0, 0.0, 0.0, 1.0))
-    d.put4(at + 16, vec4(0.0, 0.0, 0.0, 6.0 * s.air.stage))
-    d.put4(at + 20, vec4(0.0, 1.0, -1.0, 0.0))
-    d.put4(at + 24, vec4(1.0))
-    d.put4(at + 28, vec4(0.0, 0.0, 0.0, 1.0))
-    d.buffer(B_FIGURES, at, 32)
+    let at = d.room(48)
+    let sn = sine(who.yaw)
+    let cs = cosine(who.yaw)
+    let m = if wall && who.n > 0 { vec3(5.1 - ((who.n - 1) % 7).to_f32() * 1.7, 0.0, 2.7 - ((who.n - 1) / 7).to_f32() * 1.8) } else { vec3(0.0) }
+    put_thing(mut d, at, vec4(m.x * cs + m.z * sn, 0.0, m.z * cs - m.x * sn, 1.0), vec4(sn, cs, 0.0, 0.0), on(team_ink(who.team), who.coat + 0.99), vec4(who.flash, who.gone, who.power, who.clear))
+    put_thing(mut d, at + 16, vec4(0.0, 0.0, 0.0, 6.0 * s.air.stage), vec4(0.0, 1.0, -1.0, 0.0), vec4(1.0), vec4(0.0, 0.0, 0.0, 1.0))
+    put_thing(mut d, at + 32, vec4(0.0, 0.0, 0.0, tall(who.mesh) * 0.42), vec4(0.0), vec4(0.0), vec4(0.6, 0.0, 0.0, who.clear * (1.0 - who.gone)))
+    d.buffer(B_FIGURES, at, 48)
     s.air.aim()
     s.air.send(mut d)
+    let whole = who.clear >= 1.0 && who.gone <= 0.0
     d.pass(S_SHADE, 2, vec4(0.0))
     d.draw(P_FIGURE_SHADE, who.mesh, B_FIGURES, 0, 1)
     d.pass(S_SCENE, 3, vec4(0.02, 0.02, 0.04, 1.0))
-    d.draw(P_FIGURE, who.mesh, B_FIGURES, 0, 1)
+    if whole { d.draw(P_FIGURE, who.mesh, B_FIGURES, 0, 1) }
     d.draw(P_GROUND, MESH_DISC, B_FIGURES, 1, 1)
     d.bare(P_SKY, 3, -1, 0, 1)
+    if !wall { d.draw(P_FOOT, MESH_DISC, B_FIGURES, 2, 1) }
     d.draw(P_HOLLOW, who.mesh, B_FIGURES, 0, 1)
     d.draw(P_GHOST, who.mesh, B_FIGURES, 0, 1)
     d.resolve(S_SCENE, true, true)
-    finish(mut s, mut d, S_SCREEN, vec4(0.0, 0.0, 1.0, 1.0), 0.0)
 }
+/// Paints the heads of the ten champions into X_FACES, four to a row, FACE pixels each, champion 0 at the top left.
+/// Done once by itself before the first picture.
+pub fn faces(mut s: Stage, mut d: Deck) {
+    d.texture(X_FACES, F_RGBA8, FACE * 4, FACE * 4, 0, T_LINEAR)
+    d.target(S_FACES, FACE * 4, FACE * 4, X_FACES, -1, -1, 1)
+    d.pass(S_FACES, 1, vec4(0.0, 0.0, 0.0, 1.0))
+    easel(mut s, mut d, FACE, FACE)
+    let keep = s.air.lens
+    for c in 0..CHAMPS { let mut who = sitter(c)
+        who.yaw = 0.42
+        who.time = 2.0
+        who.land = if c % 2 == 0 { 0.7 } else { -0.7 }
+        who.team = c % 2
+        s.air.lens = head_lens(c)
+        pose_alone(mut s, mut d, who)
+        let x = c % 4
+        let y = c / 4
+        d.clip(x * FACE, y * FACE, FACE, FACE)
+        finish(mut s, mut d, S_FACES, vec4(x.to_f32() * 0.25, y.to_f32() * 0.25, 0.25, 0.25), 0.0)
+        d.clip(0, 0, 0, 0) }
+    d.mips(X_FACES)
+    s.air.lens = keep
+    s.w = 0
+}
+
+// ---------------------------------------------------------------- for the pointer and the interface
+/// Which unit is under a place on the screen, in pixels; -1 for none. Creatures close to the pointer count too, since they are small.
+pub fn pick(s: Stage, w: World, x: f32, y: f32) -> i32 {
+    let mut best = 1.0
+    let mut found = -1
+    for i in 0usize..300usize { let b = s.troupe.body[i]
+        if b.kind == K_NONE || b.show < 0.5 || w.units[i].act == A_DEATH { continue }
+        let high = tall(b.mesh) * b.size
+        let low = s.air.onto(b.at)
+        let top = s.air.onto(b.at + vec3(0.0, high, 0.0))
+        if low.z < 0.0 { continue }
+        let wide = max((low.y - top.y) * 0.36, 0.55 * s.air.h / (low.z * tan(s.air.lens.fov * 0.5) * 2.0)) + 5.0
+        let p = vec2(x, clamp(y, top.y + wide * 0.5, low.y))
+        // champions win over the crowd around them
+        let far = dist(vec2(x, y), vec2(blend(low.x, top.x, sat((low.y - p.y) / max(low.y - top.y, 1.0))), p.y)) / wide * (if b.kind == K_CHAMP { 0.7 } else { 1.0 })
+        if far < best { best = far
+            found = i.to_i32() } }
+    found
+}
+/// Where unit `i` stands in this picture and how high it is: for bars and numbers over its head. z below 0 when it is not to be seen.
+pub fn crown(s: Stage, i: i32) -> vec3 { let b = s.troupe.body[i.to_usize()]
+    if b.kind == K_NONE || b.show < 0.5 || b.gone > 0.5 { return vec3(-9999.0, -9999.0, -1.0) }
+    s.air.onto(b.at + vec3(0.0, tall(b.mesh) * b.size + 0.25, 0.0)) }
+
 /// Glow, tone and colour: from the scene to the screen, or to a part of target `to` (offset and size, 0..1).
 fn finish(mut s: Stage, mut d: Deck, to: i32, part: vec4, blur: f32) {
     let none = vec4(0.0)
@@ -256,4 +309,3 @@ fn finish(mut s: Stage, mut d: Deck, to: i32, part: vec4, blur: f32) {
     d.bare(P_FINISH, 3, -1, 0, 1)
     d.tap(7, X_PIGMENT)
 }
-fn height_at(p: vec2) -> f32 { height(p) }
