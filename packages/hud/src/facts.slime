@@ -1,0 +1,128 @@
+//! What the glass must know about the rules and the rules do not say in the state itself. Everything of that sort is here and
+//! nowhere else, so it can be pointed at the rules' own functions in one place.
+use kit.*
+use field.*
+use sim.*
+
+/// Slots after the four abilities.
+pub const S_BLINK: i32 = 4
+pub const S_SPELL: i32 = 5
+pub const S_WATCHER: i32 = 6
+
+fn aim_of(shape: i32, range: f32, width: f32, magic: i32) -> Aim { Aim { shape: shape, range: range, width: width, speed: 0.0, delay: 0.0, magic: magic, harm: true, heal: false, holds: false, moves: false } }
+/// How a slot is aimed: 0-3 abilities, then Blink, the spell, the Watcher.
+pub fn aim(s: Seat, slot: i32) -> Aim {
+    if slot == S_BLINK { return aim_of(AIM_DASH, 4.5, 0.6, -1) }
+    if slot == S_SPELL { return if s.spell == 3 { aim_of(AIM_FOE, 6.0, 0.0, -1) } else { aim_of(AIM_SELF, 0.0, 0.0, -1) } }
+    if slot == S_WATCHER { return aim_of(AIM_SPOT, 6.0, 0.7, -1) }
+    let m = magic_of(s.champ, slot)
+    match s.champ * 4 + slot {
+        0 => aim_of(AIM_LINE, 9.0, 0.6, m), 1 => aim_of(AIM_SPOT, 8.0, 2.6, m), 2 => aim_of(AIM_DASH, 3.2, 0.8, m), 3 => aim_of(AIM_FAN, 10.0, 0.42, m),
+        4 => aim_of(AIM_LINE, 8.0, 1.1, m), 5 => aim_of(AIM_SELF, 3.4, 3.4, m), 6 => aim_of(AIM_DASH, 6.5, 1.2, m), 7 => aim_of(AIM_SELF, 5.0, 5.0, m),
+        8 => aim_of(AIM_LINE, 8.5, 1.0, m), 9 => aim_of(AIM_SPOT, 7.5, 2.4, m), 10 => aim_of(AIM_LINE, 7.0, 2.2, m), 11 => aim_of(AIM_SPOT, 9.0, 3.6, m),
+        12 => aim_of(AIM_FAN, 4.5, 0.5, m), 13 => aim_of(AIM_SELF, 0.0, 0.0, m), 14 => aim_of(AIM_DASH, 4.5, 0.9, m), 15 => aim_of(AIM_FOE, 4.5, 0.0, m),
+        16 => aim_of(AIM_DASH, 4.5, 1.2, m), 17 => aim_of(AIM_SELF, 2.8, 2.8, m), 18 => aim_of(AIM_SELF, 0.0, 0.0, m), 19 => aim_of(AIM_SELF, 0.0, 0.0, m),
+        20 => aim_of(AIM_ANY, 6.0, 0.0, m), 21 => aim_of(AIM_FRIEND, 6.0, 0.0, m), 22 => aim_of(AIM_DASH, 5.5, 1.0, m), 23 => aim_of(AIM_SPOT, 7.0, 3.6, m),
+        24 => aim_of(AIM_LINE, 7.0, 0.8, m), 25 => aim_of(AIM_SPOT, 7.0, 2.0, m), 26 => aim_of(AIM_DASH, 4.5, 1.2, m), 27 => aim_of(AIM_SPOT, 7.0, 4.2, m),
+        28 => aim_of(AIM_SPOT, 5.0, 0.7, m), 29 => aim_of(AIM_SPOT, 8.0, 0.9, m), 30 => aim_of(AIM_SPOT, 6.0, 0.9, m), 31 => aim_of(AIM_SPOT, 6.0, 5.5, m),
+        32 => aim_of(AIM_DASH, 2.6, 1.2, m), 33 => aim_of(AIM_SELF, 0.0, 0.0, m), 34 => aim_of(AIM_LINE, 4.5, 0.8, m), 35 => aim_of(AIM_DASH, 5.5, 2.8, m),
+        36 => aim_of(AIM_LINE, 6.5, 0.8, m), 37 => aim_of(AIM_ANY, 2.5, 0.0, m), 38 => aim_of(AIM_DASH, 6.0, 2.4, m), _ => aim_of(AIM_SELF, 3.5, 3.5, m),
+    }
+}
+/// Mana an ability costs at a rank from 1.
+pub fn cost(champ: i32, slot: i32, rank: i32) -> f32 {
+    if slot > 3 { return 0.0 }
+    if slot == 3 { 100.0 } else { 40.0 + slot.to_f32() * 10.0 + (max(rank, 1) - 1).to_f32() * 5.0 }
+}
+pub fn rank_cap(slot: i32) -> i32 { if slot == 3 { 3 } else { 4 } }
+/// Whether the next rank of an ability can be taken at this level.
+pub fn can_rank(s: Seat, slot: i32) -> bool {
+    if s.points <= 0 || slot > 3 { return false }
+    let r = s.rank[slot.to_usize()]
+    if r >= rank_cap(slot) { return false }
+    if slot == 3 { s.level >= 5 + r * 4 } else { s.level >= r * 2 + 1 }
+}
+pub const TOP_LEVEL: i32 = 15
+/// Experience from this level to the next. `Seat.xp` counts from the last level.
+pub fn xp_need(level: i32) -> f32 { 180.0 + 100.0 * level.to_f32() }
+/// Wells and towers shoot this far.
+pub fn at_spring(u: Unit) -> bool { dist(u.pos, seat(SPRING, u.team)) < 9.0 }
+/// Harm of one attack of `u` on `v`.
+pub fn strike(u: Unit, v: Unit) -> f32 { u.attack * 100.0 / (100.0 + max(v.armor * (1.0 - u.pierce), 0.0)) }
+
+/// How many of relic `i` a seat carries, and what buying it would cost now that some of its parts are there.
+pub fn carries(s: Seat, i: i32) -> i32 { let mut n = 0
+    for k in 0usize..6usize { if s.relics[k] == i { n += 1 } }
+    n }
+fn left_to_pay(i: i32, mut have: [i32; 6]) -> i32 {
+    for k in 0usize..6usize { if have[k] == i { have[k] = -1
+        return 0 } }
+    let r = relic(i)
+    let mut parts = 0
+    let mut sum = 0
+    for p in r.parts { if p >= 0 { parts += relic(p).cost
+        sum += left_to_pay(p, mut have) } }
+    r.cost - parts + sum
+}
+pub fn price(s: Seat, i: i32) -> i32 {
+    let r = relic(i)
+    let mut have = s.relics
+    let mut parts = 0
+    let mut sum = 0
+    for p in r.parts { if p >= 0 { parts += relic(p).cost
+        sum += left_to_pay(p, mut have) } }
+    let whole = r.cost - parts + sum
+    // Thrift: finished relics cost 8% less
+    let thrift = (s.sigils[0] == SIG_THRIFT || s.sigils[1] == SIG_THRIFT || s.sigils[2] == SIG_THRIFT) && r.group >= G_SHOES
+    if thrift { (whole.to_f32() * 0.92).trunc_i32() } else { whole }
+}
+/// Which places are used up by buying it, as bits; with none free and none used up there is no room.
+pub fn has_room(s: Seat, i: i32) -> bool {
+    for k in 0usize..6usize { if s.relics[k] < 0 { return true } }
+    let r = relic(i)
+    for p in r.parts { if p >= 0 && carries(s, p) > 0 { return true } }
+    if i == 4 { return carries(s, 4) > 0 }
+    false
+}
+/// Six relics that suit a champion, the first to buy first, after something to begin with.
+pub fn wish(champ: i32, k: i32) -> i32 {
+    let sort = type_of(champ)
+    match sort * 7 + k {
+        // tank
+        0 => 2, 1 => 17, 2 => 32, 3 => 31, 4 => 30, 5 => 34, 6 => 33,
+        // fighter
+        7 => 0, 8 => 17, 9 => 21, 10 => 23, 11 => 32, 12 => 31, 13 => 33,
+        // assassin
+        14 => 0, 15 => 16, 16 => 22, 17 => 20, 18 => 21, 19 => 23, 20 => 33,
+        // mage
+        21 => 1, 22 => 16, 23 => 25, 24 => 24, 25 => 28, 26 => 27, 27 => 26,
+        // marksman
+        28 => 0, 29 => 15, 30 => 18, 31 => 20, 32 => 19, 33 => 21, 34 => 23,
+        // support
+        35 => 3, 36 => 16, 37 => 35, 38 => 36, 39 => 37, 40 => 29, _ => 33,
+    }
+}
+/// What to buy next: the first wish not yet carried, or the part of it that can be paid. -1 when there is nothing left to want.
+pub fn next_wish(s: Seat) -> i32 {
+    let begun = s.earned < 1200.0 && carries(s, wish(s.champ, 0)) == 0
+    for k in 0..7 { if k == 0 && !begun { continue }
+        let i = wish(s.champ, k)
+        if carries(s, i) == 0 { return i } }
+    -1
+}
+pub fn affordable_step(s: Seat, want: i32) -> i32 {
+    if want < 0 { return -1 }
+    if s.gold >= price(s, want).to_f32() { return want }
+    // the dearest missing part that can be paid
+    let r = relic(want)
+    let mut best = -1
+    let mut have = s.relics
+    for p in r.parts { if p < 0 { continue }
+        let mut held = false
+        for k in 0usize..6usize { if have[k] == p && !held { have[k] = -1
+            held = true } }
+        if held { continue }
+        let c = price(s, p)
+        if s.gold >= c.to_f32() && (best < 0 || c > price(s, best)) { best = p } }
+    best
+}

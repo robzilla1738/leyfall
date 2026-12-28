@@ -1,0 +1,276 @@
+//! What the player's hands mean. Everything that turns keys and clicks into orders is here.
+use kit.*
+use sim.*
+use pane.*
+use view.{Stage, mesh_of}
+use cast.{tall}
+use crate.desk.*
+use crate.facts.*
+
+const KEY_A: i32 = 65
+const KEY_B: i32 = 66
+const KEY_D: i32 = 68
+const KEY_E: i32 = 69
+const KEY_F: i32 = 70
+const KEY_G: i32 = 71
+const KEY_P: i32 = 80
+const KEY_Q: i32 = 81
+const KEY_R: i32 = 82
+const KEY_S: i32 = 83
+const KEY_W: i32 = 87
+const KEY_Y: i32 = 89
+const KEY_4: i32 = 52
+fn slot_key(slot: i32) -> i32 { match slot { 0 => KEY_Q, 1 => KEY_W, 2 => KEY_E, 3 => KEY_R, 4 => KEY_D, 5 => KEY_F, _ => KEY_4 } }
+/// Keys of the six relic places.
+pub fn relic_key(i: i32) -> i32 { match i { 0 => 49, 1 => 50, 2 => 51, 3 => 53, 4 => 54, _ => 55 } }
+pub const AWAY_NEAR: f32 = 24.0
+pub const AWAY_FAR: f32 = 42.0
+
+/// Whether a slot could be used right now; the reasons are told apart for the glass: 0 yes, 1 not learnt, 2 resting, 3 no mana, 4 held or silenced, 5 fallen.
+pub fn hindrance(w: World, seat: i32, slot: i32) -> i32 {
+    let s = w.seats[seat.to_usize()]
+    let u = w.units[seat.to_usize()]
+    let k = slot.to_usize()
+    if s.back_in > 0.0 || u.act == A_DEATH { return 5 }
+    if slot < 4 && s.rank[k] == 0 { return 1 }
+    if slot < 4 && s.armed[k] > 0.0 { return 0 }
+    if s.cool[k] > 0.0 && s.charges[k] <= 0 { return 2 }
+    if slot < 4 && u.mana < cost(s.champ, slot, s.rank[k]) { return 3 }
+    if u.state[0] > 0.0 || u.state[8] > 0.0 || slot < 4 && u.state[2] > 0.0 { return 4 }
+    0
+}
+/// The unit under the pointer: the one whose body it is nearest to. `side` 1 foes only, 2 friends only, 0 anyone.
+fn unit_under(w: World, s: Stage, x: f32, y: f32, seat: i32, side: i32) -> i32 {
+    let mine = seat / 5
+    let mut best = -1
+    let mut least = 1.0
+    for i in 0..UNITS { let u = w.units[i.to_usize()]
+        if u.kind == K_NONE || u.act == A_DEATH || !u.seen[mine.to_usize()] || u.state[9] > 0.0 { continue }
+        if side == 1 && u.team == mine || side == 2 && (u.team != mine || u.kind != K_CHAMP) { continue }
+        if u.kind == K_CHILD && u.form != CHILD_SENTRY && u.form != CHILD_HUSK && u.form != CHILD_DOUBLE && u.form != CHILD_EYE && u.form != CHILD_PUDDLE { continue }
+        let high = if u.kind == K_WELL { 5.0 } else { tall(mesh_of(u)) * u.grow }
+        let a = s.air.onto(vec3(u.pos.x, 0.0, u.pos.y))
+        let b = s.air.onto(vec3(u.pos.x, high, u.pos.y))
+        if a.z < 0.0 { continue }
+        let tall_px = max(a.y - b.y, 12.0)
+        let r = max(u.radius * tall_px / max(high, 0.5) * 1.15, 13.0)
+        // nearest point of the line from foot to head
+        let t = sat((a.y - y) / tall_px)
+        let dx = (x - blend(a.x, b.x, t)) / r
+        let dy = (y - (a.y - tall_px * t)) / r
+        let d = sqrt(dx * dx + dy * dy) * if u.kind == K_CHAMP { 0.75 } else { 1.0 }
+        if d < least { least = d
+            best = i } }
+    best
+}
+/// The point a cast goes to and the unit it is meant for.
+fn target_for(w: World, st: Stage, x: f32, y: f32, seat: i32, a: Aim, ground: vec2) -> i32 {
+    let mine = seat / 5
+    let side = if a.shape == AIM_FRIEND { 2 } else if a.shape == AIM_ANY { 0 } else { 1 }
+    let hit = unit_under(w, st, x, y, seat, side)
+    if hit >= 0 || a.shape == AIM_LINE || a.shape == AIM_SPOT || a.shape == AIM_FAN || a.shape == AIM_DASH || a.shape == AIM_SELF { return hit }
+    // be kind: take whoever is near the pointer
+    let mut best = -1
+    let mut least = 2.6
+    for i in 0..UNITS { let u = w.units[i.to_usize()]
+        if u.kind != K_CHAMP && u.kind != K_MINION && u.kind != K_BEAST || u.act == A_DEATH || !u.seen[mine.to_usize()] { continue }
+        if side == 1 && u.team == mine || side == 2 && (u.team != mine || u.kind != K_CHAMP) || side == 0 && u.team == mine && u.kind != K_CHAMP { continue }
+        let d = dist(u.pos, ground) - if u.kind == K_CHAMP { 0.6 } else { 0.0 }
+        if d < least { least = d
+            best = i } }
+    if best < 0 && a.shape == AIM_FRIEND { seat } else { best }
+}
+
+/// Reads the player's hands: fills `orders`, moves the camera. Call it once a picture, after `pen.begin` and before the rules run.
+/// `k` is how far between the last two ticks the picture is.
+pub fn control(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, k: f32, alone: bool, mut orders: Vec<Order>) {
+    let dt = pen.dt
+    let me = w.units[seat.to_usize()]
+    let s = w.seats[seat.to_usize()]
+    let alive = me.act != A_DEATH && s.back_in <= 0.0
+    let px = pen.hand.x
+    let py = pen.hand.y
+    d.ground = st.air.under(px, py)
+    d.under = if pen.hot == 0 && pen.hand.inside { unit_under(w, st, px, py, seat, 0) } else { -1 }
+    // ---- orders from buttons of the last picture
+    for i in 0usize..d.queue_n.to_usize() { let mut o = d.queue[i]
+        o.seat = seat
+        orders.push(o) }
+    d.queue_n = 0
+
+    // ---- pages
+    if pen.hand.takes(KY_ESC) {
+        if d.held >= 0 || d.prowl || d.wheel { d.held = -1
+            d.prowl = false
+            d.wheel = false } else if d.page != PAGE_NONE { d.page = PAGE_NONE } else { d.page = PAGE_MENU }
+    }
+    if pen.hand.takes(KEY_P) { d.page = if d.page == PAGE_SHOP { PAGE_NONE } else { PAGE_SHOP } }
+    d.scores = pen.hand.holds(KY_TAB)
+    d.paused = alone && d.page == PAGE_MENU
+    let busy = d.page == PAGE_MENU || w.winner >= 0
+
+    // ---- the ping wheel: hold G, or Alt and the left button
+    let g_down = pen.hand.takes(KEY_G)
+    if !busy && g_down { open_wheel(mut d, px, py, true) }
+    if d.wheel { d.wheel_t += dt
+        let held = if d.wheel_key { pen.hand.holds(KEY_G) } else { pen.hand.buttons % 2 == 1 }
+        if !held { d.wheel = false
+            orders.push(Order { seat: seat, kind: O_PING, a: max(wheel_pick(d, px, py), 0), target: -1, at: d.wheel_at }) } }
+
+    if !busy {
+        // ---- ranks: Shift or Ctrl with the key of the ability
+        for i in 0..pen.hand.n { let e = pen.hand.deeds[i.to_usize()]
+            if e.done || e.kind != DEED_KEY || !(e.shift || e.ctrl) { continue }
+            for slot in 0..4 { if e.code == slot_key(slot) { pen.hand.deeds[i.to_usize()].done = true
+                if can_rank(s, slot) { orders.push(Order { seat: seat, kind: O_RANK, a: slot, target: -1, at: me.pos }) } } } }
+        // ---- the seven slots
+        for slot in 0..7 { let key = slot_key(slot)
+            let a = aim(s, slot)
+            if pen.hand.takes(key) {
+                d.prowl = false
+                let no = hindrance(w, seat, slot)
+                if no != 0 { d.denied = slot
+                    d.denied_t = 0.0
+                    if no == 2 || no == 3 || no == 4 { d.held = -1 } } else if a.shape == AIM_SELF || d.wish.cast == CAST_AT_ONCE || slot < 4 && s.armed[slot.to_usize()] > 0.0 {
+                    cast(d, w, st, seat, slot, a, px, py, mut orders)
+                    d.held = -1 } else { d.held = slot
+                    d.held_key = key } }
+            if d.held == slot && d.wish.cast == CAST_LET_GO && !pen.hand.holds(key) { d.held = -1
+                if hindrance(w, seat, slot) == 0 { cast(d, w, st, seat, slot, a, px, py, mut orders) } } }
+        if !alive { d.held = -1
+            d.prowl = false }
+        // ---- the rest of the keys
+        if pen.hand.takes(KEY_A) { d.prowl = true
+            d.held = -1 }
+        if pen.hand.takes(KEY_S) { orders.push(Order { seat: seat, kind: O_STOP, a: 0, target: -1, at: me.pos })
+            d.prowl = false }
+        if pen.hand.takes(KEY_B) { orders.push(Order { seat: seat, kind: O_HOME, a: 0, target: -1, at: me.pos }) }
+        for i in 0..6 { if pen.hand.takes(relic_key(i)) && s.relics[i.to_usize()] >= 0 { let r = relic(s.relics[i.to_usize()])
+            if r.usable && s.relic_cool[i.to_usize()] <= 0.0 { let aimed = unit_under(w, st, px, py, seat, 2)
+                orders.push(Order { seat: seat, kind: O_USE, a: i, target: aimed, at: d.ground }) } } }
+        for i in 0..3 { if s.offers > 0 && d.offer_open && pen.hand.takes(offer_key(i)) { orders.push(Order { seat: seat, kind: O_SIGIL, a: i, target: -1, at: me.pos }) } }
+        // ---- the buttons, on what is not glass
+        for i in 0..pen.hand.n { let e = pen.hand.deeds[i.to_usize()]
+            if e.done || e.kind != DEED_PRESS { continue }
+            let at = st.air.under(e.x, e.y)
+            if e.code == RIGHT_BUTTON {
+                if d.held >= 0 || d.prowl { d.held = -1
+                    d.prowl = false }
+                go(mut d, w, st, seat, e.x, e.y, at, mut orders)
+                d.walk_t = 0.18 }
+            if e.code == LEFT_BUTTON {
+                if e.alt { open_wheel(mut d, e.x, e.y, false) } else if d.held >= 0 { let slot = d.held
+                    d.held = -1
+                    if hindrance(w, seat, slot) == 0 { cast(d, w, st, seat, slot, aim(s, slot), e.x, e.y, mut orders) } } else if d.prowl {
+                    let foe = unit_under(w, st, e.x, e.y, seat, 1)
+                    orders.push(Order { seat: seat, kind: if foe >= 0 { O_HIT } else { O_PROWL }, a: 0, target: foe, at: at })
+                    d.prowl = pen.hand.holds(KY_SHIFT)
+                    d.mark_at = at
+                    d.mark_t = 0.0
+                    d.mark_foe = true } else { d.chosen = unit_under(w, st, e.x, e.y, seat, 0) } }
+            if e.code == MIDDLE_BUTTON { d.drag = true
+                d.drag_x = e.x
+                d.drag_y = e.y } }
+        // holding the right button keeps walking after the pointer
+        d.walk_t -= dt
+        if (pen.hand.buttons / 2) % 2 == 1 && pen.grip == 0 && d.walk_t <= 0.0 && pen.hot == 0 && alive { d.walk_t = 0.12
+            if unit_under(w, st, px, py, seat, 1) < 0 { orders.push(Order { seat: seat, kind: O_MOVE, a: 0, target: -1, at: d.ground }) } }
+        // ---- the map
+        if pen.right_clicked == ID_MAP { let at = map_place(pen)
+            orders.push(Order { seat: seat, kind: if d.prowl { O_PROWL } else { O_MOVE }, a: 0, target: -1, at: at })
+            d.prowl = false }
+        if pen.clicked == ID_MAP { let alt = pen.hand.holds(KY_ALT)
+            if alt { orders.push(Order { seat: seat, kind: O_PING, a: 0, target: -1, at: map_place(pen) })
+                pen.grip = 0 } }
+    }
+    if d.chosen >= 0 { let u = w.units[d.chosen.to_usize()]
+        if u.kind == K_NONE || u.act == A_DEATH || !u.seen[(seat / 5).to_usize()] { d.chosen = -1 } }
+    // ---- being hit by one's own order: what the pointer rests on for a while gets a cursor of its own (see cursor.slime)
+    camera(mut d, w, mut st, mut pen, seat, k, alive)
+}
+fn offer_key(i: i32) -> i32 { match i { 0 => 56, 1 => 57, _ => 48 } }     // 8 9 0
+pub fn map_place(pen: Pen) -> vec2 { vec2((sat(pen.in_x) - 0.5) * 120.0, (sat(pen.in_y) - 0.5) * 120.0) }
+fn open_wheel(mut d: Desk, x: f32, y: f32, key: bool) { d.wheel = true
+    d.wheel_key = key
+    d.wheel_x = x
+    d.wheel_y = y
+    d.wheel_t = 0.0
+    d.wheel_at = d.ground }
+/// Which ping the pointer has been drawn toward: 0 in the middle, 1-4 clockwise from the top.
+pub fn wheel_pick(d: Desk, x: f32, y: f32) -> i32 {
+    let v = vec2(x - d.wheel_x, y - d.wheel_y)
+    if len2(v) < 34.0 { return 0 }
+    if abs(v.x) > abs(v.y) { if v.x > 0.0 { 2 } else { 4 } } else if v.y < 0.0 { 1 } else { 3 }
+}
+fn go(mut d: Desk, w: World, st: Stage, seat: i32, x: f32, y: f32, at: vec2, mut orders: Vec<Order>) {
+    let foe = unit_under(w, st, x, y, seat, 1)
+    orders.push(Order { seat: seat, kind: if foe >= 0 { O_HIT } else { O_MOVE }, a: 0, target: foe, at: at })
+    d.mark_at = if foe >= 0 { w.units[foe.to_usize()].pos } else { at }
+    d.mark_t = 0.0
+    d.mark_foe = foe >= 0
+}
+fn cast(d: Desk, w: World, st: Stage, seat: i32, slot: i32, a: Aim, x: f32, y: f32, mut orders: Vec<Order>) {
+    let at = st.air.under(x, y)
+    let who = target_for(w, st, x, y, seat, a, at)
+    orders.push(Order { seat: seat, kind: O_CAST, a: slot, target: who, at: at })
+}
+/// What is being aimed, for the marks on the ground.
+pub fn aiming(d: Desk, w: World, st: Stage, pen: Pen, seat: i32) -> Aiming {
+    let s = w.seats[seat.to_usize()]
+    let slot = if d.held >= 0 { d.held } else if pen.hot >= ID_SLOT && pen.hot < ID_SLOT + 7 { pen.hot - ID_SLOT } else { -1 }
+    if slot < 0 { return Aiming { on: d.prowl, slot: -1, aim: aim(s, 6), at: d.ground, target: d.under, ready: true, prowl: d.prowl } }
+    let a = aim(s, slot)
+    Aiming { on: true, slot: slot, aim: a, at: d.ground, target: if d.held >= 0 { target_for(w, st, pen.hand.x, pen.hand.y, seat, a, d.ground) } else { -1 }, ready: hindrance(w, seat, slot) == 0, prowl: false }
+}
+fn camera(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, k: f32, alive: bool) {
+    let dt = pen.dt
+    let me = w.units[seat.to_usize()]
+    let p = me.old + (me.pos - me.old) * k
+    if !d.placed { d.placed = true
+        d.look = p }
+    if pen.hand.takes(KEY_Y) { d.wish.locked = !d.wish.locked
+        d.save = true }
+    if pen.wheel != 0 && pen.hot == 0 { d.away_goal = clamp(d.away_goal + pen.wheel.to_f32() * 2.4, AWAY_NEAR, AWAY_FAR) }
+    d.away += (d.away_goal - d.away) * chase(9.0, dt)
+    // sight moves with a held middle button, with the arrows, and at the edges of the screen
+    let mut push = vec2(0.0, 0.0)
+    if pen.hand.holds(37) { push.x -= 1.0 }
+    if pen.hand.holds(39) { push.x += 1.0 }
+    if pen.hand.holds(38) { push.y -= 1.0 }
+    if pen.hand.holds(40) { push.y += 1.0 }
+    let free = !d.wish.locked || !alive
+    if free && d.wish.edge && pen.hand.inside && !d.wheel && d.page != PAGE_MENU {
+        let rim = 9.0
+        if pen.hand.x < rim { push.x -= 1.0 }
+        if pen.hand.x > st.air.w - rim { push.x += 1.0 }
+        if pen.hand.y < rim { push.y -= 1.0 }
+        if pen.hand.y > st.air.h - rim { push.y += 1.0 } }
+    if (pen.hand.buttons / 4) % 2 == 0 { d.drag = false }
+    if d.drag { let a = st.air.under(d.drag_x, d.drag_y)
+        let b = st.air.under(pen.hand.x, pen.hand.y)
+        d.look = d.look + a - b
+        d.drag_x = pen.hand.x
+        d.drag_y = pen.hand.y
+        d.peek = true }
+    d.look = d.look + push * (dt * (14.0 + 34.0 * d.wish.pan))
+    if len2(push) > 0.0 { d.peek = true }
+    // on the map
+    let over_map = pen.grip == ID_MAP
+    if over_map { d.look = map_place(pen)
+        d.peek = true }
+    let ally = pen.grip - ID_ALLY
+    if ally >= 0 && ally < 5 { let u = w.units[(seat / 5 * 5 + ally).to_usize()]
+        d.look = u.old + (u.pos - u.old) * k }
+    let still = !d.drag && !over_map && len2(push) == 0.0 && !(ally >= 0 && ally < 5)
+    // with a locked camera a look elsewhere ends as soon as it is let go
+    if still && (d.wish.locked && alive || pen.hand.holds(KY_SPACE)) { d.peek = false
+        let far = dist(d.look, p)
+        if far > 30.0 { d.look = p } else { d.look = d.look + (p - d.look) * chase(16.0, dt) } }
+    d.look = vec2(clamp(d.look.x, -58.0, 58.0), clamp(d.look.y, -58.0, 58.0))
+    // the hand at the foot of the screen covers a part of it, so what matters stands a little higher
+    let mut at = d.look + vec2(0.0, 1.1 * d.away / 36.0)
+    if d.wish.shake && d.quake > 0.0 { at = at + vec2(sine(pen.time * 71.0), sine(pen.time * 83.0 + 1.0)) * (d.quake * d.quake * 0.35) }
+    d.quake = max(d.quake - dt * 2.2, 0.0)
+    st.air.lens.focus = vec3(at.x, 0.0, at.y)
+    st.air.lens.away = d.away
+}

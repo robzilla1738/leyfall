@@ -1,0 +1,234 @@
+//! Bars over heads, and the numbers and words that rise from the fight.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use view.{Stage, mesh_of}
+use cast.{tall}
+use crate.desk.*
+use crate.facts.*
+use crate.control.*
+
+/// Where the bar of a unit goes, in units of the glass; z below zero when it cannot be seen.
+fn above(st: Stage, pen: Pen, u: Unit, k: f32, more: f32) -> vec3 {
+    let p = u.old + (u.pos - u.old) * k
+    let high = if u.kind == K_WELL { 5.2 } else { tall(mesh_of(u)) * u.grow }
+    let q = st.air.onto(vec3(p.x, high + blend(u.old_lift, u.lift, k) + more, p.y))
+    vec3(q.x / pen.u, q.y / pen.u, q.z)
+}
+/// The pale part behind a bar that shows what was just lost.
+fn chip(mut d: Desk, i: i32, id: i32, share: f32, dt: f32) -> f32 {
+    let n = i.to_usize()
+    if d.trail_id[n] != id { d.trail_id[n] = id
+        d.trail[n] = share
+        d.trail_hold[n] = 0.0 }
+    if share < d.trail[n] - 0.002 { d.trail_hold[n] += dt
+        if d.trail_hold[n] > 0.30 { d.trail[n] = max(share, d.trail[n] - dt * max(0.35, (d.trail[n] - share) * 5.0)) } } else { d.trail[n] = share
+        d.trail_hold[n] = 0.0 }
+    d.trail[n]
+}
+pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32) {
+    let mine = (seat / 5).to_usize()
+    let me = w.units[seat.to_usize()]
+    let dt = pen.dt
+    for i in 10..UNITS { let u = w.units[i.to_usize()]
+        if u.kind == K_NONE || u.act == A_DEATH || !u.seen[mine] || u.hp_max <= 0.0 { continue }
+        let share = sat(u.hp / u.hp_max)
+        let was = chip(mut d, i, u.id * 8 + u.kind, share, dt)
+        let p = above(st, pen, u, k, 0.45)
+        if p.z < 0.0 || p.x < -80.0 || p.y < -40.0 || p.x > pen.w + 80.0 || p.y > pen.h + 40.0 { continue }
+        if u.kind == K_MINION { minion_bar(mut pen, me, u, p, share, was, w.units[seat.to_usize()].team, d.under == i) }
+        else if u.kind == K_TOWER || u.kind == K_WELL { great_bar(mut pen, u, p, share, was, if u.kind == K_WELL { 190.0 } else { 128.0 }, d.under == i) }
+        else if u.kind == K_BEAST { beast_bar(mut pen, me, u, p, share, was, d.under == i) }
+        else if u.form == CHILD_HUSK || u.form == CHILD_DOUBLE { } else { child_bar(mut pen, u, p, share, was) } }
+    // champions over everything else, the player's own last
+    for j in 0..10 { let i = (seat + 1 + j) % 10
+        let u = w.units[i.to_usize()]
+        if u.kind != K_CHAMP || u.act == A_DEATH || w.seats[i.to_usize()].back_in > 0.0 || !u.seen[mine] || u.hp_max <= 0.0 { continue }
+        let share = sat(u.hp / u.hp_max)
+        let was = chip(mut d, i, i + 1, share, dt)
+        let p = above(st, pen, u, k, 0.62)
+        if p.z < 0.0 || p.x < -120.0 || p.y < -60.0 || p.x > pen.w + 120.0 || p.y > pen.h + 60.0 { continue }
+        champion_bar(mut d, mut pen, w, u, i, p, share, was, seat) }
+}
+/// Slim and quiet, golden when one blow is enough.
+fn minion_bar(mut pen: Pen, me: Unit, u: Unit, p: vec3, share: f32, was: f32, team: i32, under: bool) {
+    let big = u.form == 3
+    let r = around(p.x, p.y, if big { 62.0 } else { 50.0 }, if big { 7.0 } else { 6.0 })
+    let ready = u.team != team && share < 1.0 && u.hp <= strike(me, u)
+    let mut light = side_ink(u.team)
+    let mut deep = side_deep(u.team)
+    if ready { light = tint(0xfff3b0u32, 1.0)
+        deep = tint(0xf0a030u32, 1.0)
+        pen.shine(r, 3.0, all_corners(C_CUT), 8.0, vec4(1.0, 0.8, 0.35, 0.55)) }
+    if share >= 0.999 && !under { pen.fade = 0.72 }
+    pen.vessel(r, vec2(3.0, 3.0), share, was, 0.0, 0.0, 0.0, light, deep, thin(ENAMEL_PIT, 0.9), 0.0)
+    pen.fade = 1.0
+}
+fn child_bar(mut pen: Pen, u: Unit, p: vec3, share: f32, was: f32) {
+    pen.vessel(around(p.x, p.y, 40.0, 5.0), vec2(2.5, 2.5), share, was, 0.0, 0.0, 0.0, side_ink(u.team), side_deep(u.team), thin(ENAMEL_PIT, 0.9), 0.0) }
+/// Towers and wells: long, with a tick every fifth.
+fn great_bar(mut pen: Pen, u: Unit, p: vec3, share: f32, was: f32, wide: f32, under: bool) {
+    let r = around(p.x, p.y, wide, 12.0)
+    pen.shadow(r, 6.0, all_corners(C_CUT), 9.0, vec4(0.01, 0.005, 0.03, 0.5))
+    pen.vessel(r, vec2(8.0, 8.0), share, was, 0.0, 0.2, 0.0, side_ink(u.team), side_deep(u.team), GOLD, 0.0)
+    pen.gem(r.x - 5.0, p.y, 13.0, 18.0, 0.9, mingle(side_ink(u.team), WHITE, 0.4), side_deep(u.team), GOLD_LIGHT, CLEAR)
+    if under { let l = strong(14.0, CREAM).middle().edged()
+        pen.text(p.x, p.y - 12.0, l, whole(u.hp)) }
+}
+fn beast_bar(mut pen: Pen, me: Unit, u: Unit, p: vec3, share: f32, was: f32, under: bool) {
+    let great = u.form >= 4
+    let wide = if great { 210.0 } else if u.form <= 1 { 96.0 } else { 58.0 }
+    let r = around(p.x, p.y, wide, if great { 13.0 } else { 8.0 })
+    let ready = share < 1.0 && u.hp <= strike(me, u)
+    let light = if ready { tint(0xfff3b0u32, 1.0) } else { tint(0xf2e2b4u32, 1.0) }
+    let deep = if ready { tint(0xf0a030u32, 1.0) } else { tint(0x9c6a48u32, 1.0) }
+    if great { pen.shadow(r, 6.0, all_corners(C_CUT), 9.0, vec4(0.01, 0.005, 0.03, 0.5)) }
+    pen.vessel(r, vec2(r.h * 0.6, r.h * 0.6), share, was, 0.0, if great { 0.1 } else { 0.0 }, 5.0, light, deep, if great { GOLD } else { thin(ENAMEL_PIT, 0.9) }, 0.0)
+    if great || under { pen.text(p.x, p.y - 12.0, if great { carved(19.0, GOLD_LIGHT).middle().edged() } else { strong(14.0, CREAM).middle().edged() }, camp_name(u.form)) }
+}
+fn champion_bar(mut d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, p: vec3, share: f32, was: f32, seat: i32) {
+    let own = i == seat
+    let friend = i / 5 == seat / 5
+    let s = w.seats[i.to_usize()]
+    let wide = if own { 132.0 } else { 122.0 }
+    let high = if own { 16.0 } else { 14.0 }
+    let r = rect(p.x - wide * 0.5 + 12.0, p.y - 26.0, wide, high)
+    let team = u.team
+    // health: own is living green, friends and foes wear the colour of their side; foes have a blood-red rim and blunt ends
+    let light = if own { tint(0xb8f27au32, 1.0) } else { side_ink(team) }
+    let deep = if own { tint(0x1f7a48u32, 1.0) } else { side_deep(team) }
+    let rim = if own { GOLD_LIGHT } else if friend { GOLD } else { tint(0xff4050u32, 1.0) }
+    let ends = if friend { vec2(0.0, high * 0.5) } else { vec2(0.0, 0.0) }
+    pen.shadow(rect(r.x - 24.0, r.y, r.w + 24.0, r.h + 6.0), 4.0, all_corners(C_SOFT), 10.0, vec4(0.01, 0.005, 0.03, 0.55))
+    // the shield lies on top of the health and never runs out of the bar
+    let all = max(u.hp_max, u.hp + u.shield)
+    pen.vessel(r, ends, u.hp / all, was * u.hp_max / all, u.shield / all, 100.0 / all, 10.0, light, deep, rim, if own { 1.0 } else { 0.0 })
+    if u.mana_max > 0.0 { let m = rect(r.x, r.foot() + 1.0, r.w - (if friend { high * 0.5 } else { 0.0 }), 5.0)
+        pen.vessel(m, vec2(0.0, 2.0), sat(u.mana / u.mana_max), 0.0, 0.0, 0.0, 0.0, tint(0x9cccffu32, 1.0), tint(0x3050c8u32, 1.0), thin(ENAMEL_PIT, 1.0), 0.0) }
+    // level in a small cut plate at the left
+    let q = around(r.x - 11.0, r.y + 10.5, 25.0, 27.0)
+    let mut e = enamel()
+    e.radius = if friend { 8.0 } else { 6.0 }
+    e.look = if friend { all_corners(C_CUT) } else { corners(C_SHARP, C_SHARP, C_CUT, C_CUT) }
+    e.head = deepen(thin(side_deep(team), 0.96), 0.55)
+    e.foot = ENAMEL_PIT
+    e.line = rim
+    e.glow = thin(side_ink(team), 0.35)
+    e.deep = 6.0
+    pen.plate(q, e)
+    let level = s.level
+    pen.text_in(q, strong(15.5, CREAM).middle(), "{level}")
+    // who it is
+    if !own { let name = champ_name(u.form)
+        pen.text(r.x + 2.0, r.y - 6.0, strong(14.5, if friend { CREAM } else { tint(0xffd2ccu32, 1.0) }).edged(), name) }
+    // the magic it carries, with a ring that runs out
+    let mut x = r.right() + 19.0
+    if u.prime >= 0 && u.prime_t > 0.0 {
+        let c = magic_ink(u.prime)
+        let y = r.y + 9.0
+        let beat = 0.5 + 0.5 * sine(pen.time * 7.0)
+        pen.glow(x, y, 58.0, 58.0, thin(c, 0.45 + 0.25 * beat))
+        pen.fill(around(x, y, 31.0, 31.0), 15.5, all_corners(C_ROUND), thin(deepen(magic_deep(u.prime), 0.6), 0.92), thin(ENAMEL_PIT, 0.95))
+        pen.hoop(x, y, 17.5, 3.0, 0.0, sat(u.prime_t / 4.0), magic_light(u.prime), c, thin(ENAMEL_PIT, 0.9), CLEAR)
+        pen.sign(around(x, y, 24.0, 24.0), SG_MAGIC + u.prime, WHITE)
+        x += 34.0
+    } else if u.surge_rest > 0.0 && !friend { pen.sign(around(x - 4.0, r.y + 9.0, 15.0, 15.0), SG_LOCK, vec4(1.0, 1.0, 1.0, 0.65)) }
+    // what has befallen it
+    let mut at = r.x + 9.0
+    let y = r.y - if own { 14.0 } else { 34.0 }
+    for n in 0..STATES_SHOWN { let which = state_at(n)
+        let left = u.state[which.to_usize()]
+        if left <= 0.0 { continue }
+        let bad = which <= 3 || which == S_TOSS || which == S_BURN || which == S_WEAK || which == S_MARK || which == S_SEEN
+        let size = if which <= 2 || which == S_TOSS { 25.0 } else { 19.0 }
+        pen.fill(around(at, y, size + 3.0, size + 3.0), size * 0.5, all_corners(C_ROUND), thin(ENAMEL_LOW, 0.75), thin(ENAMEL_PIT, 0.8))
+        pen.hoop(at, y, size * 0.5 + 3.0, 2.0, 0.0, sat(left / max(1.5, left)), if bad { HOLD_INK } else { tint(0x8cf0dcu32, 1.0) }, if bad { BAD } else { tint(0x4cb4d0u32, 1.0) }, CLEAR, CLEAR)
+        pen.sign(around(at, y, size, size), SG_STATE + state_sign(which), WHITE)
+        at += size + 8.0 }
+    if u.act == A_RETURN && s.going_home > 0.0 { let l = strong(13.0, CREAM).edged()
+        pen.text(at, y + 5.0, l, "Going home") }
+}
+pub const STATES_SHOWN: i32 = 15
+/// States worth a picture, the gravest first.
+pub fn state_at(n: i32) -> i32 { match n { 0 => S_STUN, 1 => S_TOSS, 2 => S_ROOT, 3 => S_SILENCE, 4 => S_SLOW, 5 => S_BURN, 6 => S_WEAK, 7 => S_MARK, 8 => S_SAFE, 9 => S_TOUGH, 10 => S_HASTE, 11 => S_MIGHT, 12 => S_FRENZY, 13 => S_UNSEEN, _ => S_MEND } }
+pub fn state_sign(s: i32) -> i32 {
+    match s { 0 => GS_STUN, 1 => GS_ROOT, 2 => GS_SILENCE, 3 => GS_SLOW, 4 => GS_HASTE, 5 => GS_SHIELD, 6 => GS_UNSEEN, 7 => GS_SEEN, 8 => GS_STUN, 9 => GS_SHIELD, 10 => GS_SHIELD, 11 => GS_BURN, 12 => GS_MIGHT, 13 => GS_MIGHT, 14 => GS_MIGHT, 15 => GS_SHIELD, 16 => GS_HASTE, 17 => GS_MARK, _ => GS_WEAK }
+}
+
+// ---------------------------------------------------------------- what rises
+pub fn rise(mut d: Desk, kind: i32, at: vec2, high: f32, amount: f32, target: i32, mark: i32) {
+    // small harm that comes in quick drops adds up in one number
+    if kind == FL_BODY || kind == FL_MAGIC || kind == FL_HEAL || kind == FL_MINE { for i in 0usize..72usize { let f = d.floats[i]
+        if f.kind == kind && f.target == target && f.age < 0.16 { d.floats[i].amount += amount
+            d.floats[i].at = at
+            return } } }
+    let k = (d.float_n % 72).to_usize()
+    d.float_n += 1
+    d.floats[k] = Float { kind: kind, at: at, high: high, amount: amount, age: 0.0, target: target, lean: hash1(d.float_n, 5u32) * 2.0 - 1.0, mark: mark }
+}
+pub fn floats(mut d: Desk, st: Stage, mut pen: Pen) {
+    let dt = pen.dt
+    for n in 0..72 { let i = ((d.float_n + n) % 72).to_usize()
+        let f = d.floats[i]
+        if f.kind == FL_NONE { continue }
+        d.floats[i].age += dt
+        let long = if f.kind == FL_SURGE { 1.5 } else if f.kind == FL_CRIT || f.kind == FL_GOLD { 1.15 } else { 0.95 }
+        let t = f.age / long
+        if t >= 1.0 { d.floats[i].kind = FL_NONE
+            continue }
+        let q = st.air.onto(vec3(f.at.x, f.high, f.at.y))
+        if q.z < 0.0 { continue }
+        let u = pen.u
+        // thrown up, then it hangs and goes
+        let way = ease_out(sat(t * 1.5))
+        let mut x = q.x / u
+        let mut y = q.y / u
+        let punch = 1.0 + 0.55 * (1.0 - ease_out(sat(f.age / 0.16)))
+        pen.fade = ramp(1.0, 0.68, t) * ramp(0.0, 0.06, f.age + 0.03)
+        match f.kind {
+            1 | 2 | 3 => { // the harm I do
+                x += f.lean * 34.0 * way + 26.0
+                y -= 56.0 * way
+                let size = (19.0 + min(f.amount * 0.035, 15.0)) * punch
+                let c = if f.kind == FL_BODY { tint(0xffb066u32, 1.0) } else if f.kind == FL_MAGIC { tint(0xc6a4ffu32, 1.0) } else { WHITE }
+                let mut l = strong(size, c).middle().edged()
+                l.head = mingle(c, WHITE, 0.45)
+                pen.text(x, y, l, whole(f.amount)) }
+            4 => { x += f.lean * 26.0 * way + 28.0
+                y -= 66.0 * way
+                let size = (30.0 + min(f.amount * 0.03, 14.0)) * punch
+                let mut l = strong(size, tint(0xff7038u32, 1.0)).middle().edged().lit(vec4(1.0, 0.35, 0.10, 0.55))
+                l.head = tint(0xfff0b0u32, 1.0)
+                pen.sign(around(x - size * 1.15, y - size * 0.36, size * 1.0, size * 1.0), SG_STAT + ST_CRIT, WHITE)
+                pen.text(x, y, l, whole(f.amount)) }
+            5 => { x -= f.lean * 14.0 + 22.0
+                y -= 50.0 * way
+                let n = whole(f.amount)
+                pen.text(x, y, strong((18.0 + min(f.amount * 0.03, 9.0)) * punch, VITAL).middle().edged(), "+{n}") }
+            6 => { y -= 30.0 + 40.0 * way
+                let n = whole(f.amount)
+                let l = strong(19.0 * punch, COIN).edged()
+                pen.sign(around(x - 16.0, y - 7.0, 22.0, 22.0), SG_GOLD, WHITE)
+                pen.text(x - 2.0, y, l, "+{n}") }
+            7 => { let m = f.mark
+                y -= 34.0 + 34.0 * ease_out(sat(t * 1.2))
+                let size = 34.0 * (1.0 + 0.7 * (1.0 - ease_out(sat(f.age / 0.22))))
+                let mut l = carved(size, magic_light(m)).middle().edged().lit(thin(magic_ink(m), 0.9))
+                l.air = 2.0 + 5.0 * way
+                l.foot = magic_ink(m)
+                let name = surge_name(m)
+                let half = pen.wide(l, name) * 0.5
+                pen.glow(x, y - size * 0.34, half * 2.6, size * 2.6, thin(magic_ink(m), 0.35 * (1.0 - t)))
+                pen.text(x + size * 0.42, y, l, name)
+                pen.sign(around(x - half - size * 0.30, y - size * 0.36, size * 1.15, size * 1.15), SG_MAGIC + m, WHITE) }
+            8 => { // what hurts me falls instead
+                x += f.lean * 26.0 * way - 34.0
+                y += 34.0 * way
+                pen.text(x, y, strong((18.0 + min(f.amount * 0.03, 14.0)) * punch, BAD).middle().edged(), whole(f.amount)) }
+            _ => { y -= 40.0 * way
+                pen.text(x, y, strong(17.0 * punch, tint(0xdfe6ffu32, 1.0)).middle().edged(), "Blocked") }
+        }
+    }
+    pen.fade = 1.0
+}
