@@ -1,6 +1,6 @@
 //! Players made of rules. One entry: `think`, once a tick for every seat played by a bot. It looks at what its team can see and gives orders like anybody else.
 //! Strength 1-4 sets how often it thinks, how well it aims, whether it steps out of what is about to strike.
-//! In `seat.plan`: 0 its part (0 top, 1 middle, 2 low, 3 the wilds, -1 not known), 1 the tick it thinks next, 2 the camp it goes for, 3 the tick its part was chosen, 4 and 5 the plan of the side, kept by its first bot.
+//! In `seat.plan`: 0 its part (0 top, 1 middle, 2 low, 3 the wilds, -1 not known), 1 the tick it thinks next, 2 the camp it goes for, 3 the tick its part was chosen, 4 and 5 the plan of the side, kept by its first bot, 6 the tick until which it leaves the great beasts alone.
 //! In `seat.mind`: 0 it runs away until this time, 1 its mood, 2 until this time, 3 the last time it was far from home, 4-9 when its six camps are worth a visit, 10 the time of its last call home, 11 a wait after an ability.
 use kit.*
 use field.*
@@ -533,15 +533,20 @@ fn make_plan(mut w: World, team: i32) {
     for s in team * 5..team * 5 + 5 { lv += w.seats[s].level }
     let mut goal = -1
     let mut hold = 14.0
+    // a beast that would not fall in the time set for it is left alone for a while
+    if old >= 12 && !done { w.seats[me].plan[6] = w.tick + 70 * 30 }
+    let mut fit = 0.0
+    for s in team * 5..team * 5 + 5 { if w.units[s].hp > 0.0 { fit += whole(w, s) } }
+    let ready = w.tick > w.seats[me].plan[6] && fit > ours.to_f32() * 0.66 && !(w.clock > LATE && ours >= theirs + 3)
     // a beast, when we are more, or stronger, or the other side is busy far away
     let mut there = 0
-    if w.camp_live[13] > 0 && lv >= 44 && (ours >= theirs + 2 || ours >= 4 && us > them * 1.15) && w.clock < LEYFALL + 300.0 { goal = 13
+    if ready && w.camp_live[13] > 0 && lv >= 44 && (ours >= theirs + 2 || ours >= 4 && us > them * 1.15) && w.clock < LEYFALL + 300.0 { goal = 13
         hold = 34.0 }
-    else if w.camp_live[12] > 0 && lv >= 24 && ours >= 3 && (ours > theirs || us > them * 0.95) { for s in e * 5..e * 5 + 5 { if shown(w, s, team) && dist(w.units[s].pos, camp(12)) < 16.0 { there += 1 } }
+    else if ready && w.camp_live[12] > 0 && lv >= 24 && ours >= 3 && (ours > theirs || us > them * 0.95) { for s in e * 5..e * 5 + 5 { if shown(w, s, team) && dist(w.units[s].pos, camp(12)) < 16.0 { there += 1 } }
         if there <= 2 || us > them { goal = 12
             hold = 30.0 } }
     if goal < 0 && w.clock > LATE { goal = main_lane(w, team, old)
-        hold = 24.0
+        hold = if ours >= theirs + 2 { 12.0 } else { 24.0 }
         // a person leads: go where that one goes
         for s in team * 5..team * 5 + 5 { if w.seats[s].bot == 0 && w.units[s].hp > 0.0 && dist(w.units[s].pos, seat(HEART, team)) > 24.0 { goal = lane_near(team, w.units[s].pos) } } }
     w.seats[me].plan[4] = goal
@@ -586,8 +591,22 @@ fn together(w: World, i: i32, part: i32) -> Option<vec2> {
     if plan < 0 || w.clock < LATE { return None }
     // one looks after the lanes where the others are not
     if part == 0 && alive(w, team) >= 3 { return None }
+    // they are many fewer: straight at what stands in the way
+    if alive(w, team) >= alive(w, 1 - team) + 2 { let t = next_stone(w, team, plan)
+        if t >= 0 { let q = w.units[t].pos
+            return Some(q + dir2(p - q) * 5.0) } }
     let s = front(w, team, plan)
     Some(point_at(team, plan, max(s - 2.5, 6.0)))
+}
+/// The stone of the other side that is next on lane `l` and can be hurt, or -1.
+fn next_stone(w: World, team: i32, l: i32) -> i32 {
+    let e = 1 - team
+    let q = tower_of(e, l)
+    for k in 0..2 { let t = tower_unit(e, k * 3 + q)
+        if w.units[t].hp > 0.0 && !guarded(w, t) { return t } }
+    for k in 6..9 { let t = tower_unit(e, k)
+        if w.units[t].hp > 0.0 && !guarded(w, t) { return t } }
+    -1
 }
 /// How far along lane `l` the foremost minions of ours are; without any, our foremost standing tower there.
 fn front(w: World, team: i32, l: i32) -> f32 {
