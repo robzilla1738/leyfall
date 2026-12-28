@@ -1,0 +1,194 @@
+//! The smallest parts every sound is made of: waves, hiss, filters and curves.
+use kit.{sat}
+
+/// Samples a second of everything made ahead of time. The desk plays them back at whatever rate the machine wants.
+pub const RATE: f32 = 44100.0
+pub const PERIOD: f32 = 0.000022675737
+/// How many samples share one setting of a filter or a loudness.
+pub const TICK: usize = 16usize
+
+// ---------------------------------------------------------------- waves
+/// A sine; `p` counts turns.
+@no_alloc
+pub fn wave(p: f32) -> f32 {
+    let x = p - floor(p + 0.5)
+    let y = x * (8.0 - 16.0 * abs(x))
+    y * (0.775 + 0.225 * abs(y))
+}
+/// Rounds off the jump of a saw so it does not fold back as false notes.
+@no_alloc
+fn round_off(p: f32, d: f32) -> f32 {
+    if p < d { let t = p / d - 1.0
+        return 0.0 - t * t }
+    if p > 1.0 - d { let t = (p - 1.0) / d + 1.0
+        return t * t }
+    0.0
+}
+/// A falling saw, `p` from 0 to 1 and `d` its step.
+@no_alloc
+pub fn saw(p: f32, d: f32) -> f32 { 1.0 - 2.0 * p + round_off(p, d) }
+/// White noise from -1 to 1. The seed must not be zero.
+@no_alloc
+pub fn white(mut n: u32) -> f32 {
+    n = n ^ (n << 13u32)
+    n = n ^ (n >> 17u32)
+    n = n ^ (n << 5u32)
+    (n >> 8u32).to_f32() * 0.00000011920929 - 1.0
+}
+/// The pitch of a key; 69 is 440.
+@no_alloc
+pub fn hz(key: f32) -> f32 { 440.0 * exp((key - 69.0) * 0.057762265) }
+/// What to multiply by, sample after sample, to be 60 decibels down after `t` seconds.
+@no_alloc
+pub fn fade(t: f32, rate: f32) -> f32 { exp(-6.907755 / (max(t, 0.0004) * rate)) }
+/// How far to go each step to follow within `t` seconds.
+@no_alloc
+pub fn follow(t: f32, rate: f32) -> f32 { 1.0 - exp(-1.0 / (max(t, 0.00003) * rate)) }
+@no_alloc
+pub fn frames(t: f32) -> usize { if t <= 0.0 { 0usize } else { (t * RATE).trunc_i32().to_usize() } }
+@no_alloc
+pub fn db(x: f32) -> f32 { exp(x * 0.11512925) }
+/// Bends peaks round like a hot valve. Quiet sound passes unchanged, loud sound never passes 1.
+@no_alloc
+pub fn bend(x: f32) -> f32 {
+    if x > 3.0 { return 1.0 }
+    if x < -3.0 { return -1.0 }
+    let y = x * x
+    x * (27.0 + y) / (27.0 + 9.0 * y)
+}
+/// Clean below 0.7, then round.
+@no_alloc
+pub fn cap(x: f32) -> f32 {
+    let a = abs(x)
+    if a < 0.7 { return x }
+    let t = (a - 0.7) / 0.3
+    let y = 0.7 + 0.29 * t / (1.0 + t)
+    if x < 0.0 { 0.0 - y } else { y }
+}
+@no_alloc
+pub fn smooth(x: f32) -> f32 { let t = sat(x)
+    t * t * (3.0 - 2.0 * t) }
+
+// ---------------------------------------------------------------- filters
+pub const LOW: i32 = 0
+pub const MID: i32 = 1
+pub const HIGH: i32 = 2
+/// A filter with two memories that can be moved while it runs.
+@copy
+pub struct Sieve { pub a: f32, pub b: f32 }
+pub fn sieve() -> Sieve { Sieve { a: 0.0, b: 0.0 } }
+/// How a sieve is set, worked out once for several samples.
+@copy
+pub struct Knob { pub g: f32, pub k: f32, pub h: f32 }
+/// `f` in turns a sample (pitch divided by the rate), `q` how narrow.
+@no_alloc
+pub fn knob_at(f: f32, q: f32) -> Knob {
+    let x = min(max(f, 0.00002), 0.46) * 3.1415927
+    // close enough to the tangent for a filter, and far quicker
+    let y = x * x
+    let g = x * (1.0 - y * (0.15117 - y * 0.00198)) / (1.0 - y * (0.48449 - y * 0.032))
+    let k = 1.0 / q
+    Knob { g: g, k: k, h: 1.0 / (1.0 + g * (g + k)) }
+}
+@no_alloc
+pub fn knob(f: f32, q: f32) -> Knob { knob_at(f * PERIOD, q) }
+@no_alloc
+pub fn low(mut f: Sieve, x: f32, n: Knob) -> f32 {
+    let v1 = n.g * (x - (n.g + n.k) * f.a - f.b) * n.h
+    let m = v1 + f.a
+    f.a = m + v1
+    let v2 = n.g * m
+    let l = v2 + f.b
+    f.b = l + v2
+    l
+}
+/// The middle band, with a peak of 1.
+@no_alloc
+pub fn mid(mut f: Sieve, x: f32, n: Knob) -> f32 {
+    let v1 = n.g * (x - (n.g + n.k) * f.a - f.b) * n.h
+    let m = v1 + f.a
+    f.a = m + v1
+    f.b = f.b + n.g * m * 2.0
+    m * n.k
+}
+@no_alloc
+pub fn high(mut f: Sieve, x: f32, n: Knob) -> f32 {
+    let h = (x - (n.g + n.k) * f.a - f.b) * n.h
+    let v1 = n.g * h
+    let m = v1 + f.a
+    f.a = m + v1
+    f.b = f.b + n.g * m * 2.0
+    h
+}
+@no_alloc
+pub fn sift(mut f: Sieve, x: f32, n: Knob, kind: i32) -> f32 { if kind == LOW { low(mut f, x, n) } else if kind == MID { mid(mut f, x, n) } else { high(mut f, x, n) } }
+
+// ---------------------------------------------------------------- curves
+/// A pitch or colour that moves: from `a` over `b` (reached at share `m` of the way) to `c`, in equal ratios.
+@copy
+pub struct Line { pub a: f32, pub b: f32, pub c: f32, pub m: f32 }
+pub fn flat(a: f32) -> Line { Line { a: a, b: a, c: a, m: 0.5 } }
+pub fn slide(a: f32, c: f32) -> Line { Line { a: a, b: a, c: c, m: 0.0 } }
+pub fn over(a: f32, b: f32, c: f32, m: f32) -> Line { Line { a: a, b: b, c: c, m: m } }
+impl Line {
+    @no_alloc
+    pub fn at(self, u: f32) -> f32 {
+        if u < self.m { self.a * exp(log(self.b / self.a) * u / self.m) } else if self.b == self.c { self.c } else { self.b * exp(log(self.c / self.b) * sat((u - self.m) / (1.0 - self.m))) }
+    }
+}
+/// How loud something is over its life.
+@copy
+pub struct Env { pub kind: i32, pub up: f32, pub hold: f32, pub fall: f32 }
+/// There at once, 60 decibels down after `fall` seconds.
+pub fn hit(fall: f32) -> Env { Env { kind: 0, up: 0.0006, hold: 0.0, fall: fall } }
+pub fn env(up: f32, hold: f32, fall: f32) -> Env { Env { kind: 0, up: up, hold: hold, fall: fall } }
+/// Comes and goes in `long` seconds, loudest at share `peak` of the way; `sharp` above 1 makes the flanks steeper.
+pub fn bell(long: f32, peak: f32, sharp: f32) -> Env { Env { kind: 1, up: long, hold: peak, fall: sharp } }
+/// Grows for `long` seconds and stops short, like a sound played backwards.
+pub fn rise(long: f32, sharp: f32) -> Env { Env { kind: 2, up: long, hold: 0.0, fall: sharp } }
+impl Env {
+    pub fn long(self) -> f32 { if self.kind == 0 { self.up + self.hold + self.fall * 1.05 } else if self.kind == 1 { self.up } else { self.up + 0.012 } }
+    @no_alloc
+    pub fn at(self, t: f32) -> f32 {
+        if t < 0.0 { return 0.0 }
+        if self.kind == 0 {
+            if t < self.up { return smooth(t / self.up) }
+            let x = t - self.up - self.hold
+            if x < 0.0 { return 1.0 }
+            return exp(-6.907755 * x / self.fall)
+        }
+        let u = t / self.up
+        if self.kind == 1 {
+            let x = if u < self.hold { smooth(u / self.hold) } else { smooth((1.0 - u) / (1.0 - self.hold)) }
+            return if x <= 0.0 { 0.0 } else if self.fall == 1.0 { x } else { exp(log(x) * self.fall) }
+        }
+        if u >= 1.0 { return sat(1.0 - (t - self.up) / 0.012) }
+        if u <= 0.0 { 0.0 } else { exp(log(u) * self.fall) }
+    }
+}
+/// Something that never quite stands still: about -1 to 1, drifting `hz` times a second when asked once a tick.
+@copy
+pub struct Sway { a: f32, b: f32, k: f32, g: f32 }
+pub fn sway(hz: f32) -> Sway {
+    let k = 1.0 - exp(-6.2831853 * min(hz, 1300.0) * TICK.to_f32() * PERIOD)
+    Sway { a: 0.0, b: 0.0, k: k, g: 2.2 * sqrt((2.0 - k) / k) }
+}
+impl Sway {
+    @no_alloc
+    pub fn next(mut self, z: f32) -> f32 {
+        self.a += (z - self.a) * self.k
+        self.b += (self.a - self.b) * self.k
+        clamp(self.b * self.g, -1.6, 1.6)
+    }
+}
+test "the quick tangent is close" {
+    for i in 1..45 { let f = i.to_f32() * 0.01
+        let k = knob_at(f, 1.0)
+        let t = tan(f * 3.1415927)
+        assert abs(k.g - t) < t * 0.02 + 0.001 }
+}
+test "curves go where they are told" {
+    let l = over(100.0, 400.0, 50.0, 0.25)
+    assert abs(l.at(0.0) - 100.0) < 0.01 && abs(l.at(0.25) - 400.0) < 0.1 && abs(l.at(1.0) - 50.0) < 0.01
+    assert env(0.1, 0.1, 0.5).at(0.15) == 1.0 && bell(1.0, 0.3, 2.0).at(1.0) == 0.0 && rise(1.0, 2.0).at(0.5) < 0.26
+}

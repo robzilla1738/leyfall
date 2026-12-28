@@ -1,0 +1,66 @@
+//! Fire: it roars, spits and licks, and where it bursts the air is thrown aside.
+use crate.tone.*
+use crate.tape.*
+
+/// Flame burning for as long as `e` lasts.
+pub fn roar(mut t: Tape, at: f32, e: Env, size: f32, gain: f32) {
+    t.shaky(0.75, 8.0)
+    t.air(at, e, over(170.0 / size, 460.0 / size, 200.0 / size, 0.3), 0.8, LOW, gain)
+    t.shaky(0.95, 15.0)
+    t.air(at, e, over(520.0 / size, 1150.0 / size, 520.0 / size, 0.3), 0.8, MID, gain * 0.42)
+    t.shaky(1.1, 24.0)
+    t.air(at, e, slide(4200.0, 2600.0), 0.7, HIGH, gain * 0.085)
+    t.shaky(0.0, 20.0)
+}
+/// Sap bursting in the heat.
+pub fn crackle(mut t: Tape, at: f32, long: f32, rate: f32, gain: f32) {
+    t.spit(at, long, slide(rate, rate * 0.4), 900.0, 6800.0, 0.007, gain)
+    t.spit(at, long, slide(rate * 0.22, rate * 0.08), 260.0, 900.0, 0.022, gain * 1.1)
+}
+/// Fire taking hold all at once: a soft push of air that you feel in the chest.
+pub fn catch_fire(mut t: Tape, at: f32, size: f32, gain: f32) {
+    t.air(at, bell(0.34 * size, 0.28, 1.6), over(110.0, 1250.0 / size, 210.0, 0.3), 0.8, LOW, gain * 1.1)
+    t.boom(at + 0.03, 105.0 / size, 46.0 / size, 0.05, 0.30 * size, 0.2, gain * 0.75)
+    roar(mut t, at + 0.05, env(0.05, 0.05, 0.55 * size), size, gain * 0.55)
+}
+/// An explosion: the crack, the blow, the fireball rolling up, and what comes down after.
+pub fn blast(mut t: Tape, at: f32, size: f32, gain: f32) {
+    let wide = t.wide
+    t.wide = 0.25
+    t.air(at, env(0.0003, 0.0012, 0.018), flat(1500.0), 0.7, HIGH, gain * 1.5)
+    t.air(at, env(0.0008, 0.006, 0.11 * size), slide(4200.0, 420.0 / size), 0.7, LOW, gain * 1.7)
+    t.wide = 0.0
+    t.boom(at, 190.0 / size, 38.0 / size, 0.050 * size, 0.62 * size, 0.9, gain * 1.15)
+    t.boom(at + 0.05, 74.0 / size, 31.0 / size, 0.12 * size, 0.95 * size, 0.5, gain * 0.55)
+    t.wide = 0.8
+    t.shaky(0.7, 11.0)
+    t.air(at + 0.012, env(0.03 * size, 0.05 * size, 1.05 * size), slide(2600.0 / size, 130.0 / size), 0.7, LOW, gain * 0.80)
+    t.shaky(1.0, 18.0)
+    t.air(at + 0.03, env(0.05 * size, 0.06 * size, 0.75 * size), slide(1700.0, 420.0), 0.8, MID, gain * 0.24)
+    t.shaky(0.0, 20.0)
+    t.spit(at + 0.06, 1.0 * size, slide(95.0, 9.0), 700.0, 5200.0, 0.012, gain * 0.34)
+    t.wide = wide
+}
+/// Molten rock: slow, heavy bubbles under a crust.
+pub fn lava(mut t: Tape, at: f32, long: f32, gain: f32) {
+    t.shaky(0.8, 5.0)
+    t.air(at, bell(long, 0.4, 0.8), over(90.0, 190.0, 80.0, 0.4), 0.9, LOW, gain * 0.8)
+    t.shaky(0.0, 20.0)
+    let many = (long * 15.0).trunc_i32() + 2
+    for _ in 0..many {
+        let when = at + t.d.unit() * long * 0.9
+        let f = t.d.span(52.0, 210.0)
+        let g = gain * t.d.span(0.15, 0.55)
+        let last = t.d.span(0.05, 0.16)
+        t.bubble(when, f, 1.3, last, g)
+        t.air(when + last * 0.4, env(0.002, 0.0, 0.03), slide(1200.0, 500.0), 1.0, MID, g * 0.22)
+    }
+    t.air(at, bell(long, 0.4, 1.0), slide(5200.0, 3800.0), 0.8, HIGH, gain * 0.035)
+}
+/// Heat meeting something wet.
+pub fn sizzle(mut t: Tape, at: f32, long: f32, gain: f32) {
+    t.shaky(0.8, 60.0)
+    t.air(at, env(0.004, long * 0.1, long * 0.9), slide(7200.0, 4200.0), 0.9, MID, gain * 0.5)
+    t.shaky(0.0, 20.0)
+    t.spit(at, long, slide(170.0, 35.0), 2200.0, 9000.0, 0.004, gain * 0.5)
+}

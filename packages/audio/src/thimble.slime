@@ -1,0 +1,147 @@
+//! Thimble, the Lantern Keeper: a hat, a mossy cloak and a star in a glass. Small round sounds, and one very large one.
+//! More: 0 a small star heals, 1 the star skips on, 2 the moss gives back what is left, 3 the open lantern shines.
+use crate.workshop.*
+
+pub fn about(what: i32) -> Card {
+    match what {
+        0 => card(0.50, 4, -28.0, 12.0, 4),
+        1 => card(0.50, 4, -26.0, 13.0, 4),
+        2 => card(0.90, 2, -21.0, 15.0, 6),
+        3 => card(1.10, 1, -21.0, 15.0, 6),
+        4 => card(1.10, 1, -20.0, 15.0, 6),
+        5 => card(2.80, 1, -15.0, 26.0, 8),
+        6 => card(0.70, 2, -21.0, 15.0, 5),
+        7 => card(0.90, 1, -23.0, 13.0, 5),
+        8 => card(0.80, 1, -20.0, 15.0, 6),
+        9 => card(1.70, 1, -15.0, 24.0, 8),
+        10 => card(0.90, 2, -26.0, 12.0, 4),
+        11 => card(0.60, 3, -23.0, 14.0, 5),
+        12 => card(0.80, 1, -24.0, 13.0, 4),
+        13 => card(1.30, 2, -19.0, 20.0, 7),
+        14 => card(2.60, 1, -19.0, 99.0, 8),
+        15 => card(2.00, 1, -20.0, 18.0, 7),
+        _ => no_card(),
+    }
+}
+/// A captive star let out of the glass for a moment.
+fn star(mut t: Tape, at: f32, long: f32, f: f32, gain: f32) {
+    let wide = t.wide
+    t.wide = 0.8
+    t.warp(at, env(0.003, 0.0, long * 0.7), slide(f, f * 0.72), 0.5, slide(1.8, 0.2), gain * 0.42)
+    t.air(at, env(0.003, 0.0, long * 0.6), slide(6200.0, 3200.0), 1.6, MID, gain * 0.30)
+    t.dust(at, long, slide(170.0, 30.0), 3600.0, 10500.0, 0.026, gain * 0.62)
+    t.wide = wide
+}
+/// A very small wizard, surprised.
+fn squeak(mut t: Tape, at: f32, e: Env, f: Line, gain: f32) { t.throat(at, e, f, 3, 4, 1.45, 0.42, 0.15, gain) }
+pub fn make(what: i32, take: i32, mut t: Tape) {
+    let v = take.to_f32()
+    match what {
+        0 => { t.brush(0.0, 0.4)
+            whoosh(mut t, 0.0, 0.14, 1300.0, 0.32)
+            t.strike(0.05, GLASS, 560.0 + 30.0 * v, 0.35, 0.6, 0.18)
+            star(mut t, 0.06, 0.34, 740.0 + 40.0 * v, 0.7) },
+        1 => { t.brush(0.0, 0.4)
+            thump(mut t, 0.0, 0.7, 0.8)
+            t.air(0.0, env(0.0004, 0.001, 0.016), flat(2600.0), 0.7, HIGH, 0.35)
+            star(mut t, 0.0, 0.32, 620.0 + 50.0 * v, 0.65) },
+        2 => { t.brush(0.0, 0.5)
+            t.strike(0.0, WOOD, 250.0, 0.9, 0.6, 0.45)
+            t.boom(0.07, 200.0, 82.0, 0.02, 0.22, 0.3, 0.7)
+            whoosh(mut t, 0.03, 0.34, 1100.0, 0.42)
+            star(mut t, 0.07, 0.75, 560.0 + 40.0 * v, 1.0) },
+        3 => { t.brush(0.0, 0.8)
+            t.shaky(0.8, 20.0)
+            t.air(0.0, bell(0.5, 0.4, 1.3), over(300.0, 760.0, 340.0, 0.4), 0.9, LOW, 0.8)
+            t.shaky(0.0, 20.0)
+            leaves(mut t, 0.0, bell(0.95, 0.35, 1.2), 0.75)
+            t.creak(0.05, 0.5, 60.0, 120.0, WOOD, 360.0, 0.22)
+            thump(mut t, 0.16, 1.2, 0.45)
+            t.hum(0.1, bell(0.95, 0.35, 1.4), over(110.0, 165.0, 147.0, 0.4), SINE, 0.30) },
+        4 => { // in at the brim, somewhere quiet, and out again with a pop
+            t.brush(0.0, 0.7)
+            t.air(0.0, rise(0.19, 1.8), slide(500.0, 2600.0), 1.5, MID, 0.8)
+            t.bubble(0.17, 210.0, 2.6, 0.10, 0.9)
+            t.brush(0.0, 0.5)
+            cloth(mut t, 0.02, 0.22, 0.6)
+            squeak(mut t, 0.12, bell(0.13, 0.4, 1.3), slide(520.0, 760.0), 0.30)
+            t.bubble(0.50, 160.0, 3.4, 0.10, 1.2)
+            t.boom(0.50, 220.0, 78.0, 0.02, 0.22, 0.4, 0.9)
+            cloth(mut t, 0.51, 0.3, 0.7)
+            star(mut t, 0.51, 0.5, 660.0, 0.5) },
+        5 => { t.brush(0.0, 0.5)
+            iron(mut t, 0.0, 540.0, 0.5, 0.3) // the little door
+            t.creak(0.02, 0.24, 60.0, 130.0, BRASS, 520.0, 0.20)
+            draw_in(mut t, 0.08, 0.46, 0.9)
+            t.brush(0.0, 0.5)
+            t.boom(0.55, 130.0, 33.0, 0.06, 1.0, 0.7, 1.2)
+            t.air(0.55, env(0.0006, 0.004, 0.10), slide(5200.0, 600.0), 0.7, LOW, 0.8)
+            t.brush(0.0, 1.0)
+            t.air(0.55, env(0.02, 0.35, 1.6), over(1800.0, 6200.0, 2600.0, 0.25), 0.7, MID, 0.42)
+            glow(mut t, 0.55, env(0.03, 0.4, 1.6), over(196.0, 294.0, 220.0, 0.3), 0.62)
+            stardust(mut t, 0.58, 2.1, 0.95)
+            t.walls(2.6, 0.3) },
+        6 => { t.brush(0.0, 0.5)
+            thump(mut t, 0.0, 0.9, 0.75)
+            star(mut t, 0.0, 0.55, 520.0 + 40.0 * v, 0.9)
+            t.strike(0.0, GLASS, 700.0, 0.4, 0.9, 0.18) },
+        7 => { t.brush(0.0, 0.8)
+            leaves(mut t, 0.0, bell(0.8, 0.3, 1.2), 0.8)
+            t.air(0.0, bell(0.4, 0.3, 1.4), slide(420.0, 260.0), 0.9, LOW, 0.7)
+            for i in 0..4 { let when = 0.08 + 0.07 * i.to_f32()
+                let f = t.d.span(320.0, 640.0)
+                t.pan = t.d.span(-0.5, 0.5)
+                t.bubble(when, f, 0.8, 0.05, 0.25) }
+            t.pan = 0.0 },
+        8 => { t.brush(0.0, 0.6)
+            t.bubble(0.0, 150.0, 3.0, 0.11, 1.0)
+            thump(mut t, 0.0, 1.2, 0.8)
+            cloth(mut t, 0.0, 0.3, 0.8)
+            star(mut t, 0.02, 0.5, 600.0, 0.4) },
+        9 => { t.brush(0.0, 0.5)
+            t.boom(0.0, 140.0, 34.0, 0.05, 0.85, 0.8, 1.3)
+            t.air(0.0, env(0.0004, 0.003, 0.05), flat(1500.0), 0.7, HIGH, 0.8)
+            let_go(mut t, 0.0, 1.2, 0.9)
+            t.brush(0.0, 1.0)
+            glow(mut t, 0.0, env(0.01, 0.15, 1.3), slide(294.0, 220.0), 0.5)
+            stardust(mut t, 0.02, 1.4, 0.8)
+            t.walls(2.4, 0.3) },
+        10 => { t.brush(0.0, 0.9)
+            t.air(0.0, bell(0.8, 0.3, 1.5), over(620.0, 1500.0, 1000.0, 0.4), 1.6, MID, 0.3)
+            star(mut t, 0.04, 0.75, 440.0 + 40.0 * v, 0.8)
+            t.hum(0.02, bell(0.8, 0.3, 1.4), slide(147.0, 220.0), SINE, 0.22) },
+        11 => { t.brush(0.0, 0.6)
+            t.bubble(0.0, 420.0 + 70.0 * v, 1.0, 0.09, 0.5)
+            star(mut t, 0.0, 0.48, 640.0 + 70.0 * v, 0.9)
+            whoosh(mut t, 0.0, 0.2, 1500.0, 0.25) },
+        12 => { t.brush(0.0, 0.8)
+            leaves(mut t, 0.0, env(0.004, 0.02, 0.6), 0.7)
+            t.boom(0.0, 150.0, 78.0, 0.02, 0.18, 0.2, 0.5)
+            t.hum(0.0, bell(0.75, 0.2, 1.3), slide(165.0, 220.0), SINE, 0.25) },
+        13 => { t.brush(0.0, 0.8)
+            t.boom(0.0, 110.0, 42.0, 0.04, 0.55, 0.4, 0.9)
+            t.air(0.0, env(0.05, 0.05, 0.9), over(1600.0, 5200.0, 2400.0, 0.2), 0.8, MID, 0.42)
+            glow(mut t, 0.0, env(0.04, 0.05, 1.0), over(220.0, 294.0 + 40.0 * v, 220.0, 0.25), 0.6)
+            stardust(mut t, 0.03, 1.1, 0.7) },
+        14 => { t.brush(0.0, 0.4)
+            for i in 0..4 { t.boom(0.13 * i.to_f32(), 150.0, 84.0, 0.012, 0.07, 0.2, 0.6)
+                t.air(0.13 * i.to_f32(), env(0.002, 0.0, 0.05), slide(900.0, 300.0), 0.8, LOW, 0.6) }
+            squeak(mut t, 0.55, bell(0.16, 0.4, 1.2), over(430.0, 610.0, 520.0, 0.5), 0.36)
+            squeak(mut t, 0.76, bell(0.26, 0.35, 1.2), over(560.0, 720.0, 430.0, 0.4), 0.42)
+            t.brush(0.0, 0.8)
+            draw_in(mut t, 0.75, 0.38, 0.7)
+            t.boom(1.13, 130.0, 42.0, 0.04, 0.6, 0.5, 0.9)
+            star(mut t, 1.13, 1.3, 440.0, 1.1)
+            glow(mut t, 1.13, env(0.03, 0.2, 1.0), slide(220.0, 294.0), 0.4)
+            t.walls(2.6, 0.35) },
+        _ => { squeak(mut t, 0.0, env(0.01, 0.05, 0.42), over(700.0, 620.0, 260.0, 0.3), 0.55)
+            t.brush(0.0, 0.6)
+            cloth(mut t, 0.15, 0.4, 0.8)
+            thump(mut t, 0.42, 0.9, 0.7)
+            t.strike(0.52, GLASS, 420.0, 1.0, 0.9, 0.40)
+            t.crumble(0.53, 0.5, 18, 1.8, GLASS, 1300.0, 3800.0, 0.5, 0.30)
+            t.brush(0.0, 0.9)
+            star(mut t, 0.54, 1.3, 390.0, 0.9)
+            glow(mut t, 0.54, env(0.01, 0.1, 1.2), slide(294.0, 98.0), 0.32) },
+    }
+}

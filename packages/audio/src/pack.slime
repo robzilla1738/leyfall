@@ -1,0 +1,51 @@
+//! Packs a finished tape into 16-bit samples for the desk, two to a word (Slime keeps narrow numbers in whole words).
+use crate.tone.*
+use crate.tape.*
+
+/// Both sides of a moment share a word; a sound with only one side has two moments in each instead.
+/// One side is enough if both say the same, and half the rate if there is nothing up high: most deep sounds take a quarter
+/// of the room that way. `told` answers how many words, how many moments, how many sides, and how many samples of tape a
+/// moment stands for.
+pub fn pack(t: Tape, mut out: [u32], mut told: [i32]) {
+    let n = t.n
+    let mut both = 0.0
+    let mut apart = 0.0
+    let mut bright = 0.0
+    let mut a = sieve()
+    let mut b = sieve()
+    let set = knob(9200.0, 0.75)
+    for i in 0usize..n {
+        let m = t.l[i] + t.r[i]
+        let s = t.l[i] - t.r[i]
+        both += m * m
+        apart += s * s
+        let h = high(mut b, high(mut a, m, set), set)
+        bright += h * h
+    }
+    let one = apart < both * 0.004
+    let half = bright < both * 0.00035 && n > 4000usize
+    let step = if half { 2usize } else { 1usize }
+    let mut k = 0usize
+    let mut i = 0usize
+    let mut many = 0usize
+    while i < n && k < out.len() {
+        let l = if half { between(t.l, i, n) } else { t.l[i] }
+        let r = if half { between(t.r, i, n) } else { t.r[i] }
+        if !one { out[k] = word(l) | (word(r) << 16u32)
+            k += 1usize } else if many % 2usize == 0usize { out[k] = word((l + r) * 0.5) } else { out[k] |= word((l + r) * 0.5) << 16u32
+            k += 1usize }
+        many += 1usize
+        i += step
+    }
+    if one && many % 2usize == 1usize { k += 1usize }
+    told[0usize] = k.to_i32()
+    told[1usize] = many.to_i32()
+    told[2usize] = if one { 1 } else { 2 }
+    told[3usize] = step.to_i32()
+}
+fn word(x: f32) -> u32 { ((clamp(x, -1.0, 1.0) * 32700.0).trunc_i32() + 65536).to_u32() & 65535u32 }
+/// The value at `i` with what lies above half the rate taken out, so it does not fold down.
+fn between(v: Vec<f32>, i: usize, n: usize) -> f32 {
+    if i < 3usize || i + 3usize >= n { return v[i] }
+    v[i] * 0.5 + (v[i - 1usize] + v[i + 1usize]) * 0.28125 - (v[i - 3usize] + v[i + 3usize]) * 0.03125
+}

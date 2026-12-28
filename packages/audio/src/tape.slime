@@ -1,0 +1,846 @@
+//! The bench: a stretch of stereo sound being built up in layers.
+//!
+//! Set the brush first (`pan`, `wide`, `rough`), then lay down sound. A layer's `gain` is about as loud
+//! whatever its pitch and width, so layers can be weighed against each other by their numbers alone.
+//! `finish` makes the result exactly as loud as asked, so only the balance inside a sound matters.
+use kit.{Dice, dice, sat, blend}
+use crate.tone.*
+
+pub const SINE: i32 = 0
+pub const SAW: i32 = 1
+pub const SQUARE: i32 = 2
+
+pub struct Tape {
+    pub l: Vec<f32>, pub r: Vec<f32>, pub n: usize,
+    pub d: Dice, pub z: u32,
+    /// The brush: where (-1 left, 1 right), how wide (0 a point, 1 all around), and how unsteady at what speed.
+    pub pan: f32, pub wide: f32, pub rough: f32, pub rough_hz: f32,
+}
+pub fn tape(t: f32, seed: u32) -> Tape {
+    let n = frames(t)
+    let mut l: Vec<f32> = Vec.with_capacity(n)
+    let mut r: Vec<f32> = Vec.with_capacity(n)
+    for _ in 0usize..n { l.push(0.0)
+        r.push(0.0) }
+    let mut d = dice(seed)
+    let z = d.bits() | 1u32
+    Tape { l: l, r: r, n: n, d: d, z: z, pan: 0.0, wide: 0.0, rough: 0.0, rough_hz: 20.0 }
+}
+
+// ---------------------------------------------------------------- what things are made of
+// Three numbers for each way a thing rings: pitch, loudness, seconds to die away.
+pub const STONE: [f32; 24] = [1.0, 1.0, 0.060, 1.62, 0.9, 0.055, 2.37, 0.8, 0.042, 3.41, 0.7, 0.034, 4.90, 0.5, 0.026, 6.73, 0.35, 0.020, 9.1, 0.22, 0.014, 12.7, 0.12, 0.010]
+pub const SLAB: [f32; 21] = [1.0, 1.0, 0.16, 1.41, 0.8, 0.14, 2.09, 0.7, 0.10, 2.93, 0.55, 0.075, 4.2, 0.4, 0.052, 6.1, 0.25, 0.034, 8.8, 0.13, 0.022]
+pub const WOOD: [f32; 21] = [1.0, 1.0, 0.11, 2.02, 0.7, 0.085, 2.83, 0.65, 0.070, 4.37, 0.45, 0.050, 6.2, 0.3, 0.034, 8.9, 0.16, 0.024, 12.4, 0.08, 0.016]
+pub const IRON: [f32; 33] = [1.0, 0.35, 0.42, 1.48, 0.45, 0.40, 2.12, 0.62, 0.36, 2.76, 0.55, 0.33, 3.44, 0.7, 0.30, 4.31, 0.6, 0.26, 5.40, 0.55, 0.22, 6.87, 0.42, 0.18, 8.93, 0.32, 0.14, 11.3, 0.2, 0.10, 14.2, 0.12, 0.07]
+pub const BLADE: [f32; 36] = [1.0, 0.12, 0.5, 2.756, 0.32, 0.55, 3.31, 0.25, 0.5, 5.404, 0.6, 0.48, 6.07, 0.42, 0.42, 7.9, 0.5, 0.36, 8.933, 0.6, 0.33, 10.7, 0.45, 0.27, 13.34, 0.42, 0.22, 15.9, 0.3, 0.16, 18.6, 0.22, 0.12, 22.4, 0.14, 0.08]
+pub const BRASS: [f32; 27] = [1.0, 0.7, 0.20, 1.55, 0.75, 0.22, 2.31, 0.8, 0.19, 3.02, 0.6, 0.16, 3.94, 0.55, 0.13, 5.18, 0.4, 0.10, 6.6, 0.28, 0.08, 8.5, 0.17, 0.06, 11.2, 0.1, 0.04]
+pub const ICE: [f32; 30] = [1.0, 0.7, 0.10, 1.71, 0.8, 0.12, 2.43, 0.9, 0.11, 3.16, 0.7, 0.09, 4.27, 0.75, 0.085, 5.52, 0.6, 0.07, 6.91, 0.45, 0.055, 8.63, 0.35, 0.045, 10.9, 0.22, 0.035, 13.6, 0.12, 0.025]
+pub const GLASS: [f32; 27] = [1.0, 0.6, 0.28, 2.32, 0.85, 0.24, 2.36, 0.5, 0.22, 4.25, 0.8, 0.17, 6.63, 0.55, 0.12, 6.71, 0.4, 0.11, 9.38, 0.35, 0.08, 12.3, 0.2, 0.055, 15.8, 0.1, 0.035]
+pub const BONE: [f32; 18] = [1.0, 0.8, 0.045, 2.41, 1.0, 0.040, 3.87, 0.7, 0.030, 5.93, 0.5, 0.022, 8.8, 0.28, 0.016, 12.9, 0.12, 0.010]
+pub const COIN: [f32; 24] = [1.0, 0.5, 0.20, 1.013, 0.4, 0.18, 1.73, 0.75, 0.17, 2.31, 0.6, 0.13, 2.97, 0.6, 0.11, 3.86, 0.42, 0.085, 5.05, 0.25, 0.06, 6.3, 0.14, 0.045]
+pub const HULL: [f32; 18] = [1.0, 1.0, 0.30, 1.58, 0.8, 0.26, 2.44, 0.7, 0.2, 3.61, 0.5, 0.14, 5.3, 0.3, 0.09, 7.9, 0.15, 0.05]
+
+fn vowel(v: i32) -> [f32; 4] {
+    match v {
+        0 => [640.0, 1190.0, 2390.0, 3500.0],    // uh
+        1 => [760.0, 1220.0, 2550.0, 3600.0],    // ah
+        2 => [430.0, 820.0, 2450.0, 3300.0],     // oh
+        3 => [310.0, 760.0, 2250.0, 3250.0],     // oo
+        4 => [540.0, 1800.0, 2520.0, 3550.0],    // eh
+        5 => [290.0, 2250.0, 2990.0, 3700.0],    // ee
+        _ => [480.0, 1310.0, 1690.0, 3300.0],    // er
+    }
+}
+
+impl Tape {
+    // ------------------------------------------------------------ the brush
+    @no_alloc
+    pub fn brush(mut self, pan: f32, wide: f32) { self.pan = pan
+        self.wide = wide }
+    @no_alloc
+    pub fn shaky(mut self, much: f32, speed: f32) { self.rough = much
+        self.rough_hz = speed }
+    @no_alloc
+    fn sides(self) -> vec2 { vec2(sqrt(1.0 - clamp(self.pan, -1.0, 1.0)), sqrt(1.0 + clamp(self.pan, -1.0, 1.0))) }
+
+    // ------------------------------------------------------------ breath: hiss through a moving sieve
+    /// Filtered noise. `f` is where the sieve sits over the layer's life, `q` how narrow, `kind` LOW, MID or HIGH.
+    @no_alloc
+    pub fn air(mut self, at: f32, e: Env, f: Line, q: f32, kind: i32, gain: f32) {
+        let s = frames(at)
+        if s >= self.n { return }
+        let long = e.long()
+        let end = min(self.n, s + frames(long))
+        if end <= s { return }
+        let side = self.sides()
+        let turn = self.wide * 0.7853982
+        let c = cos(turn)
+        let w = sin(turn)
+        let two = self.wide > 0.01
+        let mut fa = sieve()
+        let mut fb = sieve()
+        let mut sw = sway(self.rough_hz)
+        let mut z = self.z
+        let mut i = s
+        let mut g0 = e.at(0.0) * gain
+        while i < end {
+            let stop = min(i + TICK, end)
+            let t = (stop - s).to_f32() * PERIOD
+            let u = t / long
+            let pitch = max(f.at(u), 12.0)
+            let set = knob(pitch, q)
+            // As loud as asked, however narrow the band.
+            let band = if kind == LOW { pitch * (1.0 + 0.3 * q) } else if kind == MID { pitch * 1.57 / q } else { max(22050.0 - pitch, 1500.0) }
+            let even = 1.73 * sqrt(22050.0 / clamp(band, 18.0, 22050.0))
+            let shake = max(1.0 + self.rough * sw.next(white(mut z)), 0.0)
+            let g1 = e.at(t) * gain * shake
+            let step = (g1 - g0) / (stop - i).to_f32()
+            let mut g = g0
+            for j in i..stop {
+                g += step
+                let a = sift(mut fa, white(mut z), set, kind) * even * g
+                if two { let b = sift(mut fb, white(mut z), set, kind) * even * g
+                    self.l[j] += (a * c + b * w) * side.x
+                    self.r[j] += (a * c - b * w) * side.y } else { self.l[j] += a * side.x
+                    self.r[j] += a * side.y }
+            }
+            g0 = g1
+            i = stop
+        }
+        self.z = z
+    }
+
+    // ------------------------------------------------------------ steady tones
+    /// A tone whose pitch moves. `wide` sets a second one beside it, a little off, so it beats and spreads.
+    @no_alloc
+    pub fn hum(mut self, at: f32, e: Env, f: Line, shape: i32, gain: f32) {
+        let s = frames(at)
+        if s >= self.n { return }
+        let long = e.long()
+        let end = min(self.n, s + frames(long))
+        let side = self.sides()
+        let mut p = 0.0
+        let mut q = self.d.unit()
+        let two = self.wide > 0.01
+        if !two { q = 0.0 }
+        let off = 1.0 + 0.004 * self.wide
+        let mut sw = sway(self.rough_hz)
+        let mut z = self.z
+        let mut i = s
+        let mut g0 = e.at(0.0) * gain
+        while i < end {
+            let stop = min(i + TICK, end)
+            let t = (stop - s).to_f32() * PERIOD
+            let d = f.at(t / long) * PERIOD
+            let shake = max(1.0 + self.rough * sw.next(white(mut z)), 0.0)
+            let g1 = e.at(t) * gain * shake
+            let step = (g1 - g0) / (stop - i).to_f32()
+            let mut g = g0
+            for j in i..stop {
+                g += step
+                p += d
+                if p >= 1.0 { p -= 1.0 }
+                q += d * off
+                if q >= 1.0 { q -= 1.0 }
+                let a = if shape == SINE { wave(p) } else if shape == SAW { saw(p, d) } else { saw(p, d) - saw(if p < 0.5 { p + 0.5 } else { p - 0.5 }, d) }
+                if two { let b = if shape == SINE { wave(q) } else if shape == SAW { saw(q, d * off) } else { saw(q, d * off) - saw(if q < 0.5 { q + 0.5 } else { q - 0.5 }, d * off) }
+                    let m = self.wide * 0.5
+                    self.l[j] += (a * (1.0 - m) + b * m) * g * side.x
+                    self.r[j] += (b * (1.0 - m) + a * m) * g * side.y } else { self.l[j] += a * g * side.x
+                    self.r[j] += a * g * side.y }
+            }
+            g0 = g1
+            i = stop
+        }
+        self.z = z
+    }
+    /// A sine bent by another at `ratio` times its pitch; `deep` is how far. Small depth glows, large depth tears.
+    @no_alloc
+    pub fn warp(mut self, at: f32, e: Env, f: Line, ratio: f32, deep: Line, gain: f32) {
+        let s = frames(at)
+        if s >= self.n { return }
+        let long = e.long()
+        let end = min(self.n, s + frames(long))
+        let side = self.sides()
+        let mut p = 0.0
+        let mut m = 0.0
+        let mut m2 = self.wide * 0.25
+        let mut i = s
+        let mut g0 = e.at(0.0) * gain
+        while i < end {
+            let stop = min(i + TICK, end)
+            let t = (stop - s).to_f32() * PERIOD
+            let d = f.at(t / long) * PERIOD
+            let k = deep.at(t / long) * 0.15915494
+            let g1 = e.at(t) * gain
+            let step = (g1 - g0) / (stop - i).to_f32()
+            let mut g = g0
+            for j in i..stop {
+                g += step
+                p += d
+                if p >= 1.0 { p -= 1.0 }
+                m += d * ratio
+                if m >= 1.0 { m -= floor(m) }
+                m2 += d * ratio * 1.003
+                if m2 >= 1.0 { m2 -= floor(m2) }
+                self.l[j] += wave(p + wave(m) * k) * g * side.x
+                self.r[j] += wave(p + wave(m2) * k) * g * side.y
+            }
+            g0 = g1
+            i = stop
+        }
+    }
+
+    // ------------------------------------------------------------ blows
+    /// A deep blow whose pitch drops from `f0` to `f1` within `drop` seconds. `heat` bends it, which adds growl above.
+    @no_alloc
+    pub fn boom(mut self, at: f32, f0: f32, f1: f32, drop: f32, fall: f32, heat: f32, gain: f32) {
+        let s = frames(at)
+        if s >= self.n { return }
+        let end = min(self.n, s + frames(fall * 1.1))
+        let side = self.sides()
+        let r = fade(fall, RATE)
+        let glide = follow(drop, RATE)
+        let rise = follow(0.0009, RATE)
+        let mut f = f0 * PERIOD
+        let to = f1 * PERIOD
+        let mut p = 0.0
+        let mut a = 1.0
+        let mut up = 0.0
+        let k = 1.0 + heat * 3.0
+        let even = 1.0 / bend(k)
+        for i in s..end {
+            f += (to - f) * glide
+            p += f
+            if p > 1.0 { p -= 1.0 }
+            up += (1.0 - up) * rise
+            a *= r
+            let x = bend(wave(p) * a * k) * up * even * gain
+            self.l[i] += x * side.x
+            self.r[i] += x * side.y
+        }
+    }
+    /// One way of ringing: a sine dying away. `soft` is how long the blow lasts in seconds: a slow blow wakes no high notes.
+    @no_alloc
+    pub fn ring(mut self, at: f32, f: f32, gain: f32, t60: f32, soft: f32) {
+        if f > 19500.0 || f < 15.0 { return }
+        let s = frames(at)
+        if s >= self.n { return }
+        let end = min(self.n, s + frames(t60 * 1.2))
+        let x = f * soft
+        let g = gain * exp(0.0 - x * x * 2.2)
+        if g < 0.00002 { return }
+        let side = self.sides()
+        let spread = self.wide * self.d.span(-0.35, 0.35)
+        let gl = side.x * (1.0 - spread)
+        let gr = side.y * (1.0 + spread)
+        let r = fade(t60, RATE)
+        let w = 6.2831853 * f * PERIOD
+        let c = 2.0 * r * cos(w)
+        let d = r * r
+        let mut y2 = 0.0
+        let mut y1 = g * sin(w)
+        for i in s..end {
+            self.l[i] += y1 * gl
+            self.r[i] += y1 * gr
+            let y = c * y1 - d * y2
+            y2 = y1
+            y1 = y
+        }
+    }
+    /// Strikes a thing made of `what`, whose lowest note is `f`. `slow` stretches how long it rings, `hard` 1 is steel on it, 0 a fist.
+    pub fn strike(mut self, at: f32, what: [f32], f: f32, slow: f32, hard: f32, gain: f32) {
+        let soft = 0.0011 * exp(0.0 - hard * 4.6)
+        let mut sum = 0.0
+        for i in 0usize..what.len() / 3usize { sum += what[i * 3usize + 1usize] * what[i * 3usize + 1usize] }
+        let g = gain * 1.4 / sqrt(sum)
+        for i in 0usize..what.len() / 3usize {
+            let p = f * what[i * 3usize] * self.d.span(0.975, 1.025)
+            let loud = g * what[i * 3usize + 1usize] * self.d.span(0.6, 1.3)
+            let long = slow * what[i * 3usize + 2usize] * self.d.span(0.8, 1.25)
+            self.ring(at, p, loud, long, soft)
+        }
+    }
+    /// Many small pieces of `what` falling over `long` seconds, most of them early when `front` is above 1.
+    pub fn crumble(mut self, at: f32, long: f32, many: i32, front: f32, what: [f32], f0: f32, f1: f32, slow: f32, gain: f32) {
+        let pan = self.pan
+        for _ in 0..many {
+            let u = pow(self.d.unit(), front)
+            let x = self.d.unit()
+            let f = f0 * pow(f1 / f0, x)
+            // Small bits are lighter and higher.
+            let loud = gain * (0.12 + 0.88 * pow(self.d.unit(), 2.5)) * (1.0 - 0.65 * u) * (1.0 - 0.45 * x)
+            self.pan = clamp(pan + self.wide * self.d.span(-0.9, 0.9), -1.0, 1.0)
+            let last = slow * self.d.span(0.6, 1.3)
+            self.strike(at + long * u, what, f, last, 0.95, loud)
+        }
+        self.pan = pan
+    }
+    /// Sparks and snaps: sudden tiny shocks at `rate` a second, each ringing for a moment somewhere between `f0` and `f1`.
+    pub fn spit(mut self, at: f32, long: f32, rate: Line, f0: f32, f1: f32, dry: f32, gain: f32) {
+        let pan = self.pan
+        let mut t = 0.0
+        while t < long {
+            let r = max(rate.at(t / long), 0.5)
+            t += (0.0 - log(max(self.d.unit(), 0.0001))) / r
+            if t >= long { break }
+            let u = self.d.unit()
+            let f = f0 * pow(f1 / f0, self.d.unit())
+            let g = gain * (0.08 + 0.92 * u * u * u * u)
+            self.pan = clamp(pan + self.wide * self.d.span(-0.9, 0.9), -1.0, 1.0)
+            let t60 = dry * self.d.span(0.4, 1.8)
+            self.ring(at + t, f, g, t60, 0.0)
+            let above = f * self.d.span(1.4, 2.3)
+            let below = f * self.d.span(0.35, 0.6)
+            self.ring(at + t, above, g * 0.7, t60 * 0.6, 0.0)
+            self.ring(at + t, below, g * 0.4, t60 * 1.2, 0.0)
+        }
+        self.pan = pan
+    }
+    /// A crack running through ice: the high notes arrive first, so it falls like a shot.
+    @no_alloc
+    pub fn dart(mut self, at: f32, f0: f32, f1: f32, long: f32, gain: f32) {
+        let s = frames(at)
+        if s >= self.n { return }
+        let end = min(self.n, s + frames(long))
+        let side = self.sides()
+        let count = (end - s).to_f32()
+        if count < 8.0 { return }
+        // Bending waves: arrival time goes with one over the root of the pitch.
+        let k0 = 1.0 / sqrt(f0)
+        let k1 = 1.0 / sqrt(f1)
+        let mut p = 0.0
+        let mut i = s
+        while i < end {
+            let stop = min(i + 8usize, end)
+            let u = (i - s).to_f32() / count
+            let y = 1.0 / (k0 + (k1 - k0) * u)
+            let d = min(y * y * PERIOD, 0.45)
+            let e = exp(-4.2 * u) * sat((1.0 - u) * 12.0)
+            for j in i..stop { p += d
+                if p >= 1.0 { p -= 1.0 }
+                let x = wave(p) * e * gain * sat((j - s).to_f32() * 0.12)
+                self.l[j] += x * side.x
+                self.r[j] += x * side.y }
+            i = stop
+        }
+    }
+    /// A bubble closing: a short note that climbs.
+    @no_alloc
+    pub fn bubble(mut self, at: f32, f: f32, climb: f32, t60: f32, gain: f32) {
+        let s = frames(at)
+        if s >= self.n { return }
+        let end = min(self.n, s + frames(t60 * 1.15))
+        let side = self.sides()
+        let r = fade(t60, RATE)
+        let mut a = gain
+        let mut p = 0.0
+        let mut w = f * PERIOD
+        let up = w * climb / max(t60 * RATE, 64.0)
+        for i in s..end {
+            p += w
+            w += up
+            if p > 1.0 { p -= 1.0 }
+            a *= r
+            let x = wave(p) * a * sat((i - s).to_f32() * 0.02)
+            self.l[i] += x * side.x
+            self.r[i] += x * side.y
+        }
+    }
+    /// Fine dust of light: many soft-edged specks of sound between `f0` and `f1`, each a few hundredths of a second.
+    pub fn dust(mut self, at: f32, long: f32, rate: Line, f0: f32, f1: f32, speck: f32, gain: f32) {
+        let pan = self.pan
+        let mut t = 0.0
+        while t < long {
+            let u = t / long
+            t += (0.0 - log(max(self.d.unit(), 0.0001))) / max(rate.at(u), 0.5)
+            let f = f0 * pow(f1 / f0, self.d.unit())
+            let g = gain * self.d.span(0.2, 1.0) * self.d.unit()
+            let e = speck * self.d.span(0.5, 1.6)
+            self.pan = clamp(pan + self.wide * self.d.span(-1.0, 1.0), -1.0, 1.0)
+            let side = self.sides()
+            let s = frames(at + t)
+            let n = frames(e)
+            let lean = self.d.span(0.94, 1.06)
+            let mut p = 0.0
+            let mut w = f * PERIOD
+            let bendy = w * (lean - 1.0) / max(n.to_f32(), 1.0)
+            for j in 0usize..n { if s + j < self.n {
+                p += w
+                w += bendy
+                if p >= 1.0 { p -= 1.0 }
+                let x = j.to_f32() / n.to_f32()
+                let h = 4.0 * x * (1.0 - x)
+                let y = wave(p) * h * h * g
+                self.l[s + j] += y * side.x
+                self.r[s + j] += y * side.y } }
+        }
+        self.pan = pan
+    }
+
+    // ------------------------------------------------------------ lightning
+    /// A current jumping a gap: ragged bursts, about `beat` of them a second, tearing between `f0` and `f1`.
+    pub fn arc(mut self, at: f32, e: Env, beat: Line, f0: f32, f1: f32, gain: f32) {
+        let long = e.long()
+        let n = frames(long)
+        let mut x = tape(long, self.d.bits())
+        let mut t = 0.0
+        let mut z = self.z
+        while t < long {
+            let u = t / long
+            let a = e.at(t) * self.d.span(0.25, 1.0) * (if self.d.luck(0.12) { 1.7 } else { 1.0 })
+            let s = frames(t)
+            let m = frames(self.d.span(0.0004, 0.0032))
+            let lean = self.d.span(-0.5, 0.5) * self.wide
+            let kick = if self.d.luck(0.5) { 1.0 } else { -1.0 }
+            for j in 0usize..m { if s + j < n {
+                let v = 1.0 - j.to_f32() / m.to_f32()
+                let y = (white(mut z) * 0.75 + kick * v * 0.6) * v * v * a
+                x.l[s + j] += y * (1.0 - lean)
+                x.r[s + j] += y * (1.0 + lean) } }
+            t += self.d.span(0.45, 1.65) / max(beat.at(u), 2.0)
+        }
+        self.z = z
+        let side = self.sides()
+        let base = frames(at)
+        let floor_ = knob(f0, 0.7)
+        let mut ha = sieve()
+        let mut hb = sieve()
+        let mut ma = sieve()
+        let mut mb = sieve()
+        let mut i = 0usize
+        let mut to = f1
+        let mut f = f1
+        while i < n {
+            let stop = min(i + TICK, n)
+            if self.d.luck(0.03) { to = f0 * pow(f1 / f0, self.d.span(0.35, 1.0)) }
+            f += (to - f) * 0.12
+            let set = knob(f, 3.0)
+            for j in i..stop { if base + j < self.n {
+                let a = high(mut ha, x.l[j], floor_)
+                let b = high(mut hb, x.r[j], floor_)
+                self.l[base + j] += (a * 1.1 + mid(mut ma, a, set) * 2.2) * gain * side.x
+                self.r[base + j] += (b * 1.1 + mid(mut mb, b, set) * 2.2) * gain * side.y } }
+            i = stop
+        }
+    }
+    /// A stroke of lightning heard from `away` metres. Every piece of the crooked channel sends its own shock and they
+    /// arrive one after another: near, a tearing crack; far, a roll. `long` is about how many seconds it lasts.
+    pub fn thunder(mut self, at: f32, away: f32, long: f32, gain: f32) {
+        let mut x = tape(long * 1.15, self.d.bits())
+        let tall = long * 330.0
+        let many = 420
+        for limb in 0..3 {
+            let mut px = away
+            let mut py = if limb == 0 { 0.0 } else { self.d.span(0.05, 0.5) * tall }
+            let mut pz = 0.0
+            let mut hx = self.d.span(-0.7, 0.7)
+            let mut hz_ = self.d.span(-0.7, 0.7)
+            let step = tall / many.to_f32() * 1.3
+            let count = if limb == 0 { many } else { many / 3 }
+            for _ in 0..count {
+                hx = hx * 0.82 + self.d.span(-0.55, 0.55)
+                hz_ = hz_ * 0.82 + self.d.span(-0.55, 0.55)
+                let up = if limb == 0 { 0.75 } else { self.d.span(-0.2, 0.6) }
+                px += hx * step
+                pz += hz_ * step
+                py += up * step
+                let r = sqrt(px * px + py * py + pz * pz)
+                let t = (r - away * 0.72) / 340.0
+                if t < 0.0 || t > long { continue }
+                // Shocks from pieces that lie across the line of sight are strongest.
+                let size = step * sqrt(hx * hx + hz_ * hz_ + up * up)
+                let along = abs((px * hx + py * up + pz * hz_) * step / (r * max(size, 0.001)))
+                let power = (1.15 - along) * pow(away / r, 0.8) * self.d.span(0.35, 1.0) * (if limb == 0 { 1.0 } else { 0.6 })
+                let wide_ = 0.0010 + 0.0105 * pow(r / (r + 260.0), 1.4) * self.d.span(0.6, 1.5)
+                let s = frames(t)
+                let m = frames(wide_)
+                let lean = clamp(pz / (r + 1.0) * 1.6, -0.8, 0.8) * self.wide
+                for j in 0usize..m { if s + j < x.n {
+                    let v = j.to_f32() / m.to_f32()
+                    let edge = sat(j.to_f32() * 0.25) * sat((m - j).to_f32() * 0.25)
+                    let y = (1.0 - 2.0 * v) * power * edge
+                    x.l[s + j] += y * (1.0 - lean)
+                    x.r[s + j] += y * (1.0 + lean) } }
+            }
+        }
+        // The air swallows the high notes of what comes from further away.
+        x.shade(LOW, over(15000.0, 2600.0, 190.0, 0.16), 0.6)
+        self.add(at, x, gain)
+    }
+
+    // ------------------------------------------------------------ wood and stone under strain
+    /// Sticks and slips from `r0` to `r1` times a second while the body `what` groans along at `f`.
+    pub fn creak(mut self, at: f32, long: f32, r0: f32, r1: f32, what: [f32], f: f32, gain: f32) {
+        let mut x = tape(long, self.d.bits())
+        let mut t = 0.0
+        let mut power = 0.7
+        let mut z = self.z
+        while t < long - 0.012 {
+            let u = t / long
+            let e = smooth(u * 5.0) * smooth((1.0 - u) * 3.0)
+            power = blend(power, self.d.span(0.2, 1.0), 0.5)
+            let s = frames(t)
+            for j in 0usize..90usize { if s + j < x.n { let v = 1.0 - j.to_f32() / 90.0
+                x.l[s + j] += ((if j < 6usize { 1.4 } else { -0.10 }) * v + white(mut z) * 0.5 * v * v) * power * e } }
+            t += self.d.span(0.7, 1.35) / max(r0 + (r1 - r0) * u, 1.0)
+        }
+        self.z = z
+        let side = self.sides()
+        let base = frames(at)
+        for m in 0usize..what.len() / 3usize {
+            let set = knob(f * what[m * 3usize] * self.d.span(0.97, 1.03), clamp(what[m * 3usize + 2usize] * 90.0, 2.0, 16.0))
+            let g = gain * what[m * 3usize + 1usize] * 2.6
+            let lean = self.wide * self.d.span(-0.5, 0.5)
+            let mut v = sieve()
+            for i in 0usize..x.n { if base + i < self.n { let y = mid(mut v, x.l[i], set) * g
+                self.l[base + i] += y * side.x * (1.0 - lean)
+                self.r[base + i] += y * side.y * (1.0 + lean) } }
+        }
+    }
+
+    // ------------------------------------------------------------ throats
+    /// Something with a throat. `f` is its pitch, the mouth goes from vowel `m0` to `m1`; `size` below 1 is a longer throat.
+    /// `breath` 0..1 lets air through, `growl` 0..1 makes the folds beat unevenly.
+    @no_alloc
+    pub fn throat(mut self, at: f32, e: Env, f: Line, m0: i32, m1: i32, size: f32, breath: f32, growl: f32, gain: f32) {
+        let s = frames(at)
+        if s >= self.n { return }
+        let long = e.long()
+        let end = min(self.n, s + frames(long))
+        let side = self.sides()
+        let a = vowel(m0)
+        let b = vowel(m1)
+        let loud = [1.0, 0.75, 0.42, 0.24]
+        let mut fl = [sieve(); 4]
+        let mut set = [knob(500.0, 5.0); 4]
+        let mut z = self.z
+        let mut sw = sway(7.0)
+        let mut p = 0.0
+        let mut hurt = 1.0
+        let mut hurt_to = 1.0
+        let mut soft = 0.0
+        let mut jump = 1.0
+        let mut i = s
+        let mut g0 = 0.0
+        while i < end {
+            let stop = min(i + TICK, end)
+            let t = (stop - s).to_f32() * PERIOD
+            let u = t / long
+            let v = smooth(u * 1.2)
+            for k in 0usize..4usize { set[k] = knob((a[k] + (b[k] - a[k]) * v) * size, 4.0 + 1.5 * k.to_f32()) }
+            let d = f.at(u) * PERIOD * (1.0 + 0.035 * sw.next(white(mut z)))
+            let g1 = e.at(t) * gain
+            let step = (g1 - g0) / (stop - i).to_f32()
+            let mut g = g0
+            for j in i..stop {
+                g += step
+                p += d * jump
+                if p >= 1.0 { p -= 1.0
+                    jump = 1.0 + white(mut z) * (0.01 + 0.16 * growl)
+                    hurt_to = 1.0 - growl * (0.5 + 0.5 * white(mut z)) }
+                hurt += (hurt_to - hurt) * 0.06
+                let w = white(mut z)
+                let puff = if p < 0.62 { let x = p / 0.62
+                    x * x * (1.0 - x) * 6.75 } else { 0.0 }
+                let x = (puff - 0.35) * hurt * (1.0 - breath) + w * (breath * 0.5 + 0.06) * (0.35 + 0.65 * puff)
+                soft += (x - soft) * 0.55
+                let mut y = soft * 0.10
+                for k in 0usize..4usize { y += mid(mut fl[k], x, set[k]) * loud[k] }
+                self.l[j] += y * g * side.x
+                self.r[j] += y * g * side.y
+            }
+            g0 = g1
+            i = stop
+        }
+        self.z = z
+    }
+    /// Words without a voice: breath shaped into `many` syllables nobody can make out.
+    pub fn whisper(mut self, at: f32, long: f32, many: i32, size: f32, gain: f32) {
+        let pan = self.pan
+        let each = long / many.to_f32()
+        for i in 0..many {
+            let t = at + each * (i.to_f32() + self.d.span(-0.2, 0.2))
+            let m0 = self.d.below(7)
+            let m1 = self.d.below(7)
+            let g = gain * self.d.span(0.45, 1.0)
+            self.pan = clamp(pan + self.wide * self.d.span(-0.9, 0.9), -1.0, 1.0)
+            let wide = self.wide
+            self.wide = 0.0
+            let l = each * self.d.span(0.7, 1.5)
+            let peak = self.d.span(0.2, 0.6)
+            let mouth = size * self.d.span(0.9, 1.15)
+            self.throat(max(t, 0.0), bell(l, peak, 1.3), flat(90.0), m0, m1, mouth, 1.0, 0.0, g * 2.4)
+            // Here and there the hiss of an s or sh.
+            if self.d.luck(0.55) { let f = self.d.span(3400.0, 7200.0)
+                let short = each * self.d.span(0.35, 0.7)
+                self.air(max(t - each * 0.25, 0.0), bell(short, 0.5, 1.5), slide(f, f * 0.9), 2.2, MID, g * 0.22) }
+            self.wide = wide
+        }
+        self.pan = pan
+    }
+
+    // ------------------------------------------------------------ what can be done to a whole tape
+    pub fn add(mut self, at: f32, other: Tape, gain: f32) {
+        let s = frames(at)
+        if s >= self.n { return }
+        let n = min(self.n - s, other.n)
+        for i in 0usize..n { self.l[s + i] += other.l[i] * gain
+            self.r[s + i] += other.r[i] * gain }
+    }
+    /// All of it through a sieve that moves over the tape's length.
+    @no_alloc
+    pub fn shade(mut self, kind: i32, f: Line, q: f32) {
+        let mut a = sieve()
+        let mut b = sieve()
+        let mut i = 0usize
+        while i < self.n {
+            let stop = min(i + TICK, self.n)
+            let set = knob(f.at(i.to_f32() / self.n.to_f32()), q)
+            for j in i..stop { self.l[j] = sift(mut a, self.l[j], set, kind)
+                self.r[j] = sift(mut b, self.r[j], set, kind) }
+            i = stop
+        }
+    }
+    /// Lets the tape ring through a body: some of the dry sound stays, `much` of the ringing is laid over it.
+    pub fn body(mut self, what: [f32], f: f32, much: f32) {
+        let mut x = tape(self.n.to_f32() * PERIOD, 1u32)
+        for m in 0usize..what.len() / 3usize {
+            let set = knob(f * what[m * 3usize], clamp(what[m * 3usize + 2usize] * 60.0, 1.5, 20.0))
+            let g = what[m * 3usize + 1usize]
+            let mut a = sieve()
+            let mut b = sieve()
+            for i in 0usize..min(self.n, x.n) { x.l[i] += mid(mut a, self.l[i], set) * g
+                x.r[i] += mid(mut b, self.r[i], set) * g }
+        }
+        for i in 0usize..min(self.n, x.n) { self.l[i] += x.l[i] * much
+            self.r[i] += x.r[i] * much }
+    }
+    /// Heat: louder and rounder, as if through something about to break.
+    @no_alloc
+    pub fn drive(mut self, much: f32) { for i in 0usize..self.n { self.l[i] = bend(self.l[i] * much)
+        self.r[i] = bend(self.r[i] * much) } }
+    pub fn backwards(mut self) {
+        for i in 0usize..self.n / 2usize { let j = self.n - 1usize - i
+            let a = self.l[i]
+            self.l[i] = self.l[j]
+            self.l[j] = a
+            let b = self.r[i]
+            self.r[i] = self.r[j]
+            self.r[j] = b }
+    }
+    /// Loudness that beats `speed` times a second, `much` 1 all the way to silence. `speed` may move.
+    @no_alloc
+    pub fn tremble(mut self, speed: Line, much: f32) {
+        let mut p = 0.25
+        let mut i = 0usize
+        while i < self.n {
+            let stop = min(i + TICK, self.n)
+            let d = speed.at(i.to_f32() / self.n.to_f32()) * PERIOD
+            for j in i..stop { p += d
+                let g = 1.0 - much * (0.5 - 0.5 * wave(p))
+                self.l[j] *= g
+                self.r[j] *= g }
+            i = stop
+        }
+    }
+    /// Turns round the listener `speed` times a second.
+    @no_alloc
+    pub fn swirl(mut self, speed: Line, much: f32) {
+        let mut p = 0.0
+        let mut i = 0usize
+        while i < self.n {
+            let stop = min(i + TICK, self.n)
+            p += speed.at(i.to_f32() / self.n.to_f32()) * PERIOD * TICK.to_f32()
+            let s = wave(p) * much
+            for j in i..stop { let m = (self.l[j] + self.r[j]) * 0.5
+                let d = (self.l[j] - self.r[j]) * 0.5
+                self.l[j] = m * (1.0 - s) + d
+                self.r[j] = m * (1.0 + s) - d }
+            i = stop
+        }
+    }
+    /// Passes from side to side, from `p0` to `p1`, changing pitch as it goes by like something fast.
+    pub fn pass(mut self, p0: f32, p1: f32, speed: f32) {
+        let mut x = tape(self.n.to_f32() * PERIOD, 1u32)
+        let mut back = 0.004 * speed
+        for i in 0usize..min(self.n, x.n) {
+            let u = i.to_f32() / self.n.to_f32()
+            // The way to the ear shortens, then grows.
+            let far = (u - 0.45) * 2.0
+            let want = 0.004 * speed * sqrt(far * far + 0.03)
+            back += (want - back) * 0.02
+            let at = max(i.to_f32() - back * RATE, 0.0)
+            let k = floor(at)
+            let f = at - k
+            let j = k.trunc_i32().to_usize()
+            let m = min(j + 1usize, self.n - 1usize)
+            let near = 1.0 / (1.0 + 2.2 * far * far)
+            let p = p0 + (p1 - p0) * smooth(u)
+            x.l[i] = (self.l[j] + (self.l[m] - self.l[j]) * f) * near * sqrt(1.0 - p)
+            x.r[i] = (self.r[j] + (self.r[m] - self.r[j]) * f) * near * sqrt(1.0 + p)
+        }
+        for i in 0usize..min(self.n, x.n) { self.l[i] = x.l[i]
+            self.r[i] = x.r[i] }
+    }
+    /// Folds sound over a slightly late copy of itself. `late` in milliseconds may move, which bends the space it is in.
+    pub fn fold(mut self, late: Line, again: f32, much: f32) {
+        let size = 2048usize
+        let mut a: Vec<f32> = Vec.with_capacity(size)
+        let mut b: Vec<f32> = Vec.with_capacity(size)
+        for _ in 0usize..size { a.push(0.0)
+            b.push(0.0) }
+        let mut i = 0usize
+        let mut d0 = late.at(0.0) * 0.001 * RATE
+        while i < self.n {
+            let stop = min(i + TICK, self.n)
+            let d1 = clamp(late.at(stop.to_f32() / self.n.to_f32()) * 0.001 * RATE, 1.0, 2000.0)
+            let step = (d1 - d0) / TICK.to_f32()
+            for j in i..stop {
+                d0 += step
+                let x = a_tap(a, j, d0)
+                let y = a_tap(b, j, d0 * 1.013)
+                a[j % size] = self.l[j] + x * again
+                b[j % size] = self.r[j] + y * again
+                self.l[j] = self.l[j] * (1.0 - much * 0.5) + x * much
+                self.r[j] = self.r[j] * (1.0 - much * 0.5) + y * much
+            }
+            d0 = d1
+            i = stop
+        }
+    }
+    /// The first walls a sound meets: a few late, dull copies to each side. `size` 1 is a clearing, 3 a gorge.
+    pub fn walls(mut self, size: f32, much: f32) {
+        let late = [0.0113, 0.0197, 0.0271, 0.0389, 0.0523, 0.0711]
+        let soft = [0.8, 0.7, 0.55, 0.45, 0.33, 0.22]
+        let mut x = tape(self.n.to_f32() * PERIOD, 1u32)
+        for k in 0usize..6usize {
+            let da = frames(late[k] * size)
+            let db_ = frames(late[k] * size * 1.13)
+            let g = soft[k] * much
+            let turn = 0.5 / (1.0 + k.to_f32() * 0.35)
+            let mut a = 0.0
+            let mut b = 0.0
+            for i in da..min(self.n, x.n) { a += (self.l[i - da] - a) * turn
+                x.r[i] += a * g }
+            for i in db_..min(self.n, x.n) { b += (self.r[i - db_] - b) * turn
+                x.l[i] += b * g }
+        }
+        for i in 0usize..min(self.n, x.n) { self.l[i] += x.l[i]
+            self.r[i] += x.r[i] }
+    }
+    /// Ends the tape softly over its last `t` seconds.
+    @no_alloc
+    pub fn close(mut self, t: f32) { let m = min(frames(t), self.n)
+        for i in 0usize..m { let g = smooth(i.to_f32() / m.to_f32())
+            self.l[self.n - 1usize - i] *= g
+            self.r[self.n - 1usize - i] *= g } }
+
+    // ------------------------------------------------------------ measuring and finishing
+    /// How loud an ear finds the loudest `span` seconds, in the decibels broadcasters use.
+    pub fn loudness(self, span: f32) -> f32 {
+        let w = weigher(RATE)
+        let hop = 441usize
+        let mut heat: Vec<f32> = Vec.with_capacity(self.n / hop + 2usize)
+        let mut a = [0.0f32; 4]
+        let mut b = [0.0f32; 4]
+        let mut sum = 0.0
+        for i in 0usize..self.n {
+            let x = w.pass(mut a, self.l[i])
+            let y = w.pass(mut b, self.r[i])
+            sum += x * x + y * y
+            if i % hop == hop - 1usize { heat.push(sum)
+                sum = 0.0 }
+        }
+        heat.push(sum)
+        let many = max((span * 100.0).trunc_i32(), 1).to_usize()
+        let mut most = 0.0
+        for i in 0usize..heat.len() { let mut s = 0.0
+            for j in i..min(i + many, heat.len()) { s += heat[j] }
+            most = max(most, s) }
+        let mean = most / (many * hop).to_f32()
+        if mean < 0.000000001 { return -90.0 }
+        -0.691 + 4.3429448 * log(mean)
+    }
+    /// Takes away what no speaker can move, cuts the silent end, closes both edges and makes it as loud as asked.
+    pub fn finish(mut self, target: f32) {
+        let set = knob(24.0, 0.7)
+        let mut a = sieve()
+        let mut b = sieve()
+        let mut top = 0.0
+        for i in 0usize..self.n { self.l[i] = high(mut a, self.l[i], set)
+            self.r[i] = high(mut b, self.r[i], set)
+            top = max(top, max(abs(self.l[i]), abs(self.r[i]))) }
+        let mut n = self.n
+        while n > 900usize && abs(self.l[n - 1usize]) < top * 0.0012 && abs(self.r[n - 1usize]) < top * 0.0012 { n -= 1usize }
+        self.n = n
+        self.close(min(0.045, n.to_f32() * PERIOD * 0.3))
+        for i in 0usize..min(n, 20usize) { let g = i.to_f32() / 20.0
+            self.l[i] *= g
+            self.r[i] *= g }
+        // Peaks are rounded, not turned down, so it takes a few goes to come out as loud as asked.
+        for _ in 0..3 { let g = db(clamp(target - self.loudness(0.2), -60.0, 60.0))
+            for i in 0usize..n { self.l[i] = cap(self.l[i] * g)
+                self.r[i] = cap(self.r[i] * g) } }
+    }
+}
+@no_alloc
+fn a_tap(a: Vec<f32>, j: usize, d: f32) -> f32 {
+    let k = floor(d)
+    let f = d - k
+    let i = k.trunc_i32().to_usize()
+    if j < i + 1usize { return 0.0 }
+    let x = a[(j - i) % 2048usize]
+    let y = a[(j - i - 1usize) % 2048usize]
+    x + (y - x) * f
+}
+/// The ear's weighting: a shelf for the highs, and less of the deepest lows.
+@copy
+pub struct Weigher { b0: f32, b1: f32, b2: f32, a1: f32, a2: f32, c1: f32, c2: f32 }
+pub fn weigher(rate: f32) -> Weigher {
+    let k = tan(3.1415927 * 1681.9745 / rate)
+    let q = 0.70717524
+    let h = 1.5848648
+    let m = 1.2587209
+    let z = 1.0 + k / q + k * k
+    let j = tan(3.1415927 * 38.13547 / rate)
+    let p = 0.50032704
+    let y = 1.0 + j / p + j * j
+    Weigher { b0: (h + m * k / q + k * k) / z, b1: 2.0 * (k * k - h) / z, b2: (h - m * k / q + k * k) / z, a1: 2.0 * (k * k - 1.0) / z, a2: (1.0 - k / q + k * k) / z,
+        c1: 2.0 * (j * j - 1.0) / y, c2: (1.0 - j / p + j * j) / y }
+}
+impl Weigher {
+    @no_alloc
+    pub fn pass(self, mut s: [f32; 4], x: f32) -> f32 {
+        let u = x - self.a1 * s[0] - self.a2 * s[1]
+        let y = self.b0 * u + self.b1 * s[0] + self.b2 * s[1]
+        s[1] = s[0]
+        s[0] = u
+        let v = y - self.c1 * s[2] - self.c2 * s[3]
+        let z = v - 2.0 * s[2] + s[3]
+        s[3] = s[2]
+        s[2] = v
+        z
+    }
+}
+test "a finished tape is as loud as asked and starts and ends in silence" {
+    let mut t = tape(0.8, 3u32)
+    t.brush(0.0, 0.8)
+    t.air(0.0, hit(0.4), slide(3000.0, 300.0), 0.8, LOW, 0.5)
+    t.boom(0.0, 140.0, 50.0, 0.04, 0.4, 0.4, 0.8)
+    t.finish(-18.0)
+    assert abs(t.loudness(0.2) + 18.0) < 1.0
+    assert abs(t.l[0]) < 0.001 && abs(t.l[t.n - 1usize]) < 0.002
+}
+test "layers are as loud as their number says" {
+    let mut low_ = tape(1.0, 5u32)
+    low_.air(0.0, env(0.01, 0.9, 0.05), flat(200.0), 1.0, MID, 0.2)
+    let mut high_ = tape(1.0, 6u32)
+    high_.air(0.0, env(0.01, 0.9, 0.05), flat(6000.0), 4.0, MID, 0.2)
+    let mut a = 0.0
+    let mut b = 0.0
+    for i in 4000usize..36000usize { a += low_.l[i] * low_.l[i]
+        b += high_.l[i] * high_.l[i] }
+    assert abs(sqrt(a / 32000.0) - 0.2) < 0.06 && abs(sqrt(b / 32000.0) - 0.2) < 0.06
+}

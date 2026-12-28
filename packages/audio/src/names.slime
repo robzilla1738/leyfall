@@ -1,0 +1,142 @@
+//! Every sound has a number. The game asks for sounds by these and knows nothing else about them.
+//! `Deck.sound(kind, gain, pan, pitch, extra)`: gain 1 and pitch 1 are as designed, pan -1 is left, `extra` 0..1 is how far
+//! away it is (duller, and more of the place it is in).
+
+pub const N_NONE: i32 = 0
+// ---------------------------------------------------------------- orders to the desk, not sounds: `gain` is the value
+pub const N_MUSIC_LEVEL: i32 = 1        // 0..1
+pub const N_EFFECTS_LEVEL: i32 = 2      // 0..1
+pub const N_ALL_LEVEL: i32 = 3          // 0..1
+pub const N_PLACE: i32 = 4              // where the listener is, each 0..1: gain river, pan forest, pitch Dawn's home, extra Dusk's home
+pub const N_WEATHER: i32 = 5            // gain a monster's hollow, pan the Leyfall, pitch wind, extra battle noise far off
+pub const N_HUSH: i32 = 6               // lets everything that is sounding die away, as when a match is left
+
+// ---------------------------------------------------------------- the glass
+pub const N_HOVER: i32 = 16
+pub const N_CLICK: i32 = 17
+pub const N_BACK: i32 = 18
+pub const N_OPEN: i32 = 19              // a board slides open
+pub const N_CLOSE: i32 = 20
+pub const N_REFUSE: i32 = 21            // not ready, or not allowed
+pub const N_DRY: i32 = 22               // not enough mana
+pub const N_BUY: i32 = 23
+pub const N_SELL: i32 = 24
+pub const N_RANK: i32 = 25              // an ability gains a rank
+pub const N_OFFER: i32 = 26             // a sigil can be chosen
+pub const N_SIGIL: i32 = 27             // it was
+pub const N_PING: i32 = 28
+pub const N_PING_DANGER: i32 = 29
+pub const N_PING_GO: i32 = 30
+pub const N_TICK: i32 = 31              // a second counted down
+pub const N_LOCK: i32 = 32              // the champion is chosen for good
+pub const N_READY: i32 = 33             // an ability is back
+pub const N_ENTER: i32 = 34             // into the match
+
+// ---------------------------------------------------------------- a champion's life
+pub const N_GOLD: i32 = 40              // a last hit
+pub const N_GOLD_BIG: i32 = 41
+pub const N_LEVEL_UP: i32 = 42
+pub const N_BLINK: i32 = 43
+pub const N_HOME: i32 = 44              // the way home begins; `N_HOME_THERE` or `N_HOME_LOST` ends it
+pub const N_HOME_THERE: i32 = 45
+pub const N_HOME_LOST: i32 = 46
+pub const N_MEND: i32 = 47
+pub const N_RUSH: i32 = 48
+pub const N_BARRIER: i32 = 49
+pub const N_SNARE: i32 = 50
+pub const N_WATCHER: i32 = 51
+pub const N_WATCHER_GONE: i32 = 52
+pub const N_RETURN: i32 = 53            // alive again
+pub const N_BLOCK: i32 = 54
+pub const N_HEAL: i32 = 55
+pub const N_RELIC: i32 = 56             // a relic wakes
+pub const N_RUNE: i32 = 57              // a monster's rune is taken
+
+// ---------------------------------------------------------------- blows landing
+pub const N_HIT_BODY: i32 = 64
+pub const N_HIT_MAGIC: i32 = 65
+pub const N_HIT_TRUE: i32 = 66
+pub const N_CRIT: i32 = 67
+pub const N_BURN: i32 = 68
+pub const N_HIT_STONE: i32 = 69         // on towers and stone minions
+pub const N_HIT_OF: i32 = 72            // + magic: an ability's magic striking home
+pub const N_PRIME: i32 = 80             // + magic
+pub const N_SURGE: i32 = 88             // + the magic that finishes: Detonate, Freeze, Arc, Overgrow, Realign, Hex
+
+// ---------------------------------------------------------------- the others on the field
+pub const N_SCRAPPER: i32 = 96
+pub const N_SPARKER: i32 = 97
+pub const N_LOBBER: i32 = 98
+pub const N_LOBBER_LANDS: i32 = 99
+pub const N_BRUTE: i32 = 100
+pub const N_RUNELING_DIES: i32 = 101    // + team
+pub const N_SPIRE_CHARGE: i32 = 104
+pub const N_SPIRE_FIRE: i32 = 105
+pub const N_SPIRE_HIT: i32 = 106
+pub const N_SPIRE_WARN: i32 = 107       // it has chosen you
+pub const N_SPIRE_FALL: i32 = 108
+pub const N_WELL_STRUCK: i32 = 109
+pub const N_WELL_BREAKS: i32 = 110
+pub const N_BEASTS: i32 = 112           // + beast * 4 + BEAST_*
+pub const BEAST_STRIKE: i32 = 0
+pub const BEAST_POWER: i32 = 1          // the Wyrm's breath, Hollowhorn's groan, a bellow
+pub const BEAST_DIES: i32 = 2
+pub const BEAST_WAKES: i32 = 3
+pub fn n_beast(beast: i32, what: i32) -> i32 { N_BEASTS + clamp(beast, 0, 5) * 4 + what }
+
+// ---------------------------------------------------------------- great moments: deep gestures over everything
+pub const N_FIRST: i32 = 140            // the first takedown
+pub const N_FELLED: i32 = 141           // your side took someone down
+pub const N_LOST_ONE: i32 = 142         // the other side did
+pub const N_YOU_FELLED: i32 = 143       // you did
+pub const N_YOU_FELL: i32 = 144         // you were taken down
+pub const N_MANY: i32 = 145             // + 0..3: two, three, four, five in a row
+pub const N_STREAK: i32 = 149
+pub const N_SPIRE_OURS: i32 = 150       // your Spire is gone
+pub const N_SPIRE_THEIRS: i32 = 151
+pub const N_GREAT_OURS: i32 = 152       // a great monster fell to your side
+pub const N_GREAT_THEIRS: i32 = 153
+pub const N_LEYFALL: i32 = 154          // the ley lines break open
+pub const N_BEGIN: i32 = 155
+pub const N_WAVE: i32 = 156             // the first runelings set out
+pub const N_WON: i32 = 157
+pub const N_LOST: i32 = 158
+pub const N_NEWS: i32 = 159             // anything else worth saying
+
+// ---------------------------------------------------------------- feet
+pub const N_STEP_HILL: i32 = 168
+pub const N_STEP_ARMOUR: i32 = 169
+pub const N_STEP_CLOCK: i32 = 170
+pub const N_STEP_SLIME: i32 = 171
+pub const N_STEP_BOOT: i32 = 172
+pub const N_STEP_PAW: i32 = 173
+pub const N_STEP_CLAW: i32 = 174
+pub const N_STEP_WATER: i32 = 175
+pub const N_STEP_WATER_DEEP: i32 = 176
+
+// ---------------------------------------------------------------- champions: sixteen each, made in the file of their name
+pub const N_CHAMPIONS: i32 = 200
+pub const V_SWING: i32 = 0              // an attack leaves the hand
+pub const V_STRIKE: i32 = 1             // it lands
+pub const V_CAST: i32 = 2               // + slot
+pub const V_LAND: i32 = 6               // + slot: what it does where it arrives
+pub const V_MORE: i32 = 10              // + 0..3: what else a kit has, named in the champion's file
+pub const V_CALL: i32 = 14              // who they are, in two seconds: the choosing screen
+pub const V_FALL: i32 = 15              // they go down
+pub fn n_champ(champ: i32, what: i32) -> i32 { N_CHAMPIONS + clamp(champ, 0, 9) * 16 + what }
+
+// ---------------------------------------------------------------- what the orchestra plays on (see orchestra.slime)
+pub const N_ORCHESTRA: i32 = 400
+pub const SOUNDS: i32 = 640
+
+/// What a sound is, before it is made.
+@copy
+pub struct Card {
+    pub long: f32,      // seconds of tape
+    pub takes: i32,     // how many different ones
+    pub loud: f32,      // finished loudness; 0 means there is no such sound
+    pub reach: f32,     // units it carries before it is half as loud
+    pub weight: i32,    // who gives way when too much sounds at once: 0 first, 9 never
+}
+pub fn card(long: f32, takes: i32, loud: f32, reach: f32, weight: i32) -> Card { Card { long: long, takes: takes, loud: loud, reach: reach, weight: weight } }
+pub fn no_card() -> Card { card(0.0, 0, 0.0, 0.0, 0) }
