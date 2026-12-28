@@ -1,0 +1,75 @@
+//! Portraits of the ten champions, five by two in X_FACES: rendered once from their own models, for bars, map, news and menus.
+//! Each cell is `FACE` pixels wide, light as in the scene (pane's `face` tones it), alpha 0 where nothing is.
+use kit.*
+use wire.*
+use field.*
+use sim.*
+use cast.{pose as move_body, skeleton, rows, at_rest, cue, tall}
+use crate.frame.*
+
+pub const FACE: i32 = 256
+const X_FACES_DEPTH: i32 = 31      // only while painting
+/// How the head of a champion is framed: height of the middle and half the height of the picture as shares of its height, turn, tilt.
+fn framing(v: i32) -> vec4 {
+    match v {
+        0 => vec4(0.80, 0.20, 0.55, 0.05), 1 => vec4(0.56, 0.40, 0.45, 0.10), 2 => vec4(0.80, 0.19, 0.30, 0.02), 3 => vec4(0.78, 0.22, 0.40, 0.04), 4 => vec4(0.70, 0.36, 0.60, 0.10),
+        5 => vec4(0.60, 0.40, 0.40, 0.04), 6 => vec4(0.80, 0.24, 0.35, 0.02), 7 => vec4(0.52, 0.46, 0.60, 0.22), 8 => vec4(0.84, 0.18, 0.40, 0.03), _ => vec4(0.56, 0.52, 0.35, 0.08),
+    }
+}
+/// Call it once, right after `draw` or `portrait` in the first picture for which the models are there; and again when a model has changed.
+pub fn faces(mut d: Deck) {
+    d.texture(X_FACES, F_RGBA16F, FACE * 5, FACE * 2, 0, T_LINEAR)
+    d.texture(X_FACES_DEPTH, F_DEPTH24, FACE * 5, FACE * 2, 1, 0)
+    d.target(S_FACES, FACE * 5, FACE * 2, X_FACES, -1, X_FACES_DEPTH, 4)
+    let f = d.room(LAND * LAND)
+    if f < 0 { return }
+    for i in 0..LAND * LAND { d.word(f + i, pack4(0.0, 0.0, 0.0, 1.0)) }
+    d.pixels(X_BLOOM_FIELD, 0, 0, LAND, LAND, f)
+    let bones = d.room(480 * 10)
+    let at = d.room(16 * 10)
+    if bones < 0 || at < 0 { return }
+    for v in 0..10 { let mut c = cue()
+        c.time = 1.3
+        c.since = 9.0
+        let r = skeleton(v)
+        let mut p = at_rest()
+        move_body(v, c, mut p)
+        let mut out = [vec4(0.0); 120]
+        rows(r, p, mut out)
+        for i in 0..r.n * 3 { d.put4(bones + v * 480 + i * 4, out[i.to_usize()]) }
+        let q = framing(v)
+        let o = at + v * 16
+        d.put4(o, vec4(0.0, 0.0, 0.0, 1.0))
+        d.put4(o + 4, vec4(sine(q.z), cosine(q.z), v.to_f32(), 0.0))
+        d.put4(o + 8, vec4(1.0))
+        d.put4(o + 12, vec4(0.0, 0.0, 0.0, 1.0)) }
+    d.pixels(X_BONES, 0, 0, 120, 10, bones)
+    d.buffer(B_FIGURES, at, 160)
+    d.pass(S_SHADE, 2, vec4(0.0))
+    d.pass(S_FACES, 3, vec4(0.0))
+    for v in 0..10 { let q = framing(v)
+        let high = tall(v)
+        let mut a = air_new()
+        a.w = 1.0
+        a.h = 1.0
+        a.mist_much = 0.0
+        a.key = dir3(vec3(-0.55, 0.62, 0.60))
+        a.key_ink = vec3(1.30, 1.20, 1.08)
+        a.dawn_ink = vec3(0.95, 0.52, 0.30)
+        a.moon_ink = vec3(0.24, 0.44, 0.82)
+        let fov = 0.40
+        a.lens = Lens { focus: vec3(0.0, high * q.x, 0.0), yaw: 0.0, pitch: q.w, away: high * q.y / tan(fov * 0.5), fov: fov }
+        a.aim()
+        // into its cell
+        let x = ((v % 5).to_f32() + 0.5) * 0.4 - 1.0
+        let y = (v / 5).to_f32() - 0.5
+        for c in 0usize..4usize { let w3 = a.view[c * 4usize + 3usize]
+            a.view[c * 4usize] = a.view[c * 4usize] * 0.2 + w3 * x
+            a.view[c * 4usize + 1usize] = a.view[c * 4usize + 1usize] * 0.5 + w3 * y }
+        a.send(mut d)
+        d.clip((v % 5) * FACE, (1 - v / 5) * FACE, FACE, FACE)
+        d.draw(P_FIGURE, v, B_FIGURES, v, 1) }
+    d.clip(0, 0, 0, 0)
+    d.resolve(S_FACES, true, false)
+    d.mips(X_FACES)
+}

@@ -1,0 +1,149 @@
+//! The head of the screen: the land both sides hold, the clock, takedowns, Spires, the Wyrm's gifts; and the player's own count in the corner.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use crate.desk.*
+use crate.plan.*
+
+pub fn top(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    let r = p.top
+    let x = r.mid_x()
+    let y = r.y
+    // one hanging sheet, deepest in the middle
+    pen.shadow(rect(r.x + 10.0, y - 30.0, r.w - 20.0, r.h + 18.0), 30.0, all_corners(C_CUT), 34.0, vec4(0.01, 0.005, 0.03, 0.6))
+    let mut e = enamel()
+    e.radius = 34.0
+    e.look = corners(C_SHARP, C_SHARP, C_CUT, C_CUT)
+    e.head = tint(0x2b2449u32, 0.95)
+    e.foot = tint(0x100c20u32, 0.95)
+    e.line = thin(GOLD, 0.95)
+    e.wide = 1.7
+    e.fade = FADE_UP
+    e.second = 0.4
+    e.gap = 4.5
+    e.glow = vec4(0.46, 0.36, 0.80, 0.20)
+    e.deep = 26.0
+    pen.plate(rect(r.x, y - 24.0, r.w, r.h + 10.0), e)
+    // the clock
+    let l = strong(27.0, CREAM).middle()
+    pen.text(x, y + 28.0, l, clock_text(w.clock))
+    // both sides: emblem, takedowns, Spires taken
+    for t in 0..2 { let s = if t == 0 { -1.0 } else { 1.0 }
+        let c = side_ink(t)
+        let ex = x + s * 214.0
+        pen.glow(ex, y + 22.0, 74.0, 60.0, thin(c, 0.30))
+        pen.sign(around(ex, y + 21.0, 40.0, 40.0), SG_DAWN + t, WHITE)
+        let n = w.score[t.to_usize()]
+        let key = ID_LAND + 3000000 + t
+        let seen = pen.toward(key, n.to_f32(), 6.0)
+        let pop = 1.0 + 0.45 * sat(n.to_f32() - seen)
+        pen.text(x + s * 166.0, y + 31.0, strong(29.0 * pop, mingle(c, WHITE, 0.25)).middle().edged(), "{n}")
+        // six Spires of the other side, dark once they are down
+        for i in 0..6 { let j = i.to_usize()
+            let gone = w.down[(1 - t).to_usize()][j]
+            let gx = x + s * (124.0 - i.to_f32() * 13.0)
+            let high = if i >= 3 { 13.0 } else { 10.0 }
+            pen.gem(gx, y + 21.0, 8.0, high + 3.0, if gone { 1.0 } else { 0.1 }, if gone { mingle(c, WHITE, 0.35) } else { tint(0x4a4266u32, 1.0) }, if gone { side_deep(t) } else { tint(0x18142cu32, 1.0) }, if gone { GOLD_LIGHT } else { GOLD_DEEP }, if gone { thin(c, 0.5) } else { CLEAR }) }
+    }
+    // the land
+    let bar = rect(x - 206.0, y + 41.0, 412.0, 15.0)
+    let a = pen.toward(ID_LAND + 1000000, w.share[0], 3.0)
+    let b = pen.toward(ID_LAND + 1000001, w.share[1], 3.0)
+    pen.contest(bar, 7.5, a, b)
+    let da = (w.share[0] * 100.0 + 0.5).trunc_i32()
+    let db = (w.share[1] * 100.0 + 0.5).trunc_i32()
+    pen.text(bar.x - 6.0, bar.mid_y() + 5.0, strong(14.0, side_ink(0)).right().edged(), "{da}")
+    pen.text(bar.right() + 6.0, bar.mid_y() + 5.0, strong(14.0, side_ink(1)).edged(), "{db}")
+    pen.spot(ID_LAND, rect(bar.x - 34.0, bar.y - 4.0, bar.w + 68.0, 24.0))
+    pen.gem(x, y + r.h - 13.0, 13.0, 17.0, 0.9, GOLD_LIGHT, GOLD_DEEP, GOLD_LIGHT, CLEAR)
+    // the Wyrm's gifts hang under each side
+    for t in 0..2 { let s = if t == 0 { -1.0 } else { 1.0 }
+        let mut gx = x + s * 44.0
+        for m in 0..6 { let n = w.gifts[t.to_usize()][m.to_usize()]
+            if n == 0 { continue }
+            let gy = y + 84.0
+            pen.rule(gx, y + 60.0, gx, gy - 14.0, 1.3, thin(GOLD, 0.2), GOLD)
+            pen.fill(around(gx, gy, 34.0, 34.0), 17.0, all_corners(C_ROUND), deepen(magic_deep(m), 0.85), ENAMEL_PIT)
+            pen.hoop(gx, gy, 18.0, 1.8, 0.0, 1.0, magic_ink(m), GOLD_DEEP, CLEAR, thin(magic_ink(m), 0.4))
+            pen.sign(around(gx, gy, 26.0, 26.0), SG_MAGIC + m, WHITE)
+            if n > 1 { pen.text(gx + 15.0, gy + 17.0, strong(14.0, WHITE).middle().edged(), "{n}") }
+            pen.round_spot(ID_GIFT + t * 6 + m, around(gx, gy, 36.0, 36.0))
+            gx += s * 43.0 } }
+    corner(mut d, w, mut pen, seat)
+}
+/// One's own takedowns, falls and help, minions, and the button of the menu.
+fn corner(mut d: Desk, w: World, mut pen: Pen, seat: i32) {
+    let s = w.seats[seat.to_usize()]
+    let r = rect(pen.w - 268.0, 0.0, 268.0, 42.0)
+    let mut e = enamel()
+    e.radius = 20.0
+    e.look = corners(C_SHARP, C_SHARP, C_SHARP, C_CUT)
+    e.head = tint(0x2b2449u32, 0.90)
+    e.foot = tint(0x100c20u32, 0.90)
+    e.fade = FADE_LEFT
+    e.deep = 12.0
+    pen.plate(rect(r.x, r.y - 10.0, r.w + 10.0, r.h + 10.0), e)
+    let y = r.y + 27.0
+    pen.sign(around(r.x + 30.0, r.y + 21.0, 24.0, 24.0), SG_CLASH, WHITE)
+    let l = strong(19.0, CREAM)
+    let a = s.kills
+    let b = s.deaths
+    let c = s.assists
+    let mut x = r.x + 48.0
+    x += pen.write(x, y, l, "{a}") + 5.0
+    x += pen.write(x, y, plain(16.0, FAINT), "/") + 5.0
+    x += pen.write(x, y, l, "{b}") + 5.0
+    x += pen.write(x, y, plain(16.0, FAINT), "/") + 5.0
+    pen.text(x, y, l, "{c}")
+    pen.sign(around(r.x + 158.0, r.y + 21.0, 24.0, 24.0), SG_MINION, WHITE)
+    let n = s.hits
+    pen.text(r.x + 176.0, y, l, "{n}")
+    let g = around(r.right() - 26.0, r.y + 21.0, 30.0, 30.0)
+    pen.round_spot(ID_GEAR, g)
+    let warm = pen.heat(ID_GEAR, false)
+    pen.sign(around(g.mid_x(), g.mid_y(), 25.0 + 3.0 * warm, 25.0 + 3.0 * warm), SG_GEAR, mingle(vec4(0.82, 0.80, 0.90, 1.0), WHITE, warm))
+    if pen.clicked == ID_GEAR { d.page = PAGE_MENU }
+}
+
+/// Friends along the left edge: face, health, whether their R is ready. Hold the button on one to look there.
+pub fn friends(mut d: Desk, w: World, mut pen: Pen, seat: i32) {
+    let first = seat / 5 * 5
+    let mut n = 0
+    for j in 0..5 { let i = first + j
+        if i == seat || !w.seats[i.to_usize()].taken { continue }
+        let s = w.seats[i.to_usize()]
+        let u = w.units[i.to_usize()]
+        let fallen = u.act == A_DEATH || s.back_in > 0.0
+        let x = 46.0
+        let y = 158.0 + n.to_f32() * 82.0
+        n += 1
+        let id = ID_ALLY + j
+        pen.round_spot(id, around(x, y, 62.0, 62.0))
+        let warm = pen.heat(id, false)
+        pen.shadow(around(x, y + 2.0, 60.0, 60.0), 30.0, all_corners(C_ROUND), 14.0, vec4(0.01, 0.005, 0.03, 0.7))
+        pen.fill(around(x, y, 60.0, 60.0), 30.0, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+        pen.face(around(x, y, 48.0, 48.0), s.champ, 24.0, all_corners(C_ROUND), magic_deep(main_magic(s.champ)), if fallen { vec4(0.5, 0.5, 0.6, 1.0) } else { WHITE }, if fallen { 1.0 } else { 0.0 }, 0.12 * warm)
+        // health is the ring, from the foot round both sides would be hard to read, so it runs like a clock
+        let share = if fallen { 0.0 } else { sat(u.hp / max(u.hp_max, 1.0)) }
+        let c = if share < 0.3 { BAD } else { VITAL }
+        pen.hoop(x, y, 30.0, 4.6, 0.0, share, mingle(c, WHITE, 0.45), c, thin(ENAMEL_PIT, 0.95), if share < 0.3 && !fallen { thin(BAD, 0.6) } else { CLEAR })
+        pen.hoop(x, y, 31.6, 1.4, 0.0, 1.0, mingle(GOLD, GOLD_LIGHT, warm), GOLD_DEEP, CLEAR, CLEAR)
+        let level = s.level
+        let q = around(x - 23.0, y + 22.0, 22.0, 22.0)
+        pen.fill(q, 11.0, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+        pen.hoop(q.mid_x(), q.mid_y(), 11.5, 1.2, 0.0, 1.0, GOLD, GOLD_DEEP, CLEAR, CLEAR)
+        pen.text_in(q, strong(13.5, CREAM).middle(), "{level}")
+        // R
+        if s.rank[3] > 0 { let ready = s.cool[3] <= 0.0 && !fallen
+            let m = magic_of(s.champ, 3)
+            pen.gem(x + 25.0, y - 22.0, 15.0, 18.0, if ready { 1.0 } else { 0.05 }, if ready { magic_light(m) } else { tint(0x4a4266u32, 1.0) }, if ready { magic_ink(m) } else { tint(0x18142cu32, 1.0) }, if ready { GOLD_LIGHT } else { GOLD_DEEP }, if ready { thin(magic_ink(m), 0.7) } else { CLEAR }) }
+        if fallen { pen.text(x, y + 9.0, strong(24.0, WHITE).middle().edged(), wait_text(s.back_in)) }
+        if warm > 0.02 { pen.fade = warm
+            pen.text(x + 42.0, y - 2.0, strong(16.0, CREAM).edged(), champ_name(s.champ))
+            let a = s.kills
+            let b = s.deaths
+            let k = s.assists
+            pen.text(x + 42.0, y + 17.0, plain(14.0, QUIET).edged(), "{a} / {b} / {k}")
+            pen.fade = 1.0 } }
+}

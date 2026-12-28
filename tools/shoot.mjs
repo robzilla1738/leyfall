@@ -20,7 +20,7 @@ try {
   for (const step of args) {
     const [verb, rest = ''] = step.split(/:(.*)/s), n = rest.split(',')
     if (verb === 'run') await g.run(+rest)
-    else if (verb === 'shot') { await g.shot(rest); console.log('shots/' + rest + '.png') }
+    else if (verb === 'shot') { await g.call('fresh'); await g.shot(rest); console.log('shots/' + rest + '.png') }
     else if (verb === 'key') await g.key(rest)
     else if (verb === 'hold') await g.hold(rest)
     else if (verb === 'free') await g.hold(rest, false)

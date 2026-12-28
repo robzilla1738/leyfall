@@ -1,4 +1,11 @@
 //! Everything on the glass during a match: bars over heads, the hand of abilities, the map, the shop, menus. See docs/GLASS.md.
+//! Order of one picture: `pen.begin`, `control` (orders and camera), the rules, `hear_of` after each step of them, the world, `glass`, `pen.send`.
+use kit.*
+use wire.*
+use sim.*
+use pane.*
+use view.{Stage}
+use crate.plan.*
 pub mod desk
 pub use desk.*
 pub mod facts
@@ -7,3 +14,49 @@ pub use control.*
 pub mod heads
 pub mod notice
 pub use notice.*
+pub mod plan
+pub mod board
+pub mod top
+pub mod map
+pub mod feed
+pub mod hints
+pub mod stats
+pub mod shop
+pub mod scores
+pub mod choice
+pub mod menu
+pub mod tips
+pub mod cursor
+pub use menu.{keep_wishes, recall_wishes, settings}
+
+/// Draws the glass of a match over the world. `k` is how far between the last two ticks the picture is.
+pub fn glass(mut d: Desk, w: World, st: Stage, mut pen: Pen, mut deck: Deck, seat: i32, k: f32, alone: bool) {
+    let p = plan(pen)
+    let me = w.units[seat.to_usize()]
+    if me.kind != K_CHAMP { return }
+    feed.edge(d, w, mut pen, seat)
+    heads.heads(mut d, w, st, mut pen, seat, k)
+    heads.floats(mut d, st, mut pen)
+    map.pings(mut d, st, mut pen, seat)
+    let hidden = w.winner >= 0
+    if !hidden {
+        top.top(mut d, w, mut pen, seat, p)
+        top.friends(mut d, w, mut pen, seat)
+        map.map(mut d, w, st, mut pen, seat, p, k)
+        board.board(mut d, w, mut pen, seat, p)
+        feed.feed(mut d, w, mut pen, seat)
+        hints.hints(mut d, w, mut pen, seat, p)
+        feed.fallen(mut d, w, mut pen, seat, p)
+        choice.choice(mut d, w, mut pen, seat, p) }
+    feed.banner(mut d, w, mut pen, seat, p)
+    if !hidden { shop.shop(mut d, w, mut pen, seat, p)
+        scores.scores(mut d, w, mut pen, seat, p) }
+    menu.menu(mut d, mut pen, mut deck, alone)
+    tips.tips(mut d, w, mut pen, seat, p)
+    let pick = wheel_pick(d, pen.hand.x, pen.hand.y)
+    feed.wheel(d, mut pen, pick)
+    cursor.pointer(d, w, mut pen, seat, mut deck)
+    keep_wishes(mut d, mut deck, pen)
+}
+/// Whether the glass is up to something that wants the world to stand back: for the mood of sound and picture.
+pub fn covered(d: Desk) -> bool { d.page != PAGE_NONE || d.scores }

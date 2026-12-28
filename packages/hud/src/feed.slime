@@ -1,0 +1,226 @@
+//! News at the right edge, the announcer's great lines, the edge of the screen when it hurts, and what one sees after falling.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use crate.desk.*
+use crate.plan.*
+use crate.notice.*
+
+// ---------------------------------------------------------------- news
+pub fn feed(mut d: Desk, w: World, mut pen: Pen, seat: i32) {
+    let mut y = 74.0
+    for i in 0usize..7usize { if d.news[i].kind == 0 { continue }
+        d.news[i].age += pen.dt
+        let n = d.news[i]
+        if n.age > 9.0 { d.news[i].kind = 0
+            continue }
+        let enter = ease_out(sat(n.age / 0.32))
+        pen.fade = enter * ramp(9.0, 8.3, n.age)
+        let mine = n.who == seat || n.target == seat && n.kind == N_FALL
+        let c = if n.team == 0 || n.team == 1 { side_ink(n.team) } else { side_ink(2) }
+        let r = rect(pen.w - 172.0 + 70.0 * (1.0 - enter), y, 156.0, 48.0)
+        let mut e = enamel()
+        e.radius = 15.0
+        e.look = corners(C_SLIDE, C_CUT, C_CUT, C_CUT)
+        e.head = mingle(tint(0x241e3eu32, 0.92), thin(side_deep(n.team), 0.92), 0.35)
+        e.foot = tint(0x0f0c1eu32, 0.92)
+        e.line = if mine { GOLD_LIGHT } else { thin(mingle(GOLD, c, 0.35), 0.9) }
+        e.wide = if mine { 2.0 } else { 1.3 }
+        e.fade = FADE_LEFT
+        e.glow = thin(c, 0.25)
+        if mine && n.age < 1.2 { pen.shine(r, 15.0, e.look, 24.0, thin(COIN, 0.6 * (1.0 - n.age / 1.2))) }
+        pen.plate(r, e)
+        let my = r.mid_y()
+        if n.kind == N_FALL {
+            if n.who >= 0 && n.who < 10 { bust(mut pen, w, n.who, r.x + 32.0, my, 38.0, false) } else { pen.sign(around(r.x + 32.0, my, 36.0, 36.0), SG_SPIRE, WHITE) }
+            pen.sign(around(r.mid_x(), my, 34.0, 34.0), SG_CLASH, WHITE)
+            bust(mut pen, w, n.target, r.right() - 32.0, my, 38.0, true)
+        } else if n.kind == N_TOWER {
+            pen.sign(around(r.x + 32.0, my, 38.0, 38.0), SG_DAWN + n.team, WHITE)
+            pen.sign(around(r.mid_x(), my, 32.0, 32.0), SG_CLASH, WHITE)
+            pen.sign(around(r.right() - 32.0, my, 38.0, 38.0), SG_SPIRE, vec4(0.75, 0.75, 0.85, 1.0))
+        } else {
+            if n.who >= 0 && n.who < 10 { bust(mut pen, w, n.who, r.x + 32.0, my, 38.0, false) } else { pen.sign(around(r.x + 32.0, my, 38.0, 38.0), SG_DAWN + max(n.team, 0) % 2, WHITE) }
+            pen.sign(around(r.mid_x(), my, 32.0, 32.0), SG_CLASH, WHITE)
+            pen.sign(around(r.right() - 32.0, my, 40.0, 40.0), if n.target == 4 { SG_WYRM } else if n.target == 5 { SG_HOLLOWHORN } else { SG_CAMP }, WHITE) }
+        pen.fade = 1.0
+        y += 55.0 * enter }
+}
+/// A face in a hoop of its side's colour.
+pub fn bust(mut pen: Pen, w: World, i: i32, x: f32, y: f32, size: f32, fallen: bool) {
+    let c = side_ink(i / 5)
+    let v = w.seats[i.to_usize()].champ
+    pen.fill(around(x, y, size + 4.0, size + 4.0), size * 0.5 + 2.0, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+    pen.face(around(x, y, size, size), v, size * 0.5, all_corners(C_ROUND), magic_deep(main_magic(v)), if fallen { vec4(0.62, 0.60, 0.72, 1.0) } else { WHITE }, if fallen { 0.9 } else { 0.0 }, 0.0)
+    pen.hoop(x, y, size * 0.5 + 2.4, max(size * 0.055, 1.8), 0.0, 1.0, if fallen { deepen(c, 0.7) } else { mingle(c, WHITE, 0.25) }, if fallen { side_deep(i / 5) } else { c }, CLEAR, if fallen { CLEAR } else { thin(c, 0.35) })
+}
+
+// ---------------------------------------------------------------- the announcer
+const LONG: f32 = 3.4
+pub fn banner(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    // one at a time, the oldest first
+    let mut at = -1
+    let mut most = -1.0
+    for i in 0..6 { let b = d.banners[i.to_usize()]
+        if b.live && (b.age > most) { most = b.age
+            at = i } }
+    if at < 0 { return }
+    let mut waiting = 0
+    for i in 0usize..6usize { if d.banners[i].live { waiting += 1 } }
+    let hurry = if waiting > 2 { 1.8 } else if waiting > 1 { 1.3 } else { 1.0 }
+    d.banners[at.to_usize()].age += pen.dt * hurry
+    let b = d.banners[at.to_usize()]
+    let long = if b.kind == 0 || b.kind == SAY_END { LONG + 1.4 } else { LONG }
+    if b.age > long { d.banners[at.to_usize()].live = false
+        return }
+    if d.page != PAGE_NONE || d.scores { return }
+    let t = b.age
+    let enter = ease_out(sat(t / 0.45))
+    let leave = ramp(long, long - 0.55, t)
+    let grand = b.kind == 0 || b.kind == SAY_BEAST || b.kind == SAY_TOWER || b.kind == SAY_WAKE || b.kind == SAY_END
+    let size = if grand { 50.0 } else { 42.0 }
+    let ink = if b.kind == 0 { tint(0xc8a4ffu32, 1.0) } else if b.kind == SAY_TOWER { side_ink(1 - b.team) } else if b.kind == SAY_WAKE && b.a == 4 || b.kind == SAY_BEAST && b.a == 4 { magic_ink(b.b) } else if b.team == 0 || b.team == 1 { side_ink(b.team) } else { GOLD_LIGHT }
+    let x = pen.w * 0.5
+    let faces = b.kind == SAY_TAKEDOWN || b.kind == SAY_MULTI || b.kind == SAY_STREAK || b.kind == SAY_FIRST_BLOOD
+    let y = p.calm + if faces { 62.0 } else { 14.0 } - 12.0 * (1.0 - leave)
+    pen.fade = enter * leave
+    // dusk gathers behind the words
+    pen.glow(x, y - 14.0, 1100.0, 190.0, vec4(0.02, 0.01, 0.05, 0.66))
+    pen.glow(x, y - 16.0, 760.0, 150.0, thin(ink, 0.26 + 0.6 * (1.0 - sat(t / 0.5))))
+    if faces {
+        let fy = y - 88.0
+        let two = b.kind == SAY_TAKEDOWN || b.kind == SAY_FIRST_BLOOD
+        let s = 1.0 + 0.5 * (1.0 - ease_over(sat(t / 0.35)))
+        if two { bust(mut pen, w, b.a, x - 52.0 * enter, fy, 74.0 * s, false)
+            bust(mut pen, w, b.b, x + 56.0 * enter, fy + 4.0, 58.0, true)
+            pen.sign(around(x + 4.0, fy + 2.0, 44.0 * s, 44.0 * s), SG_CLASH, WHITE) } else { bust(mut pen, w, b.a, x, fy, 82.0 * s, false) } }
+    let mut l = gilded(size * (1.0 + 0.16 * (1.0 - enter))).middle()
+    l.air = 2.0 + 5.0 * enter + 1.6 * t / long
+    l.edge = vec4(0.05, 0.02, 0.10, 0.9)
+    l.halo = thin(ink, 0.65)
+    let mut half = 0.0
+    // one line for each kind of thing worth saying
+    match b.kind {
+        0 => { half = say(mut pen, l, x, y, say_big(b.a))
+            under(mut pen, x, y, say_small(b.a)) }
+        1 => { let who = champ_name(w.seats[b.b.to_usize()].champ)
+            half = say(mut pen, l, x, y, "{who} has fallen") }
+        2 => { let who = champ_name(w.seats[b.a.to_usize()].champ)
+            half = say(mut pen, l, x, y, multi_name(b.b))
+            if b.a == seat { under(mut pen, x, y, "Nobody stands in your way") } else { under(mut pen, x, y, "Taken down by {who}") } }
+        3 => { let who = champ_name(w.seats[b.a.to_usize()].champ)
+            let what = streak_name(b.b)
+            let many = b.b
+            half = say(mut pen, l, x, y, "{who} {what}")
+            under(mut pen, x, y, "{many} taken without falling") }
+        4 => { let own = b.team == seat / 5
+            half = say(mut pen, l, x, y, "A Spire has fallen")
+            under(mut pen, x, y, if own { "It was one of yours" } else { "The way lies open" }) }
+        5 => { let who = side_name(b.team)
+            let what = camp_name(b.a)
+            half = say(mut pen, l, x, y, if b.a == 4 { "{who} has slain the Wyrm" } else { "{who} has felled {what}" })
+            if b.a == 4 { let gift = gift_text(b.b)
+                let m = magic_name(b.b)
+                under(mut pen, x, y, "Gift of {m}: {gift}") } else { under(mut pen, x, y, "The Hollow Crown: strong minions and wide Bloom for 120 s") } }
+        6 => { let m = magic_name(b.b)
+            half = say(mut pen, l, x, y, if b.a == 4 { "The Wyrm has risen" } else { "Hollowhorn walks" })
+            if b.a == 4 { under(mut pen, x, y, "It carries {m}. Its gift stays with those who slay it") } else { under(mut pen, x, y, "Whoever fells it wears the Hollow Crown") } }
+        7 => { half = say(mut pen, l, x, y, if b.team == seat / 5 { "Victory" } else { "Defeat" })
+            let who = side_name(b.team)
+            under(mut pen, x, y, "The land belongs to {who}") }
+        _ => { let who = champ_name(w.seats[b.a.to_usize()].champ)
+            half = say(mut pen, l, x, y, "First to fall")
+            let what = champ_name(w.seats[b.b.to_usize()].champ)
+            under(mut pen, x, y, "{who} has taken down {what}") }
+    }
+    // wire runs out of the words to both sides
+    let ly = y - size * 0.35
+    for k in 0..2 { let s = if k == 0 { 1.0 } else { -1.0 }
+        let a = x + (half + 20.0) * s
+        let far = x + (half + 40.0 + 230.0 * enter) * s
+        pen.wire(a, ly, (a + far) * 0.5, ly - 16.0, far, ly, 3.0, GOLD_LIGHT, thin(GOLD, 0.3), 0.3, 1.0)
+        pen.wire(a, ly + 2.0, a + 40.0 * s, ly + 16.0, a + 120.0 * s * enter, ly + 1.0, 2.0, GOLD, thin(GOLD, 0.3), 0.3, 1.0)
+        pen.gem(a, ly, 13.0, 18.0, 1.0, mingle(ink, WHITE, 0.4), deepen(ink, 0.4), GOLD_LIGHT, thin(ink, 0.6)) }
+    pen.fade = 1.0
+}
+fn say(mut pen: Pen, l: Look, x: f32, y: f32, words: str) -> f32 { pen.text(x, y, l, words)
+    pen.wide(l, words) * 0.5 }
+fn under(mut pen: Pen, x: f32, y: f32, words: str) { pen.text(x, y + 31.0, plain(21.0, CREAM).middle().edged(), words) }
+
+// ---------------------------------------------------------------- hurt and fallen
+pub fn edge(d: Desk, w: World, mut pen: Pen, seat: i32) {
+    let u = w.units[seat.to_usize()]
+    if u.act == A_DEATH || w.seats[seat.to_usize()].back_in > 0.0 { return }
+    let share = u.hp / max(u.hp_max, 1.0)
+    let beat = 0.5 + 0.5 * sine(pen.time * 5.2)
+    let low = ramp(0.34, 0.10, share)
+    let fresh = ramp(0.7, 0.0, u.struck) * ramp(0.75, 0.3, share)
+    if low > 0.0 || fresh > 0.0 { pen.verge(vec4(0.62, 0.03, 0.10, 0.85), 0.55 * low * (0.65 + 0.35 * beat) + 0.35 * fresh, 0.30) }
+}
+/// Fallen: how long, who did it, and what hurt.
+pub fn fallen(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    let s = w.seats[seat.to_usize()]
+    let on = s.back_in > 0.0 && w.winner < 0
+    let up = pen.warm(ID_BLOCK + 9000, on, 5.0)
+    if up < 0.01 { return }
+    pen.fade = up
+    pen.verge(vec4(0.03, 0.02, 0.10, 0.92), 0.85, 0.55)
+    if d.page != PAGE_NONE || d.scores { pen.fade = 1.0
+        return }
+    // whose blows they were, the hardest first
+    let mut sum = 0.0
+    for i in 0usize..12usize { sum += d.fallen[i] }
+    let mut order = [-1; 4]
+    let mut used = [false; 12]
+    let mut n = 0
+    for k in 0usize..4usize { let mut best = -1
+        for i in 0..12 { if !used[i.to_usize()] && d.fallen[i.to_usize()] > sum * 0.03 && (best < 0 || d.fallen[i.to_usize()] > d.fallen[best.to_usize()]) { best = i } }
+        if best >= 0 { used[best.to_usize()] = true
+            order[k] = best
+            n += 1 } }
+    let r = around(p.mid, p.low - 118.0 - 24.0 * n.to_f32() * 0.5 + 30.0 * (1.0 - up), 460.0, 118.0 + 30.0 * n.to_f32())
+    pen.panel(r, tint(0x8f7fe8u32, 1.0))
+    let secs = wait_text(s.back_in)
+    pen.text(r.x + 72.0, r.y + 78.0, strong(52.0, CREAM).middle(), secs)
+    pen.text(r.x + 130.0, r.y + 50.0, carved(23.0, GOLD_LIGHT), "You have fallen")
+    let by = d.fell_by
+    let who = if by >= 0 && by < 10 { let v = champ_name(w.seats[by.to_usize()].champ)
+        "{v} struck the last blow" } else if by >= 10 && by < UNITS && w.units[by.to_usize()].kind == K_TOWER { "A Spire struck the last blow" } else if by >= 10 && by < UNITS && w.units[by.to_usize()].kind == K_BEAST { let v = camp_name(w.units[by.to_usize()].form)
+        "{v} was stronger" } else { "The field took you" }
+    pen.text(r.x + 130.0, r.y + 76.0, plain(17.0, QUIET), who)
+    for k in 0..n { let i = order[k.to_usize()]
+        let y = r.y + 114.0 + k.to_f32() * 30.0
+        let much = d.fallen[i.to_usize()]
+        if i < 10 { bust(mut pen, w, i, r.x + 46.0, y, 23.0, false) } else { pen.sign(around(r.x + 46.0, y, 27.0, 27.0), if i == 11 { SG_SPIRE } else { SG_MINION }, WHITE) }
+        let bar = rect(r.x + 70.0, y - 6.0, 270.0, 12.0)
+        let c = if i < 10 { side_ink(i / 5) } else { QUIET }
+        pen.vessel(bar, vec2(4.0, 6.0), sat(much / max(sum, 1.0)), 0.0, 0.0, 0.0, 0.0, mingle(c, WHITE, 0.2), if i < 10 { side_deep(i / 5) } else { FAINT }, thin(GOLD_DEEP, 0.8), 0.0)
+        let a = whole(much)
+        pen.text(r.right() - 26.0, y + 6.0, strong(16.0, CREAM).right(), a) }
+    pen.fade = 1.0
+}
+
+// ---------------------------------------------------------------- the ping wheel
+pub fn wheel(d: Desk, mut pen: Pen, pick: i32) {
+    if !d.wheel { return }
+    let x = d.wheel_x / pen.u
+    let y = d.wheel_y / pen.u
+    let up = ease_out(sat(d.wheel_t / 0.12))
+    pen.fade = up
+    let far = 78.0 * (0.7 + 0.3 * up)
+    pen.glow(x, y, 330.0, 330.0, vec4(0.03, 0.02, 0.08, 0.75))
+    for i in 0..5 { let a = (i - 1).to_f32() * 1.5707964
+        let ex = if i == 0 { x } else { x + sine(a) * far }
+        let ey = if i == 0 { y } else { y - cosine(a) * far }
+        let on = pick == i
+        let c = match i { 0 => tint(0x8fe0ffu32, 1.0), 1 => tint(0xff5a50u32, 1.0), 2 => tint(0x8cf09au32, 1.0), 3 => tint(0xffd860u32, 1.0), _ => tint(0xd08cffu32, 1.0) }
+        let size = if on { 60.0 } else if i == 0 { 42.0 } else { 48.0 }
+        if on { pen.glow(ex, ey, size * 2.4, size * 2.4, thin(c, 0.55)) }
+        pen.fill(around(ex, ey, size, size), size * 0.5, all_corners(C_ROUND), if on { deepen(c, 0.42) } else { ENAMEL_HIGH }, ENAMEL_PIT)
+        pen.hoop(ex, ey, size * 0.5 + 1.0, if on { 3.0 } else { 1.8 }, 0.0, 1.0, if on { mingle(c, WHITE, 0.4) } else { GOLD }, if on { c } else { GOLD_DEEP }, CLEAR, CLEAR)
+        pen.sign(around(ex, ey, size * 0.72, size * 0.72), SG_PING + i, WHITE) }
+    let l = strong(18.0, CREAM).middle().edged()
+    pen.text(x, y + far + 58.0, l, ping_name(pick))
+    pen.fade = 1.0
+}

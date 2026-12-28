@@ -7,6 +7,7 @@ use view.*
 use pane.*
 use hud.*
 pub mod gallery
+pub mod trial
 
 pub struct Game {
     pub deck: Deck,          // must stay first: web/host.mjs reads it by offset
@@ -16,6 +17,7 @@ pub struct Game {
     pub desk: Desk,
     pub seat: i32, pub debt: f32, pub scene: i32,
     pub model: Sitter,
+    pub faced: bool, pub frozen: bool,
 }
 /// What the page hands over each frame, before the events: see web/host.mjs.
 pub const KEY_DT: usize = 0usize
@@ -36,6 +38,7 @@ pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 
 pub fn boot(mut g: Game, kept: [u32], seed: u32) {
     open_stage(mut g.stage)
     open_desk(mut g.desk)
+    recall_wishes(mut g.desk, kept)
     g.seat = 0
     g.debt = 0.0
     let mut s = setup()
@@ -52,27 +55,33 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
     let inputs = keys[KEY_COUNT].trunc_i32()
     let mut events = [0.0; 256]
     for i in 0usize..min(inputs * 4, 256).to_usize() { events[i] = keys[KEY_EVENTS + i] }
+    let dt = keys[KEY_DT]
+    let wide = w.trunc_i32()
+    let high = h.trunc_i32()
     g.pen.hand.read(keys[KEY_X], keys[KEY_Y], keys[KEY_BUTTONS], keys[KEY_INSIDE], events, inputs)
-    g.pen.begin(w, h, keys[KEY_SCALE], 1.0, keys[KEY_DT])
-    if g.scene >= 20 { blank(mut g.stage, mut g.deck, w.trunc_i32(), h.trunc_i32())
+    g.pen.begin(w, h, keys[KEY_SCALE], g.desk.wish.size, dt)
+    if g.scene >= 20 { if keys[KEY_READY] >= 1.0 && !g.faced { g.faced = true
+            blank(mut g.stage, mut g.deck, wide, high)
+            faces(mut g.deck) }
+        blank(mut g.stage, mut g.deck, wide, high)
         gallery.sheet(mut g.pen, g.scene - 20)
-        g.pen.send(mut g.deck, false)
+        g.pen.send(mut g.deck, g.faced)
         return }
+    let alone = keys[KEY_NET] < 2.0
     let mut orders: Vec<Order> = Vec.new()
-    for i in 0..keys[KEY_COUNT].trunc_i32() { let at = KEY_EVENTS + (i * 4).to_usize()
-        if keys[at] == 3.0 && keys[at + 1usize] == 2.0 { let p = g.stage.air.under(keys[at + 2usize], keys[at + 3usize])
-            orders.push(Order { seat: g.seat, kind: O_MOVE, a: 0, target: -1, at: p }) } }
-    g.debt = min(g.debt + keys[KEY_DT], 0.25)
+    control(mut g.desk, g.world, mut g.stage, mut g.pen, g.seat, sat(g.debt / DT), alone, mut orders)
+    if !g.frozen && !g.desk.paused { g.debt = min(g.debt + dt, 0.25) }
     while g.debt >= DT { step(mut g.world, orders)
         notice(mut g.stage, g.world, g.seat, mut g.deck)
+        hear_of(mut g.desk, g.world, g.seat)
         orders = Vec.new()
         g.debt -= DT }
-    let me = g.world.units[g.seat.to_usize()]
-    let p = me.old + (me.pos - me.old) * (g.debt / DT)
-    g.stage.air.lens.focus = vec3(p.x, 0.0, p.y)
-    draw(mut g.stage, g.world, mut g.deck, keys[KEY_DT], g.debt / DT, g.seat, w.trunc_i32(), h.trunc_i32())
-    match_glass(mut g.desk, g.world, g.stage, g.seat, mut g.pen)
-    g.pen.send(mut g.deck, false)
+    let k = g.debt / DT
+    draw(mut g.stage, g.world, mut g.deck, dt, k, g.seat, wide, high)
+    if keys[KEY_READY] >= 1.0 && !g.faced { g.faced = true
+        faces(mut g.deck) }
+    glass(mut g.desk, g.world, g.stage, mut g.pen, mut g.deck, g.seat, k, alone)
+    g.pen.send(mut g.deck, g.faced)
 }
 
 // ---------------------------------------------------------------- for tools/atelier.mjs
@@ -99,3 +108,28 @@ pub fn charge(mut g: Game, i: i32, v: f32) { g.model.charge[i.to_usize()] = v }
 /// Shows a sheet of the glass instead of the game (gallery.slime).
 @export("gallery")
 pub fn gallery_scene(mut g: Game, n: i32) { g.scene = 20 + n }
+
+/// A made-up moment of a match (trial.slime), standing still so the glass can be judged. `mood` 0 is the fight itself.
+@export("moment")
+pub fn moment(mut g: Game, seat: i32, champ: i32, mood: i32) {
+    g.scene = 0
+    g.seat = seat
+    g.frozen = true
+    open_desk(mut g.desk)
+    g.desk.hints = 0xffffffffu32
+    trial.middle_of_match(mut g.world, seat, champ)
+    trial.mood_of(mut g.world, seat, mood)
+}
+/// Something happens in it: see `trial.uproar`.
+@export("uproar")
+pub fn uproar(mut g: Game, n: i32) { trial.uproar(mut g.world, g.seat, n)
+    hear_of(mut g.desk, g.world, g.seat) }
+/// Lets time run on, or shows hint `n` (from 0) by itself.
+@export("thaw")
+pub fn thaw(mut g: Game) { g.frozen = false }
+@export("hint")
+pub fn show_hint(mut g: Game, n: i32) { g.desk.hint = n
+    g.desk.hint_t = 0.0 }
+/// Paints once more what is painted only once: `run` in tools/shoot.mjs draws nothing, so it asks for this before a picture.
+@export("fresh")
+pub fn fresh(mut g: Game) { g.faced = false }

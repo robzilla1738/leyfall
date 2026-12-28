@@ -104,7 +104,7 @@ function input() {
 
 // ------------------------------------------------------------------ small things the page keeps for the game
 const store = {
-  read() { const words = []; try { for (const k of Object.keys(localStorage).filter(k => k.startsWith('leyfall.'))) { const v = JSON.parse(localStorage[k]); words.push(+k.slice(9), v.length, ...v) } } catch {} return Uint32Array.from(words) },
+  read() { const words = []; try { for (const k of Object.keys(localStorage).filter(k => k.startsWith('leyfall.'))) { const v = JSON.parse(localStorage[k]); words.push(+k.slice(8), v.length, ...v) } } catch {} return Uint32Array.from(words) },
   write(key, words) { try { localStorage['leyfall.' + key] = JSON.stringify([...words]) } catch {} },
 }
 

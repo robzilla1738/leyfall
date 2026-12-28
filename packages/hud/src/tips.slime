@@ -1,0 +1,239 @@
+//! Tooltips: what the thing under the pointer is. One slip at a time, always clear of the hand and of the pointer.
+use kit.*
+use field.*
+use sim.*
+use pane.*
+use lore.*
+use crate.desk.*
+use crate.facts.*
+use crate.stats.*
+use crate.board.{group_ink}
+use crate.heads.{state_sign}
+use crate.plan.*
+
+/// A slip being written. It is gone through twice: once to learn how high it is, once to draw it.
+struct Slip { x: f32, y: f32, w: f32, show: bool, ink: vec4 }
+impl Slip {
+    fn head(mut self, mut pen: Pen, sign: i32, name: str, more: str) {
+        let tall_sign = if sign >= 0 { 46.0 } else { 0.0 }
+        if self.show { let x = self.x + if sign >= 0 { 58.0 } else { 0.0 }
+            if sign >= 0 { pen.glow(self.x + 23.0, self.y + 23.0, 84.0, 84.0, thin(self.ink, 0.35))
+                pen.sign_in(rect(self.x, self.y, 46.0, 46.0), sign, 11.0, all_corners(C_CUT), WHITE, 0.0, 0.0)
+                pen.frame(rect(self.x, self.y, 46.0, 46.0), 11.0, all_corners(C_CUT), mingle(self.ink, GOLD, 0.35), 1.6) }
+            let l = pen.fit(strong(20.0, CREAM), name, self.w - (x - self.x))
+            pen.text(x, self.y + if more.len() > 0usize { 19.0 } else { 30.0 }, l, name)
+            let m = pen.fit(plain(15.5, mingle(self.ink, CREAM, 0.35)), more, self.w - (x - self.x))
+            pen.text(x, self.y + 40.0, m, more) }
+        self.y += max(tall_sign, 46.0) + 8.0
+    }
+    fn words(mut self, mut pen: Pen, s: str) { self.tone(mut pen, s, CREAM) }
+    fn quiet(mut self, mut pen: Pen, s: str) { self.tone(mut pen, s, QUIET) }
+    fn tone(mut self, mut pen: Pen, s: str, ink: vec4) { if s.len() == 0usize { return }
+        let l = plain(16.5, ink)
+        let high = if self.show { pen.prose(self.x, self.y, self.w, l, s) } else { pen.prose_high(self.w, l, s) }
+        self.y += high + 5.0 }
+    /// A stat with its number at the right.
+    fn stat(mut self, mut pen: Pen, st: i32, value: str, half: i32) {
+        if self.show { let wide = if half >= 0 { self.w * 0.5 - 8.0 } else { self.w }
+            let x = self.x + if half == 1 { self.w * 0.5 + 8.0 } else { 0.0 }
+            pen.sign(around(x + 10.0, self.y + 10.0, 21.0, 21.0), SG_STAT + st, WHITE)
+            pen.text(x + 26.0, self.y + 15.5, plain(15.5, QUIET), stat_name(st))
+            pen.text(x + wide, self.y + 15.5, strong(16.0, stat_ink(st)).right(), value) }
+        if half != 0 { self.y += 24.0 }
+    }
+    fn line(mut self, mut pen: Pen) { if self.show { pen.rule(self.x, self.y + 2.0, self.x + self.w, self.y + 2.0, 1.0, thin(GOLD, 0.55), thin(GOLD, 0.0)) }
+        self.y += 9.0 }
+    /// Two small facts side by side.
+    fn pair(mut self, mut pen: Pen, a: str, ink_a: vec4, b: str, ink_b: vec4) { if self.show { pen.text(self.x, self.y + 15.0, strong(15.5, ink_a), a)
+            pen.text(self.x + self.w, self.y + 15.0, strong(15.5, ink_b).right(), b) }
+        self.y += 24.0 }
+}
+/// Which sort of tip belongs to a spot; 0 when it needs none.
+fn wide_of(id: i32) -> f32 { if id == ID_FACE { 330.0 } else if id == ID_LAND { 340.0 } else { 320.0 } }
+fn has_tip(d: Desk, w: World, seat: i32, id: i32) -> bool {
+    let s = w.seats[seat.to_usize()]
+    if id >= ID_SLOT && id < ID_SLOT + 8 { return true }
+    if id >= ID_RELIC && id < ID_RELIC + 6 { return s.relics[(id - ID_RELIC).to_usize()] >= 0 }
+    if id == ID_FACE || id == ID_LAND || id == ID_GOLD { return true }
+    if id >= ID_GIFT && id < ID_GIFT + 12 || id >= ID_STATE && id < ID_STATE + 45 { return true }
+    if id >= ID_PLUS && id < ID_PLUS + 4 { return true }
+    if id >= ID_SCORE + 100 && id < ID_SCORE + 400 { return true }
+    if id >= ID_SHOP && id < ID_SHOP + 38 || id >= ID_SHOP + 340 && id < ID_SHOP + 346 || id >= ID_SHOP + 710 && id < ID_SHOP + 720 || id > ID_SHOP + 300 && id < ID_SHOP + 340 { return false }
+    if id > ID_SHOP + 800 && id < ID_SHOP + 812 { return true }
+    false
+}
+pub fn tips(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    let id = pen.hot
+    if id <= 0 || pen.grip != 0 || d.held >= 0 || !has_tip(d, w, seat, id) { d.tip_t = 0.0
+        d.tip_id = 0
+        return }
+    if d.tip_id != id { // going from one to the next needs no second wait
+        d.tip_t = if d.tip_id != 0 && d.tip_t > 0.2 { 0.12 } else { 0.0 }
+        d.tip_id = id }
+    d.tip_t += pen.dt
+    let up = sat((d.tip_t - 0.10) / 0.12)
+    if up <= 0.0 { return }
+    let ink = tip_ink(w, seat, id)
+    let wide = wide_of(id)
+    let mut slip = Slip { x: 0.0, y: 0.0, w: wide - 40.0, show: false, ink: ink }
+    write(mut slip, d, w, mut pen, seat, id)
+    let high = slip.y + 32.0
+    let hx = pen.hand.x / pen.u
+    let hy = pen.hand.y / pen.u
+    let mut r = rect(hx + 22.0, hy + 24.0, wide, high)
+    if hy > p.low { r.x = hx - wide * 0.5
+        r.y = p.low - high - 22.0 } else { if r.right() > pen.w - 10.0 { r.x = hx - wide - 16.0 }
+        if r.foot() > pen.h - 10.0 { r.y = hy - high - 12.0 } }
+    r.x = clamp(r.x, 10.0, pen.w - wide - 10.0)
+    r.y = max(r.y, 10.0) + 6.0 * (1.0 - up)
+    pen.fade = up
+    pen.note(r, ink)
+    slip = Slip { x: r.x + 20.0, y: r.y + 17.0, w: wide - 40.0, show: true, ink: ink }
+    write(mut slip, d, w, mut pen, seat, id)
+    pen.fade = 1.0
+}
+fn tip_ink(w: World, seat: i32, id: i32) -> vec4 {
+    let s = w.seats[seat.to_usize()]
+    if id >= ID_SLOT && id < ID_SLOT + 4 { return magic_ink(magic_of(s.champ, id - ID_SLOT)) }
+    if id >= ID_PLUS && id < ID_PLUS + 4 { return magic_ink(magic_of(s.champ, id - ID_PLUS)) }
+    if id == ID_SLOT + 7 || id == ID_FACE { return magic_ink(main_magic(s.champ)) }
+    if id >= ID_RELIC && id < ID_RELIC + 6 { return group_ink(relic(max(s.relics[(id - ID_RELIC).to_usize()], 0)).group) }
+    if id >= ID_GIFT && id < ID_GIFT + 12 { return magic_ink((id - ID_GIFT) % 6) }
+    if id == ID_GOLD { return COIN }
+    GOLD
+}
+fn ability_words(v: i32, slot: i32) -> String { let full = ability_text(v, slot)
+    if full.len() > 0usize { full } else { let short = ability_line(v, slot)
+        "{short}" } }
+fn write(mut t: Slip, d: Desk, w: World, mut pen: Pen, seat: i32, id: i32) {
+    let s = w.seats[seat.to_usize()]
+    let u = w.units[seat.to_usize()]
+    if id >= ID_SLOT && id < ID_SLOT + 4 || id >= ID_PLUS && id < ID_PLUS + 4 {
+        let slot = if id >= ID_PLUS { id - ID_PLUS } else { id - ID_SLOT }
+        ability(mut t, mut pen, s, slot)
+    } else if id == ID_SLOT + 7 {
+        t.head(mut pen, SG_ABILITY + s.champ * 5 + 4, ability_name(s.champ, 4), "Always at work")
+        t.words(mut pen, ability_words(s.champ, 4))
+    } else if id == ID_SLOT + S_BLINK {
+        t.head(mut pen, SG_BLINK, "Blink", "D")
+        t.words(mut pen, "Jumps you 4.5 toward the pointer at once, over walls too.")
+        wait(mut t, mut pen, s, S_BLINK, 180.0)
+    } else if id == ID_SLOT + S_SPELL {
+        t.head(mut pen, SG_SPELL + s.spell, spell_name(s.spell), "F")
+        t.words(mut pen, spell_text(s.spell))
+        wait(mut t, mut pen, s, S_SPELL, 0.0)
+    } else if id == ID_SLOT + S_WATCHER {
+        t.head(mut pen, SG_WATCHER, "Watcher", "4")
+        t.words(mut pen, "Plants a small stone eye that sees around it for 90 s. Two can stand at a time.")
+        wait(mut t, mut pen, s, S_WATCHER, 0.0)
+    } else if id >= ID_RELIC && id < ID_RELIC + 6 { relic_slip(mut t, mut pen, max(s.relics[(id - ID_RELIC).to_usize()], 0), s.relic_cool[(id - ID_RELIC).to_usize()])
+    } else if id == ID_FACE { person(mut t, mut pen, s, u)
+    } else if id == ID_LAND {
+        t.head(mut pen, SG_DAWN + seat / 5, "Bloom", "The land each side holds, in hundredths")
+        t.words(mut pen, "Every spell, footstep and fallen foe leaves your colour on the ground. On your own Bloom you are faster and heal out of a fight, and your side sees it.")
+        let a = (w.share[0] * 100.0 + 0.5).trunc_i32()
+        let b = (w.share[1] * 100.0 + 0.5).trunc_i32()
+        t.pair(mut pen, "Dawn {a}%", side_ink(0), "Dusk {b}%", side_ink(1))
+        if w.clock < 840.0 { let left = clock_text(840.0 - w.clock)
+            t.quiet(mut pen, "The Leyfall begins in {left}.") }
+    } else if id == ID_GOLD {
+        t.head(mut pen, SG_GOLD, "Gold", "P opens the shop")
+        t.words(mut pen, "Earned by last blows, takedowns, Spires and beasts. Relics are bought at your spring.")
+        let want = next_wish(s)
+        if want >= 0 { let name = relic_name(want)
+            let c = price(s, want)
+            t.quiet(mut pen, "Next for you: {name}, {c}.") }
+    } else if id >= ID_GIFT && id < ID_GIFT + 12 { let m = (id - ID_GIFT) % 6
+        let side = (id - ID_GIFT) / 6
+        let n = w.gifts[side.to_usize()][m.to_usize()]
+        let who = side_name(side)
+        let what = magic_name(m)
+        t.head(mut pen, SG_MAGIC + m, "Gift of {what}", "{who} has {n}")
+        let gift = gift_text(m)
+        t.words(mut pen, "{gift}, for everyone on that side, to the end of the match.")
+    } else if id >= ID_STATE && id < ID_STATE + 45 { condition(mut t, mut pen, u, id - ID_STATE)
+    } else if id >= ID_SCORE + 300 && id < ID_SCORE + 400 { let k = w.seats[((id - ID_SCORE - 300) / 10).to_usize()].sigils[((id - ID_SCORE - 300) % 10).to_usize()]
+        if k >= 0 { t.head(mut pen, SG_SIGIL + k, sigil_name(k), "Sigil")
+            t.words(mut pen, sigil_text(k)) }
+    } else if id >= ID_SCORE + 100 && id < ID_SCORE + 200 { let k = w.seats[((id - ID_SCORE - 100) / 10).to_usize()].relics[((id - ID_SCORE - 100) % 10).to_usize()]
+        if k >= 0 { relic_slip(mut t, mut pen, k, 0.0) }
+    } else if id > ID_SHOP + 800 { let k = id - ID_SHOP - 800
+        let st = match k { 1 => ST_ATTACK, 2 => ST_MAGIC, 3 => ST_HEALTH, 4 => ST_ARMOR, 5 => ST_WARD, 6 => ST_HASTE, 7 => ST_RATE, 8 => ST_CRIT, 9 => ST_STEAL, 10 => ST_SPEED, _ => ST_MANA }
+        t.head(mut pen, SG_STAT + st, stat_name(st), "")
+        t.words(mut pen, stat_text(st)) }
+}
+fn wait(mut t: Slip, mut pen: Pen, s: Seat, slot: i32, usual: f32) {
+    let long = if s.cool_max[slot.to_usize()] > 0.0 { s.cool_max[slot.to_usize()] } else { usual }
+    if long > 0.0 { let n = whole(long)
+        t.quiet(mut pen, "Rests {n} s.") } }
+fn ability(mut t: Slip, mut pen: Pen, s: Seat, slot: i32) {
+    let k = slot.to_usize()
+    let m = magic_of(s.champ, slot)
+    let what = magic_name(m)
+    let r = s.rank[k]
+    let top = rank_cap(slot)
+    let key = match slot { 0 => "Q", 1 => "W", 2 => "E", _ => "R" }
+    t.head(mut pen, SG_ABILITY + s.champ * 5 + slot, ability_name(s.champ, slot), if r == 0 { "{key}  {what} magic, not learnt" } else { "{key}  {what} magic, rank {r} of {top}" })
+    let c = whole(cost(s.champ, slot, r))
+    let long = s.cool_max[k]
+    if long > 0.0 { let w = "{long:.1}"
+        t.pair(mut pen, "{c} mana", MANA_INK, "rests {w} s", QUIET) } else { t.pair(mut pen, "{c} mana", MANA_INK, "", QUIET) }
+    t.words(mut pen, ability_words(s.champ, slot))
+    t.line(mut pen)
+    let surge = surge_name(m)
+    let does = surge_text(m)
+    t.quiet(mut pen, "Primes a foe for 4 s. Finishes a Surge as {surge}: {does}")
+    if can_rank(s, slot) { t.tone(mut pen, "Shift with {key} raises its rank.", GOLD_LIGHT) } else if slot == 3 && r < top && s.points > 0 { let at = 5 + r * 4
+        t.quiet(mut pen, "The next rank opens at level {at}.") }
+}
+fn relic_slip(mut t: Slip, mut pen: Pen, i: i32, rest: f32) {
+    let q = relic(i)
+    let cost_of = q.cost
+    t.head(mut pen, SG_RELIC + i, relic_name(i), "{cost_of} gold")
+    for k in 0..14 { let st = stat_order(k)
+        let v = relic_stat(q, st)
+        if v > 0.0 { t.stat(mut pen, st, stat_added(st, v), -1) } }
+    t.words(mut pen, relic_text(i))
+    if rest > 0.0 { let n = wait_text(rest)
+        t.quiet(mut pen, "Ready in {n} s.") }
+}
+fn person(mut t: Slip, mut pen: Pen, s: Seat, u: Unit) {
+    let a = magic_name(main_magic(s.champ))
+    let b = magic_name(second_magic(s.champ))
+    let sort = type_name(type_of(s.champ))
+    let title = champ_title(s.champ)
+    let name = champ_name(s.champ)
+    t.head(mut pen, SG_TYPE + type_of(s.champ), "{name}, {title}", "{sort} of {a} and {b}")
+    if s.level < TOP_LEVEL { let x = whole(s.xp)
+        let n = whole(xp_need(s.level))
+        t.quiet(mut pen, "Experience {x} of {n}") }
+    for k in 0..12 { let st = stat_order(k)
+        t.stat(mut pen, st, stat_shown(st, unit_stat(u, st)), k % 2) }
+    for k in 0usize..3usize { if s.sigils[k] >= 0 { let sn = sigil_name(s.sigils[k])
+        let sx = sigil_text(s.sigils[k])
+        t.tone(mut pen, sn, GOLD_LIGHT)
+        t.quiet(mut pen, sx) } }
+}
+fn condition(mut t: Slip, mut pen: Pen, u: Unit, k: i32) {
+    if k == 40 { t.head(mut pen, SG_CROWN, "Hollow Crown", "From Hollowhorn")
+        t.words(mut pen, "Minions near you are stronger, your Bloom spreads twice as wide, and you go home faster.")
+        return }
+    if k == 41 { t.head(mut pen, SG_RUNE_STONE, "Rune of Stone", "From Grumblestone")
+        t.words(mut pen, "Out of a fight you grow a shield.")
+        return }
+    if k == 42 { t.head(mut pen, SG_RUNE_EMBER, "Rune of Ember", "From Emberback")
+        t.words(mut pen, "Your attacks burn and slow.")
+        return }
+    if k >= S_KINDS { return }
+    let much = u.amount[k.to_usize()]
+    let n = (much * 100.0 + 0.5).trunc_i32()
+    let v = whole(much)
+    t.head(mut pen, SG_STATE + state_sign(k), state_name(k), "")
+    let words = match k {
+        0 => "You cannot do anything.".to_string(), 1 => "You cannot walk or dash.".to_string(), 2 => "You cannot use abilities.".to_string(), 3 => "You walk {n}% slower.", 4 => "You walk {n}% faster.",
+        5 => "Takes {v} harm before your health does.", 6 => "Foes cannot see you.".to_string(), 7 => "Foes see you wherever you are.".to_string(), 8 => "You are in the air and cannot act.".to_string(), 9 => "Nothing can hurt or choose you.".to_string(),
+        10 => "You take {n}% less harm.", 11 => "You burn for {v} a second.", 12 => "{v} more attack.", 13 => "{v} more magic.", 14 => "You attack {n}% faster.",
+        15 => "{v} more armour and ward.", 16 => "You heal {v} a second.", 17 => "A foe has marked you.".to_string(), _ => "You take {n}% more harm.",
+    }
+    t.words(mut pen, words)
+}
