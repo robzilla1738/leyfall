@@ -99,7 +99,7 @@ pub struct Form {
     pub at: vec3, pub go: vec3, pub face: vec4, pub spin: f32,      // place, speed, turn (quaternion), turning about up a second
     pub wide: f32, pub wide_to: f32, pub high: f32, pub high_to: f32,
     pub age: f32, pub life: f32, pub rise: f32, pub hold: f32, pub wear: f32,    // `rise`: seconds in which it springs up from nothing
-    pub ink: vec3, pub core: vec3, pub cover: f32,
+    pub ink: vec3, pub core: vec3, pub cover: f32,                 // cover 2 shows the inside of ice, stone and bark too: for open sheets
     pub mesh: i32, pub pattern: i32, pub seed: f32, pub on: i32, pub live: bool,
 }
 pub fn form() -> Form {
@@ -489,24 +489,28 @@ impl Fx {
         let d = b - a
         let long = sqrt(dot3(d, d))
         if long < 0.02 { return }
-        let n = clamp(long * (if wild > 0.0 { 2.6 } else { 1.6 }) + 3.0, 4.0, 22.0).trunc_i32()
+        let n = clamp(long * (if wild > 0.0 { 1.7 } else { 1.6 }) + 3.0, 4.0, 22.0).trunc_i32()
         let u = d * (1.0 / long)
         let p1 = dir3(cross3(u, self.front))
         let p2 = cross3(u, p1)
         let mut from = a
         let mut w0 = vec3(0.0)
-        for i in 1..n + 1 { let t = i.to_f32() / n.to_f32()
-            let loose = wild * (0.16 + long * 0.045) * sqrt(sat(4.0 * t * (1.0 - t)))
-            let turn_out = if i % 2 == 0 { 1.0 } else { -1.0 }
-            let to = a + d * t + bow * (4.0 * t * (1.0 - t)) + p1 * (loose * turn_out * (0.25 + hash1(i, seed)) * 1.5) + p2 * (loose * (hash1(i, seed ^ 77u32) - 0.5) * 2.0)
+        let mut last_t = 0.0
+        for i in 1..n + 1 {
+            // corners at uneven steps: long runs, sudden turns, and a slow sway under them
+            let t = if i == n { 1.0 } else { (i.to_f32() + (hash1(i, seed ^ 41u32) - 0.5) * 0.8 * sat(wild)) / n.to_f32() }
+            let loose = wild * (0.12 + long * 0.060) * sqrt(sat(4.0 * t * (1.0 - t)))
+            let sway = hash1(i / 3, seed ^ 13u32) - 0.5
+            let to = a + d * t + bow * (4.0 * t * (1.0 - t)) + p1 * (loose * ((hash1(i, seed) - 0.5) * 2.2 + sway * 1.6)) + p2 * (loose * (hash1(i, seed ^ 77u32) - 0.5) * 2.0)
             let way = dir3(cross3(to - from, self.front))
             let taper = if wild > 0.0 { sqrt(sat((1.02 - t) * 6.0)) } else { sqrt(sat(4.4 * t * (1.02 - t))) }
             let w1 = way * (wide * taper)
             if i == 1 { w0 = way * (wide * (if wild > 0.0 { 0.8 } else { 0.05 })) }
-            self.piece(from, to, w0, w1, (t - 1.0 / n.to_f32()) * long, t * long, look, look, ink, bright)
-            if limbs > 0 && i > 0 && i < n && hash1(i, seed ^ 991u32) < limbs.to_f32() / n.to_f32() * 1.2 {
-                let side_way = p1 * (turn_out * (0.5 + 0.5 * hash1(i, seed ^ 5u32))) + p2 * (hash1(i, seed ^ 6u32) - 0.5) + u * 0.75
-                self.jag(to, to + side_way * (long * (0.16 + 0.22 * hash1(i, seed ^ 8u32))), vec3(0.0), wide * 0.55, wild, seed ^ (i.to_u32() * 131u32), ink, bright * 0.8, look, 0) }
+            self.piece(from, to, w0, w1, last_t * long, t * long, look, look, ink, bright)
+            if limbs > 0 && i < n && hash1(i, seed ^ 991u32) < limbs.to_f32() / n.to_f32() * 1.2 {
+                let out = if hash1(i, seed ^ 5u32) < 0.5 { -0.8 } else { 0.8 }
+                self.jag(to, to + (p1 * out + p2 * (hash1(i, seed ^ 6u32) - 0.5) + u * 0.8) * (long * (0.14 + 0.18 * hash1(i, seed ^ 8u32))), vec3(0.0), wide * 0.55, wild * 0.8, seed ^ (i.to_u32() * 131u32), ink, bright * 0.8, look, 0) }
+            last_t = t
             from = to
             w0 = w1 } }
 }
