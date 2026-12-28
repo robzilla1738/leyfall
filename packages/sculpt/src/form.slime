@@ -465,18 +465,24 @@ fn path_far(f: Core, p: vec3, pts: [vec4]) -> vec2 {
         let d = dx * dx + dy * dy + dz * dz - q.w * q.w
         if d < best { best = d
             at = i } }
-    // a parabola through the nearest three points, and the nearest point on it
-    let mid = clamp(at, 1, f.count - 2)
-    let k = first + mid.to_usize()
-    let a = pts[k - 1usize]
-    let b = pts[k]
-    let c = pts[k + 1usize]
-    let v = (c - a) * 0.5
-    let w = (a + c) * 0.5 - b
-    let mut t = (at - mid).to_f32()
-    for i in 0..3 { let q = b.xyz + v.xyz * t + w.xyz * (t * t) - p
-        let g = v.xyz + w.xyz * (2.0 * t)
-        t = clamp(t - dot3(q, g) / max(dot3(g, g) + 2.0 * dot3(q, w.xyz), 0.0000001), -1.0, 1.0) }
+    // a parabola through three points in a row and the nearest point on it, walking along until that lies in its middle part
+    let mut mid = clamp(at, 1, f.count - 2)
+    let mut t = clamp((at - mid).to_f32(), -1.0, 1.0)
+    let mut b = pts[first + mid.to_usize()]
+    let mut v = vec4(0.0)
+    let mut w = vec4(0.0)
+    for walk in 0..6 { let k = first + mid.to_usize()
+        let a = pts[k - 1usize]
+        let c = pts[k + 1usize]
+        b = pts[k]
+        v = (c - a) * 0.5
+        w = (a + c) * 0.5 - b
+        for i in 0..3 { let q = b.xyz + v.xyz * t + w.xyz * (t * t) - p
+            let g = v.xyz + w.xyz * (2.0 * t)
+            t = clamp(t - dot3(q, g) / max(dot3(g, g) + 2.0 * dot3(q, w.xyz), 0.0000001), -1.0, 1.0) }
+        if t > 0.51 && mid < f.count - 2 { mid += 1
+            t -= 1.0 } else if t < -0.51 && mid > 1 { mid -= 1
+            t += 1.0 } else { break } }
     let q = p - (b.xyz + v.xyz * t + w.xyz * (t * t))
     let u = (mid.to_f32() + t) / (f.count - 1).to_f32()
     let mut r = max(b.w + v.w * t + w.w * t * t, 0.0005)
