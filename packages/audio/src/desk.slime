@@ -2,7 +2,7 @@
 //!
 //! Finished sounds lie on a shelf (`shelve`) as 16-bit samples in one long stretch of memory the host keeps. A voice reads
 //! one of them, bends its pitch, dulls it with distance and adds it to a bus: effects, music, or the place they are in.
-use kit.{Dice, dice, sat, blend}
+use kit.{Dice, dice, sat}
 use crate.names.*
 use crate.tone.*
 use crate.hall.*
@@ -37,7 +37,7 @@ pub struct Desk {
     ml: [f32; BLOCK], mr: [f32; BLOCK], msl: [f32; BLOCK], msr: [f32; BLOCK],
     ground: Hall, stage: Hall,
     // Levels: what is asked for and what it is now.
-    pub music: f32, pub effects: f32, pub all: f32, pub calm: f32,
+    pub music: f32, pub effects: f32, pub all: f32,
     m_now: f32, e_now: f32, duck: f32, heat: f32, veil: f32, va: [f32; 4],
     // The land.
     air: [f32; AIRS], air_now: [f32; AIRS], air_voice: [i32; AIRS], stray: f32,
@@ -54,7 +54,6 @@ pub fn open(mut s: Desk, rate: f32, seed: u32) {
     s.music = 0.6
     s.effects = 0.8
     s.all = 0.9
-    s.calm = 1.0
     s.push = 1.0
     s.need = 1.0
     s.stray = 6.0
@@ -98,9 +97,11 @@ fn take_of(mut s: Desk, kind: i32) -> i32 {
     if many < 1 { return -1 }
     let mut k = if many == 1 { 0 } else { (s.d.unit() * many.to_f32()).trunc_i32() % many }
     if k == s.slots[kind].last && many > 1 { k = (k + 1) % many }
-    s.slots[kind].last = k
-    let job = kind * 8 + k
-    if s.shelf[job].n < 2 { -1 } else { job }
+    // While the shelf is still being filled some takes may be missing.
+    for _ in 0..many { if s.shelf[kind * 8 + k].n > 1 { s.slots[kind].last = k
+            return kind * 8 + k }
+        k = (k + 1) % many }
+    -1
 }
 /// Something happened: `pan` -1 left to 1 right, `far` 0 at the listener to 1 at the edge of hearing.
 @no_alloc

@@ -10,6 +10,7 @@
 // `what` is a number, a range 64..69, a name from packages/audio/src/names.slime without N_, or champ:3
 import fs from 'node:fs'
 import crypto from 'node:crypto'
+import {execFileSync} from 'node:child_process'
 import {wav, measure, loudness, spectrum, paint, Picture} from './ears.mjs'
 
 const source = fs.readFileSync('packages/audio/src/names.slime', 'utf8'), number = {}, name = {}
@@ -36,9 +37,10 @@ export function kinds(words) {
 export async function speaker() {
   const {instance:{exports:x}} = await WebAssembly.instantiate(fs.readFileSync('build/speaker.wasm'))
   const slice = (count, Type) => { const at = x.__slime_bump_alloc(count * Type.BYTES_PER_ELEMENT, 16), ref = x.__slime_bump_alloc(8, 8); new Uint32Array(x.memory.buffer, ref, 2).set([at, count]); return {at, ref, count, get data() { return new Type(x.memory.buffer, at, count) }} }
-  const list = slice(4096, Int32Array), out = slice(44100 * 12, Uint32Array), told = slice(8, Int32Array)
+  const want = slice(3, Int32Array); x.needs(want.ref)
+  const needs = [...want.data], list = slice(5120, Int32Array), out = slice(needs[2], Uint32Array), told = slice(5, Int32Array)
   const jobs = [...list.data.slice(0, x.jobs(list.ref))]
-  return {x, slice, jobs,
+  return {x, slice, jobs, needs,
     raw(job) { x.bake(job, out.ref, told.ref); return {told:[...told.data], words:new Uint8Array(x.memory.buffer, out.at, told.data[0] * 4)} },
     /// Makes one sound and unpacks it to 44100 a second, two sides.
     bake(job) {
@@ -54,14 +56,14 @@ export async function desk(want = () => true, rate = 48000) {
   for (const f of fs.readdirSync(dir).sort()) if (!/^(desk|hall|score|sheet|names|lib)\.slime$/.test(f)) sha.update(fs.readFileSync(`${dir}/${f}`))
   const file = `build/bank-${sha.digest('hex').slice(0, 12)}`, known = {}
   if (fs.existsSync(file)) { const b = fs.readFileSync(file), head = b.readUInt32LE(0); Object.assign(known, JSON.parse(b.subarray(4, 4 + head))); known.data = new Uint8Array(b.buffer, b.byteOffset + 4 + head + (-(4 + head) & 3)) }
-  const size = 1 << 19, room = 30 << 20, state = x.__slime_bump_alloc(size, 16), pcm = x.__slime_bump_alloc(room * 4, 16), told = s.slice(8, Int32Array), l = s.slice(128, Float32Array), r = s.slice(128, Float32Array), eight = s.slice(8, Float32Array)
+  const [size, room] = s.needs, state = x.__slime_bump_alloc(size, 16), pcm = x.__slime_bump_alloc(room * 4, 16), told = s.slice(5, Int32Array), l = s.slice(128, Float32Array), r = s.slice(128, Float32Array), eight = s.slice(8, Float32Array)
   const raw = []; let at = 0
   x.open(state, rate, 7)
   for (const job of s.jobs.filter(j => want(j >> 3))) {
     let t, words
     if (known[job]) { t = known[job].t; words = new Uint8Array(known.data.buffer, known.data.byteOffset + known[job].at, t[0] * 4) } else { const b = s.raw(job); t = b.told; words = b.words }
     raw.push([job, t, Uint8Array.from(words)])
-    new Uint8Array(x.memory.buffer, pcm + at * 4, t[0] * 4).set(words); told.data.set(t); x.shelve(state, job, at, told.at, 8); at += t[0]
+    new Uint8Array(x.memory.buffer, pcm + at * 4, t[0] * 4).set(words); told.data.set(t); x.shelve(state, job, at, told.at, 5); at += t[0]
   }
   if (raw.some(([job]) => !known[job])) {
     const all = new Map(Object.keys(known).filter(k => k !== 'data').map(k => [+k, [+k, known[k].t, new Uint8Array(known.data.buffer, known.data.byteOffset + known[k].at, known[k].t[0] * 4)]])); for (const e of raw) all.set(e[0], e)
@@ -159,9 +161,11 @@ if (process.argv[1]?.endsWith('listen.mjs')) {
       console.log(who.padEnd(10), off.map(o => o.padStart(4)).join(' '))
     }
   } else if (verb === 'bank') {
-    let bytes = 0, took = 0, secs = 0; const bad = []
-    for (const j of s.jobs) { const b = s.bake(j), m = measure(b.l, b.r, 44100); bytes += b.bytes; took += b.took; secs += m.seconds; const w = wrong(m, b); if (w.length) bad.push(`${j >> 3} ${label(j >> 3)} take ${j & 7}: ${w.join(', ')}`) }
+    let bytes = 0, took = 0, secs = 0, longest = 0; const bad = []
+    for (const j of s.jobs) { const b = s.bake(j), m = measure(b.l, b.r, 44100); bytes += b.bytes; longest = Math.max(longest, b.bytes / 4); took += b.took; secs += m.seconds; const w = wrong(m, b); if (w.length) bad.push(`${j >> 3} ${label(j >> 3)} take ${j & 7}: ${w.join(', ')}`) }
     console.log(`${s.jobs.length} takes, ${secs.toFixed(0)} s of sound, made in ${(took / 1000).toFixed(1)} s, ${(bytes / 1048576).toFixed(1)} MB; memory ${(s.x.memory.buffer.byteLength / 1048576).toFixed(0)} MB`)
+    const size = JSON.parse(execFileSync(process.env.SLIME ?? 'slime', ['inspect', 'layout', 'packages/speaker', '--type', 'Speaker', '--target', 'web', '--json'])).cpu_size_bytes
+    for (const [what, has, uses] of [['bytes for the desk', s.needs[0], size], ['words for all sounds', s.needs[1], bytes / 4], ['words for the longest', s.needs[2], longest]]) { console.log(`${what}: ${uses} of ${has}`); if (uses > has) bad.push('needs() in packages/speaker says too little: ' + what) }
     console.log(bad.join('\n') || 'nothing looks wrong')
   } else if (verb === 'table') {
     for (const k of kinds(rest)) if (s.jobs.includes(k * 8)) { const b = s.bake(k * 8), m = measure(b.l, b.r, 44100); console.log(say(k, m, b), wrong(m, b).join(', ')) }
