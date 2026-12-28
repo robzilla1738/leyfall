@@ -11,6 +11,8 @@ tools/build.sh fast                  # only what changed
 tools/shaders.sh                     # shaders alone, under a second; prints errors
 $SLIME check packages/NAME           # types only, instant
 $SLIME test packages/NAME --backend jit
+$SLIME build packages/arena --target native --release --opt speed -o build/native
+build/native/arena trials            # do the rules still hold? about 45 s
 node tools/shoot.mjs run:2 shot:name        # play without a screen, save shots/name.png
 node tools/shoot.mjs 1600x900 right:900,300 run:3 key:Q shot:q stats
 node tools/atelier.mjs 0 turn               # any model from eight sides
@@ -40,6 +42,7 @@ Look at the pictures you make. Software rendering here is slow (about a second f
 | `speaker` | wasm: runs `audio` in the browser's audio thread | audio |
 | `net` | lockstep and the words sent between players | kit sim |
 | `play` | wasm: `boot` and `frame`, ties all together | all |
+| `arena` | native, not part of the game: whole matches between bots, trials of the rules, see `src/main.slime` | kit field sim |
 
 `shaders/common` is shared by the other shader packages. A shader package is built alone: entry points must be in its `lib.slime`, and functions that take textures must be private and in the same package.
 
