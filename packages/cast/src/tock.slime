@@ -1,19 +1,414 @@
-//! Placeholder: a small marker body until the real one is sculpted.
+//! 7 · Tock, the Brass Scarab. A clockwork stag beetle who carries a rose window on his back, lit by the furnace inside him:
+//! wing cases of leaded glass, a dial in the breast, a key that never stops turning and a chimney that coughs.
 use kit.*
 use wire.*
 use sculpt.*
 use crate.rig.*
+
+// singles
+const ROOT: i32 = 0
+const BODY: i32 = 1
+const THORAX: i32 = 2
+const HEAD: i32 = 3
+const JAW: i32 = 4
+const KEY: i32 = 5
+const STACK: i32 = 6     // the chimney
+const LID: i32 = 7
+const HAND: i32 = 8      // of the dial
+const SPRING: i32 = 9    // folded away under the wing cases until he dies
+const GEAR: i32 = 10     // two on the furnace deck
+// pairs, left first
+const SHELL: i32 = 12    // wing cases
+const PINCER: i32 = 14   // the great mandibles
+const EYE: i32 = 16
+const LEVER: i32 = 18    // two joints of each antenna
+const TWIG: i32 = 20
+const LEG: i32 = 22      // front, middle, hind: hip, knee, foot of each
+const LEGS: [i32; 9] = [22, 24, 26, 28, 30, 32, 34, 36, 38]
+
+// legs at rest, front to back
+const HIP: [vec3; 3] = [vec3(0.40, 0.66, 0.36), vec3(0.50, 0.62, -0.14), vec3(0.42, 0.56, -0.66)]
+const KNEE: [vec3; 3] = [vec3(0.98, 1.02, 0.78), vec3(1.16, 0.96, -0.18), vec3(0.94, 0.86, -1.06)]
+const FOOT: [vec3; 3] = [vec3(1.16, 0.0, 1.16), vec3(1.44, 0.0, -0.22), vec3(1.14, 0.0, -1.46)]
+const TOP: vec3 = vec3(0.0, 1.16, -0.33)      // where the key goes in
+const DIAL: vec3 = vec3(0.0, 1.150, 0.640)
+const EYES: vec3 = vec3(0.285, 0.99, 1.07)
+const PIPE: vec3 = vec3(-0.47, 1.02, 0.30)
+const MOUTH: vec3 = vec3(0.0, 0.78, 1.24)
+
 pub fn rig() -> Rig { let mut r = rig_new()
-    let root = r.joint(-1, 0.0, 0.0, 0.0)
-    r.joint(root, 0.0, 0.9, 0.0)
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(ROOT, 0.0, 0.66, -0.20)
+    r.joint(BODY, 0.0, 0.84, 0.26)
+    r.joint(THORAX, 0.0, 0.86, 0.80)
+    r.joint(HEAD, 0.0, 0.74, 0.96)
+    r.joint(BODY, TOP.x, TOP.y, TOP.z)
+    r.joint(THORAX, PIPE.x, PIPE.y, PIPE.z)
+    r.joint(STACK, PIPE.x - 0.03, PIPE.y + 0.50, PIPE.z - 0.19)
+    r.joint(THORAX, DIAL.x, DIAL.y, DIAL.z)
+    r.joint(BODY, 0.0, 0.94, -0.70)
+    r.joint(BODY, WHEELS[0].x, WHEELS[0].y, WHEELS[0].z)
+    r.joint(BODY, WHEELS[1].x, WHEELS[1].y, WHEELS[1].z)
+    r.pair(BODY, 0.24, 0.98, 0.24)
+    r.pair(HEAD, 0.20, 0.82, 1.04)
+    r.pair(HEAD, EYES.x, EYES.y, EYES.z)
+    r.pair(HEAD, 0.13, 1.04, 0.92)
+    r.pair(LEVER, 0.36, 1.46, 1.00)
+    for i in 0usize..3usize { let hip = r.pair(BODY, HIP[i].x, HIP[i].y, HIP[i].z)
+        let knee = r.pair(hip, KNEE[i].x, KNEE[i].y, KNEE[i].z)
+        r.pair(knee, FOOT[i].x, FOOT[i].y, FOOT[i].z) }
     r }
-pub fn body(mut s: Shape) { ball(mut s, vec3(0.0, 0.6, 0.0), vec3(0.45, 0.6, 0.45), glaze(0xd8c8a8u32, M_BONE, 0), 20, 12)
-    ball(mut s, vec3(0.0, 1.35, 0.1), vec3(0.28, 0.28, 0.3), glaze(0xffffffu32, M_CORE, 1), 16, 10) }
-/// Its two other shapes, if it has any (see wire.extra).
+
+const BRASS: u32 = 0xb8802fu32
+const PALE: u32 = 0xe0b866u32
+const IRON: u32 = 0x24222fu32
+const LEAD: u32 = 0x2a2026u32
+const RUBY: u32 = 0xe0143cu32
+const TEAL: u32 = 0x18c8b4u32
+const COBALT: u32 = 0x2444d8u32
+const AMBER: u32 = 0xffb02au32
+const FIRE: u32 = 0xff7a1cu32
+
+pub fn body(mut s: Shape) {
+    hull(mut s)
+    furnace(mut s)
+    window(mut s)
+    breast(mut s)
+    head(mut s)
+    for i in 0..3 { leg(mut s, i) }
+    pincers(mut s)
+    key(mut s)
+}
+
+// ---------------------------------------------------------------- the window on his back
+/// The shell lies in a frame of its own that leans up toward the front: x to his left, y toward his tail, `high` out of it.
+fn deck(q: vec2, high: f32) -> vec3 { vec3(q.x, 0.75 + 0.980 * high - 0.199 * q.y, -0.24 - 0.980 * q.y - 0.199 * high) }
+/// How far the rim is from the key, by the angle from the front round to the tail.
+fn rim_at(a: f32) -> f32 {
+    curve([vec4(0.56, 0.0, 0.0, 0.0), vec4(0.65, 0.0, 0.0, 0.0), vec4(0.83, 0.0, 0.0, 0.0), vec4(0.91, 0.0, 0.0, 0.0), vec4(0.89, 0.0, 0.0, 0.0), vec4(0.87, 0.0, 0.0, 0.0), vec4(0.90, 0.0, 0.0, 0.0), vec4(0.98, 0.0, 0.0, 0.0), vec4(1.14, 0.0, 0.0, 0.0)], a / PI).x }
+const SEAM: f32 = 0.030        // half the gap between the wing cases
+/// A place on the left wing case, seen flat from above: angle from the front, share of the way to the rim.
+fn flat(a: f32, f: f32) -> vec2 { let r = rim_at(a) * f
+    vec2(SEAM + r * sine(a), 0.0 - r * cosine(a)) }
+/// And the same place on the dome.
+fn roof(q: vec2, lift: f32) -> vec3 {
+    let x = max(q.x - SEAM, 0.0)
+    let f = min(len2(vec2(x, q.y)) / rim_at(atan2(x, 0.0 - q.y)), 1.0)
+    let dome = 0.40 * pow(1.0 - pow(f, 2.3), 0.72) + 0.055 * sine(sat(x / 0.66) * PI)
+    deck(q, dome + lift) }
+/// How wide the petals are: a share of their ray, by the share of the way out.
+fn petal_wide(f: f32) -> f32 { if f < 0.50 { blend(0.50, 0.70, ramp(0.33, 0.50, f)) } else if f < 0.66 { blend(0.70, 0.52, ramp(0.54, 0.66, f)) } else { 0.52 * pow(sat((0.83 - f) / 0.17), 0.75) } }
+const RAYS: [f32; 5] = [0.0, 0.86, 1.60, 2.36, 3.14159]
+
+fn window(mut s: Shape) {
+    let from = s.mark()
+    // the dark metal behind the glass; what the panes leave free are the leads
+    let lead = glaze(LEAD, M_BRONZE, SHELL)
+    let rings = [0.12, 0.34, 0.58, 0.80, 0.94, 1.0]
+    let round = 16
+    for f in 0..2 { let first = s.count()
+        let lift = if f == 0 { 0.0 } else { -0.035 }
+        for j in 0usize..6usize { for i in 0..round + 1 { let q = flat(i.to_f32() / round.to_f32() * PI, rings[j])
+            let n = bulge(q)
+            s.corner(roof(q, lift), if f == 0 { n } else { n * -1.0 }, lead, if f == 0 { 0.8 } else { 0.6 }, 0.0) } }
+        for j in 0..5 { for i in 0..round { let a = first + j * (round + 1) + i
+            if f == 0 { s.quad(a, a + round + 1, a + round + 2, a + 1) } else { s.quad(a, a + 1, a + round + 2, a + round + 1) } } } }
+    // hot near the furnace, cool at the rim: amber heart, ruby petals, teal between them, a band of cobalt
+    for i in 0usize..4usize { let a = RAYS[i]
+        let b = RAYS[i + 1usize]
+        let odd = hash1(i.to_i32(), 21u32)
+        let mut hub: Vec<vec2> = Vec.new()
+        hub.push(flat(a, 0.14))
+        for f in 0..4 { hub.push(flat(blend(a, b, f.to_f32() / 3.0), 0.335)) }
+        hub.push(flat(b, 0.14))
+        pane(mut s, hub, 0.030, glaze(AMBER, M_GLASS, SHELL).lit(0.70))
+        let mut leaf: Vec<vec2> = Vec.new()
+        let out = [0.345, 0.44, 0.54, 0.64, 0.74]
+        for k in 0usize..5usize { leaf.push(ray(i, 0.0 - petal_wide(out[k]), out[k])) }
+        leaf.push(ray(i, 0.0, 0.825))
+        for k in 0usize..5usize { leaf.push(ray(i, petal_wide(out[4usize - k]), out[4usize - k])) }
+        pane(mut s, leaf, 0.050, glaze(if odd > 0.5 { RUBY } else { 0xd01048u32 }, M_GLASS, SHELL).lit(0.40))
+        for h in 0..2 { let u = blend(a, b, h.to_f32() * 0.5)
+            let v = blend(a, b, 0.5 + h.to_f32() * 0.5)
+            let mut band: Vec<vec2> = Vec.new()
+            for f in 0..3 { band.push(flat(blend(v, u, f.to_f32() * 0.5), 0.835)) }
+            for f in 0..4 { band.push(flat(blend(u, v, f.to_f32() / 3.0), 0.965)) }
+            pane(mut s, band, 0.012, glaze(if (h + i.to_i32()) % 2 == 0 { COBALT } else { 0x3a5cf0u32 }, M_GLASS, SHELL).lit(0.22)) } }
+    for i in 0usize..5usize { let mut low: Vec<vec2> = Vec.new()
+        let out = [0.36, 0.50, 0.62, 0.74, 0.825]
+        for k in 0usize..5usize { low.push(beside(i, out[k], 0)) }
+        for k in 0usize..5usize { low.push(beside(i, out[4usize - k], 1)) }
+        pane(mut s, low, 0.022, glaze(TEAL, M_GLASS, SHELL).lit(0.30)) }
+    // brass: one hoop round the heart, the rim with its bosses, the seam
+    let brass = glaze(BRASS, M_BRASS, SHELL)
+    let mut hoop: Vec<vec4> = Vec.new()
+    let mut rim: Vec<vec4> = Vec.new()
+    for k in 0..15 { let a = k.to_f32() / 14.0 * PI
+        hoop.push(at4(roof(flat(a, 0.34), 0.012), 0.022))
+        rim.push(at4(roof(flat(a, 1.0), 0.004), 0.052)) }
+    s.rod(hoop, brass, 4, 12)
+    s.rod(rim, brass, 6, 24)
+    let mut seam: Vec<vec4> = Vec.new()
+    for k in 0..9 { let f = 1.0 - k.to_f32() / 4.0
+        seam.push(at4(roof(vec2(SEAM + 0.012, if f > 0.0 { -0.55 * f } else { -1.13 * f }), 0.012), 0.022)) }
+    s.rod(seam, brass, 4, 14)
+    for i in 0usize..4usize { for h in 0..2 { let q = flat(blend(RAYS[i], RAYS[i + 1usize], if h == 0 { 0.5 } else { 0.98 }), 1.0)
+        let n = dir3(bulge(q) + vec3(0.0, 0.6, 0.0))
+        s.stud(roof(q, 0.010) + n * 0.030, n, 0.046, 0.045, brass.inked(PALE), 6) } }
+    s.mirror(from, SHELL)
+}
+/// Place `x` (-1 to 1) across ray `i` at the share `f` of the way out.
+fn ray(i: usize, x: f32, f: f32) -> vec2 { flat(blend(RAYS[i], RAYS[i + 1usize], 0.5 + 0.5 * x), f) }
+/// The edge of the petal before (`side` 0) or after border `i`.
+fn beside(i: usize, f: f32, side: i32) -> vec2 {
+    if side == 0 { if i == 0usize { flat(0.0, f) } else { ray(i - 1usize, petal_wide(f), f) } } else { if i == 4usize { flat(PI, f) } else { ray(i, 0.0 - petal_wide(f), f) } } }
+/// Which way the dome faces at `q`.
+fn bulge(q: vec2) -> vec3 { let e = 0.02
+    let x = max(q.x, SEAM + e)
+    dir3(cross3(roof(vec2(x + e, q.y), 0.0) - roof(vec2(x - e, q.y), 0.0), roof(vec2(x, q.y + e), 0.0) - roof(vec2(x, q.y - e), 0.0))) }
+fn at4(p: vec3, r: f32) -> vec4 { vec4(p.x, p.y, p.z, r) }
+/// The outline moved inward by `d`.
+fn inset(pts: [vec2], d: f32, mut out: Vec<vec2>) {
+    let n = pts.len().to_i32()
+    for i in 0..n { let p = pts[i.to_usize()]
+        let a = dir2(p - pts[wrap_i(i - 1, n).to_usize()])
+        let b = dir2(pts[wrap_i(i + 1, n).to_usize()] - p)
+        let m = vec2(0.0 - a.y - b.y, a.x + b.x)
+        out.push(p + m * (d / max(1.0 + dot2(a, b), 0.35))) }
+}
+/// One pane, ground like a gem: a bevel all round and a raised middle. `pts` run counterclockwise seen from above. A plain face below.
+fn pane(mut s: Shape, pts: [vec2], puff: f32, g: Glaze) {
+    let n = pts.len().to_i32()
+    let mut edge: Vec<vec2> = Vec.new()
+    let mut top: Vec<vec2> = Vec.new()
+    inset(pts, 0.018, mut edge)
+    inset(edge, 0.022, mut top)
+    let mut mid = vec2(0.0, 0.0)
+    for i in 0usize..top.len() { mid = mid + top[i] * (1.0 / n.to_f32()) }
+    let peak = roof(mid, 0.014 + puff)
+    for i in 0..n { let j = ((i + 1) % n).to_usize()
+        let k = i.to_usize()
+        facet(mut s, roof(edge[k], 0.002), roof(edge[j], 0.002), roof(top[j], 0.018), roof(top[k], 0.018), g, 0.8)
+        leaflet(mut s, roof(top[k], 0.018), roof(top[j], 0.018), peak, g, 1.0)
+        leaflet(mut s, roof(edge[k], -0.039), roof(mid, -0.039), roof(edge[j], -0.039), g, 0.8) }
+}
+/// Three corners with one flat face.
+fn leaflet(mut s: Shape, a: vec3, b: vec3, c: vec3, g: Glaze, shade: f32) { let n = dir3(cross3(b - a, c - a))
+    let k = s.corner(a, n, g, shade, 0.0)
+    s.corner(b, n, g, shade, 0.0)
+    s.corner(c, n, g, shade, 0.0)
+    s.face(k, k + 1, k + 2) }
+/// Four corners with one flat face, the first two darker by `shade`.
+fn facet(mut s: Shape, a: vec3, b: vec3, c: vec3, d: vec3, g: Glaze, shade: f32) { let n = dir3(cross3(c - a, d - b))
+    let k = s.corner(a, n, g, shade, 0.0)
+    s.corner(b, n, g, shade, 0.0)
+    s.corner(c, n, g, 1.0, 0.0)
+    s.corner(d, n, g, 1.0, 0.0)
+    s.quad(k, k + 1, k + 2, k + 3) }
+
+// ---------------------------------------------------------------- what is under it
+const WHEELS: [vec3; 2] = [vec3(0.23, 1.02, -0.52), vec3(-0.20, 0.97, -0.80)]
+/// The iron tub that carries everything.
+fn hull(mut s: Shape) {
+    let iron = glaze(IRON, M_STEEL, BODY)
+    let mut c = clay(0.034, SHELL)
+    c.add(egg(vec3(0.0, 0.64, -0.28), vec3(0.60, 0.28, 0.92)).turned(-0.10, 0.0, 0.0).ribbed(0.16, 0.012), iron)
+    c.cut(half(vec3(0.0, 0.76, -0.28), vec3(0.0, -1.0, 0.18)))
+    c.fire(mut s, 420)
+}
+/// The fire in him, the cage over it, and the wheels it drives. Seen through the seam, and when the wing cases open.
+fn furnace(mut s: Shape) {
+    let lean = euler(-0.20, 0.0, 0.0)
+    let from = s.mark()
+    ball(mut s, vec3(0.0), vec3(0.64, 0.24, 0.80), glaze(FIRE, M_EMBER, BODY).lit(0.85), 14, 8)
+    s.place(from, vec3(0.0, 0.78, -0.42), lean, 1.0)
+    let bar = glaze(IRON, M_STEEL, BODY)
+    for i in 0..3 { let z = 0.02 - 0.42 * i.to_f32()
+        let w = if i == 1 { 0.66 } else { 0.52 }
+        s.rod([vec4(0.0 - w, 0.74 + 0.2 * z, z, 0.035), vec4(-0.36, 0.98 + 0.2 * z, z, 0.035), vec4(0.0, 1.05 + 0.2 * z, z, 0.035), vec4(0.36, 0.98 + 0.2 * z, z, 0.035), vec4(w, 0.74 + 0.2 * z, z, 0.035)], bar, 4, 8) }
+    // the light in the seam
+    s.rod([vec4(0.0, 0.96, 0.24, 0.018), vec4(0.0, 1.05, 0.0, 0.018), vec4(0.0, 1.02, -0.60, 0.018), vec4(0.0, 0.86, -1.02, 0.018), vec4(0.0, 0.56, -1.32, 0.018)], glaze(0xffa63au32, M_RUNE, BODY).lit(1.0), 4, 9)
+    for i in 0usize..2usize { let one = s.mark()
+        cog(mut s, if i == 0usize { 0.27 } else { 0.21 }, if i == 0usize { 10 } else { 8 }, 0.07, glaze(BRASS, M_BRASS, GEAR + i.to_i32()))
+        s.place(one, WHEELS[i], euler(-0.35, 0.0, if i == 0usize { -0.42 } else { 0.42 }), 1.0) }
+}
+/// A toothed wheel lying flat round the origin, open below.
+fn cog(mut s: Shape, r: f32, teeth: i32, thick: f32, g: Glaze) {
+    let n = teeth * 4
+    let at = |i: i32, y: f32| { let k = i % 4
+        let a = ((i / 4).to_f32() + match k { 0 => -0.31, 1 => -0.17, 2 => 0.17, _ => 0.31 }) / teeth.to_f32() * TAU
+        let w = if k == 0 || k == 3 { r * 0.80 } else { r }
+        vec3(sine(a) * w, y, cosine(a) * w) }
+    let up = vec3(0.0, 1.0, 0.0)
+    for i in 0..n { let j = (i + 1) % n
+        let a = at(i, 0.0)
+        let b = at(j, 0.0)
+        let hi = vec3(0.0, thick, 0.0)
+        facet(mut s, a, b, b + hi, a + hi, g, 0.6)
+        let ia = dir3(a) * (r * 0.58)
+        let ib = dir3(b) * (r * 0.58)
+        facet(mut s, ia + hi, a + hi, b + hi, ib + hi, g, 1.0)
+        if i % 2 == 0 { let ic = dir3(at((i + 2) % n, 0.0)) * (r * 0.58)
+            let low = vec3(0.0, thick * 0.45, 0.0)
+            facet(mut s, ia + low, ia + hi, ic + hi, ic + low, g, 0.5)
+            let k = s.corner(ia + low, up, g, 0.45, 0.0)
+            s.corner(ic + low, up, g, 0.45, 0.0)
+            s.corner(low, up, g, 0.55, 0.0)
+            s.face(k, k + 1, k + 2) } }
+    s.stud(vec3(0.0, thick * 0.5, 0.0), up, r * 0.26, thick * 0.9, g.inked(PALE), 8)
+}
+
+// ---------------------------------------------------------------- the front of him
+/// The breastplate: dark, proud and broad, edged with brass, its corners drawn out into horns, the dial set high in it.
+fn breast(mut s: Shape) {
+    let iron = glaze(IRON, M_STEEL, THORAX)
+    let brass = glaze(BRASS, M_BRASS, THORAX)
+    let mut c = clay(0.022, SHELL)
+    c.add(egg(vec3(0.0, 0.84, 0.44), vec3(0.72, 0.34, 0.42)).turned(-0.22, 0.0, 0.0), iron)
+    c.cut(egg(vec3(0.0, 0.70, 1.13), vec3(0.44, 0.62, 0.36)))
+    c.cut(half(vec3(0.0, 0.62, 0.0), vec3(0.0, -1.0, 0.0)))
+    c.twin = true
+    c.add(tube([vec4(0.36, 0.92, 0.56, 0.17), vec4(0.58, 0.92, 0.76, 0.115), vec4(0.68, 0.96, 0.98, 0.066), vec4(0.66, 1.06, 1.16, 0.008)]).melt(0.07), brass.fade(PALE, 0.4, 1.0))
+    // a brass border along the front and the back edge
+    c.add(tube([vec4(0.0, 1.075, 0.800, 0.036), vec4(0.22, 1.060, 0.785, 0.036), vec4(0.42, 1.000, 0.760, 0.036)]).melt(0.012), brass)
+    c.add(tube([vec4(0.0, 1.13, 0.215, 0.048), vec4(0.32, 1.08, 0.190, 0.048), vec4(0.60, 0.93, 0.185, 0.048), vec4(0.74, 0.76, 0.24, 0.040)]).melt(0.012), brass)
+    c.twin = false
+    c.shadow(egg(vec3(0.0, 0.88, 1.0), vec3(0.30, 0.20, 0.20)))
+    c.fire(mut s, 1900)
+    // the dial: pale, ringed with his team's light, one hand
+    let way = dir3(vec3(0.0, 0.86, 0.50))
+    let seat = DIAL - way * 0.075
+    s.turned(seat, way, [vec2(0.275, -0.05), vec2(0.285, 0.055), vec2(0.262, 0.085), vec2(0.235, 0.085), vec2(0.225, 0.055)], 20, brass.inked(PALE))
+    s.turned(seat, way, [vec2(0.227, 0.056), vec2(0.180, 0.058)], 20, glaze(0xffffffu32, M_CORE, THORAX).lit(0.5))
+    s.turned(seat, way, [vec2(0.182, 0.060), vec2(0.0, 0.066)], 20, glaze(0xf6ead0u32, M_PORCELAIN, THORAX))
+    let ink = glaze(0x1c1820u32, M_PLAIN, THORAX).glossy(0.5)
+    for i in 0..8 { let a = i.to_f32() / 8.0 * TAU
+        let l = if i % 2 == 0 { 0.045 } else { 0.022 }
+        let far = 0.165
+        let q = facing(way, vec3(0.0, 0.0, 1.0))
+        let d = vec3(sine(a), cosine(a), 0.0)
+        s.rod([at4(seat + way * 0.066 + qrot(q, d * far), 0.010), at4(seat + way * 0.067 + qrot(q, d * (far - l)), 0.010)], ink, 4, 1) }
+    // the hand points to twelve, which is his head
+    let up = dir3(vec3(0.0, 0.0, 1.0) - way * way.z)
+    let across = cross3(up, way)
+    let steel = glaze(0x15121au32, M_STEEL, HAND)
+    let h = seat + way * 0.085
+    leaflet(mut s, h - across * 0.030 - up * 0.045, h + up * 0.165, h + across * 0.030 - up * 0.045, steel, 1.0)
+    leaflet(mut s, h - across * 0.030 - up * 0.045, h + across * 0.030 - up * 0.045, h + up * 0.165, steel, 1.0)
+    s.stud(h, way, 0.034, 0.030, brass.on(HAND).inked(PALE), 8)
+    // the chimney
+    let tilt = dir3(vec3(-0.06, 1.0, -0.12))
+    s.turned(PIPE, tilt, [vec2(0.15, -0.10), vec2(0.14, 0.0), vec2(0.095, 0.04), vec2(0.085, 0.30)], 10, iron.on(STACK))
+    s.turned(PIPE, tilt, [vec2(0.085, 0.29), vec2(0.112, 0.31), vec2(0.112, 0.36), vec2(0.088, 0.38)], 10, brass.on(STACK))
+    s.turned(PIPE, tilt, [vec2(0.088, 0.37), vec2(0.120, 0.42), vec2(0.175, 0.50), vec2(0.180, 0.56), vec2(0.140, 0.56), vec2(0.085, 0.44)], 12, iron.on(STACK))
+    s.turned(PIPE, tilt, [vec2(0.10, 0.46), vec2(0.0, 0.46)], 8, glaze(FIRE, M_EMBER, STACK).lit(0.9))
+    let lid = PIPE + tilt * 0.575
+    s.turned(lid, tilt, [vec2(0.0, -0.005), vec2(0.185, -0.005), vec2(0.190, 0.02), vec2(0.10, 0.06), vec2(0.03, 0.07), vec2(0.035, 0.11), vec2(0.0, 0.12)], 12, brass.on(LID))
+}
+/// A low iron wedge with a grate for a mouth, two great lenses and two levers.
+fn head(mut s: Shape) {
+    let iron = glaze(IRON, M_STEEL, HEAD)
+    let brass = glaze(BRASS, M_BRASS, HEAD)
+    let mut h = clay(0.017, SHELL)
+    h.add(limb(vec3(0.0, 0.84, 0.56), vec3(0.0, 0.85, 0.90), 0.26, 0.23), iron.on(HEAD))
+    h.add(brick(vec3(0.0, 0.855, 0.99), vec3(0.33, 0.135, 0.22), 0.07).tapered(0.72, 0.80).turned(0.10, 0.0, 0.0).melt(0.03), iron)
+    h.add(brick(vec3(0.0, 0.80, 1.17), vec3(0.18, 0.105, 0.10), 0.04).melt(0.03), iron)
+    h.carve(brick(vec3(0.0, 0.785, 1.26), vec3(0.135, 0.062, 0.13), 0.02).fine(1.4), glaze(FIRE, M_EMBER, HEAD).lit(1.0))
+    h.add(tube([vec4(0.0, 0.985, 1.14, 0.030), vec4(0.0, 1.03, 1.02, 0.040), vec4(0.0, 1.035, 0.84, 0.034)]).melt(0.01), brass)
+    h.add(brick(vec3(0.0, 0.690, 1.19), vec3(0.165, 0.028, 0.115), 0.018), iron.on(JAW))
+    h.twin = true
+    h.add(tube([vec4(0.04, 0.965, 1.18, 0.026), vec4(0.17, 0.960, 1.13, 0.032), vec4(0.31, 0.90, 0.98, 0.026)]).melt(0.012), brass)
+    h.twin = false
+    h.shadow(egg(vec3(0.0, 0.92, 0.62), vec3(0.62, 0.30, 0.22)))
+    h.fire(mut s, 1100)
+    for i in 0..3 { let x = (i - 1).to_f32() * 0.075
+        s.rod([vec4(x, 0.855, 1.235, 0.016), vec4(x, 0.71, 1.262, 0.013)], iron, 4, 1) }
+    let from = s.mark()
+    let way = dir3(vec3(0.50, 0.46, 0.80))
+    // a lens like a lamp: brass barrel, dark blades, and the light that is the iris
+    s.turned(EYES - way * 0.10, way, [vec2(0.10, -0.06), vec2(0.120, 0.03), vec2(0.158, 0.075), vec2(0.165, 0.135), vec2(0.142, 0.150), vec2(0.126, 0.145), vec2(0.120, 0.100)], 14, brass)
+    s.turned(EYES - way * 0.10, way, [vec2(0.122, 0.105), vec2(0.0, 0.085)], 10, glaze(0x121018u32, M_STEEL, HEAD))
+    ball(mut s, EYES + way * 0.005, vec3(0.090, 0.090, 0.090), glaze(0xffffffu32, M_CORE, EYE).lit(0.9), 12, 8)
+    s.rod([vec4(0.13, 1.02, 0.92, 0.026), vec4(0.24, 1.28, 0.92, 0.019), vec4(0.36, 1.46, 1.00, 0.019)], iron.on(LEVER), 5, 4)
+    s.rod([vec4(0.36, 1.46, 1.00, 0.018), vec4(0.46, 1.52, 1.16, 0.015), vec4(0.52, 1.50, 1.32, 0.015)], iron.on(TWIG), 5, 3)
+    ball(mut s, vec3(0.36, 1.46, 1.00), vec3(0.036, 0.036, 0.036), brass.on(TWIG), 6, 5)
+    ball(mut s, vec3(0.525, 1.50, 1.35), vec3(0.052, 0.052, 0.052), glaze(RUBY, M_GLASS, TWIG).lit(0.6), 8, 6)
+    s.mirror(from, SHELL)
+}
+fn leg(mut s: Shape, i: i32) {
+    let from = s.mark()
+    let k = i.to_usize()
+    let hip = LEGS[(i * 3).to_usize()]
+    let iron = glaze(IRON, M_STEEL, hip)
+    let brass = glaze(BRASS, M_BRASS, hip)
+    let a = HIP[k]
+    let b = KNEE[k]
+    let c = FOOT[k]
+    let up = dir3(b - a)
+    let down = dir3(c - b)
+    let axle = dir3(cross3(b - a, c - b))      // the pin the knee turns on
+    // thigh: a collar at the body, a flat iron bar
+    s.turned(a + up * 0.02, up, [vec2(0.125, 0.0), vec2(0.135, 0.06), vec2(0.105, 0.10), vec2(0.0, 0.10)], 9, brass)
+    let bar = [vec2(1.0, 0.0), vec2(0.45, 0.55), vec2(-0.45, 0.55), vec2(-1.0, 0.0), vec2(-0.45, -0.55), vec2(0.45, -0.55)]
+    let l = (b - a).len()
+    s.sweep([at4(a, 0.090), at4(a + up * (l * 0.45), 0.105), at4(b, 0.066)], axle, bar, true, 0.0, iron, 3)
+    // shin: a blade that narrows to a claw, and a piston along its back
+    let m = (c - b).len()
+    let out = dir3(cross3(axle, down))
+    let bone = hip + 2
+    s.sweep([at4(b, 0.070), at4(b + down * (m * 0.22) + out * 0.025, 0.098), at4(b + down * (m * 0.62) + out * 0.02, 0.060), at4(b + down * (m * 0.90), 0.034)], axle, bar, true, 0.0, iron.on(bone), 5)
+    let back = out * 0.105
+    s.rod([at4(b + down * (m * 0.12) + back * 0.8, 0.034), at4(b + down * (m * 0.44) + back, 0.034)], brass.on(bone), 6, 1)
+    s.rod([at4(b + down * (m * 0.42) + back, 0.017), at4(b + down * (m * 0.74) + out * 0.03, 0.017)], glaze(0x9aa2b4u32, M_STEEL, bone), 5, 1)
+    // knee
+    let one = s.mark()
+    cog(mut s, 0.150, 8, 0.05, brass.on(bone))
+    s.place(one, b + axle * 0.035, arc(vec3(0.0, 1.0, 0.0), axle), 1.0)
+    let two = s.mark()
+    cog(mut s, 0.150, 8, 0.05, brass.on(bone))
+    s.place(two, b - axle * 0.035, arc(vec3(0.0, 1.0, 0.0), axle * -1.0), 1.0)
+    // foot: a brass ankle and two hooks
+    let foot = hip + 4
+    ball(mut s, c + vec3(0.0, 0.085, 0.0) - down * 0.02, vec3(0.058, 0.058, 0.058), brass.on(foot), 7, 5)
+    for h in 0..2 { let t = (h.to_f32() - 0.5) * 1.1
+        let w = dir3(vec3(out.x, 0.0, out.z))
+        let d = dir3(w * cosine(t) + cross3(vec3(0.0, 1.0, 0.0), w) * sine(t))
+        s.rod([at4(c + vec3(0.0, 0.09, 0.0), 0.042), at4(c + d * 0.09 + vec3(0.0, 0.065, 0.0), 0.034), at4(c + d * 0.17, 0.004)], iron.on(foot), 5, 3) }
+    s.mirror(from, SHELL)
+}
+/// The mandibles: two long horns of brass that rise as they reach out, with one great tooth, a row of small ones and a hooked end.
+fn pincers(mut s: Shape) {
+    let from = s.mark()
+    let g = glaze(BRASS, M_BRASS, PINCER)
+    let line = [vec4(0.20, 0.83, 1.00, 0.130), vec4(0.46, 0.84, 1.22, 0.135), vec4(0.76, 0.93, 1.56, 0.112), vec4(0.80, 1.09, 1.96, 0.090), vec4(0.58, 1.25, 2.28, 0.062), vec4(0.22, 1.36, 2.40, 0.004)]
+    s.sweep(line, vec3(0.0, 1.0, 0.0), [vec2(1.0, 0.0), vec2(0.40, 0.66), vec2(-0.55, 0.50), vec2(-0.90, 0.0), vec2(-0.55, -0.50), vec2(0.40, -0.66)], true, 0.0, g.fade(PALE, 0.45, 1.0), 14)
+    let tooth = glaze(0x3a3542u32, M_STEEL, PINCER)
+    s.rod([vec4(0.72, 1.00, 1.76, 0.092), vec4(0.52, 1.02, 1.80, 0.064), vec4(0.33, 1.08, 1.70, 0.0)], tooth, 6, 4)
+    for i in 0..3 { let q = curve(line, 0.66 + 0.105 * i.to_f32())
+        let o = dir3(vec3(-0.9, 0.05, -0.45 - 0.2 * i.to_f32()))
+        s.rod([at4(q.xyz + o * 0.03, 0.040), at4(q.xyz + o * (0.17 - 0.02 * i.to_f32()), 0.0)], tooth, 5, 2) }
+    // the bolt it turns on
+    s.stud(vec3(0.215, 0.925, 1.035), vec3(0.0, 1.0, 0.12), 0.095, 0.070, glaze(PALE, M_BRASS, PINCER), 8)
+    s.mirror(from, SHELL)
+}
+/// The key: two loops of brass on a square stem.
+fn key(mut s: Shape) {
+    let g = glaze(BRASS, M_BRASS, KEY)
+    s.turned(TOP - vec3(0.0, 0.05, 0.0), vec3(0.0, 1.0, -0.12), [vec2(0.125, 0.0), vec2(0.125, 0.06), vec2(0.085, 0.09), vec2(0.0, 0.09)], 10, g.on(BODY).inked(PALE))
+    s.turned(TOP, vec3(0.0, 1.0, 0.0), [vec2(0.042, 0.0), vec2(0.042, 0.26), vec2(0.075, 0.28), vec2(0.075, 0.36), vec2(0.0, 0.40)], 8, g)
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        let mut line: Vec<vec4> = Vec.new()
+        for k in 0..13 { let a = k.to_f32() / 12.0 * TAU
+            line.push(vec4(x * (0.255 - 0.225 * cosine(a)), TOP.y + 0.43 + 0.20 * sine(a) + 0.13 * (0.5 - 0.5 * cosine(a)), TOP.z, 0.046)) }
+        s.rod(line, g, 6, 14) }
+}
+/// Its two other shapes: 0 the Spark Sentry, 1 the Spring Trap.
 pub fn other(k: i32, mut s: Shape) { ball(mut s, vec3(0.0, 0.3, 0.0), vec3(0.3, 0.3, 0.3), glaze(0xffffffu32, M_CORE, 0), 12, 8) }
-pub fn pose(c: Cue, mut p: Pose) { p.bend(1, 0.1 * sine(c.time * 2.0), 0.0, 0.0)
-    p.slide(0, vec3(0.0, 0.08 * abs(sine(c.stride * PI)) * c.pace, 0.0)) }
+
+// ---------------------------------------------------------------- movement
+pub fn pose(c: Cue, mut p: Pose) { let r = rig()
+    p.bend(KEY, 0.0, c.time * 0.9, 0.0) }
 /// How tall it stands, for the health bar, and how wide a shadow it needs.
-pub const TALL: f32 = 1.8
+pub const TALL: f32 = 1.9
 /// For the portrait: how high the middle of the face is and half the height of the picture, both as shares of TALL, and how far it turns away.
-pub const FACE_AT: vec3 = vec3(0.78, 0.34, 0.45)
+pub const FACE_AT: vec3 = vec3(0.60, 0.34, 0.45)
