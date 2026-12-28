@@ -1,7 +1,125 @@
-//! Tiling paint noises (X_PIGMENT), the grain of every surface: r broad wash, g fine grain, b brush strokes, a cells.
+//! Tiling paint noises (X_PIGMENT), the grain of every surface. Every channel but the last has its middle at 0.5.
+//!   r  broad wash: slow pools of colour with the darker rims that wet paint leaves where it dries
+//!   g  tooth: pigment that settled in the hollows of the paper, a few soft flecks
+//!   b  brush strokes laid over one another, running along u, with dry ends and bristle lines
+//!   a  cells: 0 on the borders between them, rising to 1 in the middle (cracks, panes, tufts, scales)
+//! One tile covers about 1.6 units of a creature and 6 of the ground.
 use kit.*
 use wire.*
+
+const N: i32 = 512
+const NF: f32 = 512.0
 /// Format, width, height, levels (0 for a full chain), traits.
-pub fn about() -> [i32; 5] { [F_RGBA8, 64, 64, 0, T_LINEAR + T_REPEAT] }
-pub fn paint(mut words: [u32]) { let a = about()
-    for i in 0usize..(a[1] * a[2]).to_usize() { words[i] = 0x80808080u32 } }
+pub fn about() -> [i32; 5] { [F_RGBA8, N, N, 0, T_LINEAR + T_REPEAT + T_CRISP] }
+
+pub fn paint(mut words: [u32]) {
+    let size = (N * N).to_usize()
+    let mut stroke: Vec<f32> = Vec.new()
+    for i in 0usize..size { stroke.push(0.5) }
+    brush(mut stroke)
+    let cell = seeds()
+    for y in 0..N { for x in 0..N {
+        let u = x.to_f32() / NF
+        let v = y.to_f32() / NF
+        let i = (y * N + x).to_usize()
+        words[i] = pack4(wash(u, v), tooth(x, y, u, v), stroke[i], cells(cell, u, v))
+    } }
+}
+
+/// Tiling noise in several octaves, -0.5..0.5.
+fn clouds(u: f32, v: f32, period: i32, octaves: i32, seed: u32) -> f32 {
+    let mut sum = 0.0
+    let mut amp = 0.55
+    let mut p = period
+    for o in 0..octaves { let f = p.to_f32()
+        sum += (tile_noise(u * f, v * f, p, seed.wrapping_add(o.to_u32() * 17u32)) - 0.5) * amp
+        amp *= 0.5
+        p *= 2 }
+    sum
+}
+fn wash(u: f32, v: f32) -> f32 {
+    let du = clouds(u, v, 4, 3, 21u32) * 0.16
+    let dv = clouds(u, v, 4, 3, 57u32) * 0.16
+    let a = clouds(u + du, v + dv, 5, 4, 5u32)
+    // where one pool of paint stops against another it dries darker, but only on one side
+    let pool = clouds(u - dv, v + du, 6, 3, 91u32)
+    let rim = ramp(0.0, 0.012, pool) * ramp(0.075, 0.012, pool)
+    sat(0.52 + a * 1.25 + pool * 0.45 - rim * 0.13)
+}
+fn tooth(x: i32, y: i32, u: f32, v: f32) -> f32 {
+    let hollow = tile_noise(u * 64.0, v * 64.0, 64, 7u32) * 0.55 + tile_noise(u * 128.0, v * 128.0, 128, 8u32) * 0.45 - 0.5
+    let fine = hash2(x, y, 99u32) - 0.5
+    // the brush only fills the paper here and there
+    let dry = 0.35 + 1.3 * ramp(-0.16, 0.20, clouds(u, v, 7, 3, 33u32))
+    sat(0.5 + (hollow * 1.15 + fine * 0.22) * dry)
+}
+
+const STROKES: i32 = 620
+/// Lays strokes on top of each other, first the wide ones, then smaller ones.
+fn brush(mut out: Vec<f32>) {
+    let mut d = dice(20u32)
+    for k in 0..STROKES {
+        let late = k.to_f32() / STROKES.to_f32()
+        let long = blend(230.0, 84.0, late) * d.span(0.7, 1.25)
+        let wide = blend(54.0, 15.0, late) * d.span(0.7, 1.3)
+        let tone = 0.5 + (d.unit() - 0.5) * blend(0.72, 0.92, late)
+        let load = d.span(0.5, 1.0)          // how wet the brush was: a dry one leaves gaps sooner
+        let lean = d.span(-0.30, 0.30)
+        let bow = d.span(-0.09, 0.09)
+        let cx = d.unit() * NF
+        let cy = d.unit() * NF
+        let seed = 200u32 + k.to_u32()
+        for i in 0..long.trunc_i32() + 1 { let s = i.to_f32() / long
+            let mid = cy + (i.to_f32() - long * 0.5) * lean + (s - 0.5) * (s - 0.5) * long * bow * 4.0
+            let half = wide * 0.5 * (0.7 + 0.3 * ramp(0.0, 0.10, s)) * ramp(1.05, 0.80, s)
+            for j in 0..wide.trunc_i32() + 2 { let off = j.to_f32() - wide * 0.5
+                if abs(off) > half { continue }
+                // each bristle keeps its own tone and runs dry at its own place
+                let hair = noise2((off + wide) * 0.55, 3.0, seed)
+                let dry = load * (0.55 + 0.6 * hair)
+                let broken = noise2(s * long * 0.09, off * 0.7 + 60.0, seed)
+                let cover = ramp(dry + 0.14, dry - 0.10, s + (broken - 0.5) * 0.45) * ramp(half, half - 2.2, abs(off)) * ramp(0.0, 0.05, s + (hair - 0.5) * 0.06)
+                if cover <= 0.0 { continue }
+                let px = wrap_i((cx + i.to_f32()).trunc_i32(), N)
+                let py = wrap_i(floor(mid + off).trunc_i32(), N)
+                let at = (py * N + px).to_usize()
+                out[at] = blend(out[at], sat(tone + (hair - 0.5) * 0.24), cover * 0.80)
+            } }
+    }
+}
+
+const ACROSS: i32 = 7
+fn seeds() -> [vec2; 49] {
+    let mut s = [vec2(0.0, 0.0); 49]
+    for i in 0..49 { s[i.to_usize()] = vec2((i % ACROSS).to_f32() + 0.06 + 0.88 * hash1(i, 71u32), (i / ACROSS).to_f32() + 0.06 + 0.88 * hash1(i, 72u32)) }
+    s
+}
+/// How far from the border between the two nearest seeds, with a slight wander so no border is ruled.
+fn cells(s: [vec2; 49], u: f32, v: f32) -> f32 {
+    let p = vec2(u + clouds(u, v, 8, 3, 61u32) * 0.06, v + clouds(u, v, 8, 3, 62u32) * 0.06) * 7.0
+    let ix = floor(p.x).trunc_i32()
+    let iy = floor(p.y).trunc_i32()
+    let mut near_d = 99.0
+    let mut near_v = vec2(0.0, 0.0)
+    for j in iy - 1..iy + 2 { for i in ix - 1..ix + 2 {
+        let c = place(s, i, j) - p
+        let d = dot2(c, c)
+        if d < near_d { near_d = d
+            near_v = c } } }
+    let mut edge = 9.0
+    for j in iy - 2..iy + 3 { for i in ix - 2..ix + 3 {
+        let c = place(s, i, j) - p
+        let gap = c - near_v
+        if dot2(gap, gap) > 0.0001 { edge = min(edge, dot2((c + near_v) * 0.5, dir2(gap))) } } }
+    sat(edge * 2.1)
+}
+fn place(s: [vec2; 49], i: i32, j: i32) -> vec2 {
+    s[(wrap_i(j, ACROSS) * ACROSS + wrap_i(i, ACROSS)).to_usize()] + vec2(floor(i.to_f32() / 7.0) * 7.0, floor(j.to_f32() / 7.0) * 7.0)
+}
+
+test "tiles without a seam" {
+    let s = seeds()
+    for i in 0..60 { let v = i.to_f32() / 60.0
+        assert abs(wash(0.0, v) - wash(1.0, v)) < 0.01
+        assert abs(cells(s, 0.0, v) - cells(s, 1.0, v)) < 0.02 }
+}

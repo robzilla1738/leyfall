@@ -1,9 +1,96 @@
-//! Every material side by side (MESH_SWATCH), for judging the paint.
+//! Every material side by side (MESH_SWATCH), for judging the paint: seven across, four deep, in the order of wire.M_*.
+//! Each piece has what a real body has: a round mass, a fold where two masses meet, a thin blade, a bar with hard edges.
 use kit.*
 use wire.*
 use sculpt.*
+
 pub fn model(mut s: Shape) {
-    for m in 0..MATERIALS { let x = (m % 6).to_f32() * 1.1 - 2.75
-        let z = (m / 6).to_f32() * 1.2 - 1.8
-        ball(mut s, vec3(x, 0.5, z), vec3(0.45, 0.5, 0.45), glaze(0xb8a890u32, m, 0), 40, 28) }
+    for m in 0..MATERIALS { let at = place(m)
+        lump(mut s, at, look(m))
+        blade(mut s, at + vec3(-0.40, 0.0, 0.12), look(m))
+        shard(mut s, at + vec3(0.36, 0.0, 0.26), look(m)) }
+}
+/// The middle of a piece on the wall. packages/view knows the same numbers.
+fn place(m: i32) -> vec3 { vec3((m % 7).to_f32() * 1.7 - 5.1, 0.0, (m / 7).to_f32() * 1.8 - 2.7) }
+/// A colour each material is likely to be given.
+fn look(m: i32) -> Glaze {
+    let ink = match m { 0 => 0xb98a72u32, 1 => 0xe3d6b8u32, 2 => 0x868c8fu32, 3 => 0x5f7f35u32, 4 => 0x9fd8f0u32, 5 => 0x6fd0e0u32, 6 => 0x5a2f6eu32,
+        7 => 0x3a3238u32, 8 => 0xff7a24u32, 9 => 0x59607cu32, 10 => 0x9a6a3cu32, 11 => 0xe0b04au32, 12 => 0x1f9e96u32, 13 => 0x2a1838u32,
+        14 => 0xf1efe8u32, 15 => 0xe0607au32, 16 => 0x5a6472u32, 17 => 0x4fc98au32, 18 => 0x7a5a42u32, 19 => 0xffffffu32, 20 => 0xd8d0c8u32,
+        21 => 0x3f7f86u32, 22 => 0x9a6cffu32, 23 => 0xc98a52u32, 24 => 0x8c3f4au32, 25 => 0xe6b043u32, _ => 0x4fd8ffu32 }
+    let mut g = glaze(ink, m, 0)
+    g.glow = match m { 4 => 0.25, 5 => 0.3, 7 => 0.75, 9 => 0.7, 12 => 0.35, 13 => 0.4, 19 => 0.6, 22 => 0.45, 26 => 0.8, _ => 0.0 }
+    g
+}
+fn far(a: f32, b: f32, k: f32) -> f32 { let h = sat(0.5 + 0.5 * (b - a) / k)
+    blend(b, a, h) - k * h * (1.0 - h) }
+fn size3(v: vec3) -> f32 { sqrt(dot3(v, v)) }
+/// Distance to two balls and a foot grown together.
+fn form(p: vec3) -> f32 {
+    let q = vec3(p.x / 0.40, (p.y - 0.36) / 0.38, p.z / 0.38)
+    let a = (size3(q) - 1.0) * 0.38
+    let b = size3(p - vec3(0.13, 0.80, 0.02)) - 0.235
+    let c = size3(p - vec3(-0.22, 0.60, 0.20)) - 0.15
+    far(far(a, b, 0.05), c, 0.035)
+}
+fn lump(mut s: Shape, at: vec3, g: Glaze) {
+    let round = 64
+    let rings = 44
+    let mid = vec3(0.0, 0.46, 0.0)
+    let first = s.count()
+    for j in 0..rings + 1 { let v = j.to_f32() / rings.to_f32() * PI
+        for i in 0..round + 1 { let u = i.to_f32() / round.to_f32() * TAU
+            let d = vec3(sine(v) * sine(u), cosine(v), sine(v) * cosine(u))
+            let mut t = 0.9
+            for k in 0..60 { t -= form(mid + d * t) * 0.55 }
+            let p = mid + d * t
+            let e = 0.004
+            let n = dir3(vec3(form(p + vec3(e, 0.0, 0.0)) - form(p - vec3(e, 0.0, 0.0)), form(p + vec3(0.0, e, 0.0)) - form(p - vec3(0.0, e, 0.0)), form(p + vec3(0.0, 0.0, e)) - form(p - vec3(0.0, 0.0, e))))
+            let mut open = 1.0
+            for k in 1..5 { let h = k.to_f32() * 0.05
+                open -= max(h - form(p + n * h), 0.0) * (3.6 / k.to_f32()) }
+            s.corner(at + p, n, g, sat(open) * ramp(-0.12, 0.20, p.y), 0.0) } }
+    for j in 0..rings { for i in 0..round { let a = first + j * (round + 1) + i
+        s.quad(a, a + round + 1, a + round + 2, a + 1) } }
+}
+/// A thin curved leaf, both sides.
+fn blade(mut s: Shape, at: vec3, look: Glaze) {
+    let mut g = look
+    g.thin = if g.mat == M_ICE || g.mat == M_JELLY || g.mat == M_GLASS || g.mat == M_CRYSTAL { 0.5 } else { 1.0 }
+    for back in 0..2 { let first = s.count()
+        let way = if back == 0 { 1.0 } else { -1.0 }
+        for j in 0..15 { let t = j.to_f32() / 14.0
+            let wide = 0.19 * sine(blend(0.35, PI, t) ) * (1.0 - t * 0.35) + 0.012
+            for i in 0..5 { let x = i.to_f32() / 2.0 - 1.0
+                let p = vec3(x * wide - 0.26 * t * t, t * 1.02, 0.05 * x * x + 0.10 * t)
+                let n = dir3(vec3(0.0 - x * 0.5, 0.18, 1.0)) * way
+                s.corner(at + p + n * 0.006, n, g, 0.55 + 0.45 * ramp(0.0, 0.3, t), t) } }
+        for j in 0..14 { for i in 0..4 { let a = first + j * 5 + i
+            if back == 0 { s.quad(a, a + 1, a + 6, a + 5) } else { s.quad(a, a + 5, a + 6, a + 1) } } } }
+}
+/// A six-sided bar with a cut tip and hard edges.
+fn shard(mut s: Shape, at: vec3, g: Glaze) {
+    let lean = vec3(0.10, 0.0, 0.06)
+    let r = 0.135
+    let high = 0.52
+    for i in 0..6 { let a = i.to_f32() / 6.0 * TAU
+        let b = (i + 1).to_f32() / 6.0 * TAU
+        let pa = vec3(sine(a), 0.0, cosine(a))
+        let pb = vec3(sine(b), 0.0, cosine(b))
+        let mid = dir3(pa + pb)
+        let up = vec3(0.0, high, 0.0) + lean
+        let ka = up + vec3(0.0, 0.05 * hash1(i, 9u32), 0.0)
+        let kb = up + vec3(0.0, 0.05 * hash1((i + 1) % 6, 9u32), 0.0)
+        let tip = vec3(0.02, high + 0.20, 0.0) + lean * 1.2
+        let n = dir3(mid - vec3(0.0, dot3(mid, lean) / high, 0.0))
+        let q0 = s.corner(at + pa * r, n, g, 0.35, 0.0)
+        let q1 = s.corner(at + pb * r, n, g, 0.35, 0.0)
+        let q2 = s.corner(at + pb * r * 0.92 + kb, n, g, 1.0, 0.0)
+        let q3 = s.corner(at + pa * r * 0.92 + ka, n, g, 1.0, 0.0)
+        s.quad(q0, q1, q2, q3)
+        let m = dir3(cross3(pb * r + kb - pa * r - ka, tip - pa * r - ka))
+        let t0 = s.corner(at + pa * r * 0.92 + ka, m, g, 1.0, 0.0)
+        let t1 = s.corner(at + pb * r * 0.92 + kb, m, g, 1.0, 0.0)
+        let t2 = s.corner(at + tip, m, g, 1.0, 0.0)
+        s.face(t0, t1, t2) }
 }

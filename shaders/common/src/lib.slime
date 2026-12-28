@@ -21,7 +21,7 @@ pub struct Frame {
     pub look: vec4,        // exposure, saturation, vignette, side of the viewer (0 Dawn, 1 Dusk)
     pub mood: vec4,        // hurt 0..1, leyfall 0..1, white flash, grey (dead) 0..1
     pub wind: vec4,        // direction xz, strength, gust
-    pub world: vec4,       // half size of the bloom field, scene kind (0 match, 1 stage), spare
+    pub world: vec4,       // half size of the bloom field, 0 in a match or how large the stage is, whose land the stage stands on (-1 Dusk .. 1 Dawn)
     pub lamps: [vec4; 48], // 24 lamps: place and reach, then colour
 }
 /// Four free vectors for whatever is drawn next. Slot 1.
@@ -76,13 +76,13 @@ pub fn grain(xy: vec2) -> f32 { fract(52.9829189 * fract(dot(xy, vec2(0.06711056
 // ---------------------------------------------------------------- the land and its light
 /// Where `p` lies in the bloom field texture.
 pub fn field_uv(f: Frame, p: vec3) -> vec2 { p.xz * (0.5 / f.world.x) + vec2(0.5) }
-/// Light from all around at a surface facing `n`, on ground held `dawn` and `dusk` (0..1 each).
+/// Light from all around at a surface facing `n`, on ground held `dawn` and `dusk` (0..1 each): the colour of shade.
 pub fn ambient(f: Frame, n: vec3, dawn: f32, dusk: f32) -> vec3 {
     let sky = 0.5 + 0.5 * n.y
-    let hush = mix3(vec3(0.060, 0.062, 0.088), vec3(0.200, 0.232, 0.300), sky)
-    let warm = mix3(vec3(0.235, 0.080, 0.070), vec3(0.330, 0.250, 0.235), sky)
-    let cool = mix3(vec3(0.035, 0.085, 0.165), vec3(0.150, 0.205, 0.370), sky)
-    hush + (warm - hush) * dawn + (cool - hush) * dusk
+    let hush = mix3(vec3(0.092, 0.092, 0.150), vec3(0.215, 0.245, 0.345), sky)
+    let warm = mix3(vec3(0.300, 0.105, 0.130), vec3(0.345, 0.245, 0.300), sky)
+    let cool = mix3(vec3(0.035, 0.105, 0.230), vec3(0.135, 0.215, 0.430), sky)
+    (hush + (warm - hush) * dawn + (cool - hush) * dusk) * (1.0 - 0.22 * f.mood.y)
 }
 /// The two suns that stand at the ends of the world. `wrap` softens the edge of the light.
 pub fn suns(f: Frame, n: vec3, wrap: f32) -> vec3 {
@@ -90,6 +90,47 @@ pub fn suns(f: Frame, n: vec3, wrap: f32) -> vec3 {
     let b = sat((dot(n, f.moon.xyz) + wrap) / (1.0 + wrap))
     f.dawn_ink.xyz * (a * a) + f.moon_ink.xyz * (b * b)
 }
+/// The magic in the ground shines up at what stands on it. `high` is the height above the ground.
+pub fn ley(f: Frame, n: vec3, high: f32, dawn: f32, dusk: f32) -> vec3 {
+    let up = sat(0.42 - n.y * 0.58) * exp2(0.0 - max(high, 0.0) * 1.5)
+    (vec3(0.045, 0.065, 0.060) + vec3(0.62, 0.255, 0.060) * dawn + vec3(0.045, 0.250, 0.620) * dusk) * (up * (1.0 + 0.6 * f.mood.y))
+}
+
+// ---------------------------------------------------------------- the brush
+/// The signature of the whole picture: light laid down in three broad groups (shade, half tone, light) whose edges
+/// break up along the brush. `k` is how much the surface faces the key light (-1..1), `lit` 1 in the open and 0 in a cast shadow,
+/// `brush` a stroke pattern 0..1, `edge` how far strokes push the borders (0.3 is usual), `soft` how wide the borders are.
+/// Answers with x: share of the half tone, y: share of the full light, z: how close to the border of the shade.
+pub fn groups(k: f32, lit: f32, brush: f32, edge: f32, soft: f32) -> vec3 {
+    let x = mix(min(k, 0.0) - 0.30, k, lit) + (brush - 0.5) * edge
+    let a = ramp(-0.10 - soft, 0.10 + soft, x)
+    let b = ramp(0.50 - soft, 0.58 + soft, x)
+    vec3(a, b, a * (1.0 - a) * 4.0)
+}
+/// Light of the key for those groups. The border of the shade glows a little, as thin paint does.
+pub fn keyed(f: Frame, g: vec3) -> vec3 { f.key_ink.xyz * (g.x * 0.44 + g.y * 0.62) + f.key_ink.xyz * vec3(0.060, 0.004, 0.018) * g.z }
+/// Shade in folds is coloured, never grey: 1 is open, 0 the bottom of a crease.
+pub fn crease(open: f32, dawn: f32, dusk: f32) -> vec3 {
+    let deep = vec3(0.26, 0.17, 0.36) + vec3(0.16, 0.00, -0.08) * dawn + vec3(-0.14, 0.04, 0.12) * dusk
+    let t = sat(open)
+    mix3(deep, vec3(1.0), t * t * (1.6 - 0.6 * t))
+}
+/// All of it at once, for matter without a shine: ground, plants, walls. `ink` is its colour in linear light.
+pub fn gouache(f: Frame, ink: vec3, n: vec3, lit: f32, open: f32, dawn: f32, dusk: f32, brush: f32) -> vec3 {
+    let g = groups(dot(n, f.key.xyz), lit, brush, 0.34, 0.07)
+    ink * ((ambient(f, n, dawn, dusk) + suns(f, n, 0.35) * (0.6 + 0.4 * lit)) * crease(open, dawn, dusk) + keyed(f, g) * (0.45 + 0.55 * sat(open)))
+}
+/// What a mirror would see: a painter's sky with a dark far edge, and the glow of the land below.
+pub fn around(f: Frame, r: vec3, dawn: f32, dusk: f32) -> vec3 {
+    let high = ramp(0.02, 0.95, r.y)
+    let top = vec3(0.34, 0.42, 0.62) + vec3(0.36, 0.14, -0.06) * dawn + vec3(-0.16, 0.10, 0.42) * dusk
+    let edge = vec3(0.115, 0.082, 0.165) + vec3(0.10, 0.00, -0.02) * dawn + vec3(-0.06, 0.01, 0.10) * dusk
+    let low = vec3(0.165, 0.160, 0.195) + vec3(0.48, 0.18, 0.02) * dawn + vec3(-0.06, 0.17, 0.42) * dusk
+    let sky = mix3(edge, top, high) + f.key_ink.xyz * (1.9 * ramp(0.80, 0.93, dot(r, f.key.xyz)) + 0.35 * ramp(0.45, 0.85, dot(r, f.key.xyz)))
+    let sides = f.dawn_ink.xyz * (2.6 * ramp(0.70, 0.96, dot(r, f.dawn.xyz))) + f.moon_ink.xyz * (3.0 * ramp(0.70, 0.96, dot(r, f.moon.xyz)))
+    mix3(low, sky, ramp(-0.16, 0.06, r.y)) + sides
+}
+
 pub fn lamps(f: Frame, p: vec3, n: vec3) -> vec3 {
     let mut sum = vec3(0.0)
     for i in 0..24 {
@@ -105,11 +146,44 @@ pub fn lamps(f: Frame, p: vec3, n: vec3) -> vec3 {
     }
     sum
 }
-/// Lays the mist over a colour. Far things and low places sink into it.
+/// What lies behind everything, along the direction `d` from the eye: hazy light over the Leylands, a far edge of old trees
+/// and standing stones, and above it slow curtains of wild magic. `world.z` says whose land it is (-1 Dusk .. 1 Dawn).
+pub fn backdrop(f: Frame, d: vec3) -> vec3 {
+    let dawn = sat(f.world.z)
+    let dusk = sat(0.0 - f.world.z)
+    let deep = f.air.xyz * 0.62 + vec3(0.050, 0.004, 0.016) * dawn + vec3(-0.024, 0.004, 0.050) * dusk
+    let haze = f.air.xyz * 1.30 + vec3(0.200, 0.075, 0.010) * dawn + vec3(-0.030, 0.085, 0.170) * dusk
+    let flat = sqrt(d.x * d.x + d.z * d.z)
+    let high = d.y / max(flat, 0.0001)
+    let mut c = mix3(haze, deep, ramp(-0.10, 0.42, high))
+    if f.world.y > 0.5 {
+        let turn = atan2(d.x, 0.0 - d.z)
+        let time = f.eye.w
+        // curtains of magic
+        let sway = turn * 5.0 + sin(high * 6.0 + time * 0.21) * 0.45 + sin(turn * 2.3 - time * 0.13) * 0.7
+        let fold = sq(0.5 + 0.5 * sin(sway)) * 0.65 + sq(sq(0.5 + 0.5 * sin(sway * 2.7 + 1.3 + time * 0.09))) * 0.35
+        let veil = fold * ramp(0.02, 0.14, high) * ramp(0.62, 0.16, high)
+        c = c + (vec3(0.050, 0.120, 0.115) + vec3(0.170, 0.030, -0.070) * dawn + vec3(0.040, 0.010, 0.170) * dusk) * veil
+        // far trunks and stones, two rows deep in the haze
+        for i in 0..2 { let k = 1.0 + i.to_f32() * 1.35
+            let x = turn * 7.0 * k + i.to_f32() * 3.7
+            let id = floor(x)
+            let r = hash21(vec2(id, 7.0 + i.to_f32()))
+            let mid = abs(fract(x) - 0.5) * 2.0
+            let tall = (0.10 + 0.24 * r) / k
+            let lean = mid / (0.30 + 0.34 * r) * (1.0 + 0.9 * ramp(0.10, 0.0, high * k) * -0.35)
+            let body = ramp(1.06, 0.92, lean + max(high - tall * 0.72, 0.0) * 9.0 * k) * ramp(tall + 0.012, tall, high)
+            c = mix3(c, mix3(deep * 0.80, haze, 0.32 + 0.30 * i.to_f32()), body * ramp(-0.10, 0.05, high) * 0.72) }
+    }
+    c
+}
+/// Lays the air over a colour. Far things and low places sink into it; on the stage the ground ends in it.
 pub fn mist(f: Frame, c: vec3, p: vec3) -> vec3 {
     let d = p - f.eye.xyz
-    let far = sqrt(dot(d, d)) - f.focus.w
-    let low = exp2(0.0 - max(p.y + 0.3, 0.0) * 1.1)
-    let t = 1.0 - exp2(0.0 - f.air.w * (max(far, 0.0) * 0.055 + low * 0.16))
-    mix3(c, f.air.xyz, sat(t))
+    let l = sqrt(dot(d, d))
+    if f.world.y > 0.5 { let edge = ramp(1.9, 5.4, (sqrt(p.x * p.x + p.z * p.z) - max(p.y, 0.0) * 0.4) / f.world.y)
+        return mix3(c, backdrop(f, d * (1.0 / l)), edge) }
+    let low = exp2(0.0 - max(p.y + 0.35, 0.0) * 1.6)
+    let t = 1.0 - exp2(0.0 - f.air.w * (max(l - f.focus.w, 0.0) * 0.040 + low * 0.085))
+    mix3(c, f.air.xyz * (1.0 + 0.5 * low), sat(t))
 }

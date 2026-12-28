@@ -14,6 +14,8 @@ pub use fx.*
 pub mod ear
 pub use ear.*
 
+const GLOWS: i32 = 6
+
 pub struct Stage {
     pub air: Air, pub fx: Fx, pub ear: Ear,
     pub w: i32, pub h: i32, pub made: bool,
@@ -42,6 +44,7 @@ fn tables(mut s: Stage, mut d: Deck, w: i32, h: i32) {
         d.tap(2, X_BLOOM_FIELD)
         d.tap(3, X_BONES)
         d.tap(4, X_SHADE)
+        d.tap(7, X_PIGMENT)
         plant(mut s, mut d)
         settle(mut s, mut d)
     }
@@ -52,7 +55,7 @@ fn tables(mut s: Stage, mut d: Deck, w: i32, h: i32) {
         d.texture(X_COLOR, F_RGBA16F, w, h, 1, T_LINEAR)
         d.texture(X_DEPTH, F_DEPTH24, w, h, 1, 0)
         d.target(S_SCENE, w, h, X_COLOR, -1, X_DEPTH, 4)
-        for i in 0..5 { let k = 1 << (i + 1).to_u32()
+        for i in 0..GLOWS { let k = 1 << (i + 1).to_u32()
             d.texture(X_GLOW0 + i, F_R11G11B10F, max(w / k, 1), max(h / k, 1), 1, T_LINEAR)
             d.target(S_GLOW0 + i, max(w / k, 1), max(h / k, 1), X_GLOW0 + i, -1, -1, 1) }
     }
@@ -126,6 +129,7 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     let team = if seat >= 5 { 1 } else { 0 }
     s.air.viewer = team.to_f32()
     s.air.lamp_n = 0
+    s.air.stage = 0.0
     field_map(w, mut d, team)
     // figures, grouped by mesh
     let bones = d.room(480 * 192)
@@ -187,7 +191,7 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     marks(s.fx, mut d)
     motes(s.fx, mut d)
     d.resolve(S_SCENE, true, true)
-    finish(mut s, mut d)
+    finish(mut s, mut d, S_SCREEN, vec4(0.0, 0.0, 1.0, 1.0), 1.0)
 }
 /// Draws one creature on a round of ground. The lens is `s.air.lens`.
 pub fn portrait(mut s: Stage, mut d: Deck, who: Sitter, width: i32, height: i32) {
@@ -196,6 +200,8 @@ pub fn portrait(mut s: Stage, mut d: Deck, who: Sitter, width: i32, height: i32)
     s.air.h = height.to_f32()
     s.air.time = who.time
     s.air.lamp_n = 0
+    s.air.stage = if who.mesh == MESH_SWATCH && who.n == 0 { 3.0 } else { 1.0 }
+    s.air.side = who.land
     let f = d.room(LAND * LAND)
     for i in 0..LAND * LAND { d.word(f + i, pack4(who.land, 0.0 - who.land, 0.0, 1.0)) }
     d.pixels(X_BLOOM_FIELD, 0, 0, LAND, LAND, f)
@@ -204,11 +210,12 @@ pub fn portrait(mut s: Stage, mut d: Deck, who: Sitter, width: i32, height: i32)
     d.pixels(X_BONES, 0, 0, 120, 1, bones)
     let at = d.room(32)
     let ink = if who.team == 0 { hex(0xff8a3cu32) } else { hex(0x4fe3e8u32) }
-    d.put4(at, vec4(0.0, 0.0, 0.0, 1.0))
+    let m = if who.mesh == MESH_SWATCH && who.n > 0 { vec3(5.1 - ((who.n - 1) % 7).to_f32() * 1.7, 0.0, 2.7 - ((who.n - 1) / 7).to_f32() * 1.8) } else { vec3(0.0) }
+    d.put4(at, vec4(m.x * cosine(who.yaw) + m.z * sine(who.yaw), 0.0, m.z * cosine(who.yaw) - m.x * sine(who.yaw), 1.0))
     d.put4(at + 4, vec4(sine(who.yaw), cosine(who.yaw), 0.0, 0.0))
     d.put4(at + 8, on(ink, 1.0))
     d.put4(at + 12, vec4(0.0, 0.0, 0.0, 1.0))
-    d.put4(at + 16, vec4(0.0, 0.0, 0.0, 6.0))
+    d.put4(at + 16, vec4(0.0, 0.0, 0.0, 6.0 * s.air.stage))
     d.put4(at + 20, vec4(0.0, 1.0, -1.0, 0.0))
     d.put4(at + 24, vec4(1.0))
     d.put4(at + 28, vec4(0.0, 0.0, 0.0, 1.0))
@@ -221,24 +228,32 @@ pub fn portrait(mut s: Stage, mut d: Deck, who: Sitter, width: i32, height: i32)
     d.draw(P_FIGURE, who.mesh, B_FIGURES, 0, 1)
     d.draw(P_GROUND, MESH_DISC, B_FIGURES, 1, 1)
     d.bare(P_SKY, 3, -1, 0, 1)
+    d.draw(P_HOLLOW, who.mesh, B_FIGURES, 0, 1)
+    d.draw(P_GHOST, who.mesh, B_FIGURES, 0, 1)
     d.resolve(S_SCENE, true, true)
-    finish(mut s, mut d)
+    finish(mut s, mut d, S_SCREEN, vec4(0.0, 0.0, 1.0, 1.0), 0.0)
 }
-fn finish(mut s: Stage, mut d: Deck) {
-    for i in 0..5 { let k = (1 << i.to_u32()).to_f32()
-        knobs(mut d, vec4(0.5 * k / s.air.w, 0.5 * k / s.air.h, if i == 0 { 1.0 } else { 0.0 }, 0.0), vec4(0.0), vec4(0.0), vec4(0.0))
+/// Glow, tone and colour: from the scene to the screen, or to a part of target `to` (offset and size, 0..1).
+fn finish(mut s: Stage, mut d: Deck, to: i32, part: vec4, blur: f32) {
+    let none = vec4(0.0)
+    // level 0 is the picture itself at half size; what glows is picked out on the way to level 1
+    for i in 0..GLOWS { let k = (1 << i.to_u32()).to_f32()
+        knobs(mut d, vec4(0.5 * k / s.air.w, 0.5 * k / s.air.h, if i == 1 { 1.15 } else { 0.0 }, 0.0), none, none, none)
         d.tap(5, if i == 0 { X_COLOR } else { X_GLOW0 + i - 1 })
-        d.pass(S_GLOW0 + i, 0, vec4(0.0))
+        d.pass(S_GLOW0 + i, 0, none)
         d.bare(P_GLOW_DOWN, 3, -1, 0, 1) }
-    for j in 0..4 { let i = 4 - j
+    for j in 0..GLOWS - 2 { let i = GLOWS - 1 - j
         let k = (1 << (i + 1).to_u32()).to_f32()
-        knobs(mut d, vec4(k / s.air.w, k / s.air.h, 0.8, 0.0), vec4(0.0), vec4(0.0), vec4(0.0))
+        knobs(mut d, vec4(k / s.air.w, k / s.air.h, 0.72, 0.0), none, none, none)
         d.tap(5, X_GLOW0 + i)
-        d.pass(S_GLOW0 + i - 1, 0, vec4(0.0))
+        d.pass(S_GLOW0 + i - 1, 0, none)
         d.bare(P_GLOW_UP, 3, -1, 0, 1) }
+    knobs(mut d, part, vec4(blur, 0.0, 0.0, 0.0), none, none)
     d.tap(5, X_COLOR)
-    d.tap(6, X_GLOW0)
-    d.pass(S_SCREEN, 0, vec4(0.0))
+    d.tap(6, X_GLOW0 + 1)
+    d.tap(7, X_GLOW0)
+    d.pass(to, 0, none)
     d.bare(P_FINISH, 3, -1, 0, 1)
+    d.tap(7, X_PIGMENT)
 }
 fn height_at(p: vec2) -> f32 { height(p) }

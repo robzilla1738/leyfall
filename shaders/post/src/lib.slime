@@ -1,4 +1,4 @@
-//! Sky, glow and the last touch on the picture.
+//! Sky, glow and the last touch on the picture: tone, colour, vignette, mood.
 use common.*
 @gpu(vertex)
 pub fn screen(@builtin(vertex_index) id: u32) -> Screen {
@@ -7,26 +7,107 @@ pub fn screen(@builtin(vertex_index) id: u32) -> Screen {
     Screen { clip: vec4(x, y, 1.0, 1.0), uv: vec2(x, y) * 0.5 + vec2(0.5) }
 }
 @gpu(fragment)
-pub fn sky(v: Screen, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 { vec4(f.air.xyz * (0.6 + 0.4 * v.uv.y), 1.0) }
+pub fn sky(v: Screen, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 {
+    let x = (v.uv.x * 2.0 - 1.0) * f.right.w
+    let y = (v.uv.y * 2.0 - 1.0) * f.up.w
+    vec4(backdrop(f, unit(f.front.xyz + f.right.xyz * x + f.up.xyz * y)), 1.0)
+}
+
+/// Half as large. `k.a`: half a pixel of the source, how bright a pixel must be to glow (0 takes everything).
 @gpu(fragment)
 pub fn sink(v: Screen, @binding(0, 1) @uniform k: Knobs, @binding(0, 5) img: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
     let e = k.a.xy
-    let c = img.sample_level(soft, v.uv + vec2(e.x, e.y), 0.0) + img.sample_level(soft, v.uv + vec2(0.0 - e.x, e.y), 0.0) + img.sample_level(soft, v.uv + vec2(e.x, 0.0 - e.y), 0.0) + img.sample_level(soft, v.uv - vec2(e.x, e.y), 0.0)
-    let m = c.xyz * 0.25
-    let hot = max(luma(m) - k.a.z, 0.0) / max(luma(m), 0.001)
-    vec4(m * if k.a.z > 0.0 { hot } else { 1.0 }, 1.0)
+    let p = img.sample_level(soft, v.uv + e, 0.0).xyz
+    let q = img.sample_level(soft, v.uv - e, 0.0).xyz
+    let r = img.sample_level(soft, v.uv + vec2(e.x, 0.0 - e.y), 0.0).xyz
+    let s = img.sample_level(soft, v.uv - vec2(e.x, 0.0 - e.y), 0.0).xyz
+    if k.a.z <= 0.0 { return vec4((p + q + r + s) * 0.25, 1.0) }
+    // bright points count less, so that a single hot pixel does not flicker as a blob
+    let wp = 1.0 / (1.0 + luma(p))
+    let wq = 1.0 / (1.0 + luma(q))
+    let wr = 1.0 / (1.0 + luma(r))
+    let ws = 1.0 / (1.0 + luma(s))
+    let m = (p * wp + q * wq + r * wr + s * ws) * (1.0 / (wp + wq + wr + ws))
+    let top = max(m.x, max(m.y, m.z))
+    let knee = sat((top - k.a.z * 0.6) / (k.a.z * 0.8))
+    vec4(min(m * (knee * knee * max(top - k.a.z * 0.6, 0.0) / max(top, 0.001)), vec3(12.0)), 1.0)
 }
+/// Back up, wider each time: nine taps in a tent. `k.a`: a pixel of the source, how much is added.
 @gpu(fragment)
 pub fn rise(v: Screen, @binding(0, 1) @uniform k: Knobs, @binding(0, 5) img: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
     let e = k.a.xy
-    let c = img.sample_level(soft, v.uv + vec2(e.x, 0.0), 0.0) + img.sample_level(soft, v.uv - vec2(e.x, 0.0), 0.0) + img.sample_level(soft, v.uv + vec2(0.0, e.y), 0.0) + img.sample_level(soft, v.uv - vec2(0.0, e.y), 0.0)
-    vec4(c.xyz * (0.25 * k.a.z), 1.0)
+    let mut c = img.sample_level(soft, v.uv, 0.0).xyz * 4.0
+    c = c + (img.sample_level(soft, v.uv + vec2(e.x, 0.0), 0.0).xyz + img.sample_level(soft, v.uv - vec2(e.x, 0.0), 0.0).xyz + img.sample_level(soft, v.uv + vec2(0.0, e.y), 0.0).xyz + img.sample_level(soft, v.uv - vec2(0.0, e.y), 0.0).xyz) * 2.0
+    c = c + img.sample_level(soft, v.uv + e, 0.0).xyz + img.sample_level(soft, v.uv - e, 0.0).xyz + img.sample_level(soft, v.uv + vec2(e.x, 0.0 - e.y), 0.0).xyz + img.sample_level(soft, v.uv - vec2(e.x, 0.0 - e.y), 0.0).xyz
+    vec4(c * (k.a.z / 16.0), 1.0)
 }
+
+/// Keeps colours as painted up to 0.7, then bends: hot light turns pale through its own bright neighbours, never grey.
+fn tone(c: vec3) -> vec3 {
+    let top = max(c.x, max(c.y, max(c.z, 0.0001)))
+    let start = 0.62
+    let d = 1.0 - start
+    let bent = if top > start { 1.0 - d * d / (top + d - start) } else { top }
+    let kept = c * (bent / top)
+    let pale = mix3(kept, vec3(bent), 1.0 - 1.0 / (0.10 * (top - bent) + 1.0))
+    // each colour bent alone: orange runs to yellow, blue to aqua
+    let x = max(c - vec3(start), vec3(0.0))
+    let own = min(c, vec3(start)) + x * d / (x + vec3(d))
+    mix3(pale, own, 0.75)
+}
+fn shown(x: f32) -> f32 { if x < 0.0031308 { x * 12.92 } else { 1.055 * pow(x, 0.4166667) - 0.055 } }
+
+/// `k.a`: what part of the target the picture takes (offset, size). `k.b`: x how much the far top and near bottom blur.
 @gpu(fragment)
-pub fn finish(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) img: texture2d<f32>, @binding(0, 6) glow: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
-    let c = (img.sample_level(soft, v.uv, 0.0).xyz + glow.sample_level(soft, v.uv, 0.0).xyz * 0.5) * f.look.x
-    let t = c * (c * 2.51 + vec3(0.03)) / (c * (c * 2.43 + vec3(0.59)) + vec3(0.14))
-    vec4(vec3(sqrt(sat(t.x)), sqrt(sat(t.y)), sqrt(sat(t.z))), 1.0)
+pub fn finish(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 1) @uniform k: Knobs, @binding(0, 5) img: texture2d<f32>, @binding(0, 6) glow: texture2d<f32>,
+    @binding(0, 7) half: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let uv = (v.uv - k.a.xy) / k.a.zw
+    let mid = uv - vec2(0.5)
+    let mut c = img.sample_level(soft, uv, 0.0).xyz
+    // a lens held close to something small: soft far away and right in front
+    let far = k.b.x * max(ramp(0.30, 0.52, mid.y), 0.8 * ramp(0.36, 0.52, 0.0 - mid.y))
+    if far > 0.004 {
+        let e = f.size.zw * (3.2 * far)
+        let b = half.sample_level(soft, uv + vec2(e.x, e.y * 0.4), 0.0).xyz + half.sample_level(soft, uv + vec2(0.0 - e.x * 0.4, e.y), 0.0).xyz +
+            half.sample_level(soft, uv - vec2(e.x, e.y * 0.4), 0.0).xyz + half.sample_level(soft, uv - vec2(0.0 - e.x * 0.4, e.y), 0.0).xyz
+        c = mix3(c, b * 0.25, ramp(0.0, 0.35, far))
+    }
+    c = (c + glow.sample_level(soft, uv, 0.0).xyz * 0.30) * f.look.x
+    let hurt = f.mood.x
+    let ley = f.mood.y
+    let dead = f.mood.w
+    // the edge of the picture sinks into colour, not into black
+    let round = dot(mid * vec2(1.0, 0.92), mid * vec2(1.0, 0.92)) * 2.0
+    let rim = ramp(0.22, 1.05, round) * f.look.z
+    c = c * mix3(vec3(1.0), vec3(0.34, 0.27, 0.46), rim)
+    if ley > 0.0 {
+        // the Leyfall: the edges hum with threads of wild light
+        let p = vec2(mid.x * f.size.x / f.size.y, mid.y) * 3.2
+        let time = f.eye.w
+        let bend = vec2(value3(vec3(p.x * 1.3, p.y * 1.3, time * 0.35)), value3(vec3(p.x * 1.3 + 9.0, p.y * 1.3, time * 0.35)))
+        let line = abs(value3(vec3(p.x + bend.x * 1.8, p.y + bend.y * 1.8, time * 0.55 + 20.0)) - 0.5)
+        let thread = ramp(0.030, 0.0, line) * ramp(0.42, 1.1, round) * (0.45 + 0.55 * sin(time * 7.0 + bend.x * 20.0))
+        c = c + mix3(vec3(0.95, 0.55, 0.22), vec3(0.32, 0.50, 1.10), sat(mid.x * 0.9 + 0.5)) * (max(thread, 0.0) * ley * 0.42)
+    }
+    let t = tone(max(c, vec3(0.0)))
+    let mut g = vec3(shown(t.x), shown(t.y), shown(t.z))
+    // the hand of the painter: a little more contrast, plum and indigo in the darks, cream in the lights
+    let s = g * g * (vec3(3.0) - g * 2.0)
+    g = mix3(g, s, 0.16 + 0.12 * ley)
+    let y = luma(g)
+    g = g + vec3(0.014, 0.000, 0.034) * (sq(1.0 - y) * sq(1.0 - y)) + vec3(0.012, 0.005, -0.014) * sq(y)
+    let rich = max(g.x, max(g.y, g.z)) - min(g.x, min(g.y, g.z))
+    g = vec3(y) + (g - vec3(y)) * (f.look.y * (1.10 + 0.14 * (1.0 - rich)))
+    // hurt: blood beats at the edges
+    let beat = hurt * ramp(0.10, 0.95, round) * (0.80 + 0.20 * sin(f.eye.w * 9.0))
+    g = mix3(g, vec3(0.56, 0.03, 0.09) + g * vec3(0.55, 0.16, 0.20), beat * 0.78)
+    // dead: the world holds its breath
+    let cold = vec3(0.86, 0.93, 1.08) * (y * 0.80 + 0.02)
+    g = mix3(g, cold, dead * 0.86)
+    g = mix3(g, vec3(1.0, 0.985, 0.95), sat(f.mood.z))
+    // a hair of noise hides the steps between the screen's few shades
+    let n = grain(v.clip.xy) + grain(v.clip.xy + vec2(47.0, 17.0)) - 1.0
+    vec4(g + vec3(n / 255.0), 1.0)
 }
 @gpu(fragment)
 pub fn smooth(v: Screen, @binding(0, 5) img: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 { img.sample_level(soft, v.uv, 0.0) }
