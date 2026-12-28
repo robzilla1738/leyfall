@@ -46,10 +46,10 @@ impl Rig {
     // ------------------------------------------------------------ where things are in a pose
     /// The turn, place and stretch of a joint in model space, as posed so far.
     pub fn stand(self, p: Pose, j: i32) -> Stance {
-        let mut way = [0; 12]
+        let mut way = [0; 40]
         let mut n = 0usize
         let mut i = j
-        while i >= 0 && n < 12usize { way[n] = i
+        while i >= 0 { way[n] = i
             n += 1usize
             i = self.parent[i.to_usize()] }
         let mut s = Stance { turn: no_turn(), at: vec3(0.0), grow: vec3(1.0) }
@@ -143,6 +143,30 @@ impl Rig {
         for i in 0..n { let u = (i + 1).to_f32() / n.to_f32()
             let a = (time * beats - u * long) * TAU
             p.bend(first + i * step, lift * u * cosine(a), side * u * sine(a), 0.0) } }
+    /// Lays a row of joints along any curve in the model: serpents, dragons, tentacles, whips. `path` gives the place for 0 (the first joint) to 1
+    /// (the far end), about evenly; `up` is where the back faces, and was +y when sculpted. The parts between joints keep their length.
+    pub fn lay(self, mut p: Pose, first: i32, n: i32, step: i32, path: fn(f32) -> vec3, up: vec3) {
+        self.put(mut p, first, path(0.0))
+        let over = self.parent[first.to_usize()]
+        let mut last = if over < 0 { no_turn() } else { self.stand(p, over).turn }
+        for i in 0..n { let j = (first + i * step).to_usize()
+            let k = min(i, n - 2)
+            let a = (first + k * step).to_usize()
+            let b = (first + (k + 1) * step).to_usize()
+            let u = i.to_f32() / n.to_f32()
+            let q = swing(self.at[b] - self.at[a], vec3(0.0, 1.0, 0.0), path(u + 1.0 / n.to_f32()) - path(u), up)
+            p.turn[j] = qmul(qinv(last), q)
+            last = q } }
+    /// Six legs that walk with three on the ground at any time, and stay where they are when `c.pace` is 0. `legs` names the left joint of hip, knee
+    /// and foot for the front, middle and hind pair in turn. Knees point outward and toward `knees` (its x is outward).
+    pub fn scuttle(self, mut p: Pose, c: Cue, tall: f32, g: Gait, legs: [i32; 9], knees: vec3) {
+        for i in 0..6 { let side = i % 2
+            let k = (i / 2 * 3).to_usize()
+            let end = legs[k + 2usize] + side
+            let t = tread(c.stride * tall / g.long + TRIPOD[i.to_usize()], g.long, g.stay)
+            let goal = self.at[end.to_usize()] + vec3(0.0, t.up * g.high, t.ahead + g.under) * c.pace
+            self.reach(mut p, legs[k] + side, legs[k + 1usize] + side, end, goal, vec3(knees.x * (1.0 - 2.0 * side.to_f32()), knees.y, knees.z))
+            self.face(mut p, end, euler(t.tip * 0.4 * c.pace, 0.0, 0.0)) } }
 }
 /// A joint in model space.
 @copy
@@ -224,6 +248,32 @@ pub const AMBLE: [f32; 4] = [0.0, 0.5, 0.25, 0.75]
 pub const TROT: [f32; 4] = [0.0, 0.5, 0.5, 0.0]
 pub const GALLOP: [f32; 4] = [0.0, 0.12, 0.5, 0.62]
 pub const TRIPOD: [f32; 6] = [0.0, 0.5, 0.5, 0.0, 0.0, 0.5]
+
+/// A body that hops: how far ahead of the middle it is, how high, how stretched (for `Pose.squash`), how far it nods forward.
+@copy
+pub struct Hop { pub ahead: f32, pub up: f32, pub squash: f32, pub nod: f32 }
+/// `phase` counts hops, `long` is the ground one covers, `stay` the share of the time it is down, `high` how high it leaps. While it is down it
+/// stays where it is on the ground, flattens, gathers itself and springs. Weigh all four with `c.pace`.
+pub fn hop(phase: f32, long: f32, stay: f32, high: f32) -> Hop {
+    let t = tread(phase, long, stay)
+    let f = phase - floor(phase)
+    if f < stay { let s = f / stay
+        let flat = if s < 0.3 { blend(0.18, -0.34, ease_out(s / 0.3)) } else { blend(-0.34, 0.24, ease((s - 0.3) / 0.7)) }
+        Hop { ahead: t.ahead, up: 0.0, squash: flat, nod: blend(0.22, -0.22, ease(s)) } } else {
+        let s = (f - stay) / (1.0 - stay)
+        let thin = if s < 0.5 { blend(0.24, -0.03, ease(s * 2.0)) } else { blend(-0.03, 0.18, ease(s * 2.0 - 1.0)) }
+        Hop { ahead: t.ahead, up: high * 4.0 * s * (1.0 - s), squash: thin, nod: -0.22 * cosine(s * PI) } }
+}
+/// A body that floats: where it drifts to, and how it leans (pitch, yaw, roll) into its own flight and its turns.
+@copy
+pub struct Hover { pub at: vec3, pub turn: vec3 }
+/// `rise` is how far it bobs, `tilt` how far it leans at walking speed, in radians.
+pub fn hover(c: Cue, rise: f32, tilt: f32) -> Hover {
+    let a = (c.time * 0.31 + c.seed) * TAU
+    let d = c.drift[1]
+    Hover { at: vec3(0.35 * rise * sine(a * 0.5 + 1.0), rise * (0.8 * sine(a) + 0.2 * sine(a * 2.3)), 0.0),
+        turn: vec3(clamp(d.z / 3.9, -1.5, 1.5) * tilt + 0.02 * sine(a + 0.8), 0.0, 0.03 * sine(a * 0.5) - clamp(d.x / 3.9 + c.whirl.y * 0.12, -1.5, 1.5) * tilt) }
+}
 
 // ---------------------------------------------------------------- acting
 /// The strike of every attack and ability falls here in `cue.t`. Rules, effects and sounds may count on it.
@@ -455,6 +505,48 @@ test "feet that stand do not slide" {
         // and never jump
         assert abs(f.ahead - last.ahead) < 0.12 && abs(f.up - last.up) < 0.12
         last = f }
+}
+test "a hop neither slides nor jumps" {
+    let mut last = hop(0.0, 1.6, 0.4, 0.5)
+    for i in 1..300 { let h = hop(i.to_f32() * 0.01, 1.6, 0.4, 0.5)
+        if last.up == 0.0 && h.up == 0.0 { assert abs(h.ahead + 0.016 - last.ahead) < 0.0001 }
+        assert abs(h.up - last.up) < 0.05 && abs(h.squash - last.squash) < 0.16 && abs(h.nod - last.nod) < 0.05
+        last = h }
+}
+test "a long body lies along its curve" {
+    let mut r = rig_new()
+    let root = r.joint(-1, 0.0, 1.0, 0.0)
+    let first = r.string(root, [vec4(0.0, 1.0, 2.0, 0.2), vec4(0.0, 1.0, 0.0, 0.2), vec4(0.0, 1.0, -2.0, 0.1)], 20)
+    let mut p = at_rest()
+    p.bend(root, 0.2, 0.5, 0.0)
+    // a quarter of a circle as long as the body
+    let ring = 4.0 / (PI * 0.5)
+    let path = |u: f32| vec3(ring * sine(u * PI * 0.5), 2.0, ring * cosine(u * PI * 0.5))
+    r.lay(mut p, first, 20, 1, path, vec3(0.0, 1.0, 0.0))
+    for i in 0..20 { let d = r.stand(p, first + i).at - path(i.to_f32() / 20.0)
+        assert dot3(d, d) < 0.0004
+        assert qrot(r.stand(p, first + i).turn, vec3(0.0, 1.0, 0.0)).y > 0.99 }
+}
+test "six legs stand on the ground" {
+    let mut r = rig_new()
+    let body = r.joint(-1, 0.0, 0.5, 0.0)
+    let mut legs = [0; 9]
+    for i in 0..3 { let z = 0.4 - 0.4 * i.to_f32()
+        let k = (i * 3).to_usize()
+        legs[k] = r.pair(body, 0.2, 0.5, z)
+        legs[k + 1usize] = r.pair(legs[k], 0.55, 0.7, z)
+        legs[k + 2usize] = r.pair(legs[k + 1usize], 0.7, 0.0, z) }
+    let g = Gait { long: 0.5, stay: 0.55, high: 0.15, bob: 0.0, crouch: 0.0, lean: 0.0, twist: 0.0, swing: 0.0, narrow: 0.0, under: 0.0 }
+    for i in 0..40 { let mut c = cue()
+        c.pace = 1.0
+        c.stride = i.to_f32() * 0.021
+        let mut p = at_rest()
+        r.scuttle(mut p, c, 1.0, g, legs, vec3(0.6, 1.0, 0.0))
+        let mut down = 0
+        for k in 0usize..3usize { for side in 0..2 { let y = r.stand(p, legs[k * 3usize + 2usize] + side).at.y
+            assert y > -0.01
+            if y < 0.01 { down += 1 } } }
+        assert down >= 3 }
 }
 test "beats hand over" {
     let a = beats(0.0, HIT, 0.1)
