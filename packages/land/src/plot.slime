@@ -88,6 +88,9 @@ impl Plot {
             y += 0.6 }
         true
     }
+    /// The same for a whole tree of `size`, whose crown also reaches north of its foot.
+    fn crown_leaves_sight(self, p: vec2, base: f32, size: f32) -> bool {
+        self.leaves_sight(p, base, 5.1 * size, 1.6 * size) && self.leaves_sight(p - vec2(0.0, 1.9 * size), base, 4.2 * size, 1.9 * size) }
     /// Walks from `c` along `a` until the ground ends, and `past` further.
     fn brink(self, c: vec2, a: f32, past: f32) -> vec2 { let d = from_heading(a)
         let mut r = 1.0
@@ -256,7 +259,7 @@ fn inside(mut t: Plot, mut out: Vec<Stand>) {
         let mut size = t.dice.span(0.72, 1.12)
         let kind = if side_of > 0 { TRUNK + 2 } else { TRUNK + t.dice.below(3) }
         let base = rise(p) - height(p)
-        while size > 0.5 && !(t.leaves_sight(p, base, 3.2 * size + 1.5 * size, 1.5 * size)) { size -= 0.1 }
+        while size > 0.5 && !t.crown_leaves_sight(p, base, size) { size -= 0.1 }
         if size < 0.55 || !t.free(p, 1.35 * size) { continue }
         let yaw = t.dice.span(-1.2, 1.2)
         t.put(mut out, kind, p, yaw, size, 0.12, 1.45 * size) }
@@ -273,14 +276,16 @@ fn inside(mut t: Plot, mut out: Vec<Stand>) {
         let kind = if side_of == 1 { if luck < 0.4 { MENHIR_SUN } else if luck < 0.7 { COLUMN_SUN } else { WALL_SUN } }
             else if side_of == 2 { if luck < 0.4 { MENHIR_MOON } else if luck < 0.6 { COLUMN_MOON } else { MUSHROOMS } }
             else if w > 0.52 { if luck < 0.42 { MUSHROOMS } else if luck < 0.6 { CRAG } else if luck < 0.75 { MENHIR } else { TANGLE } }
-            else { if luck < 0.22 { COLUMN } else if luck < 0.46 { COLUMN_BROKEN } else if luck < 0.62 { MENHIR } else if luck < 0.76 { MENHIR_BROKEN } else if luck < 0.9 { CRAG } else { ADRIFT } }
+            else { if luck < 0.30 { COLUMN } else if luck < 0.58 { COLUMN_BROKEN } else if luck < 0.68 { MENHIR } else if luck < 0.76 { MENHIR_BROKEN } else if luck < 0.9 { CRAG } else { ADRIFT } }
         let high = match kind { MUSHROOMS => 2.8, CRAG => 2.5, MENHIR => 2.9, MENHIR_BROKEN => 1.7, MENHIR_SUN => 2.9, MENHIR_MOON => 2.9, COLUMN => 3.4, COLUMN_BROKEN => 2.3, COLUMN_SUN => 3.2, COLUMN_MOON => 2.6, ADRIFT => 3.4, _ => 1.4 }
         let wide = match kind { CRAG => 1.3, MUSHROOMS => 1.05, ADRIFT => 1.1, TANGLE => 1.3, WALL_SUN => 1.4, _ => 0.75 }
         let mut size = t.dice.span(0.75, 1.2)
         let base = rise(p) - height(p)
         while size > 0.4 && !t.leaves_sight(p, base, high * size, wide * 0.6 * size) { size -= 0.12 }
         if size < 0.5 || deep < wide * size * 0.8 || !t.free(p, wide * size) { continue }
-        let yaw = if hall { t.dice.span(-0.06, 0.06) } else { t.dice.span(-0.45, 0.45) }
+        // some standing stones show their blank side
+        let back = if (kind == MENHIR || kind == MENHIR_BROKEN) && t.dice.luck(0.45) { PI } else { 0.0 }
+        let yaw = back + if hall { t.dice.span(-0.06, 0.06) } else { t.dice.span(-0.45, 0.45) }
         t.put(mut out, kind, p, yaw, size, 0.15, wide * size * 1.1) }
 }
 /// The ring of forest and ruin beyond the last wall.
@@ -291,9 +296,8 @@ fn rim(mut t: Plot, mut out: Vec<Stand>) {
         let luck = t.dice.unit()
         let kind = if luck < 0.74 { TRUNK + t.dice.below(3) } else if luck < 0.86 { CRAG } else if luck < 0.94 { COLUMN } else { MENHIR }
         let mut size = t.dice.span(1.0, 1.35) + max(far - 60.0, 0.0) * 0.045
-        let high = if kind >= TRUNK { 4.8 } else { 3.2 }
         let base = max(rise(p) - height(p), 0.0)
-        while size > 0.5 && !t.leaves_sight(p, base, high * size, 1.2 * size) { size -= 0.12 }
+        while size > 0.5 && !(if kind >= TRUNK { t.crown_leaves_sight(p, base, size) } else { t.leaves_sight(p, base, 3.2 * size, 1.2 * size) }) { size -= 0.12 }
         let r = if kind >= TRUNK { 1.55 } else { 1.2 } * size
         if size < 0.55 || !t.free(p, r) { continue }
         let yaw = t.dice.span(-0.8, 0.8)
@@ -310,4 +314,13 @@ test "nothing solid stands on open ground, and it is not too many" {
     println("{all.len()} stands")
     for i in 0..40 { println("  {i}: {n[i.to_usize()]}") }
     assert all.len() < 2600usize
+}
+test "no tree hides who walks behind it" {
+    let mut all: Vec<Stand> = Vec.new()
+    stands(mut all)
+    for i in 0usize..all.len() { let a = all[i]
+        if a.kind < TRUNK || a.kind > TRUNK + 2 { continue }
+        for k in 0..12 { let o = from_heading(k.to_f32() / 12.0 * TAU) * (2.0 * a.size)
+            let up = a.at.y - height(vec2(a.at.x, a.at.z)) + 4.1 * a.size
+            assert open(vec2(a.at.x + o.x, a.at.z + o.y - 0.7 * up)) < 1.2 } }
 }
