@@ -205,17 +205,17 @@ export function device(canvas, bundle) {
     const f = new Float32Array(tape.buffer, tape.byteOffset, tape.length)
     const slab = (at, words) => new Uint8Array(pool.buffer, pool.byteOffset + at * 4, words * 4)
     // `dry` carries out everything but the drawing, so tests can run through a match quickly.
-    const skip = dry ? {6:6, 7:2, 8:3, 10:5, 11:5, 12:4, 13:4} : null
+    let skip = dry ? {6:6, 7:2, 8:3, 10:5, 11:5, 12:4, 13:4} : null
     let i = 0
     while (i < count) {
       const op = tape[i++], n = k => tape[i + k] | 0
-      if (dry && skip[op]) { i += skip[op]; continue }
+      if (skip?.[op]) { i += skip[op]; continue }
       switch (op) {
         case 1: upload(n(0), slab(n(1), n(2))); i += 3; break
         case 2: texture(n(0), n(1), n(2), n(3), n(4), n(5)); i += 6; break
         case 3: pixels(n(0), n(1), n(2), n(3), n(4), slab(n(5), 0)); taps[15] = -1; i += 6; break
         case 4: gl.activeTexture(gl.TEXTURE15); gl.bindTexture(T, textures[n(0)].gl); gl.generateMipmap(T); i += 1; break
-        case 5: target(n(0), n(1), n(2), [n(3), n(4)], n(5), n(6)); i += 7; break
+        case 5: target(n(0), n(1), n(2), [n(3), n(4)], n(5), n(6)); skip = null; i += 7; break // what is new must be painted once, dry or not
         case 6: pass(n(0), n(1), [f[i + 2], f[i + 3], f[i + 4], f[i + 5]]); i += 6; break
         case 7: resolve(n(0), n(1)); i += 2; break
         case 8: {

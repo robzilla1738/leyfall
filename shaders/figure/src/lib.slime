@@ -91,7 +91,7 @@ pub fn cast(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, 
     let m = (mat.w * 255.0 + 0.5).trunc_i32()
     let mut at = vec4(c.xyz * 2.0 - vec3(c.w), c.w)
     if m == 8 || m == 19 { at = vec4(2.0, 2.0, 2.0, 1.0) }
-    Screen { clip: at, uv: vec2(max(max(fx.y, 1.0 - fx.w), if clear_part(mat) { 0.4 } else { 0.0 }), 0.0) }
+    Screen { clip: at, uv: vec2(max(fx.y, 1.0 - fx.w), 0.0) }
 }
 @gpu(fragment)
 pub fn dark(v: Screen) -> @location(0) vec4 {
@@ -168,7 +168,7 @@ fn high(m: i32, a: vec4) -> f32 {
     if m == 1 { ramp(0.0, 0.09, a.w) * 0.55 + a.z * 0.45 }
     else if m == 2 { a.z * 0.9 + ramp(0.02, 0.20, a.w) * 0.7 }
     else if m == 3 { a.y * 0.55 + ramp(0.0, 0.7, a.w) * 0.55 }
-    else if m == 9 { (1.0 - sq(1.0 - a.w)) * 2.4 + a.x * 1.4 }
+    else if m == 9 { (1.0 - sq(1.0 - a.w)) * 1.5 + a.x * 1.1 }
     else if m == 18 { ramp(0.15, 0.70, a.z) * 1.1 + ramp(0.0, 0.2, a.w) * 0.6 }
     else if m == 21 { a.z * 0.8 }
     else if m == 23 { a.z * 0.45 + a.y * 0.35 }
@@ -254,12 +254,14 @@ fn coat(m: i32, v: Body, n: vec3, view: vec3, land: vec4, time: f32, a: vec4, b:
     }
     else if m == 3 { // moss: a deep soft pile, cool below, yellow at the tips
         let tuft = ramp(0.0, 0.7, a.w)
-        c.ink = mix3(ink * vec3(0.30, 0.50, 0.62), ink * vec3(1.20, 1.10, 0.62), sat(0.10 + tuft * 0.34 + (a.x - 0.5) * 1.05 + (a.y - 0.5) * 0.75 + n.y * 0.22))
+        // greens straight from the tube shout; let them breathe
+        let own = mix3(luma(ink) * vec3(0.88, 1.04, 0.62), ink, 0.62)
+        c.ink = mix3(own * vec3(0.26, 0.46, 0.62), own * vec3(1.08, 0.98, 0.58), sat(0.10 + tuft * 0.34 + (a.x - 0.5) * 1.05 + (a.y - 0.5) * 0.75 + n.y * 0.22))
         c.soft = 0.24
         c.edge = 0.34
         c.wrap = 0.20
         c.shine = vec3(0.0)
-        c.fuzz = (ink * vec3(1.6, 1.4, 0.8) + vec3(0.040, 0.060, 0.004)) * (sq(away) * (0.45 + 1.0 * a.y))
+        c.fuzz = (own * vec3(1.35, 1.2, 0.7) + vec3(0.030, 0.045, 0.006)) * (sq(away) * (0.35 + 0.9 * a.y))
         c.rim = 0.4
     }
     else if m == 4 { // ice: hard facets, a blue deep, white fractures inside, frost on top
@@ -339,7 +341,7 @@ fn coat(m: i32, v: Body, n: vec3, view: vec3, land: vec4, time: f32, a: vec4, b:
     }
     else if m == 9 { // cloud: big soft billows, light flashing inside
         let puff = (1.0 - sq(1.0 - a.w)) * 0.60 + a.x * 0.40
-        c.ink = mix3(ink * vec3(0.34, 0.28, 0.52), ink * vec3(1.45, 1.36, 1.26) + vec3(0.05, 0.04, 0.05), ramp(0.10, 0.95, puff + n.y * 0.30))
+        c.ink = mix3(ink * vec3(0.34, 0.28, 0.52), ink * vec3(1.45, 1.36, 1.26) + vec3(0.05, 0.04, 0.05), ramp(0.06, 0.80, puff * 0.85 + n.y * 0.42 + 0.08))
         // now and then a cell lights up, twice in quick succession
         let beat = floor(time * 1.7)
         let when = fract(time * 1.7)
@@ -348,11 +350,12 @@ fn coat(m: i32, v: Body, n: vec3, view: vec3, land: vec4, time: f32, a: vec4, b:
         let snap = (ramp(0.0, 0.03, when) * ramp(0.16, 0.05, when) + 0.7 * ramp(0.20, 0.23, when) * ramp(0.60, 0.24, when)) * spot
         let gap = sq(1.0 - puff) * facing
         c.glow = ((vec3(0.34, 0.60, 1.55) + vec3(0.6) * sq(snap)) * (snap * (0.8 + 1.4 * gap)) + vec3(0.075, 0.150, 0.52) * gap) * (glow * 1.5)
-        c.soft = 0.26
-        c.wrap = 0.26
-        c.edge = 0.24
+        c.soft = 0.34
+        c.wrap = 0.45
+        c.edge = 0.30
         c.shine = vec3(0.0)
-        c.fuzz = (ink + vec3(0.03)) * (sq(away) * 0.8)
+        c.fuzz = (ink * 1.4 + vec3(0.07, 0.06, 0.08)) * (ramp(0.30, 0.95, away + (puff - 0.5) * 0.5) * 0.9)
+        c.thru = ink * 0.5
         c.rim = 0.9
     }
     else if m == 10 || m == 11 || m == 16 || m == 25 { // metals: bronze, brass, dark steel, old gold
@@ -465,9 +468,9 @@ fn coat(m: i32, v: Body, n: vec3, view: vec3, land: vec4, time: f32, a: vec4, b:
         let own = mix3(ink, v.tint.xyz, fract(v.tint.w))
         let swirl = b.x * 0.6 + a.z * 0.4
         let beat = 0.88 + 0.12 * sin(time * 2.3 + p.y * 3.0)
-        let hot = ramp(0.62, 1.0, facing + (swirl - 0.5) * 0.7)
+        let hot = ramp(0.68, 1.02, facing + (swirl - 0.5) * 1.1)
         c.ink = own * 0.2
-        c.glow = (own * (0.62 + 0.75 * swirl) + (own * 0.9 + vec3(0.42)) * hot) * ((0.62 + 1.25 * glow) * beat)
+        c.glow = (own * own * 0.55 + own * (0.20 + 0.85 * sq(swirl)) + (own * 0.8 + vec3(0.40)) * hot) * ((0.50 + 1.15 * glow) * beat)
         c.shine = vec3(0.0)
         c.thru = vec3(0.0)
         c.rim = 0.2
@@ -476,7 +479,7 @@ fn coat(m: i32, v: Body, n: vec3, view: vec3, land: vec4, time: f32, a: vec4, b:
         let run = 0.62 + 0.60 * ramp(0.1, 0.9, sin(p.y * 4.0 - time * 1.6 + b.x * 5.0) * 0.5 + 0.5)
         let heart = sq(open) * ramp(0.35, 1.0, facing)
         c.ink = ink * 0.25
-        c.glow = (ink * 1.05 + (ink * 0.6 + vec3(0.22)) * heart) * ((0.10 + 1.25 * glow) * run * (0.45 + 0.55 * open))
+        c.glow = (ink * ink * 0.6 + ink * (0.18 + 0.60 * a.x) + (ink * 0.6 + vec3(0.24)) * heart * ramp(0.35, 0.75, a.z)) * ((0.10 + 1.15 * glow) * run * (0.45 + 0.55 * open))
         c.shine = vec3(0.0)
         c.thru = vec3(0.0)
         c.rim = 0.2
@@ -585,7 +588,7 @@ fn charm(kind: i32, much: f32, sum: vec3, v: Body, n: vec3, edge: f32, lit: f32,
         return sum * (1.0 - 0.45 * much * ramp(0.4, 0.0, a.w)) + vec3(2.30, 0.52, 0.06) * heat + vec3(0.9, 0.7, 0.2) * (heat * heat * 0.6)
     }
     if kind == 2 { // rime from above, whole and hard when it freezes
-        let rime = ramp(1.02 - much * 1.05, 1.32 - much * 1.05, n.y * 0.35 + 0.35 + (a.z - 0.5) * 0.45 + a.x * 0.30 + edge * 0.25)
+        let rime = ramp(0.90 - much * 0.95, 1.18 - much * 0.95, n.y * 0.35 + 0.35 + (a.z - 0.5) * 0.45 + a.x * 0.30 + edge * 0.25)
         let crack = ramp(0.06, 0.0, a.w)
         let ice = mix3(vec3(0.16, 0.42, 0.80), vec3(0.80, 0.95, 1.05), sat(a.x * 0.8 + n.y * 0.4)) * light * 1.5 + vec3(0.55, 0.85, 1.1) * (crack * 0.7 + edge * 0.6)
         return mix3(sum, ice, rime * (0.55 + 0.45 * much))
@@ -598,7 +601,7 @@ fn charm(kind: i32, much: f32, sum: vec3, v: Body, n: vec3, edge: f32, lit: f32,
         return sum + (vec3(1.9, 1.55, 0.35) * arc * 1.6 + vec3(0.85, 0.70, 0.18) * edge) * (0.30 + 0.90 * much)
     }
     if kind == 4 { // moss and shoots take hold
-        let grown = ramp(0.86 - much * 0.70, 1.02 - much * 0.70, a.x * 0.55 + a.z * 0.30 + n.y * 0.16)
+        let grown = ramp(0.76 - much * 0.62, 0.90 - much * 0.62, a.x * 0.55 + a.z * 0.30 + n.y * 0.16)
         let leaf = mix3(vec3(0.045, 0.130, 0.030), vec3(0.300, 0.520, 0.070), sat(a.z * 0.8 + n.y * 0.35)) * (light * 1.7)
         let bud = ramp(0.80, 0.95, a.w) * grown
         return mix3(sum, leaf, grown * (0.60 + 0.35 * much)) + vec3(0.55, 1.10, 0.20) * (bud * 0.5 * much + edge * 0.22 * much)
@@ -622,7 +625,8 @@ fn scale_of(m: i32) -> f32 {
 /// How much is left of a dissolving body at this point; gone below zero.
 fn flakes(v: Body, t: texture2d<f32>, soft: sampler) -> f32 {
     let a = t.sample_level(soft, vec2(v.rest.x + v.rest.z * 0.7, v.rest.y * 0.8 + v.rest.z * 0.3) * 0.62, 1.0)
-    a.w * 0.40 + a.x * 0.35 + sat(v.side.w * 0.26) * 0.40 - v.fx.y * 1.15
+    let y = v.fx.y
+    a.w * 0.30 + a.x * 0.25 + sat(v.side.w * 0.22) * 0.75 - (0.02 + y * 0.74 + y * y * y * y * y * y * 0.36)
 }
 
 fn painted(v: Body, f: Frame, field: texture2d<f32>, soft: sampler, shade_map: depth_texture2d, tap: comparison_sampler, tooth: texture2d<f32>, wet: bool) -> vec4 {
@@ -631,7 +635,9 @@ fn painted(v: Body, f: Frame, field: texture2d<f32>, soft: sampler, shade_map: d
     let n = unit(v.n)
     let view = unit(f.eye.xyz - v.at)
     let land = field.sample_level(soft, field_uv(f, v.at), 0.0)
-    let lit = sunlit(f, v.at + n * 0.05, shade_map, tap)
+    let mut lit = sunlit(f, v.at + n * 0.05, shade_map, tap)
+    // light goes through what is clear, so it does not stand in its own shadow
+    if m == 17 || v.mat.z > 0.6 && (m == 4 || m == 5 || m == 12) { lit = max(lit, 0.8) }
     let across = dpdx(v.at)
     let along = dpdy(v.at)
     let cut = unit(cross(across, along))
@@ -682,7 +688,8 @@ fn painted(v: Body, f: Frame, field: texture2d<f32>, soft: sampler, shade_map: d
     sum = sum + mix3(v.tint.xyz, vec3(1.0), 0.2) * (v.fx.z * (edge * 1.4 + 0.10)) + c.glow * (v.fx.z * 0.8)
     let mut cover = 1.0
     if wet {
-        if v.fx.w >= 1.0 { cover = c.cover } else {
+        // what travels to the pixels is never quite 1
+        if v.fx.w > 0.998 { cover = c.cover } else {
             // half unseen: only edges and a drifting shimmer are left
             let wave = 0.5 + 0.5 * sin(v.at.y * 7.0 - time * 3.0 + laid.all.x * 9.0)
             let film = sat(edge * 1.25 + 0.20 + wave * 0.16)
@@ -740,8 +747,8 @@ pub fn ring(v: Foot, @binding(0, 13) soft: sampler, @binding(0, 7) tooth: textur
     let dark = vec4(vec3(0.030, 0.014, 0.050) * shade, shade)
     if v.how.y <= 0.0 { return dark }
     let d = (r - v.how.y) + (brush - 0.5) * 0.045
-    let line = ramp(0.060, 0.030, abs(d)) * (0.55 + 0.75 * brush)
-    let halo = ramp(-0.42, 0.0, d) * ramp(0.03, 0.0, d) * 0.30
+    let line = ramp(0.050, 0.022, abs(d)) * (0.45 + 0.80 * brush)
+    let halo = ramp(-0.30, 0.0, d) * ramp(0.03, 0.0, d) * 0.13
     let c = v.ink.xyz * ((line + halo) * v.ink.w)
     let cover = sat(line * v.ink.w * 0.75)
     vec4(dark.xyz * (1.0 - cover) + c, dark.w * (1.0 - cover) + cover)

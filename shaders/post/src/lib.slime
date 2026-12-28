@@ -62,10 +62,11 @@ fn shown(x: f32) -> f32 { if x < 0.0031308 { x * 12.92 } else { 1.055 * pow(x, 0
 pub fn finish(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 1) @uniform k: Knobs, @binding(0, 5) img: texture2d<f32>, @binding(0, 6) glow: texture2d<f32>,
     @binding(0, 7) half: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
     let uv = (v.uv - k.a.xy) / k.a.zw
+    if max(abs(uv.x - 0.5), abs(uv.y - 0.5)) > 0.5 { discard() }
     let mid = uv - vec2(0.5)
     let mut c = img.sample_level(soft, uv, 0.0).xyz
     // a lens held close to something small: soft far away and right in front
-    let far = k.b.x * max(ramp(0.30, 0.52, mid.y), 0.8 * ramp(0.36, 0.52, 0.0 - mid.y))
+    let far = k.b.x * max(0.75 * ramp(0.35, 0.54, mid.y), 0.5 * ramp(0.41, 0.54, 0.0 - mid.y))
     if far > 0.004 {
         let e = f.size.zw * (3.2 * far)
         let b = half.sample_level(soft, uv + vec2(e.x, e.y * 0.4), 0.0).xyz + half.sample_level(soft, uv + vec2(0.0 - e.x * 0.4, e.y), 0.0).xyz +

@@ -159,21 +159,29 @@ pub fn backdrop(f: Frame, d: vec3) -> vec3 {
     if f.world.y > 0.5 {
         let turn = atan2(d.x, 0.0 - d.z)
         let time = f.eye.w
+        // the ground ends a little below the eye
+        let h = high + 0.15
+        c = mix3(haze * 0.74, deep * 0.70, ramp(0.0, 0.60, h))
+        // a great soft light low behind everything
+        let halo = exp2(0.0 - (sq(turn * 2.2) + sq((h - 0.10) * 4.2)) * 2.4)
+        c = c + (f.air.xyz * 0.75 + vec3(0.42, 0.150, 0.010) * dawn + vec3(-0.03, 0.130, 0.330) * dusk) * halo
         // curtains of magic
-        let sway = turn * 5.0 + sin(high * 6.0 + time * 0.21) * 0.45 + sin(turn * 2.3 - time * 0.13) * 0.7
+        let sway = turn * 5.0 + sin(h * 6.0 + time * 0.21) * 0.45 + sin(turn * 2.3 - time * 0.13) * 0.7
         let fold = sq(0.5 + 0.5 * sin(sway)) * 0.65 + sq(sq(0.5 + 0.5 * sin(sway * 2.7 + 1.3 + time * 0.09))) * 0.35
-        let veil = fold * ramp(0.02, 0.14, high) * ramp(0.62, 0.16, high)
-        c = c + (vec3(0.050, 0.120, 0.115) + vec3(0.170, 0.030, -0.070) * dawn + vec3(0.040, 0.010, 0.170) * dusk) * veil
-        // far trunks and stones, two rows deep in the haze
-        for i in 0..2 { let k = 1.0 + i.to_f32() * 1.35
-            let x = turn * 7.0 * k + i.to_f32() * 3.7
+        c = c + (vec3(0.030, 0.090, 0.085) + vec3(0.150, 0.020, -0.050) * dawn + vec3(0.050, 0.000, 0.150) * dusk) * (fold * ramp(0.06, 0.22, h) * ramp(0.80, 0.24, h))
+        // three rows of old giants, paler the farther: bent trunks, roots that spread, crowns that close overhead
+        for i in 0..3 { let k = 2.7 - i.to_f32() * 0.80
+            let row = i.to_f32() * 5.3 + 0.35
+            let bend = sin(h * 7.0 * k + row) * 0.055 + sin(h * 17.0 + row + turn * 9.0) * 0.02
+            let x = turn * 2.3 * k + row + bend
             let id = floor(x)
-            let r = hash21(vec2(id, 7.0 + i.to_f32()))
-            let mid = abs(fract(x) - 0.5) * 2.0
-            let tall = (0.10 + 0.24 * r) / k
-            let lean = mid / (0.30 + 0.34 * r) * (1.0 + 0.9 * ramp(0.10, 0.0, high * k) * -0.35)
-            let body = ramp(1.06, 0.92, lean + max(high - tall * 0.72, 0.0) * 9.0 * k) * ramp(tall + 0.012, tall, high)
-            c = mix3(c, mix3(deep * 0.80, haze, 0.32 + 0.30 * i.to_f32()), body * ramp(-0.10, 0.05, high) * 0.72) }
+            let r = hash21(vec2(id, 7.0 + row))
+            let mid = abs(fract(x) - 0.5 - (r - 0.5) * 0.5) * 2.0
+            let root = exp2(0.0 - max(h, 0.0) * 20.0 * k) * 0.22
+            let crown = sq(ramp(0.17, 0.50, h + (r - 0.5) * 0.12 + 0.012 * sin(x * 23.0) + 0.008 * sin(x * 61.0 + h * 40.0)))
+            let trunk = ramp(0.035, -0.035, mid - (0.09 + 0.13 * r) - root - crown * 1.1)
+            let tint = mix3(haze * 0.80, deep * 0.42, 0.16 + 0.27 * i.to_f32())
+            c = mix3(c, tint, trunk * (0.62 + 0.10 * i.to_f32())) }
     }
     c
 }
