@@ -78,7 +78,7 @@ surges -12, a Spire's shot -18, moments -21 to -10.
 
 ```
 bank                    makes everything: time, memory, and whatever looks wrong (clicks, DC, clipping, cut off, gone on a laptop)
-table kessa ... 64..69  one line each: loudness, attack, length, brightness, share of low end, width
+table champ:0 64..69     one line each: loudness, attack, length, brightness, share of low end, width
 sheet NAME champ:3      a picture of spectrograms, shots/NAME.png
 wav N_LEYFALL           files to play
 music all 60            the soundtrack in every mood
@@ -96,7 +96,7 @@ It writes itself while it plays, from material that was composed:
 - `sheet.slime`: eighteen progressions of eight chords, twelve melodies of eight bars, the patterns of drums, bitten and plucked
   strings. All of it is in D minor and its neighbours, so scenes can follow each other in any order. Tests hold every melody to
   eight bars and every long note to the chord under it. `lay` spreads a chord over four voices so that all of them together move
-  as little as they can.
+  as little as they can; what stays in the chord is held on.
 - `score.slime`: scenes. Each phrase of eight bars picks its chords, melody and who takes part. Quiet scenes rest for four to
   ten bars between phrases; most of a calm match is wind and river.
 - `orchestra.slime`: the players, one recording every four to six half tones: long and bitten strings, horns, low brass, a pipe

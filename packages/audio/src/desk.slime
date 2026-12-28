@@ -154,9 +154,9 @@ pub fn stop_kind(mut s: Desk, kind: i32, t: f32) {
 fn let_go_of(mut s: Desk, i: usize, t: f32) { s.v[i].hold = 0
     s.v[i].down = BLOCK.to_f32() / (max(t, 0.004) * s.rate) }
 
-/// Gives a note to the orchestra.
+/// Gives a note to the orchestra. Returns the voice that plays it, or -1.
 @no_alloc
-pub fn sound_note(mut s: Desk, n: Note) {
+pub fn sound_note(mut s: Desk, n: Note) -> i32 {
     let r = range_of(n.who)
     let u = (n.key - r.low.to_f32()) / r.step.to_f32()
     let mut z = clamp((u + 0.5).trunc_i32(), 0, r.many - 1)
@@ -164,9 +164,9 @@ pub fn sound_note(mut s: Desk, n: Note) {
     if (n.who == SHORT || n.who == PLUCK) && s.d.luck(0.42) { z = clamp(if u > z.to_f32() { z + 1 } else { z - 1 }, 0, r.many - 1) }
     let kind = n.who + z
     let job = take_of(mut s, kind)
-    if job < 0 { return }
+    if job < 0 { return -1 }
     let k = seat_for(s, 0, true)
-    if k < 0 { return }
+    if k < 0 { return -1 }
     let t = s.shelf[job]
     let bend = if n.who >= DEEP { n.key } else { exp((n.key - (r.low + z * r.step).to_f32()) * 0.057762265) }
     let mut v = quiet()
@@ -187,6 +187,14 @@ pub fn sound_note(mut s: Desk, n: Note) {
     v.send = n.send
     v.wait = (s.d.unit() * n.loose * 0.001 / block).trunc_i32()
     s.v[k] = v
+    k
+}
+/// A held note goes on for `t` seconds more, without a new stroke of the bow. False if voice `k` no longer holds it.
+@no_alloc
+pub fn hold_on(mut s: Desk, k: i32, who: i32, t: f32) -> bool {
+    if k < 0 || !s.v[k].on || !s.v[k].music || s.v[k].hold <= 0 || s.v[k].kind < who || s.v[k].kind >= who + range_of(who).many { return false }
+    s.v[k].hold += (t * s.rate / BLOCK.to_f32()).trunc_i32()
+    true
 }
 /// Everything the orchestra is holding is let go.
 @no_alloc
