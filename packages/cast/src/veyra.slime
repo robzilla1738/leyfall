@@ -1,19 +1,316 @@
-//! Placeholder: a small marker body until the real one is sculpted.
+//! 3 · Veyra, the Night Moth. Shut, she is a dark folded cloak with two lit slits under a hood. Open, she is a moth wider than she is
+//! tall, and two huge eyes stare from her hind wings.
+//! The wings are sculpted wide open, flat in the plane of her shoulders. Three ribs carry each fore wing and two each hind wing; the
+//! cloak, the flight and the burst are ways to hold those ribs (see `SHUT`, `HALF`, `WIDE`, `FLOWN`).
 use kit.*
 use wire.*
 use sculpt.*
 use crate.rig.*
+
+// singles
+const ROOT: i32 = 0
+const HIPS: i32 = 1
+const CHEST: i32 = 2
+const NECK: i32 = 3
+const HEAD: i32 = 4
+const RUMP: i32 = 5      // the furred hind body
+// pairs, left first
+const THIGH: i32 = 6
+const SHIN: i32 = 8
+const ARM: i32 = 10
+const FORE: i32 = 12
+const HAND: i32 = 14
+const FEELER: i32 = 16
+const RIB: i32 = 18      // fore wing: rib k, half j is RIB + 4k + 2j
+const HIND: i32 = 30     // hind wing: two ribs of one piece
+const TAIL: i32 = 34     // two in a row
+const EYE: i32 = 38      // the lit part of the eyespots
+
+const SHOULDER: vec3 = vec3(0.150, 1.440, 0.0)
+const ELBOW: vec3 = vec3(0.350, 1.160, -0.045)
+const PALM: vec3 = vec3(0.520, 0.940, 0.165)
+const HIP: vec3 = vec3(0.070, 0.960, 0.0)
+const KNEE: vec3 = vec3(0.105, 0.520, 0.075)
+const BROW: vec3 = vec3(0.062, 1.865, 0.060)       // where a feeler grows
+
+// ---------------------------------------------------------------- the wings as a drawing
+const DEG: f32 = 0.017453293
+const FROM: vec3 = vec3(0.090, 1.500, -0.125)      // the root of a fore wing
+const UNDER: vec3 = vec3(0.070, 1.340, -0.100)     // and of a hind wing
+const SPOT: vec3 = vec3(0.665, 1.035, 0.0)         // the middle of an eyespot
+const SPOT_R: f32 = 0.31
+/// A place on the left fore wing: `s` from the leading edge (0) to the trailing edge (1), `t` from the root to the rim.
+fn fore(s: f32, t: f32) -> vec3 {
+    let a = blend(40.0 - 15.0 * t * t, -23.0 + 9.0 * t, s) * DEG
+    let rim = ramp(0.62, 1.0, t)
+    let far = blend(1.98, 1.20, pow(s, 0.72)) + rim * (0.055 * abs(sine(7.0 * PI * s)) - 0.15 * dent(s, 0.43, 0.030) - 0.11 * dent(s, 0.86, 0.030))
+    let r = t * far
+    vec3(FROM.x + r * cosine(a), FROM.y + r * sine(a), FROM.z + 0.05 * t * t + 0.016 * t * sine(s * TAU * 3.0)) }
+/// The same on a hind wing, from under the fore wing round to the leg.
+fn hind(s: f32, t: f32) -> vec3 {
+    let rim = ramp(0.62, 1.0, t)
+    let far = 1.10 + 0.17 * sine(PI * pow(s, 0.8)) - 0.14 * s + rim * (0.045 * abs(sine(6.0 * PI * s)) + 0.20 * dent(s, 0.50, 0.045) + 0.13 * dent(s, 0.92, 0.04) - 0.10 * dent(s, 0.335, 0.03))
+    let a = (-7.0 - 77.0 * s) * DEG
+    let r = t * far
+    vec3(UNDER.x + r * cosine(a), UNDER.y + r * sine(a), hind_deep(r, s)) }
+fn hind_deep(r: f32, s: f32) -> f32 { UNDER.z + 0.03 * r * r + 0.010 * r * sine(s * TAU * 2.0) }
+fn dent(s: f32, at: f32, wide: f32) -> f32 { max(1.0 - abs(s - at) / wide, 0.0) }
+fn fore_hold(s: f32, t: f32) -> Carry { let a = carried(RIB, 2, 2, t)
+    let c = carried(0, 3, 4, s)
+    Carry { bones: vec4(a.bones.x + c.bones.x, a.bones.y + c.bones.x, a.bones.x + c.bones.y, a.bones.y + c.bones.y), shares: vec4(a.shares.x * c.shares.x, a.shares.y * c.shares.x, a.shares.x * c.shares.y, a.shares.y * c.shares.y) } }
+fn hind_hold(s: f32) -> Carry { carried(HIND, 2, 2, s) }
+
 pub fn rig() -> Rig { let mut r = rig_new()
-    let root = r.joint(-1, 0.0, 0.0, 0.0)
-    r.joint(root, 0.0, 0.9, 0.0)
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(ROOT, 0.0, 1.00, 0.0)
+    r.joint(HIPS, 0.0, 1.17, 0.0)
+    r.joint(CHEST, 0.0, 1.50, 0.0)
+    r.joint(NECK, 0.0, 1.64, 0.02)
+    r.joint(HIPS, 0.0, 1.00, -0.06)
+    r.pair(HIPS, HIP.x, HIP.y, HIP.z)
+    r.pair(THIGH, KNEE.x, KNEE.y, KNEE.z)
+    r.pair(CHEST, SHOULDER.x, SHOULDER.y, SHOULDER.z)
+    r.pair(ARM, ELBOW.x, ELBOW.y, ELBOW.z)
+    r.pair(FORE, PALM.x, PALM.y, PALM.z)
+    r.pair(HEAD, BROW.x, BROW.y, BROW.z)
+    for k in 0..3 { let s = k.to_f32() * 0.5
+        let mid = fore(s, 0.46)
+        let up = r.pair(CHEST, FROM.x, FROM.y, FROM.z)
+        r.pair(up, mid.x, mid.y, mid.z) }
+    r.pair(CHEST, UNDER.x, UNDER.y, UNDER.z)
+    r.pair(CHEST, UNDER.x, UNDER.y, UNDER.z)
+    r.pair(HIND + 2, TAIL_WAY[0].x, TAIL_WAY[0].y, TAIL_WAY[0].z)
+    r.pair(TAIL, TAIL_WAY[2].x, TAIL_WAY[2].y, TAIL_WAY[2].z)
+    r.pair(HIND, SPOT.x, SPOT.y, SPOT.z - 0.09)
     r }
-pub fn body(mut s: Shape) { ball(mut s, vec3(0.0, 0.6, 0.0), vec3(0.45, 0.6, 0.45), glaze(0xd8c8a8u32, M_BONE, 0), 20, 12)
-    ball(mut s, vec3(0.0, 1.35, 0.1), vec3(0.28, 0.28, 0.3), glaze(0xffffffu32, M_CORE, 1), 16, 10) }
-/// Its two other shapes, if it has any (see wire.extra).
-pub fn other(k: i32, mut s: Shape) { ball(mut s, vec3(0.0, 0.3, 0.0), vec3(0.3, 0.3, 0.3), glaze(0xffffffu32, M_CORE, 0), 12, 8) }
-pub fn pose(c: Cue, mut p: Pose) { p.bend(1, 0.1 * sine(c.time * 2.0), 0.0, 0.0)
-    p.slide(0, vec3(0.0, 0.08 * abs(sine(c.stride * PI)) * c.pace, 0.0)) }
+const TAIL_WAY: [vec4; 5] = [vec4(0.555, 0.36, -0.075, 0.105), vec4(0.655, 0.16, -0.085, 0.060), vec4(0.790, 0.00, -0.110, 0.040), vec4(0.980, -0.10, -0.150, 0.075), vec4(1.180, -0.10, -0.200, 0.0)]
+
+const NIGHT: u32 = 0x1a1026u32     // gloves, hood
+const PLUM: u32 = 0x4a2360u32
+const DUSK_ROSE: u32 = 0xc9789cu32
+const CREAM: u32 = 0xf4e6cfu32
+const BLAZE: u32 = 0xff4f9au32     // the one accent
+const MOON: u32 = 0xe4e8fbu32
+
+pub fn body(mut s: Shape) {
+    let mut c = clay(0.0125, THIGH)
+    let glove = glaze(NIGHT, M_VELVET, CHEST)
+    // ---- trunk
+    c.add(egg(vec3(0.0, 1.375, 0.0), vec3(0.135, 0.155, 0.120)).pinched(0.15).melt(0.06).grip(0.12), glove)
+    c.add(limb(vec3(0.0, 1.05, 0.0), vec3(0.0, 1.30, 0.0), 0.046, 0.060).melt(0.05), glove.on(HIPS))
+    c.add(egg(vec3(0.0, 0.985, -0.005), vec3(0.105, 0.085, 0.095)).melt(0.05), glove.on(HIPS))
+    c.add(tube([vec4(0.0, 1.02, -0.04, 0.085), vec4(0.0, 0.90, -0.17, 0.105), vec4(0.0, 0.70, -0.24, 0.070), vec4(0.0, 0.54, -0.23, 0.008)]).ringed(6.0, 0.10).melt(0.02), glaze(PLUM, M_FUR, RUMP))
+    c.add(limb(vec3(0.0, 1.46, 0.0), vec3(0.0, 1.66, 0.02), 0.060, 0.055).melt(0.04), glove.on(NECK))
+    c.twin = true
+    // ---- legs that end in points
+    c.add(tube([vec4(0.055, 0.985, 0.0, 0.068), vec4(0.090, 0.76, 0.035, 0.064), vec4(KNEE.x, KNEE.y, KNEE.z, 0.038)]).melt(0.03), glove.on(THIGH))
+    c.add(tube([vec4(KNEE.x, KNEE.y, KNEE.z, 0.037), vec4(0.108, 0.36, 0.020, 0.040), vec4(0.105, 0.14, 0.005, 0.021), vec4(0.105, 0.0, 0.050, 0.006)]).melt(0.012), glove.on(SHIN))
+    // ---- arms
+    c.add(limb(SHOULDER, ELBOW, 0.050, 0.034).melt(0.04).grip(0.08), glove.on(ARM))
+    c.add(limb(ELBOW, PALM, 0.034, 0.026).melt(0.015).grip(0.05), glove.on(FORE))
+    c.add(egg(PALM, vec3(0.034, 0.045, 0.045)).melt(0.02), glove.on(HAND))
+    c.twin = false
+    // ---- the hood
+    c.add(egg(vec3(0.0, 1.735, 0.020), vec3(0.158, 0.190, 0.175)).pinched(0.10), glove.on(HEAD))
+    c.add(tube([vec4(0.0, 1.80, -0.02, 0.120), vec4(0.0, 1.90, -0.12, 0.070), vec4(0.0, 1.93, -0.27, 0.006)]).melt(0.05), glove.on(HEAD))
+    c.carve(egg(vec3(0.0, 1.690, 0.165), vec3(0.108, 0.135, 0.105)).pinched(0.20).melt(0.01), glaze(0x0c0614u32, M_SHADOW, HEAD))
+    c.fire(mut s, 4600)
+
+    let half = s.mark()
+    wings(mut s)
+    blade(mut s, PALM, HAND)
+    feeler(mut s)
+    let eye = s.mark()
+    ball(mut s, vec3(0.0), vec3(0.046, 0.015, 0.016), glaze(0xffffffu32, M_CORE, HEAD).lit(1.0), 10, 6)
+    s.place(eye, vec3(0.056, 1.728, 0.135), euler(0.0, 0.42, 0.36), 1.0)
+    s.mirror(half, THIGH)
+    ruff(mut s)
+}
+/// Two skins that meet at the rim. `rows` gives how far out each row of corners lies and how deep it waves; two rows close together with
+/// different inks draw a clean band.
+fn skin(mut s: Shape, nu: i32, rows: [vec2], over: [u32], below: [u32], at: fn(f32, f32) -> vec3, hold: fn(f32, f32) -> Carry, waves: f32, g: Glaze, h: Glaze) {
+    let nv = rows.len().to_i32()
+    for f in 0..2 { let first = s.count()
+        let look = if f == 0 { g } else { h }
+        for j in 0..nv { let row = rows[j.to_usize()]
+            let ink = ink3(if f == 0 { over[j.to_usize()] } else { below[j.to_usize()] })
+            for i in 0..nu + 1 { let u = i.to_f32() / nu.to_f32()
+                let v = min(row.x + row.y * abs(sine(waves * PI * u)), 1.0)
+                let e = 0.01
+                let du = at(min(u + e, 1.0), v) - at(max(u - e, 0.0), v)
+                let dv = at(u, min(v + e, 1.0)) - at(u, max(v - e, 0.0))
+                let back = dir3(cross3(dv, du)) * (if f == 0 { 1.0 } else { -1.0 })
+                let c = hold(u, v)
+                let shade = 0.55 + 0.45 * ramp(0.05, 0.4, v)
+                s.stand(at(u, v) + back * (0.007 * (1.0 - ramp(0.9, 1.0, v))), back, Look { ink: ink, gloss: look.gloss, glow: look.glow, thin: look.thin, mat: look.mat }, shade, 0.18 * v * v, c.bones, c.shares) } }
+        for j in 0..nv - 1 { for i in 0..nu { let a = first + j * (nu + 1) + i
+            if f == 0 { s.quad(a, a + nu + 1, a + nu + 2, a + 1) } else { s.quad(a, a + 1, a + nu + 2, a + nu + 1) } } } }
+}
+fn wings(mut s: Shape) {
+    let nap = glaze(PLUM, M_VELVET, RIB)
+    let thin = glaze(CREAM, M_PETAL, RIB).glossy(0.15).sheer(0.35)
+    skin(mut s, 28, [vec2(0.06, 0.0), vec2(0.20, 0.0), vec2(0.36, 0.0), vec2(0.52, 0.0), vec2(0.66, 0.02), vec2(0.665, 0.02), vec2(0.70, 0.02), vec2(0.705, 0.02), vec2(0.80, 0.03), vec2(0.87, 0.04), vec2(0.875, 0.04), vec2(1.0, 0.0)],
+        [0x24143au32, 0x2f1a48u32, 0x3f2058u32, 0x4a2360u32, 0x3a1a4eu32, 0xb84a86u32, 0xd06a9cu32, 0x2c1440u32, 0x4a2560u32, 0x6b3a78u32, 0x24103au32, 0x1c0e2cu32],
+        [0xf0d6c4u32, 0xe8b9b4u32, 0xd88da6u32, 0xc9789cu32, 0xb2588cu32, 0x4a1e50u32, 0x5a2660u32, 0xf4e6cfu32, 0xe8b7b0u32, 0xd06a9cu32, 0x3f1a48u32, 0x2a1236u32], |u, v| fore(u, v), |u, v| fore_hold(u, v), 7.0, nap, thin)
+    skin(mut s, 24, [vec2(0.06, 0.0), vec2(0.25, 0.0), vec2(0.50, 0.0), vec2(0.70, 0.0), vec2(0.78, 0.02), vec2(0.785, 0.02), vec2(0.82, 0.02), vec2(0.825, 0.02), vec2(0.90, 0.03), vec2(0.905, 0.03), vec2(1.0, 0.0)],
+        [0xf4e6cfu32, 0xe6b0aeu32, 0xd27c9eu32, 0xc4608eu32, 0xb04a82u32, 0x3a1748u32, 0x4a2058u32, 0xf4e6cfu32, 0xdc98a8u32, 0x3f1a4au32, 0x2a1236u32],
+        [0xf4e6cfu32, 0xecc4bcu32, 0xdc94aau32, 0xcc7298u32, 0xb65a8au32, 0x3a1748u32, 0x4a2058u32, 0xf4e6cfu32, 0xdc98a8u32, 0x3f1a4au32, 0x2a1236u32], |u, v| hind(u, v), |u, v| hind_hold(u), 6.0, thin, thin)
+    // the eyespots, on both sides
+    for f in 0..2 { let k = 1.0 - 2.0 * f.to_f32()
+        ring(mut s, SPOT_R * 0.86, SPOT_R, k, glaze(CREAM, M_PETAL, HIND))
+        ring(mut s, 0.0, SPOT_R * 0.86, k, glaze(0x140a1eu32, M_VELVET, HIND))
+        s.turned(vec3(SPOT.x, SPOT.y, hind_deep(0.66, 0.25) + 0.014 * k), vec3(0.0, 0.0, k), [vec2(0.165, 0.0), vec2(0.150, 0.006), vec2(0.0, 0.010)], 20, glaze(BLAZE, M_RUNE, EYE).lit(0.9))
+        s.turned(vec3(SPOT.x, SPOT.y, hind_deep(0.66, 0.25) + 0.024 * k), vec3(0.0, 0.0, k), [vec2(0.075, 0.0), vec2(0.065, 0.004), vec2(0.0, 0.006)], 14, glaze(0x140a1eu32, M_VELVET, EYE)) }
+    // the tails
+    s.sweep([TAIL_WAY[0], TAIL_WAY[1], TAIL_WAY[2], TAIL_WAY[3], TAIL_WAY[4]], vec3(0.0, 0.0, 1.0), [vec2(-1.0, -0.06), vec2(1.0, -0.06), vec2(1.0, 0.06), vec2(-1.0, 0.06)], true, 0.0, glaze(PLUM, M_VELVET, TAIL).chained(2, 2).fade(DUSK_ROSE, 0.55, 0.95).swaying(0.5), 9)
+}
+/// A flat ring of an eyespot on the hind wing. `k` is 1 for the side that faces forward when she is open, -1 for the other.
+fn ring(mut s: Shape, r0: f32, r1: f32, k: f32, g: Glaze) {
+    let n = 24
+    let first = s.count()
+    for j in 0..2 { let r = if j == 0 { r0 } else { r1 }
+        for i in 0..n + 1 { let a = i.to_f32() / n.to_f32() * TAU
+            let x = SPOT.x + r * sine(a)
+            let y = SPOT.y + r * cosine(a)
+            let away = len2(vec2(x - UNDER.x, y - UNDER.y))
+            let u = sat((0.0 - atan2(y - UNDER.y, x - UNDER.x) / DEG - 7.0) / 77.0)
+            let c = hind_hold(u)
+            s.stand(vec3(x, y, hind_deep(away, u) + 0.011 * k), vec3(0.0, 0.0, k), look_of(g), 1.0, 0.0, c.bones, c.shares) } }
+    for i in 0..n { let a = first + i
+        if k > 0.0 { s.quad(a, a + n + 1, a + n + 2, a + 1) } else { s.quad(a, a + 1, a + n + 2, a + n + 1) } }
+}
+/// A crescent of moon-metal round the fist, points back, the outer edge forward.
+fn blade(mut s: Shape, at: vec3, bone: i32) {
+    let flat = glaze(MOON, M_STEEL, bone).glossy(0.8).lit(0.12)
+    let edge = glaze(BLAZE, M_RUNE, bone).lit(0.7)
+    for e in 0..2 { let k = 1.0 - 2.0 * e.to_f32()
+        s.blade([vec4(at.x, at.y, at.z + 0.175, 0.070), vec4(at.x, at.y + 0.18 * k, at.z + 0.14, 0.062), vec4(at.x, at.y + 0.36 * k, at.z + 0.02, 0.040), vec4(at.x, at.y + 0.47 * k, at.z - 0.22, 0.002)], vec3(0.0, 0.0, 1.0), 0.034, 0.30, flat, edge, 9) }
+    s.rod([vec4(at.x, at.y + 0.17, at.z + 0.10, 0.014), vec4(at.x, at.y, at.z, 0.019), vec4(at.x, at.y - 0.17, at.z + 0.10, 0.014)], glaze(0x3a1c44u32, M_CLOTH, bone), 6, 6)
+}
+/// A feeler like a combed feather.
+fn feeler(mut s: Shape) {
+    let line = [vec4(BROW.x, BROW.y, BROW.z, 0.014), vec4(0.200, 2.160, 0.120, 0.012), vec4(0.420, 2.390, 0.040, 0.009), vec4(0.640, 2.470, -0.160, 0.003)]
+    let g = glaze(0xe8cbb0u32, M_FUR, FEELER)
+    s.rod(line, glaze(0xb98a7cu32, M_BONE, FEELER).swaying(0.4), 4, 8)
+    for i in 0..16 { let u = 0.10 + 0.88 * i.to_f32() / 15.0
+        let q = curve(line, u)
+        let t = dir3(curve(line, min(u + 0.03, 1.0)).xyz - curve(line, max(u - 0.03, 0.0)).xyz)
+        let front = dir3(vec3(0.15, 0.35, 0.9) - t * dot3(vec3(0.15, 0.35, 0.9), t))
+        let x = cross3(t, front)
+        let long = 0.175 * sqrt(sat(sine(pow(u, 0.8) * PI) + 0.12))
+        for k in 0..2 { let o = 1.0 - 2.0 * k.to_f32()
+            s.vane(V_TONGUE, q.xyz, x * o + t * 0.55, front, long, 0.034, -0.12, g.fade(CREAM, 0.2, 0.9).swaying(0.4 * u), 2) } }
+}
+/// A mane of cream fur, thickest on the breast.
+fn ruff(mut s: Shape) {
+    for row in 0..4 { let n = 15 - row
+        for i in 0..n { let a = (i.to_f32() + 0.5 * (row % 2).to_f32() + 0.25 * hash1(i, row.to_u32())) / n.to_f32() * TAU
+            let d = vec3(sine(a), 0.0, cosine(a))
+            let r = 0.085 + 0.020 * row.to_f32()
+            let y = 1.445 + 0.050 * row.to_f32()
+            let long = 0.33 - 0.035 * row.to_f32() + 0.05 * hash1(i, 7u32 + row.to_u32())
+            let drop = -0.75 + 0.42 * row.to_f32()
+            s.vane(V_LEAF, vec3(0.0, y, 0.005) + d * r, d * 0.9 + vec3(0.0, drop, 0.0), vec3(0.0, 1.0, 0.0) + d * 0.35, long, 0.150, 0.16, glaze(0xb98a92u32, M_FUR, CHEST).fade(CREAM, 0.12, 0.62).swaying(0.12), 3) } }
+}
+
+/// 0: her husk. 1: a blade in flight.
+pub fn other(k: i32, mut s: Shape) {
+    if k == 0 { ball(mut s, vec3(0.0, 0.8, 0.0), vec3(0.4, 0.8, 0.4), glaze(CREAM, M_PETAL, 0), 16, 10) } else { blade(mut s, vec3(0.0), 0) }
+}
+
+// ---------------------------------------------------------------- movement
+// How the ribs are held: (which way it points, how high, which way its dark side faces, how high), in degrees. 0 is ahead, 90 to her side,
+// 180 behind. Three ribs of the fore wing in two halves, two of the hind wing, the tail in two halves.
+const SHUT: [vec4; 10] = [vec4(-2.0, -78.0, 35.0, 10.0), vec4(75.0, -66.0, 45.0, 15.0), vec4(93.0, -70.0, 92.0, 15.0), vec4(200.0, -82.0, 95.0, 0.0), vec4(172.0, -72.0, 168.0, 15.0), vec4(180.0, -84.0, 172.0, 0.0),
+    vec4(150.0, -76.0, 140.0, 10.0), vec4(172.0, -80.0, 170.0, 10.0), vec4(178.0, -62.0, 180.0, 30.0), vec4(178.0, -28.0, 180.0, 60.0)]
+const HALF: [vec4; 10] = [vec4(58.0, -18.0, 130.0, 40.0), vec4(62.0, -28.0, 130.0, 35.0), vec4(84.0, -40.0, 150.0, 35.0), vec4(88.0, -50.0, 150.0, 30.0), vec4(120.0, -55.0, 165.0, 30.0), vec4(125.0, -60.0, 165.0, 25.0),
+    vec4(105.0, -60.0, 165.0, 25.0), vec4(150.0, -76.0, 172.0, 15.0), vec4(160.0, -62.0, 178.0, 20.0), vec4(170.0, -35.0, 180.0, 45.0)]
+const WIDE: [vec4; 10] = [vec4(96.0, 36.0, 186.0, 8.0), vec4(88.0, 26.0, 178.0, 4.0), vec4(96.0, 8.0, 186.0, 8.0), vec4(88.0, 4.0, 178.0, 4.0), vec4(96.0, -14.0, 186.0, 8.0), vec4(90.0, -16.0, 180.0, 4.0),
+    vec4(97.0, -29.0, 186.0, 6.0), vec4(97.0, -65.0, 184.0, 4.0), vec4(100.0, -58.0, 182.0, 0.0), vec4(110.0, -20.0, 180.0, 30.0)]
+const FLOWN: [vec4; 10] = [vec4(128.0, -4.0, 190.0, 70.0), vec4(160.0, -14.0, 190.0, 70.0), vec4(148.0, -14.0, 188.0, 68.0), vec4(168.0, -24.0, 185.0, 62.0), vec4(168.0, -26.0, 185.0, 60.0), vec4(176.0, -34.0, 182.0, 55.0),
+    vec4(160.0, -30.0, 185.0, 58.0), vec4(174.0, -46.0, 182.0, 45.0), vec4(178.0, -36.0, 182.0, 50.0), vec4(180.0, -22.0, 180.0, 65.0)]
+// where the ribs begin when she is shut: spread round the collar
+const COLLAR: [vec3; 5] = [vec3(0.04, 0.03, 0.235), vec3(0.13, 0.0, 0.105), vec3(-0.02, 0.0, -0.025), vec3(0.08, 0.02, -0.02), vec3(0.0, 0.02, -0.04)]
+
+fn pointing(az: f32, el: f32) -> vec3 { let a = az * DEG
+    let e = el * DEG
+    vec3(sine(a) * cosine(e), sine(e), cosine(a) * cosine(e)) }
+/// The turn that points a rib along `d` with its dark side toward `n`.
+fn holding(d: vec3, n: vec3) -> vec4 { facing(n - d * dot3(n, d), d) }
+
+/// Her strings. Legs hang free: `foot_l` and `foot_r` are (back from the hip, out to the side, bent at the knee) in radians, `sole_l` and
+/// `sole_r` how each blade is turned against the chest. `open` is 0 shut, 0.5 thrown open, 1 spread. `more`: x streaming behind in flight,
+/// y wings raised, z wings swung back (or forward below 0), w how wide the eyespots stare. `held` turns the wings as one, `steady` raises the feelers.
+fn stand(c: Cue) -> Puppet {
+    let b = breath(c, 0.28)
+    let g = glance(c, 2.1)
+    let quiet = 1.0 - c.pace * 0.8
+    let h = hover(c, 0.030, 0.0)
+    Puppet { hips: vec3(h.at.x, 0.10 + h.at.y, 0.0), hips_turn: vec3(0.02, 0.0, 0.0),
+        chest: vec3(0.05 - 0.04 * b, 0.0, 0.0), neck: vec3(0.06, 0.12 * g.x * quiet, 0.0), head: vec3(0.02 + 0.12 * g.y * quiet, 0.42 * g.x * quiet, 0.42 * g.y * g.x * quiet + 0.10 * g.x * quiet),
+        foot_l: vec3(0.10, 0.02, 0.16), foot_r: vec3(-0.06, 0.02, 0.10), sole_l: vec3(0.0), sole_r: vec3(0.0),
+        hand_l: vec3(0.17, 1.10, 0.25), hand_r: vec3(-0.17, 1.10, 0.25), elbow_l: vec3(0.6, -0.4, -0.4), elbow_r: vec3(-0.6, -0.4, -0.4),
+        held: vec3(0.0), steady: 0.0, open: 0.03 * b, more: vec4(0.0, 0.0, 0.0, 0.0) }
+}
+pub fn pose(c: Cue, mut p: Pose) { let r = rig()
+    let base = stand(c)
+    let mut a = base
+    match c.act {
+        1 => { a.more.x = c.pace }
+        2 => { a.open = pulse(c.t, 0.5) }
+        3 => { a.open = 0.5 * pulse(c.t, 0.5) }
+        _ => {} }
+    settle(r, c, a, mut p)
+}
+fn mirrored(q: vec4) -> vec4 { vec4(q.x, 0.0 - q.y, 0.0 - q.z, q.w) }
+/// From strings to joints.
+fn settle(r: Rig, c: Cue, a: Puppet, mut p: Pose) {
+    p.slide(HIPS, a.hips)
+    p.tilt(HIPS, a.hips_turn)
+    p.tilt(CHEST, a.chest)
+    p.tilt(NECK, a.neck)
+    p.tilt(HEAD, a.head)
+    let chest = r.stand(p, CHEST).turn
+    for side in 0..2 { let x = 1.0 - 2.0 * side.to_f32()
+        let leg = if side == 0 { a.foot_l } else { a.foot_r }
+        p.bend(THIGH + side, leg.x, 0.0, x * leg.y)
+        p.bend(SHIN + side, leg.z, 0.0, 0.0)
+        let goal = r.carry(p, CHEST, if side == 0 { a.hand_l } else { a.hand_r })
+        r.reach(mut p, ARM + side, FORE + side, HAND + side, goal, if side == 0 { a.elbow_l } else { a.elbow_r })
+        let edge = if side == 0 { a.sole_l } else { a.sole_r }
+        r.face(mut p, HAND + side, qmul(chest, euler(edge.x, edge.y, edge.z)))
+        p.bend(FEELER + side, 0.25 - 0.45 * a.steady + 0.05 * sine(c.time * 1.7 + x), 0.0, x * 0.10) }
+    spread(r, c, a, chest, mut p)
+}
+/// Holds the ribs of all four wings.
+fn spread(r: Rig, c: Cue, a: Puppet, chest: vec4, mut p: Pose) {
+    let shut = 1.0 - ramp(0.0, 0.5, a.open)
+    // a shut cloak hangs straight down whatever the chest does
+    let ahead = qrot(chest, vec3(0.0, 0.0, 1.0))
+    let frame = qmul(qmix(chest, turn(vec3(0.0, 1.0, 0.0), atan2(ahead.x, ahead.z)), 0.6 * shut), euler(a.held.x, a.held.y, a.held.z))
+    let size = blend(0.80, 1.02, ramp(0.0, 1.0, a.open + 0.5 * a.more.x))
+    for k in 0..10 { let i = k.to_usize()
+        let far = clamp(a.open, -0.1, 1.0)
+        let still = if far < 0.5 { SHUT[i] + (HALF[i] - SHUT[i]) * (far * 2.0) } else { HALF[i] + (WIDE[i] - HALF[i]) * (far * 2.0 - 1.0) }
+        let mut w = still + (FLOWN[i] - still) * a.more.x
+        let tip = if k < 6 { 1.0 } else if k < 8 { 0.6 } else { 0.2 }
+        w = w + vec4(38.0 * a.more.z, 34.0 * a.more.y, 38.0 * a.more.z, 0.0) * tip
+        let q = qmul(holding(pointing(w.x, w.y), pointing(w.z, w.w)), qinv(rest_turn(r, k)))
+        let j = if k < 6 { RIB + k * 2 } else if k < 8 { HIND + (k - 6) * 2 } else { TAIL + (k - 8) * 2 }
+        let root = if k < 6 { k / 2 } else { k - 3 }
+        for side in 0..2 { let x = 1.0 - 2.0 * side.to_f32()
+            if k < 8 && (k % 2 == 0 || k > 5) { let o = COLLAR[root.to_usize()] * (shut * (1.0 - 0.6 * a.more.x))
+                p.slide(j + side, vec3(o.x * x, o.y, o.z))
+                p.swell(j + side, vec3(size)) }
+            r.face(mut p, j + side, qmul(frame, if side == 0 { q } else { mirrored(q) })) } }
+    for side in 0..2 { p.swell(EYE + side, vec3(1.0 + 0.7 * a.more.w)) }
+}
+/// How rib `k` lies in the model at rest.
+fn rest_turn(r: Rig, k: i32) -> vec4 {
+    let d = match k { 6 => hind(0.25, 1.0) - UNDER, 7 => hind(0.75, 1.0) - UNDER, 8 => TAIL_WAY[2].xyz - TAIL_WAY[0].xyz, 9 => TAIL_WAY[3].xyz - TAIL_WAY[2].xyz,
+        _ => if k % 2 == 0 { fore((k / 2).to_f32() * 0.5, 0.46) - FROM } else { fore((k / 2).to_f32() * 0.5, 0.95) - fore((k / 2).to_f32() * 0.5, 0.46) } }
+    holding(dir3(d), vec3(0.0, 0.0, -1.0)) }
 /// How tall it stands, for the health bar, and how wide a shadow it needs.
-pub const TALL: f32 = 1.8
+pub const TALL: f32 = 2.15
 /// For the portrait: how high the middle of the face is and half the height of the picture, both as shares of TALL, and how far it turns away.
-pub const FACE_AT: vec3 = vec3(0.78, 0.34, 0.45)
+pub const FACE_AT: vec3 = vec3(0.82, 0.26, 0.45)
