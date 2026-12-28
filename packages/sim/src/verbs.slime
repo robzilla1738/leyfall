@@ -1,0 +1,306 @@
+//! What a kit can say. A champion's file should read like its description: strike everyone in a line, launch a bolt, lay a zone, push, toss, dash.
+//! `me` is always the champion's unit (0-9), `foe` any unit. See docs/KITS.md.
+use kit.*
+use field.*
+use crate.types.*
+use crate.relics.*
+use crate.body.*
+use crate.ground.*
+use crate.state.*
+use crate.fight.*
+use crate.walk.*
+use crate.bloom.*
+
+pub const Q: i32 = 0
+pub const W: i32 = 1
+pub const E: i32 = 2
+pub const R: i32 = 3
+/// Everything a cast knows. `at` is within range already, `dir` has length 1, `to` is the chosen unit or -1.
+@copy
+pub struct Cast { pub slot: i32, pub rank: i32, pub at: vec2, pub dir: vec2, pub to: i32, pub a: Ability, pub harm: f32 }
+
+// ---------------------------------------------------------------- writing abilities down
+pub fn aim(shape: i32, range: f32, width: f32) -> Aim { Aim { shape: shape, range: range, width: width, speed: 0.0, delay: 0.0, magic: 0, harm: true, heal: false, holds: false, moves: false } }
+pub fn ability_new(a: Aim, cost: f32, rest: f32, wind: f32) -> Ability {
+    Ability { aim: a, cost: cost, rest: rest, wind: wind, walk: false, show: 0.0, base: 0.0, by_attack: 0.0, by_magic: 0.0, a: 0.0, b: 0.0, c: 0.0, d: 0.0, charges: 1 }
+}
+/// A number that grows by `up` with each rank after the first.
+pub fn per(rank: i32, first: f32, up: f32) -> f32 { first + up * (rank - 1).to_f32() }
+pub fn rank_of(w: World, me: i32, slot: i32) -> i32 { w.seats[me].rank[slot] }
+/// Harm or healing of an ability for what `me` is worth right now.
+pub fn power(w: World, me: i32, a: Ability) -> f32 { a.base + a.by_attack * w.units[me].attack + a.by_magic * w.units[me].magic }
+/// Attack damage above what the champion has by itself.
+pub fn spare_attack(w: World, me: i32, b: Base) -> f32 { max(w.units[me].attack - b.attack - b.attack_up * (w.seats[me].level - 1).to_f32(), 0.0) }
+
+// ---------------------------------------------------------------- finding whom it strikes: everyone hostile an ability can hurt, seen or not
+pub fn in_ring(w: World, me: i32, at: vec2, r: f32) -> Found { foes(w, w.units[me].team, at, r, F_BODIES) }
+/// Along `len` from `from`, `half` to each side.
+pub fn in_line(w: World, me: i32, from: vec2, dir: vec2, len: f32, half: f32) -> Found {
+    let f = foes(w, w.units[me].team, from + dir * (len * 0.5), len * 0.5 + half, F_BODIES)
+    let to = from + dir * len
+    let mut g = nobody()
+    for k in 0..f.n { let i = f.id[k]
+        if seg_dist(w.units[i].pos, from, to) <= half + w.units[i].radius { add(mut g, i) } }
+    g
+}
+/// In front of `from`: `len` far, `half` radians to each side. A body counts as soon as its edge is in.
+pub fn in_fan(w: World, me: i32, from: vec2, dir: vec2, len: f32, half: f32) -> Found {
+    let f = foes(w, w.units[me].team, from, len, F_BODIES)
+    let c = cosine(half)
+    let one = from + turned(dir, half) * len
+    let two = from + turned(dir, 0.0 - half) * len
+    let mut g = nobody()
+    for k in 0..f.n { let i = f.id[k]
+        let p = w.units[i].pos
+        let r = w.units[i].radius
+        let d = p - from
+        let l = len2(d)
+        if l < r + 0.5 || dot2(d, dir) >= l * c || seg_dist(p, from, one) < r || seg_dist(p, from, two) < r { add(mut g, i) } }
+    g
+}
+pub fn nobody() -> Found { Found { n: 0, id: [0; 48] } }
+pub fn add(mut f: Found, i: i32) { if f.n < 48 { f.id[f.n] = i
+        f.n += 1 } }
+/// Friendly champions with an edge in a circle, `me` among them.
+pub fn pals(w: World, me: i32, at: vec2, r: f32) -> Found { friends(w, w.units[me].team, at, r, F_CHAMP) }
+/// Only the champions of `f`.
+pub fn champs_of(w: World, f: Found) -> Found { let mut g = nobody()
+    for k in 0..f.n { if w.units[f.id[k]].kind == K_CHAMP { add(mut g, f.id[k]) } }
+    g }
+pub fn turned(d: vec2, a: f32) -> vec2 { let s = sine(a)
+    let c = cosine(a)
+    vec2(d.x * c + d.y * s, d.y * c - d.x * s) }
+/// Is `me` behind the back of `foe`?
+pub fn behind(w: World, me: i32, foe: i32) -> bool { dot2(from_heading(w.units[foe].face), dir2(w.units[me].pos - w.units[foe].pos)) < -0.25 }
+
+// ---------------------------------------------------------------- striking
+/// Hurts everyone in `f` with an ability. Returns how many champions it met.
+pub fn strike(mut w: World, me: i32, f: Found, x: f32, kind: i32, slot: i32) -> i32 {
+    let mut n = 0
+    for k in 0..f.n { if is_champ(w, f.id[k]) { n += 1 }
+        harm(mut w, me, f.id[k], x, kind, slot, 0) }
+    n
+}
+pub fn give_all(mut w: World, me: i32, f: Found, s: i32, secs: f32, amount: f32) { for k in 0..f.n { give(mut w, f.id[k], s, secs, amount, me) } }
+
+// ---------------------------------------------------------------- bolts
+fn bolt_new() -> Bolt { Bolt { live: true, look: 0, owner: -1, team: 0, slot: ASIDE, pos: vec2(0.0, 0.0), old: vec2(0.0, 0.0), lift: 1.0, dir: vec2(1.0, 0.0), speed: 20.0, left: 1.0, radius: 0.4, target: -1,
+    harm: 0.0, kind: H_MAGIC, pierce: 0, age: 0.0, a: 0.0, b: 0.0, friends: false, calm: false, crit: false, arc: 0.0, hit: [0u32; 10] } }
+/// A free place; when all are taken, the last one.
+fn place_bolt(mut w: World, b: Bolt) -> i32 { let mut k = BOLTS - 1
+    for i in 0..BOLTS { if !w.bolts[i].live { k = i
+        break } }
+    w.bolts[k] = b
+    k }
+/// Looses a bolt from unit `from` that flies straight for `range` and stops at the first foe. Set `w.bolts[k].pierce` for how many more it may pass.
+pub fn shoot(mut w: World, from: i32, slot: i32, look: i32, dir: vec2, speed: f32, range: f32, radius: f32, x: f32) -> i32 {
+    let mut b = bolt_new()
+    b.owner = from
+    b.team = w.units[from].team
+    b.slot = slot
+    b.look = look
+    b.pos = w.units[from].pos
+    b.old = b.pos
+    b.dir = dir
+    b.speed = speed
+    b.left = range
+    b.radius = radius
+    b.harm = x
+    place_bolt(mut w, b)
+}
+/// Looses a bolt that follows `foe` until it arrives.
+pub fn shoot_at(mut w: World, from: i32, slot: i32, look: i32, foe: i32, speed: f32, x: f32) -> i32 {
+    let d = dir2(w.units[foe].pos - w.units[from].pos)
+    let k = shoot(mut w, from, slot, look, d, speed, 60.0, 0.3, x)
+    w.bolts[k].target = foe
+    k
+}
+/// Throws something high to a place: it meets nobody on the way and calls `bolt` with -1 when it comes down after `secs`.
+pub fn lob(mut w: World, from: i32, slot: i32, look: i32, at: vec2, secs: f32) -> i32 {
+    let d = at - w.units[from].pos
+    let l = len2(d)
+    let k = shoot(mut w, from, slot, look, dir2(d), l / secs, l, 0.0, 0.0)
+    w.bolts[k].arc = secs
+    k
+}
+/// Bolts loosed together, with the same `b` and slot, strike each foe only once: call it from `bolt`.
+pub fn share_hit(mut w: World, k: i32, foe: i32) { let mine = w.bolts[k]
+    for i in 0..BOLTS { if w.bolts[i].live && w.bolts[i].owner == mine.owner && w.bolts[i].slot == mine.slot && w.bolts[i].b == mine.b { mark(mut w.bolts[i].hit, foe) } } }
+
+// ---------------------------------------------------------------- zones
+fn zone_new() -> Zone { Zone { live: true, look: 0, owner: -1, team: 0, slot: ASIDE, pos: vec2(0.0, 0.0), dir: vec2(0.0, 1.0), radius: 1.0, reach: 0.0, age: 0.0, fuse: 0.0, life: 0.0, harm: 0.0, kind: H_MAGIC, a: 0.0, b: 0.0,
+    beat: 0.0, done: false, beat_t: 0.0, beats: 0, follow: -1, calm: false, hit: [0u32; 10] } }
+fn place_zone(mut w: World, z: Zone) -> i32 { let mut k = ZONES - 1
+    for i in 0..ZONES { if !w.zones[i].live { k = i
+        break } }
+    w.zones[k] = z
+    k }
+/// Lays a round zone. It goes off after `fuse` seconds, hurts everyone in it for `x`, and is gone at `life` seconds. Set `w.zones[k].beat` to make it work again and again.
+pub fn lay(mut w: World, from: i32, slot: i32, look: i32, at: vec2, radius: f32, fuse: f32, life: f32, x: f32) -> i32 {
+    let mut z = zone_new()
+    z.owner = from
+    z.team = w.units[from].team
+    z.slot = slot
+    z.look = look
+    z.pos = at
+    z.dir = from_heading(w.units[from].face)
+    z.radius = radius
+    z.fuse = fuse
+    z.life = max(life, fuse)
+    z.harm = x
+    place_zone(mut w, z)
+}
+/// The same along a lane from `at`: `len` long, `half` to each side.
+pub fn lay_lane(mut w: World, from: i32, slot: i32, look: i32, at: vec2, dir: vec2, len: f32, half: f32, fuse: f32, life: f32, x: f32) -> i32 {
+    let k = lay(mut w, from, slot, look, at, half, fuse, life, x)
+    w.zones[k].dir = dir
+    w.zones[k].reach = len
+    k
+}
+pub fn inside(w: World, k: i32, i: i32) -> bool { let z = w.zones[k]
+    let p = w.units[i].pos
+    let d = if z.reach > 0.0 { seg_dist(p, z.pos, z.pos + z.dir * z.reach) } else { dist(p, z.pos) }
+    d <= z.radius + w.units[i].radius }
+/// Foes of its maker standing in zone `k`.
+pub fn foes_in(w: World, k: i32) -> Found { let z = w.zones[k]
+    only_in(w, k, foes(w, z.team, z.pos + z.dir * (z.reach * 0.5), z.reach * 0.5 + z.radius, F_BODIES)) }
+/// Friendly champions standing in zone `k`.
+pub fn pals_in(w: World, k: i32) -> Found { let z = w.zones[k]
+    only_in(w, k, friends(w, z.team, z.pos + z.dir * (z.reach * 0.5), z.reach * 0.5 + z.radius, F_CHAMP)) }
+fn only_in(w: World, k: i32, f: Found) -> Found { if w.zones[k].reach <= 0.0 { return f }
+    let mut g = nobody()
+    for q in 0..f.n { if inside(w, k, f.id[q]) { add(mut g, f.id[q]) } }
+    g }
+/// A zone of `me` with this look that holds point `p`, or -1.
+pub fn zone_at(w: World, me: i32, look: i32, p: vec2) -> i32 {
+    for k in 0..ZONES { if w.zones[k].live && w.zones[k].look == look && w.zones[k].owner == me && dist(p, w.zones[k].pos) <= w.zones[k].radius { return k } }
+    -1
+}
+
+// ---------------------------------------------------------------- moving others
+fn movable(w: World, i: i32) -> bool { live(w, i) && !stone(w, i) && !epic(w, i) && w.units[i].state[S_STEADY] <= 0.0 && w.units[i].state[S_SAFE] <= 0.0 && !(w.units[i].kind == K_CHILD && w.units[i].form != CHILD_SLIMELING) }
+/// Shoves `foe` along `dir` for `far` units. Walls stop it.
+pub fn push(mut w: World, foe: i32, dir: vec2, far: f32) {
+    if !movable(w, foe) || far < 0.05 { return }
+    break_off(mut w, foe)
+    let t = 0.12 + far * 0.035
+    fling(mut w, foe, dir * (far / t), t, D_FORCED)
+}
+/// Drags `foe` toward `to`, ending `short` units away from it.
+pub fn pull(mut w: World, foe: i32, to: vec2, short: f32) { let d = to - w.units[foe].pos
+    let l = len2(d)
+    if l > short { push(mut w, foe, d * (1.0 / l), l - short) } }
+/// Takes `foe` along at velocity `v` for `secs`: use the velocity of your own dash. If a wall stops it, its `dash_kind` holds D_WALL.
+pub fn carry(mut w: World, foe: i32, v: vec2, secs: f32) { if movable(w, foe) { break_off(mut w, foe)
+    fling(mut w, foe, v, secs, D_FORCED) } }
+/// Up in the air for `secs`: like a stun.
+pub fn toss(mut w: World, me: i32, foe: i32, secs: f32, height: f32) { give(mut w, foe, S_TOSS, secs, height, me) }
+
+// ---------------------------------------------------------------- moving oneself
+/// Dashes up to `far` units at `speed`. `how`: 0, D_OVER to cross walls, D_LEAP to rise and fall. Ends on open ground. Returns how many seconds it takes.
+/// While it lasts `dash_t` is above zero; afterwards `landed_now` is true for one tick of the kit.
+pub fn dash(mut w: World, me: i32, dir: vec2, far: f32, speed: f32, how: i32) -> f32 {
+    let p = w.units[me].pos
+    let r = w.units[me].radius
+    let mut l = far
+    if how & D_OVER != 0 { l = landing(w, p, dir, far, r) }
+    let t = max(l / speed, DT)
+    fling(mut w, me, dir * (l / t), t, how)
+    w.units[me].busy = max(w.units[me].busy, 0.0)
+    t
+}
+/// The same toward a place, no further than it.
+pub fn dash_to(mut w: World, me: i32, at: vec2, far: f32, speed: f32, how: i32) -> f32 { let d = at - w.units[me].pos
+    let dir = if dot2(d, d) < 0.01 { from_heading(w.units[me].face) } else { dir2(d) }
+    dash(mut w, me, dir, min(max(len2(d), 0.6), far), speed, how) }
+/// How far one gets over walls: to the full length, a little further when a wall ends just behind it, or else to before the wall.
+fn landing(w: World, p: vec2, dir: vec2, far: f32, r: f32) -> f32 {
+    for k in 0..7 { let l = far + k.to_f32() * 0.25
+        if room_at(w, p + dir * l) >= r * 0.8 { return l } }
+    let mut l = far
+    while l > 0.4 { l -= 0.25
+        if room_at(w, p + dir * l) >= r * 0.8 { return l } }
+    0.1
+}
+/// Is there a stretch of rock between here and where a dash over walls would land?
+pub fn wall_between(w: World, a: vec2, b: vec2) -> bool { !clear(w, a, b, 0.2) }
+/// True in the one tick after a dash of its own ended.
+pub fn landed_now(w: World, me: i32) -> bool { w.units[me].dash_kind & D_DONE != 0 && w.units[me].dash_kind & D_FORCED == 0 }
+pub fn hit_wall(w: World, me: i32) -> bool { w.units[me].dash_kind & D_WALL != 0 }
+/// From one place to another without the way between.
+pub fn blink(mut w: World, me: i32, at: vec2, far: f32) {
+    let p = w.units[me].pos
+    let d = at - p
+    let l = min(len2(d), far)
+    let to = open_spot(w, p + dir2(d) * l, w.units[me].radius)
+    w.units[me].pos = to
+    w.units[me].old = to
+    w.units[me].dash_t = 0.0
+    halt(mut w, me)
+    note(mut w, event(E_BLINK, me, -1, 0, 0, 0.0, to, p))
+    regrid(mut w)
+}
+/// Stands and does nothing else for so long. The act shown stays.
+pub fn stand(mut w: World, me: i32, secs: f32) { w.units[me].busy = max(w.units[me].busy, secs)
+    halt(mut w, me) }
+/// Turns at once toward a direction.
+pub fn face(mut w: World, i: i32, d: vec2) { w.units[i].face = bearing(d) }
+/// Shows an act (A_*) for so long.
+pub fn show(mut w: World, i: i32, act: i32, secs: f32) { w.units[i].act = act
+    w.units[i].act_t = 0.0
+    w.units[i].act_len = secs }
+
+// ---------------------------------------------------------------- waiting times and second presses
+/// The next press of `slot` within `secs` goes to `again`.
+pub fn arm(mut w: World, me: i32, slot: i32, secs: f32) { w.seats[me].armed[slot] = secs }
+pub fn disarm(mut w: World, me: i32, slot: i32) { w.seats[me].armed[slot] = 0.0 }
+/// Takes a share of what is left of the wait off, 1 for all.
+pub fn hasten(mut w: World, me: i32, slot: i32, share: f32) { w.seats[me].cool[slot] = w.seats[me].cool[slot] * (1.0 - share) }
+/// The next attack may follow at once.
+pub fn fresh_attack(mut w: World, me: i32) { w.units[me].cool = 0.0
+    w.units[me].wind = 0.0 }
+
+// ---------------------------------------------------------------- what a champion makes
+/// Sets a child on the field: CHILD_*. Returns its unit, or -1 when the field is full. It dies with `life` seconds (0 never).
+pub fn child(mut w: World, me: i32, form: i32, at: vec2, hp: f32, life: f32) -> i32 {
+    let mut u = unit_new()
+    u.kind = K_CHILD
+    u.form = form
+    u.team = w.units[me].team
+    u.owner = me
+    u.pos = open_spot(w, at, 0.4)
+    u.face = w.units[me].face
+    u.radius = 0.4
+    u.hp = hp
+    u.hp_max = hp
+    u.mana = 0.0
+    u.mana_max = 0.0
+    u.armor = 0.0
+    u.ward = 0.0
+    u.life = life
+    u.sight = 7.0
+    u.act = A_SPAWN
+    u.act_len = 0.4
+    u.worth = 5.0
+    let i = bring(mut w, u)
+    if i >= 0 { let p = w.units[i].pos
+        note(mut w, event(E_SPAWN, i, me, form, 0, 0.0, p, vec2(0.0, 0.0))) }
+    i
+}
+/// Its living children of one form, oldest first.
+pub fn children(w: World, me: i32, form: i32) -> Found {
+    let mut f = Found { n: 0, id: [0; 48] }
+    for i in OTHERS..UNITS { if w.units[i].kind == K_CHILD && w.units[i].owner == me && w.units[i].form == form && w.units[i].hp > 0.0 && f.n < 48 { f.id[f.n] = i
+        f.n += 1 } }
+    for a in 1..f.n { let mut b = a
+        while b > 0 && w.units[f.id[b - 1]].id > w.units[f.id[b]].id { let t = f.id[b]
+            f.id[b] = f.id[b - 1]
+            f.id[b - 1] = t
+            b -= 1 } }
+    f
+}
+/// Takes a child off the field without anyone earning from it.
+pub fn dismiss(mut w: World, i: i32) { w.units[i].kind = K_NONE
+    w.units[i].hp = 0.0 }
+/// Something of the kit's own for pictures and sounds: number `n`, as the kit's first lines say.
+pub fn tell(mut w: World, me: i32, n: i32, at: vec2, dir: vec2) { note(mut w, event(E_KIT, me, -1, n, 0, 0.0, at, dir)) }

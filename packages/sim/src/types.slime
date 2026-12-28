@@ -67,7 +67,11 @@ pub const S_GUARD: i32 = 15     // armour and ward, amount
 pub const S_MEND: i32 = 16     // health a second
 pub const S_MARK: i32 = 17     // belongs to `source`, whose kit says what it means
 pub const S_WEAK: i32 = 18     // takes `amount` more damage, 0..
-pub const S_KINDS: i32 = 19
+pub const S_PARRY: i32 = 19    // catches attacks and one ability; `amount` counts what was caught
+pub const S_STEADY: i32 = 20   // cannot be pushed, tossed, stunned or rooted
+pub const S_GHOST: i32 = 21    // walks through others
+pub const S_CRACK: i32 = 22    // armour lowered by a share, 0..1
+pub const S_KINDS: i32 = 23
 
 @copy
 pub struct Unit {
@@ -85,7 +89,7 @@ pub struct Unit {
     pub want: i32, pub goal: vec2, pub target: i32,     // the standing order: W_*
     pub wind: f32, pub cool: f32,                       // attack in the air, and until the next
     pub path_n: i32, pub path_i: i32, pub path_age: f32,
-    pub state: [f32; 19], pub amount: [f32; 19], pub source: [i32; 19],   // by S_*: seconds left, how much, from whom
+    pub state: [f32; 23], pub amount: [f32; 23], pub source: [i32; 23],   // by S_*: seconds left, how much, from whom
     pub prime: i32, pub prime_t: f32, pub prime_by: i32,    // the magic on this unit (magic.slime), -1 none; seconds left; who put it there
     pub surge_rest: f32,                                // seconds until it can surge again
     pub quiet: f32,                                     // seconds since it last fought
@@ -95,6 +99,16 @@ pub struct Unit {
     pub own: [f32; 12], pub tag: [i32; 6],              // belongs to the kit: stacks, timers, places
     pub life: f32,                                      // children fade when this runs out; 0 is forever
     pub lane: i32, pub step: i32, pub anger: f32,
+    pub busy: f32,                                      // seconds it must stand for a cast
+    pub job: i32, pub job_t: f32, pub job_at: vec2, pub job_to: i32,        // the ability winding up (-1 none), seconds until it goes off, where, at whom
+    pub next: i32, pub next_t: f32, pub next_at: vec2, pub next_to: i32,    // the ability waiting for its moment (-1 none)
+    pub path_d: f32,                                    // how far the next corner was when last looked: to notice being stuck
+    pub blow: f32, pub blow_n: i32,                     // the attack in the air for those without a kit: harm, and shots in a row at one champion
+    pub worth: f32, pub lore: f32,                      // gold and experience for taking it down
+    pub killer: i32,                                    // who struck last
+    pub prey: i32,                                      // the champion it struck last; `anger` counts down the seconds that others hold it against it
+    pub air: f32,                                       // how long the whole toss lasts
+    pub made: i32,                                      // the tick it came to be
 }
 pub const W_NONE: i32 = 0
 pub const W_GO: i32 = 1
@@ -122,6 +136,12 @@ pub struct Seat {
     pub runes: [f32; 2],                                // Rune of Stone and Rune of Ember, seconds left
     pub mind: [f32; 16], pub plan: [i32; 8],            // the bot's
     pub trail: [vec2; 24], pub trail_n: i32,            // Azhur's charged path and the like
+    pub power: [f32; 28], pub power_n: [i32; 28],       // by Z_*: seconds until a relic's power is ready again, and its count
+    pub sig: [f32; 24], pub sig_n: [i32; 24],           // the same by SIG_*
+    pub casts: i32,                                     // abilities used, for every third one
+    pub bane: i32,                                      // the seat that took this one down last, -1 none
+    pub slump: i32,                                     // deaths since the last takedown
+    pub powers: u32, pub signs: u32,                    // one bit for each Z_* and SIG_* it has, kept up to date by growth
 }
 
 /// Something flying. `look` says how to draw it: L_*.
@@ -131,6 +151,9 @@ pub struct Bolt {
     pub pos: vec2, pub old: vec2, pub lift: f32, pub dir: vec2, pub speed: f32, pub left: f32, pub radius: f32,
     pub target: i32,                                    // -1 flies straight
     pub harm: f32, pub kind: i32, pub pierce: i32, pub age: f32, pub a: f32, pub b: f32,
+    pub friends: bool, pub calm: bool,                  // also touches friends (the kit says what then); calm does not prime
+    pub crit: bool,                                     // an attack that will hit harder
+    pub arc: f32,                                       // thrown high: seconds of the whole flight; it meets nobody on the way. 0 flies level
     pub hit: [u32; 10],                                 // one bit a unit, so nothing is struck twice
 }
 /// A place where something happens or is about to. `look`: L_*.
@@ -140,6 +163,7 @@ pub struct Zone {
     pub pos: vec2, pub dir: vec2, pub radius: f32, pub reach: f32,      // `reach` > 0: a lane from pos along dir, `radius` to each side
     pub age: f32, pub fuse: f32, pub life: f32,         // goes off at `fuse`, gone at `life`
     pub harm: f32, pub kind: i32, pub a: f32, pub b: f32, pub beat: f32, pub done: bool,
+    pub beat_t: f32, pub beats: i32, pub follow: i32, pub calm: bool,       // `beat` > 0: works again so often; time to the next; how many so far; the unit it moves with, -1 none
     pub hit: [u32; 10],
 }
 /// Damage kinds.
@@ -155,6 +179,10 @@ pub const L_BEAST: i32 = 103
 pub const L_SNARE: i32 = 104
 pub const L_WYRM: i32 = 105
 pub const L_HOLLOWHORN: i32 = 106
+pub const L_FIREFLY: i32 = 107
+pub const L_ECHO: i32 = 108
+pub const L_RAIN: i32 = 109     // Rain of the relic, a healing place
+pub const L_WELL: i32 = 110     // the guardian light at a spring
 
 // ---------------------------------------------------------------- how an ability is aimed: for the pointer, the marks on the ground and the bots
 pub const AIM_SELF: i32 = 0    // no place needed
@@ -168,6 +196,36 @@ pub const AIM_DASH: i32 = 7    // the caster goes there: up to `range`, `width` 
 @copy
 pub struct Aim { pub shape: i32, pub range: f32, pub width: f32, pub speed: f32, pub delay: f32,   // speed of the bolt (0 at once), seconds until it lands
     pub magic: i32, pub harm: bool, pub heal: bool, pub holds: bool, pub moves: bool }                             // what a bot should use it for
+
+/// One rank of an ability, before what the caster wears. See docs/KITS.md.
+@copy
+pub struct Ability {
+    pub aim: Aim,
+    pub cost: f32, pub rest: f32,                       // mana, and seconds until it is ready again
+    pub wind: f32, pub walk: bool,                      // seconds from the press until it goes off; `walk`: without standing still
+    pub show: f32,                                      // how long the whole movement looks, 0 to let the rules choose
+    pub base: f32, pub by_attack: f32, pub by_magic: f32,   // harm (or healing) = base + shares of the caster's attack and magic
+    pub a: f32, pub b: f32, pub c: f32, pub d: f32,     // further numbers, as the kit says: slows, seconds, reach
+    pub charges: i32,                                   // how many it can hold; 1 for most
+}
+/// A champion's numbers at level 1, and what each level adds.
+@copy
+pub struct Base {
+    pub hp: f32, pub hp_up: f32, pub mana: f32, pub mana_up: f32, pub attack: f32, pub attack_up: f32,
+    pub armor: f32, pub armor_up: f32, pub ward: f32, pub ward_up: f32, pub rate: f32, pub rate_up: f32,    // attacks a second; share of it more a level
+    pub regen: f32, pub regen_up: f32, pub mana_regen: f32, pub mana_regen_up: f32,
+    pub reach: f32, pub speed: f32, pub radius: f32,
+}
+/// What a champion is worth this tick, on the way from `Base` to the unit. A kit may change it in `tally`.
+@copy
+pub struct Numbers {
+    pub hp: f32, pub mana: f32, pub attack: f32, pub magic: f32, pub armor: f32, pub ward: f32, pub rate: f32,
+    pub speed: f32, pub reach: f32, pub crit: f32, pub steal: f32, pub pierce: f32, pub haste: f32, pub regen: f32, pub mana_regen: f32,
+    pub grow: f32,
+}
+/// An attack about to land. A kit may change it in `swing`.
+@copy
+pub struct Blow { pub harm: f32, pub crit: bool, pub more: f32, pub look: i32, pub mark: f32 }   // `more`: magic harm on top; `look` of the bolt; `mark`: free for the kit
 
 // ---------------------------------------------------------------- what happened this tick: pictures, sounds and words are made from these
 pub const E_ATTACK: i32 = 1    // who winds up to strike target
@@ -195,6 +253,31 @@ pub const E_BLOCK: i32 = 22    // something was parried or absorbed
 pub const E_WAKE: i32 = 23     // a beast appears
 pub const E_SIGIL: i32 = 24
 pub const E_KIT: i32 = 25      // for a kit's own pictures: who, a = number
+pub const E_STATE: i32 = 26    // target got state a from who, for amount seconds: stun, root, silence, toss
+pub const E_USE: i32 = 27      // who used the relic in place a (b = the relic)
+pub const E_EYE: i32 = 28      // who planted a Watcher at `at`
+pub const E_GOLD: i32 = 29     // who got `amount` gold for something else than a last hit
+/// What the announcer says (E_SAY `a`; `b` is the team it is about or -1, `who` the seat).
+pub const SAY_WELCOME: i32 = 0
+pub const SAY_WAVES_SOON: i32 = 1
+pub const SAY_WAVES: i32 = 2
+pub const SAY_FIRST: i32 = 3       // first takedown
+pub const SAY_DOUBLE: i32 = 4
+pub const SAY_TRIPLE: i32 = 5
+pub const SAY_FOUR: i32 = 6
+pub const SAY_FIVE: i32 = 7
+pub const SAY_STREAK: i32 = 8      // somebody is on a streak; amount = how many
+pub const SAY_STREAK_ENDS: i32 = 9
+pub const SAY_ALL_DOWN: i32 = 10   // a whole team has fallen
+pub const SAY_WYRM_SOON: i32 = 11
+pub const SAY_WYRM: i32 = 12       // the Wyrm is here; amount = its magic
+pub const SAY_WYRM_TAKEN: i32 = 13
+pub const SAY_HORN: i32 = 14       // Hollowhorn is here
+pub const SAY_HORN_TAKEN: i32 = 15
+pub const SAY_LEYFALL_SOON: i32 = 16
+pub const SAY_LEYFALL: i32 = 17
+pub const SAY_TOWER: i32 = 18
+pub const SAY_HEART: i32 = 19      // a Heartwell can now be hurt
 @copy
 pub struct Event { pub kind: i32, pub who: i32, pub target: i32, pub a: i32, pub b: i32, pub amount: f32, pub at: vec2, pub dir: vec2 }
 
@@ -237,4 +320,16 @@ pub struct World {
     pub paths: [[vec2; 48]; 300],
     pub walk: [u8; 57600],             // 1 where one can stand: made once from `field`
     pub next_id: i32, pub level: i32,
+    // made from the rest, for speed; not part of what a match is
+    pub room: [u8; 57600],             // how far the nearest wall or tower is, see ground.room_at
+    pub wide: [u8; 14400],             // the same, one cell a unit, for finding the way
+    pub reed: [u8; 57600],             // what blocks the view: number of the bed of tall grass, ROCK for solid ground, 0 for nothing
+    pub soil: [u8; 9216],              // 1 where Bloom can grow
+    pub finder: Finder,
+    pub cell_at: [i32; 577], pub cell_id: [i32; 300],  // who is where, by squares of five units
+    pub sight_next: [u8; 9216],        // the picture of what is seen, being drawn
+    pub tides: [f32; 3],               // land counted so far in this round: Dawn's, Dusk's, all
+    pub heard: i32,                    // events the kits have been told about
 }
+/// Room for one search for a way.
+pub struct Finder { pub cost: [f32; 14400], pub from: [i32; 14400], pub mark: [i32; 14400], pub turn: i32, pub key: [f32; 16384], pub val: [i32; 16384], pub n: i32, pub cells: [i32; 512] }

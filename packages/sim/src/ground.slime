@@ -1,0 +1,286 @@
+//! Where one can stand and how to get there. `field` says what is open; here it becomes grids that answer quickly.
+//! Feel: how closely paths hug a corner (HUG) and how much a path prefers the middle of a passage (SHY).
+use kit.*
+use field.*
+use crate.types.*
+use crate.body.*
+
+const HUG: f32 = 0.06      // how much closer than its own radius a unit may cut a corner
+const SHY: f32 = 0.30      // extra cost of walking right along a wall
+const FINE: f32 = 24.0     // steps of `room` in one unit
+const ZERO: f32 = 96.0     // the wall itself
+pub const ROCK: i32 = 200         // in `reed`: solid ground
+pub const TOWER_R: f32 = 1.15
+pub const WELL_R: f32 = 2.7
+
+fn nav_at(p: vec2) -> i32 { let x = clamp((p.x + 60.0) * 2.0, 0.0, 239.0).trunc_i32()
+    let y = clamp((p.y + 60.0) * 2.0, 0.0, 239.0).trunc_i32()
+    y * NAV + x }
+fn nav_mid(c: i32) -> vec2 { vec2((c % NAV).to_f32() * 0.5 - 59.75, (c / NAV).to_f32() * 0.5 - 59.75) }
+fn as_room(r: f32) -> i32 { clamp(r * FINE + ZERO, 0.0, 255.0).trunc_i32() }
+
+/// Reads the field once: both halves are the same, so one half is enough work.
+pub fn lay_ground(mut w: World) {
+    for k in 0..28800 { let p = nav_mid(k)
+        let o = open(p)
+        let v = as_room(o).to_u8()
+        w.room[k] = v
+        w.room[57599 - k] = v
+        let b = if o < -0.4 { ROCK } else { reeds(p) }
+        w.reed[k] = b.to_u8()
+        w.reed[57599 - k] = (if b == 0 || b == ROCK { b } else if b > REEDS { b - REEDS } else { b + REEDS }).to_u8() }
+    for t in 0..2 { for i in 0..TOWERS { stamp(mut w, tower(t, i), TOWER_R) }
+        stamp(mut w, seat(HEART, t), WELL_R) }
+    tidy(mut w, 0, 0, NAV - 1, NAV - 1)
+    for c in 0..LAND * LAND { let p = vec2((c % LAND).to_f32() * 1.25 - 59.375, (c / LAND).to_f32() * 1.25 - 59.375)
+        w.soil[c] = if open(p) > 0.1 { 1u8 } else { 0u8 } }
+}
+/// A round thing one cannot walk through.
+fn stamp(mut w: World, at: vec2, r: f32) {
+    let far = r + 4.0
+    let c = nav_at(at - vec2(far, far))
+    let n = (far * 4.0).trunc_i32() + 2
+    for y in c / NAV..min(c / NAV + n, NAV) { for x in c % NAV..min(c % NAV + n, NAV) { let k = y * NAV + x
+        let v = as_room(dist(nav_mid(k), at) - r)
+        if v < w.room[k].to_i32() { w.room[k] = v.to_u8() } } }
+}
+/// `walk` and `wide` follow from `room`.
+fn tidy(mut w: World, x0: i32, y0: i32, x1: i32, y1: i32) {
+    for y in y0..y1 + 1 { for x in x0..x1 + 1 { let k = y * NAV + x
+        w.walk[k] = if w.room[k].to_i32() > as_room(0.0) { 1u8 } else { 0u8 } } }
+    for y in y0 / 2..y1 / 2 + 1 { for x in x0 / 2..x1 / 2 + 1 { let k = y * 2 * NAV + x * 2
+        w.wide[y * 120 + x] = ((w.room[k].to_i32() + w.room[k + 1].to_i32() + w.room[k + NAV].to_i32() + w.room[k + NAV + 1].to_i32()) / 4).to_u8() } }
+}
+/// A fallen tower no longer stands in the way.
+pub fn clear_stone(mut w: World, at: vec2) {
+    let c = nav_at(at - vec2(6.0, 6.0))
+    let x0 = c % NAV
+    let y0 = c / NAV
+    let x1 = min(x0 + 25, NAV - 1)
+    let y1 = min(y0 + 25, NAV - 1)
+    for y in y0..y1 + 1 { for x in x0..x1 + 1 { let k = y * NAV + x
+        w.room[k] = as_room(open(nav_mid(k))).to_u8() } }
+    for i in STONES..OTHERS { if live(w, i) && dist(w.units[i].pos, at) < 14.0 { let p = w.units[i].pos
+        let r = w.units[i].radius
+        stamp(mut w, p, r) } }
+    tidy(mut w, max(x0 - 12, 0), max(y0 - 12, 0), min(x1 + 12, NAV - 1), min(y1 + 12, NAV - 1))
+}
+/// How far `p` is from the nearest wall or standing tower, in units; below zero inside.
+pub fn room_at(w: World, p: vec2) -> f32 { slope_at(w, p).x }
+/// The same, and which way it grows.
+pub fn slope_at(w: World, p: vec2) -> vec3 {
+    let x = clamp((p.x + 60.0) * 2.0 - 0.5, 0.0, 238.99)
+    let y = clamp((p.y + 60.0) * 2.0 - 0.5, 0.0, 238.99)
+    let ix = x.trunc_i32()
+    let iy = y.trunc_i32()
+    let u = x - ix.to_f32()
+    let v = y - iy.to_f32()
+    let k = iy * NAV + ix
+    let a = w.room[k].to_f32()
+    let b = w.room[k + 1].to_f32()
+    let c = w.room[k + NAV].to_f32()
+    let d = w.room[k + NAV + 1].to_f32()
+    vec3((blend(blend(a, b, u), blend(c, d, u), v) - ZERO) / FINE, blend(b - a, d - c, v) * 2.0 / FINE, blend(c - a, d - b, u) * 2.0 / FINE)
+}
+/// Which bed of tall grass `p` is in, 0 none.
+pub fn reed_at(w: World, p: vec2) -> i32 { let b = w.reed[nav_at(p)].to_i32()
+    if b == ROCK { 0 } else { b } }
+/// The same without words for the rock: what stands in the way of a look.
+pub fn veil_at(w: World, p: vec2) -> i32 { w.reed[nav_at(p)].to_i32() }
+/// Moves `p` out of the walls until a body of radius `r` fits: this is what makes units slide along them.
+pub fn fit(w: World, p: vec2, r: f32) -> vec2 {
+    let mut q = p
+    for i in 0..4 { let s = slope_at(w, q)
+        if s.x >= r { return q }
+        let g = s.y * s.y + s.z * s.z
+        if g < 0.02 { return open_spot(w, q, r) }
+        let k = min(r - s.x + 0.005, 1.0) / sqrt(g)
+        q = q + vec2(s.y, s.z) * k }
+    if room_at(w, q) >= r - 0.12 { q } else { open_spot(w, q, r) }
+}
+/// The closest place to `p` where a body of radius `r` fits.
+pub fn open_spot(w: World, p: vec2, r: f32) -> vec2 {
+    let q = vec2(clamp(p.x, -59.0, 59.0), clamp(p.y, -59.0, 59.0))
+    if room_at(w, q) >= r { return q }
+    let need = as_room(r + 0.04)
+    let c = nav_at(q)
+    let cx = c % NAV
+    let cy = c / NAV
+    let mut best = -1
+    let mut low = 99999.0
+    let mut last = 40
+    let mut ring = 0
+    while ring <= last { ring += 1
+        for a in 0 - ring..ring + 1 { for e in 0..4 {
+            let x = cx + match e { 0 => a, 1 => ring, 2 => 0 - a, _ => 0 - ring }
+            let y = cy + match e { 0 => 0 - ring, 1 => a, 2 => ring, _ => 0 - a }
+            if x < 0 || y < 0 || x >= NAV || y >= NAV { continue }
+            let k = y * NAV + x
+            if w.room[k].to_i32() < need { continue }
+            let d = dist_sq(nav_mid(k), q)
+            if d < low { low = d
+                best = k } } }
+        // a square ring reaches further at its corners, so look a little beyond the first find
+        if best >= 0 && last == 40 { last = ring * 3 / 2 } }
+    if best >= 0 { nav_mid(best) } else { q }
+}
+/// Can a body of radius `r` walk straight from `a` to `b`?
+pub fn clear(w: World, a: vec2, b: vec2, r: f32) -> bool {
+    let need = as_room(r - HUG)
+    let d = b - a
+    let l = len2(d)
+    let n = (l * 2.6).trunc_i32() + 1
+    let s = d * (1.0 / n.to_f32())
+    for i in 1..n + 1 { if w.room[nav_at(a + s * i.to_f32())].to_i32() < need { return false } }
+    true
+}
+/// Can one see from `a` to `b`? Walls block, towers do not, tall grass does unless one stands in it or looks into its edge.
+pub fn sees(w: World, a: vec2, b: vec2) -> bool {
+    let d = b - a
+    let l = len2(d)
+    let n = (l * 1.6).trunc_i32() + 1
+    let s = d * (1.0 / n.to_f32())
+    let mine = reed_at(w, a)
+    let theirs = reed_at(w, b)
+    for i in 1..n { let g = veil_at(w, a + s * i.to_f32())
+        if g != 0 && g != mine && g != theirs { return false } }
+    true
+}
+
+// ---------------------------------------------------------------- finding the way
+fn wide_at(p: vec2) -> i32 { let x = clamp(p.x + 60.0, 0.0, 119.0).trunc_i32()
+    let y = clamp(p.y + 60.0, 0.0, 119.0).trunc_i32()
+    y * 120 + x }
+fn wide_mid(c: i32) -> vec2 { vec2((c % 120).to_f32() - 59.5, (c / 120).to_f32() - 59.5) }
+fn push(mut f: Finder, key: f32, val: i32) {
+    if f.n >= 16384 { return }
+    let mut i = f.n
+    f.n += 1
+    while i > 0 { let up = (i - 1) / 2
+        if f.key[up] <= key { break }
+        f.key[i] = f.key[up]
+        f.val[i] = f.val[up]
+        i = up }
+    f.key[i] = key
+    f.val[i] = val
+}
+fn pull(mut f: Finder) -> i32 {
+    let top = f.val[0]
+    f.n -= 1
+    let key = f.key[f.n]
+    let val = f.val[f.n]
+    let mut i = 0
+    loop { let l = i * 2 + 1
+        if l >= f.n { break }
+        let c = if l + 1 < f.n && f.key[l + 1] < f.key[l] { l + 1 } else { l }
+        if key <= f.key[c] { break }
+        f.key[i] = f.key[c]
+        f.val[i] = f.val[c]
+        i = c }
+    f.key[i] = key
+    f.val[i] = val
+    top
+}
+/// The closest cell of the coarse grid a body fits in and can walk to straight away.
+fn way_in(w: World, p: vec2, need: i32) -> i32 {
+    let c = wide_at(p)
+    if w.wide[c].to_i32() >= need { return c }
+    let mut best = -1
+    let mut low = 9999.0
+    for y in max(c / 120 - 3, 0)..min(c / 120 + 4, 120) { for x in max(c % 120 - 3, 0)..min(c % 120 + 4, 120) { let k = y * 120 + x
+        if w.wide[k].to_i32() < need { continue }
+        let d = dist_sq(wide_mid(k), p) + if clear(w, p, wide_mid(k), 0.1) { 0.0 } else { 50.0 }
+        if d < low { low = d
+            best = k } } }
+    if best >= 0 { best } else { c }
+}
+/// The eight ways to step, opposite ones four apart: Dusk looks at them the other way round, so both sides walk alike.
+const STEP_X: [i32; 8] = [1, 1, 0, -1, -1, -1, 0, 1]
+const STEP_Y: [i32; 8] = [0, 1, 1, 1, 0, -1, -1, -1]
+fn guess(a: i32, b: i32) -> f32 {
+    let dx = abs((a % 120 - b % 120).to_f32())
+    let dy = abs((a / 120 - b / 120).to_f32())
+    max(dx, dy) + 0.41421 * min(dx, dy)
+}
+/// Finds the way for unit `i` to `goal` and writes its corners. Straight when nothing is in between.
+/// Returns where the way ends: the goal, or the closest place one can stand.
+pub fn seek(mut w: World, i: i32, goal: vec2) -> vec2 {
+    let r = w.units[i].radius
+    let from = w.units[i].pos
+    let to = open_spot(w, goal, r)
+    w.units[i].path_i = 0
+    w.units[i].path_age = 0.0
+    w.units[i].path_d = 9999.0
+    if clear(w, from, to, r) { w.paths[i][0] = to
+        w.units[i].path_n = 1
+        return to }
+    let need = as_room(r - HUG)
+    let shy = as_room(r + 1.0)
+    let start = way_in(w, from, need)
+    let end = way_in(w, to, need)
+    let first = if w.units[i].team == 1 { 4 } else { 0 }
+    w.finder.turn += 2
+    let turn = w.finder.turn      // turn: reached, turn + 1: done
+    w.finder.n = 0
+    w.finder.cost[start] = 0.0
+    w.finder.from[start] = -1
+    w.finder.mark[start] = turn
+    push(mut w.finder, guess(start, end), start)
+    let mut best = start
+    let mut best_h = guess(start, end)
+    while w.finder.n > 0 { let c = pull(mut w.finder)
+        if w.finder.mark[c] == turn + 1 { continue }
+        w.finder.mark[c] = turn + 1
+        let h = guess(c, end)
+        if h < best_h { best_h = h
+            best = c }
+        if c == end { break }
+        let cx = c % 120
+        let cy = c / 120
+        for q in 0..8 { let e = (q + first) % 8
+            let x = cx + STEP_X[e]
+            let y = cy + STEP_Y[e]
+            if x < 0 || y < 0 || x > 119 || y > 119 { continue }
+            let k = y * 120 + x
+            let v = w.wide[k].to_i32()
+            if v < need || w.finder.mark[k] == turn + 1 { continue }
+            let slant = e % 2 == 1
+            if slant && (w.wide[cy * 120 + x].to_i32() < need || w.wide[y * 120 + cx].to_i32() < need) { continue }
+            let tight = if v < shy { SHY * (shy - v).to_f32() / FINE } else { 0.0 }
+            let g = w.finder.cost[c] + (if slant { 1.41421 } else { 1.0 }) * (1.0 + tight)
+            if w.finder.mark[k] == turn && g >= w.finder.cost[k] { continue }
+            w.finder.mark[k] = turn
+            w.finder.cost[k] = g
+            w.finder.from[k] = c
+            push(mut w.finder, g + guess(k, end), k) } }
+    // the cells of the way, last first
+    let mut n = 0
+    let mut c = best
+    while c >= 0 && n < 512 { w.finder.cells[n] = c
+        n += 1
+        c = w.finder.from[c] }
+    // pull the string tight: from each corner, straight to the furthest cell one can walk to
+    let last = if best == end { to } else { wide_mid(best) }
+    let mut m = 0
+    let mut at = from
+    let mut k = n - 1
+    while k >= 0 && m < 47 {
+        if clear(w, at, last, r) { break }
+        let mut j = k
+        while j > 0 && clear(w, at, wide_mid(w.finder.cells[j - 1]), r) { j -= 1 }
+        at = wide_mid(w.finder.cells[j])
+        w.paths[i][m] = at
+        m += 1
+        k = j - 1 }
+    w.paths[i][m] = last
+    w.units[i].path_n = m + 1
+    last
+}
+/// How long the way of unit `i` still is.
+pub fn way_left(w: World, i: i32) -> f32 {
+    let mut sum = 0.0
+    let mut at = w.units[i].pos
+    for k in w.units[i].path_i..w.units[i].path_n { sum += dist(at, w.paths[i][k])
+        at = w.paths[i][k] }
+    sum
+}

@@ -1,0 +1,123 @@
+//! Oolo, the Slime King. Tank, Wild with Astral. A plain kit: right numbers, simple shapes.
+//! Looks: 90 the arm of Gloop, 91 he comes down (zone), 92 the ground of Royal Jelly (zone, follows him).
+//! own 0-3: Royal Jelly 1..0; 1 while a puddle; 1 with somebody inside; none.
+use kit.*
+use crate.types.*
+use crate.magic.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.bloom.*
+use crate.verbs.*
+
+pub fn base() -> Base { Base { hp: 695.0, hp_up: 107.0, mana: 320.0, mana_up: 36.0, attack: 58.0, attack_up: 3.3, armor: 34.0, armor_up: 4.0, ward: 30.0, ward_up: 1.7, rate: 0.62, rate_up: 0.018,
+    regen: 1.8, regen_up: 0.18, mana_regen: 1.6, mana_regen_up: 0.11, reach: 1.8, speed: 3.8, radius: 0.85 } }
+pub fn ability(slot: i32, rank: i32) -> Ability {
+    match slot {
+        0 => { let mut a = ability_new(aim(AIM_LINE, 6.5, 0.55), 55.0, per(rank, 12.0, -1.0), 0.22)
+            a.aim.speed = 16.0
+            a.aim.holds = true
+            a.base = per(rank, 65.0, 40.0)
+            a.by_magic = 0.50
+            a }
+        1 => { let mut a = ability_new(aim(AIM_FOE, 2.2, 0.0), 60.0, per(rank, 15.0, -1.0), 0.12)
+            a.aim.holds = true
+            a.base = per(rank, 80.0, 45.0)
+            a.by_magic = 0.55
+            a.a = 1.4       // seconds inside
+            a }
+        2 => { let mut a = ability_new(aim(AIM_DASH, 6.5, 2.0), 60.0, per(rank, 16.0, -1.2), 0.30)
+            a.aim.moves = true
+            a.aim.holds = true
+            a.base = per(rank, 60.0, 40.0)
+            a.by_magic = 0.50
+            a.a = 0.75      // tossed
+            a }
+        _ => { let mut a = ability_new(aim(AIM_SELF, 0.0, 4.0), 100.0, per(rank, 120.0, -15.0), 0.10)
+            a.base = per(rank, 200.0, 150.0)    // more health
+            a.by_magic = 0.50
+            a.a = 8.0
+            a }
+    }
+}
+pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
+pub fn tally(w: World, me: i32, mut n: Numbers) { if w.units[me].own[7] > 0.0 { n.hp += w.units[me].own[8]
+        n.grow = 1.35 } }
+pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
+
+pub fn cast(mut w: World, me: i32, c: Cast) {
+    let p = w.units[me].pos
+    match c.slot {
+        0 => { let _ = shoot(mut w, me, Q, 90, c.dir, c.a.aim.speed, c.a.aim.range, c.a.aim.width, c.harm) }
+        1 => { w.units[me].own[4] = c.a.a
+            w.units[me].tag[0] = c.to
+            give(mut w, c.to, S_STUN, c.a.a, 1.0, me)
+            harm(mut w, me, c.to, c.harm, H_MAGIC, W, 0)
+            let v = c.dir
+            w.units[me].own[5] = v.x
+            w.units[me].own[6] = v.y }
+        2 => { let t = dash_to(mut w, me, c.at, c.a.aim.range, 12.0, D_LEAP + D_OVER)
+            let k = lay(mut w, me, E, 91, c.at, c.a.aim.width, t, t + 0.5, c.harm)
+            w.zones[k].a = c.a.a }
+        _ => { w.units[me].own[7] = c.a.a
+            w.units[me].own[8] = c.harm
+            w.units[me].hp += c.harm
+            let k = lay(mut w, me, ASIDE, 92, p, 3.0, 0.0, c.a.a, 0.0)
+            w.zones[k].follow = me
+            w.zones[k].beat = 0.5 }
+    }
+}
+pub fn again(mut w: World, me: i32, c: Cast) {}
+pub fn tick(mut w: World, me: i32) {
+    w.units[me].own[7] = max(w.units[me].own[7] - DT, 0.0)
+    w.units[me].own[0] = w.units[me].own[7] / 8.0
+    w.units[me].own[9] = max(w.units[me].own[9] - DT, 0.0)
+    // somebody inside goes where he goes
+    if w.units[me].own[4] > 0.0 { let foe = w.units[me].tag[0]
+        w.units[me].own[4] -= DT
+        w.units[me].own[2] = 1.0
+        if live(w, foe) { let p = w.units[me].pos
+            w.units[foe].pos = p
+            if w.units[me].own[4] <= 0.0 { let d = vec2(w.units[me].own[5], w.units[me].own[6])
+                lose(mut w, foe, S_STUN)
+                push(mut w, foe, d, 3.0) } }
+        if w.units[me].own[4] <= 0.0 { w.units[me].own[2] = 0.0 } }
+    // a puddle that is left alone rises again
+    if w.units[me].own[1] > 0.0 { w.units[me].own[10] -= DT
+        if w.units[me].own[10] <= 0.0 { w.units[me].own[1] = 0.0
+            let a = w.units[me].hp_max * 0.05
+            mend(mut w, me, a, me) } }
+}
+pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {}
+pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {
+    if w.units[me].own[7] > 0.0 { let at = w.units[foe].pos
+        let f = in_ring(w, me, at, 2.0)
+        let x = w.units[me].attack * 0.4
+        strike(mut w, me, f, x, H_BODY, ASIDE) }
+}
+pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
+    if foe >= 0 { let to = w.units[me].pos
+        pull(mut w, foe, to, 1.5)
+        give(mut w, foe, S_SLOW, 1.0, 0.35, me) }
+}
+pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
+    let z = w.zones[k]
+    let f = foes_in(w, k)
+    if z.look == 91 && n == 0 { for i in 0..f.n { toss(mut w, me, f.id[i], z.a, 1.5) } }
+    if z.look == 92 && n >= 0 { burst(mut w, me, z.pos, 3.6, 0.35) }
+}
+pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {}
+pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {
+    if by >= 0 && is_champ(w, by) { let a = w.units[me].hp_max * 0.012
+        mend(mut w, me, a, me) }
+}
+pub fn takedown(mut w: World, me: i32, foe: i32) {}
+pub fn fall(mut w: World, me: i32) -> bool {
+    if w.units[me].own[9] > 0.0 { return false }
+    w.units[me].own[9] = 180.0
+    w.units[me].own[1] = 1.0
+    w.units[me].own[10] = 3.5
+    w.units[me].hp = w.units[me].hp_max * 0.25
+    give(mut w, me, S_STUN, 3.5, 1.0, me)
+    true
+}

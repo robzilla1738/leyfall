@@ -1,0 +1,92 @@
+//! Ysmere, the Winter Oracle. Mage, Frost with Astral. A plain kit: right numbers, simple shapes.
+//! Looks: 20 attack, 21 a burst of Shatterstar (zone), 22 Starwell (zone), 23 Glacier Crest, 24 Falling Moon (zone), 25 ice on the ground (zone).
+//! own 0-3: none yet.
+use kit.*
+use crate.types.*
+use crate.magic.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.bloom.*
+use crate.verbs.*
+
+pub fn base() -> Base { Base { hp: 550.0, hp_up: 84.0, mana: 420.0, mana_up: 42.0, attack: 52.0, attack_up: 2.7, armor: 21.0, armor_up: 3.7, ward: 28.0, ward_up: 1.1, rate: 0.62, rate_up: 0.016,
+    regen: 0.7, regen_up: 0.09, mana_regen: 2.4, mana_regen_up: 0.16, reach: 5.5, speed: 3.8, radius: 0.55 } }
+pub fn ability(slot: i32, rank: i32) -> Ability {
+    match slot {
+        0 => { let mut a = ability_new(aim(AIM_LINE, 8.6, 1.3), 55.0, per(rank, 7.5, -0.5), 0.22)
+            a.aim.delay = 0.35
+            a.base = per(rank, 65.0, 38.0)
+            a.by_magic = 0.60
+            a }
+        1 => { let mut a = ability_new(aim(AIM_SPOT, 7.5, 2.6), 65.0, per(rank, 14.0, -1.0), 0.20)
+            a.aim.delay = 0.60
+            a.aim.holds = true
+            a.base = per(rank, 60.0, 35.0)
+            a.by_magic = 0.45
+            a }
+        2 => { let mut a = ability_new(aim(AIM_LINE, 6.5, 1.5), 60.0, per(rank, 14.0, -1.0), 0.18)
+            a.aim.speed = 14.0
+            a.aim.holds = true
+            a.base = per(rank, 60.0, 35.0)
+            a.by_magic = 0.45
+            a.a = 0.30      // slow
+            a }
+        _ => { let mut a = ability_new(aim(AIM_SPOT, 9.0, 3.4), 100.0, per(rank, 110.0, -15.0), 0.35)
+            a.aim.delay = 1.20
+            a.aim.holds = true
+            a.base = per(rank, 200.0, 110.0)
+            a.by_magic = 0.90
+            a.a = 0.75      // tossed
+            a.b = 5.0       // seconds the ice stays
+            a }
+    }
+}
+pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
+pub fn tally(w: World, me: i32, mut n: Numbers) {}
+pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
+
+pub fn cast(mut w: World, me: i32, c: Cast) {
+    let p = w.units[me].pos
+    match c.slot {
+        0 => { for i in 0..3 { let f = i.to_f32()
+            lay(mut w, me, Q, 21, p + c.dir * (2.6 + 2.8 * f), 1.1 + 0.3 * f, 0.1 + 0.22 * f, 0.6 + 0.22 * f, c.harm * (0.8 + 0.2 * f)) } }
+        1 => { lay(mut w, me, W, 22, c.at, c.a.aim.width, c.a.aim.delay, c.a.aim.delay + 0.4, c.harm)
+            ice(mut w, me, c.at, 1.0) }
+        2 => { let k = shoot(mut w, me, E, 23, c.dir, c.a.aim.speed, c.a.aim.range, c.a.aim.width, c.harm)
+            w.bolts[k].pierce = 99
+            w.bolts[k].a = c.a.a }
+        _ => { let k = lay(mut w, me, R, 24, c.at, c.a.aim.width, c.a.aim.delay, c.a.aim.delay + 0.6, c.harm)
+            w.zones[k].a = c.a.a
+            w.zones[k].b = c.a.b }
+    }
+}
+pub fn again(mut w: World, me: i32, c: Cast) {}
+pub fn tick(mut w: World, me: i32) {}
+pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {}
+pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {}
+pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
+    let b = w.bolts[k]
+    if b.look == 23 && foe >= 0 { push(mut w, foe, b.dir, 1.8)
+        give(mut w, foe, S_SLOW, 1.5, b.a, me) }
+}
+pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
+    let z = w.zones[k]
+    let f = foes_in(w, k)
+    match z.look {
+        22 => { if n == 0 { for i in 0..f.n { pull(mut w, f.id[i], z.pos, 0.5) } } }
+        24 => { if n == 0 { for i in 0..f.n { toss(mut w, me, f.id[i], z.a, 1.5) }
+            ice(mut w, me, z.pos, z.b) } }
+        25 => { if n >= 0 { give_all(mut w, me, f, S_SLOW, 0.4, 0.15)
+            if inside(w, k, me) { w.units[me].mana = min(w.units[me].mana + 3.0, w.units[me].mana_max) } } }
+        _ => {}
+    }
+}
+pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {}
+pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {}
+pub fn takedown(mut w: World, me: i32, foe: i32) {}
+pub fn fall(mut w: World, me: i32) -> bool { false }
+/// Frostwake: a sheet of ice that slows, and gives her mana back.
+fn ice(mut w: World, me: i32, at: vec2, more: f32) { let k = lay(mut w, me, ASIDE, 25, at, 2.4, 0.0, 3.0 + more, 0.0)
+    w.zones[k].beat = 0.3
+    burst(mut w, me, at, 2.4, 0.3) }

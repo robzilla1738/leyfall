@@ -1,0 +1,71 @@
+//! What relics, sigils, runes and gifts do by themselves: on an attack, and all the time.
+use kit.*
+use crate.types.*
+use crate.relics.*
+use crate.magic.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.bloom.*
+use crate.verbs.*
+
+/// Just before an attack is let go.
+pub fn sharpen(mut w: World, i: i32, mut b: Blow) {
+    if power_on(w, i, Z_HUNTER) && w.seats[i].power_n[Z_HUNTER] > 0 { w.seats[i].power_n[Z_HUNTER] = 0
+        w.seats[i].power[Z_HUNTER] = 4.0
+        b.harm += w.units[i].attack * 0.6
+        woke(mut w, i, Z_HUNTER) }
+}
+/// An attack of champion `i` has just hurt `t`.
+pub fn on_attack(mut w: World, i: i32, t: i32) {
+    if !live(w, t) || stone(w, t) { return }
+    let team = w.units[i].team
+    let lv = w.seats[i].level.to_f32()
+    if power_on(w, i, Z_FIREFLY) { w.seats[i].power_n[Z_FIREFLY] += 1
+        if w.seats[i].power_n[Z_FIREFLY] % 3 == 0 { let x = 25.0 + 0.35 * w.units[i].attack
+            shoot_at(mut w, i, ASIDE, L_FIREFLY, t, 16.0, x) } }
+    if power_on(w, i, Z_THORNS_BITE) { let a = min(w.units[t].hp_max * 0.015, 45.0)
+        give(mut w, t, S_BURN, 2.0, a, i) }
+    if power_on(w, i, Z_SPLIT) { let a = min(much(w, t, S_CRACK) + 0.05, 0.25)
+        lose(mut w, t, S_CRACK)
+        give(mut w, t, S_CRACK, 5.0, a, i) }
+    if w.seats[i].power[Z_HUNTER] >= 3.99 { give(mut w, t, S_SLOW, 1.5, 0.25, i) }
+    if w.seats[i].runes[1] > 0.0 { give(mut w, t, S_BURN, 2.0, 8.0 + 2.5 * lv, i)
+        let cold = if w.units[i].reach > 3.0 { 0.08 } else { 0.15 }
+        give(mut w, t, S_SLOW, 1.0, cold, i) }
+    if w.gifts[team][FROST] > 0 { let a = min(0.06 * w.gifts[team][FROST].to_f32(), 0.24)
+        give(mut w, t, S_SLOW, 1.0, a, i) }
+    if is_champ(w, t) { ambush(mut w, i, t) }
+}
+/// An ability was used.
+pub fn on_cast(mut w: World, i: i32, slot: i32) {
+    w.seats[i].casts += 1
+    if power_on(w, i, Z_HUNTER) && w.seats[i].power[Z_HUNTER] <= 0.0 { w.seats[i].power_n[Z_HUNTER] = 1 }
+    if slot == R && sign_on(w, i, SIG_OVERFLOW) { for q in 0..3 { w.seats[i].cool[q] = 0.0 } }
+}
+/// Twice a second for every living champion.
+pub fn hum(mut w: World, i: i32) {
+    let p = w.units[i].pos
+    let team = w.units[i].team
+    if power_on(w, i, Z_SCORCH) { let x = (12.0 + 0.01 * w.units[i].hp_max) * 0.5
+        let f = in_ring(w, i, p, 3.0)
+        for k in 0..f.n { harm(mut w, i, f.id[k], x, H_MAGIC, ASIDE, B_BURN) } }
+    if sign_on(w, i, SIG_NETTLES) { let f = in_ring(w, i, p, 7.0)
+        for k in 0..f.n { if favour(w, w.units[f.id[k]].pos, team) > 0.22 { give(mut w, f.id[k], S_SLOW, 0.7, 0.12, i) } } }
+    w.seats[i].sig_n[SIG_OLD_BARK] = if sign_on(w, i, SIG_OLD_BARK) && champs_near(w, 1 - team, p, 9.0).n >= 2 { 1 } else { 0 }
+    // the oath holds for both
+    let mates = champs_near(w, team, p, 9.0)
+    let mut oath = 0
+    if mates.n == 2 { for k in 0..2 { if sign_on(w, mates.id[k], SIG_BLOOD_OATH) { oath = 1 } } }
+    w.seats[i].sig_n[SIG_BLOOD_OATH] = oath
+    if w.seats[i].runes[0] > 0.0 && w.units[i].quiet > 5.0 && much(w, i, S_SHIELD) <= 0.0 { let a = 50.0 + 12.0 * w.seats[i].level.to_f32()
+        give(mut w, i, S_SHIELD, 12.0, a, i) }
+}
+/// Waiting times of all powers, every tick.
+pub fn wane(mut w: World, i: i32) {
+    for z in 0..28 { if w.seats[i].power[z] > 0.0 { w.seats[i].power[z] = max(w.seats[i].power[z] - DT, 0.0) } }
+    for s in 0..SIGILS { if w.seats[i].sig[s] > 0.0 { w.seats[i].sig[s] = max(w.seats[i].sig[s] - DT, 0.0) } }
+    if w.seats[i].sig[SIG_MOMENTUM] <= 0.0 { w.seats[i].sig_n[SIG_MOMENTUM] = 0 }
+    for r in 0..2 { w.seats[i].runes[r] = max(w.seats[i].runes[r] - DT, 0.0) }
+    for k in 0..6 { w.seats[i].relic_cool[k] = max(w.seats[i].relic_cool[k] - DT, 0.0) }
+}

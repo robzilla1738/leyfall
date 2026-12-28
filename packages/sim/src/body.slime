@@ -1,0 +1,165 @@
+//! Who is on the field: making and removing units, finding who is near, telling everyone what happened.
+use kit.*
+use crate.types.*
+use crate.magic.*
+
+/// Empties a place, or the start for a new unit.
+pub fn unit_new() -> Unit {
+    Unit { kind: K_NONE, form: 0, team: 0, owner: -1, home: 0, id: 0, pos: vec2(0.0, 0.0), old: vec2(0.0, 0.0), face: 0.0, old_face: 0.0, lift: 0.0, old_lift: 0.0, radius: 0.5, grow: 1.0,
+        hp: 600.0, hp_max: 600.0, mana: 300.0, mana_max: 300.0, shield: 0.0, attack: 60.0, magic: 0.0, armor: 25.0, ward: 25.0, speed: 3.9, reach: 1.7, rate: 0.7,
+        crit: 0.0, steal: 0.0, pierce: 0.0, haste: 0.0, regen: 0.0, mana_regen: 0.0, sight: 11.0, act: 0, act_t: 0.0, act_len: 0.0, act_n: 0, want: 0, goal: vec2(0.0, 0.0), target: -1,
+        wind: 0.0, cool: 0.0, path_n: 0, path_i: 0, path_age: 0.0, state: [0.0; 23], amount: [0.0; 23], source: [-1; 23], prime: -1, prime_t: 0.0, prime_by: -1, surge_rest: 0.0,
+        quiet: 99.0, struck: 99.0, dash_t: 0.0, dash_v: vec2(0.0, 0.0), dash_kind: 0, seen: [true; 2], own: [0.0; 12], tag: [0; 6], life: 0.0, lane: 0, step: 0, anger: 0.0,
+        busy: 0.0, job: -1, job_t: 0.0, job_at: vec2(0.0, 0.0), job_to: -1, next: -1, next_t: 0.0, next_at: vec2(0.0, 0.0), next_to: -1, path_d: 0.0, blow: 0.0, blow_n: 0,
+        worth: 0.0, lore: 0.0, killer: -1, prey: -1, air: 0.0, made: 0 }
+}
+/// The first places are kept: ten champions, then each side's eight towers and its well.
+pub const STONES: i32 = 10
+pub const OTHERS: i32 = 28
+pub fn tower_unit(team: i32, i: i32) -> i32 { STONES + team * 9 + i }
+pub fn well_unit(team: i32) -> i32 { STONES + team * 9 + 8 }
+
+/// Puts `u` on the field and returns its place, or -1 when it is full.
+pub fn bring(mut w: World, u: Unit) -> i32 {
+    for i in OTHERS..UNITS { if w.units[i].kind == K_NONE {
+        w.units[i] = u
+        w.next_id += 1
+        w.units[i].id = w.next_id
+        w.units[i].made = w.tick
+        w.units[i].old = u.pos
+        w.units[i].old_face = u.face
+        w.paths[i][0] = u.pos
+        regrid(mut w)
+        return i } }
+    -1
+}
+/// Records something for pictures, sounds, words and the kits.
+pub fn note(mut w: World, e: Event) { if w.event_n < EVENTS { w.events[w.event_n] = e
+        w.event_n += 1 } }
+pub fn event(kind: i32, who: i32, target: i32, a: i32, b: i32, amount: f32, at: vec2, dir: vec2) -> Event { Event { kind: kind, who: who, target: target, a: a, b: b, amount: amount, at: at, dir: dir } }
+pub fn say(mut w: World, line: i32, who: i32, team: i32, amount: f32) { note(mut w, event(E_SAY, who, -1, line, team, amount, vec2(0.0, 0.0), vec2(0.0, 0.0))) }
+
+// ---------------------------------------------------------------- small questions
+pub fn live(w: World, i: i32) -> bool { i >= 0 && w.units[i].kind != K_NONE && w.units[i].hp > 0.0 }
+pub fn has(w: World, i: i32, s: i32) -> bool { w.units[i].state[s] > 0.0 }
+/// How strong a state is, 0 without it.
+pub fn much(w: World, i: i32, s: i32) -> f32 { if w.units[i].state[s] > 0.0 { w.units[i].amount[s] } else { 0.0 } }
+/// Cannot act at all.
+pub fn held(w: World, i: i32) -> bool { w.units[i].state[S_STUN] > 0.0 || w.units[i].state[S_TOSS] > 0.0 }
+pub fn is_champ(w: World, i: i32) -> bool { i >= 0 && w.units[i].kind == K_CHAMP }
+/// The Wyrm and Hollowhorn: primed like champions, and nothing moves or holds them.
+pub fn epic(w: World, i: i32) -> bool { w.units[i].kind == K_BEAST && w.units[i].form >= 4 }
+pub fn stone(w: World, i: i32) -> bool { w.units[i].kind == K_TOWER || w.units[i].kind == K_WELL }
+/// The seat behind a unit: itself for a champion, its maker for a child, -1 for the rest.
+pub fn seat_of(w: World, i: i32) -> i32 { if i < 0 { -1 } else if i < SEATS { i } else if w.units[i].kind == K_CHILD { w.units[i].owner } else { -1 } }
+pub fn side_of(seat: i32) -> i32 { if seat >= 5 { 1 } else { 0 } }
+/// From edge to edge.
+pub fn gap(w: World, a: i32, b: i32) -> f32 { dist(w.units[a].pos, w.units[b].pos) - w.units[a].radius - w.units[b].radius }
+/// Close enough to strike with a reach of `r`, which counts from the middle of `a` to the edge of `b`.
+pub fn within(w: World, a: i32, b: i32, r: f32) -> bool { let d = r + w.units[b].radius
+    dist_sq(w.units[a].pos, w.units[b].pos) <= d * d }
+/// Can `team` see and choose it?
+pub fn shown(w: World, i: i32, team: i32) -> bool { live(w, i) && w.units[i].state[S_SAFE] <= 0.0 && (w.units[i].team == team || team < 0 || team > 1 || w.units[i].seen[team]) }
+/// Has a relic's power (Z_*), a sigil (SIG_*).
+pub fn power_on(w: World, seat: i32, z: i32) -> bool { seat >= 0 && (w.seats[seat].powers >> z.to_u32()) & 1u32 == 1u32 }
+pub fn sign_on(w: World, seat: i32, s: i32) -> bool { seat >= 0 && (w.seats[seat].signs >> s.to_u32()) & 1u32 == 1u32 }
+
+// ---------------------------------------------------------------- one bit a unit, on bolts and zones
+pub fn marked(hit: [u32; 10], i: i32) -> bool { (hit[i / 32] >> (i % 32).to_u32()) & 1u32 == 1u32 }
+pub fn mark(mut hit: [u32; 10], i: i32) { hit[i / 32] = hit[i / 32] | (1u32 << (i % 32).to_u32()) }
+
+// ---------------------------------------------------------------- who is near
+/// Kinds of unit to look for, to be added up.
+pub const F_CHAMP: i32 = 2
+pub const F_MINION: i32 = 4
+pub const F_BEAST: i32 = 8
+pub const F_TOWER: i32 = 16
+pub const F_WELL: i32 = 32
+pub const F_CHILD: i32 = 64
+pub const F_BODIES: i32 = 78       // all an ability can hurt: everything but stone
+pub const F_ALL: i32 = 126
+
+@copy
+pub struct Found { pub n: i32, pub id: [i32; 48] }
+
+fn square(p: vec2) -> i32 { let x = clamp((p.x + 60.0) * 0.2, 0.0, 23.0).trunc_i32()
+    let y = clamp((p.y + 60.0) * 0.2, 0.0, 23.0).trunc_i32()
+    y * 24 + x }
+/// Sorts everyone into squares of five units. Once a tick, and after anyone jumps.
+pub fn regrid(mut w: World) {
+    let mut at = [0; 577]
+    for i in 0..UNITS { if w.units[i].kind != K_NONE && w.units[i].hp > 0.0 { at[square(w.units[i].pos) + 1] += 1 } }
+    for c in 0..576 { at[c + 1] += at[c] }
+    w.cell_at = at
+    for i in 0..UNITS { if w.units[i].kind != K_NONE && w.units[i].hp > 0.0 { let c = square(w.units[i].pos)
+        w.cell_id[at[c]] = i
+        at[c] += 1 } }
+}
+/// Everyone alive with an edge within `r` of `p`. `team` >= 0 keeps that side only, below zero everyone but side `-1 - team`; 9 is all.
+pub fn around(w: World, p: vec2, r: f32, team: i32, kinds: i32) -> Found {
+    let mut f = Found { n: 0, id: [0; 48] }
+    let far = r + 2.4       // the largest radius, and what one can walk in a tick
+    let x0 = clamp((p.x - far + 60.0) * 0.2, 0.0, 23.0).trunc_i32()
+    let x1 = clamp((p.x + far + 60.0) * 0.2, 0.0, 23.0).trunc_i32()
+    let y0 = clamp((p.y - far + 60.0) * 0.2, 0.0, 23.0).trunc_i32()
+    let y1 = clamp((p.y + far + 60.0) * 0.2, 0.0, 23.0).trunc_i32()
+    for y in y0..y1 + 1 { for k in w.cell_at[y * 24 + x0]..w.cell_at[y * 24 + x1 + 1] {
+        let i = w.cell_id[k]
+        let t = w.units[i].team
+        if team != 9 && (if team >= 0 { t != team } else { t == -1 - team }) { continue }
+        if (kinds >> w.units[i].kind.to_u32()) & 1 == 0 || w.units[i].hp <= 0.0 || w.units[i].state[S_SAFE] > 0.0 { continue }
+        let d = r + w.units[i].radius
+        if dist_sq(w.units[i].pos, p) > d * d { continue }
+        if f.n < 48 { f.id[f.n] = i
+            f.n += 1 } } }
+    f
+}
+/// Those hostile to `team` (the other side and the wild).
+pub fn foes(w: World, team: i32, p: vec2, r: f32, kinds: i32) -> Found { around(w, p, r, -1 - team, kinds) }
+pub fn friends(w: World, team: i32, p: vec2, r: f32, kinds: i32) -> Found { around(w, p, r, team, kinds) }
+pub fn champs_near(w: World, team: i32, p: vec2, r: f32) -> Found { around(w, p, r, team, F_CHAMP) }
+/// The one in `f` whose edge is closest to `p`, or -1. `team` must be able to see it; below zero means anyone.
+pub fn closest(w: World, f: Found, p: vec2, team: i32) -> i32 {
+    let mut best = -1
+    let mut low = 9999.0
+    for k in 0..f.n { let i = f.id[k]
+        if team >= 0 && !shown(w, i, team) { continue }
+        let d = dist(w.units[i].pos, p) - w.units[i].radius
+        if d < low { low = d
+            best = i } }
+    best
+}
+/// The one with the smallest share of health.
+pub fn frailest(w: World, f: Found, but: i32) -> i32 {
+    let mut best = -1
+    let mut low = 2.0
+    for k in 0..f.n { let i = f.id[k]
+        let h = w.units[i].hp / max(w.units[i].hp_max, 1.0)
+        if i != but && h < low { low = h
+            best = i } }
+    best
+}
+/// The unit under a point, for the pointer: the closest one with an edge within `reach`. `side`: 0 anyone, 1 foes of `team`, 2 friends. Only what `team` can see.
+pub fn unit_near(w: World, p: vec2, reach: f32, side: i32, team: i32) -> i32 {
+    let f = around(w, p, reach, if side == 0 { 9 } else if side == 1 { -1 - team } else { team }, F_ALL)
+    closest(w, f, p, team)
+}
+/// A heading worked out with plain arithmetic, so that every build of the rules agrees to the last bit.
+pub fn bearing(d: vec2) -> f32 {
+    let ax = abs(d.x)
+    let ay = abs(d.y)
+    let hi = max(ax, ay)
+    if hi < 0.000001 { return 0.0 }
+    let t = min(ax, ay) / hi
+    let s = t * t
+    let mut a = ((((-0.0117212 * s + 0.0527692) * s - 0.1164299) * s + 0.1933549) * s - 0.3326756) * s * t + 0.9999994 * t
+    if ax > ay { a = 1.5707964 - a }
+    if d.y < 0.0 { a = PI - a }
+    if d.x < 0.0 { 0.0 - a } else { a }
+}
+
+test "bearing agrees with heading" {
+    let mut d = dice(3u32)
+    for i in 0..500 { let v = vec2(d.span(-5.0, 5.0), d.span(-5.0, 5.0))
+        assert abs(wrap_angle(bearing(v) - heading(v))) < 0.0004 }
+}

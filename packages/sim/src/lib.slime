@@ -7,73 +7,16 @@ pub mod relics
 pub use relics.*
 pub mod magic
 pub use magic.*
-
-/// Who plays what. `bots[i]` 0 is a person, 1-4 a bot of that strength.
-@copy
-pub struct Setup { pub seed: u32, pub champs: [i32; 10], pub bots: [i32; 10], pub spells: [i32; 10] }
-pub fn setup() -> Setup { Setup { seed: 1u32, champs: [4, 1, 2, 0, 5, 8, 9, 6, 3, 7], bots: [0, 3, 3, 3, 3, 3, 3, 3, 3, 3], spells: [0; 10] } }
-
-pub fn unit_new() -> Unit {
-    Unit { kind: K_NONE, form: 0, team: 0, owner: -1, home: 0, id: 0, pos: vec2(0.0, 0.0), old: vec2(0.0, 0.0), face: 0.0, old_face: 0.0, lift: 0.0, old_lift: 0.0, radius: 0.6, grow: 1.0,
-        hp: 600.0, hp_max: 600.0, mana: 300.0, mana_max: 300.0, shield: 0.0, attack: 60.0, magic: 0.0, armor: 25.0, ward: 25.0, speed: 3.9, reach: 1.7, rate: 0.7,
-        crit: 0.0, steal: 0.0, pierce: 0.0, haste: 0.0, regen: 1.0, mana_regen: 1.0, sight: 11.0, act: 0, act_t: 0.0, act_len: 0.0, act_n: 0, want: 0, goal: vec2(0.0, 0.0), target: -1,
-        wind: 0.0, cool: 0.0, path_n: 0, path_i: 0, path_age: 0.0, state: [0.0; 19], amount: [0.0; 19], source: [-1; 19], prime: -1, prime_t: 0.0, prime_by: -1, surge_rest: 0.0,
-        quiet: 99.0, struck: 99.0, dash_t: 0.0, dash_v: vec2(0.0, 0.0), dash_kind: 0, seen: [true; 2], own: [0.0; 12], tag: [0; 6], life: 0.0, lane: 0, step: 0, anger: 0.0 }
-}
-/// Begins a match in `w`, whatever was there before.
-pub fn open_match(mut w: World, s: Setup) {
-    w.tick = 0
-    w.clock = 0.0
-    w.winner = -1
-    w.dice = dice(s.seed)
-    w.event_n = 0
-    for i in 0usize..300usize { w.units[i] = unit_new() }
-    for i in 0usize..9216usize { let p = vec2((i % 96usize).to_f32() * 1.25 - 59.375, (i / 96usize).to_f32() * 1.25 - 59.375)
-        w.land[i] = clamp((p.y - p.x) * 0.02, -1.0, 1.0) * ramp(20.0, 60.0, abs(p.y - p.x))
-        w.sight[i] = 3u8 }
-    for i in 0..10 { let mut u = unit_new()
-        u.kind = K_CHAMP
-        u.form = s.champs[i.to_usize()]
-        u.team = i / 5
-        let a = seat(vec2(-46.0 + (i % 5).to_f32() * 2.4, 40.0 + (i % 5).to_f32() * 2.4), u.team)
-        u.pos = a
-        u.old = a
-        u.face = if u.team == 0 { 2.35 } else { -0.79 }
-        u.old_face = u.face
-        w.units[i.to_usize()] = u }
-    let mut n = 10usize
-    for t in 0..2 { for i in 0..TOWERS { let mut u = unit_new()
-        u.kind = K_TOWER
-        u.form = i
-        u.team = t
-        u.pos = tower(t, i)
-        u.old = u.pos
-        w.units[n] = u
-        n += 1usize }
-        let mut u = unit_new()
-        u.kind = K_WELL
-        u.team = t
-        u.pos = seat(HEART, t)
-        u.old = u.pos
-        w.units[n] = u
-        n += 1usize }
-}
-/// One thirtieth of a second.
-pub fn step(mut w: World, orders: Vec<Order>) {
-    w.tick += 1
-    w.clock += DT
-    w.event_n = 0
-    for i in 0usize..300usize { w.units[i].old = w.units[i].pos
-        w.units[i].old_face = w.units[i].face
-        w.units[i].act_t += DT }
-    for i in 0usize..orders.len() { let o = orders[i]
-        let k = o.seat.to_usize()
-        if o.kind == O_MOVE { w.units[k].goal = o.at
-            w.units[k].want = W_GO } }
-    for i in 0usize..10usize { if w.units[i].want == W_GO { let d = w.units[i].goal - w.units[i].pos
-        let l = len2(d)
-        if l < 0.15 { w.units[i].want = W_NONE
-            w.units[i].act = A_IDLE } else { w.units[i].pos = w.units[i].pos + d * (min(l, w.units[i].speed * DT) / l)
-            w.units[i].face = turn_to(w.units[i].face, heading(d), DT * 12.0)
-            w.units[i].act = A_RUN } } }
-}
+pub mod body
+pub mod ground
+pub mod state
+pub mod fight
+pub mod walk
+pub mod bloom
+pub mod eyes
+pub mod verbs
+pub mod kits
+pub mod growth
+pub mod powers
+pub mod shop
+pub mod deeds
