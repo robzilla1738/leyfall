@@ -19,6 +19,7 @@ wasm() { # name
 pids=()
 wasm play & pids+=($!)
 wasm forge & pids+=($!)
+wasm net & pids+=($!)
 if [[ -d packages/speaker ]]; then wasm speaker & pids+=($!); fi
 if [[ ${FAST:-} != 1 ]] || stale build/shade/figure/figure.manifest.json shaders; then tools/shaders.sh & pids+=($!); fi
 bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done

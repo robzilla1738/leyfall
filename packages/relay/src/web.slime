@@ -1,0 +1,113 @@
+//! The little of HTTP and WebSocket the relay needs, on plain bytes.
+use std.ws.*
+
+/// Where the head of a request ends (after the empty line), or 0 when it is not all there.
+pub fn head_end(b: [u8]) -> usize { let mut i = 3usize
+    while i < b.len() { if b[i] == 10u8 && b[i - 1usize] == 13u8 && b[i - 2usize] == 10u8 && b[i - 3usize] == 13u8 { return i + 1usize }
+        i += 1usize }
+    0usize }
+fn low(c: u8) -> u8 { if c >= 65u8 && c <= 90u8 { c + 32u8 } else { c } }
+fn is_at(b: [u8], at: usize, word: [u8]) -> bool { if at + word.len() > b.len() { return false }
+    for i in 0usize..word.len() { if low(b[at + i]) != low(word[i]) { return false } }
+    true }
+/// Does the request begin so? For example `starts(head, "GET /ws")`; the path must end there or go on with a question mark.
+pub fn wants(head: [u8], line: str) -> bool { let w = line.as_bytes()
+    if head.len() <= w.len() { return false }
+    for i in 0usize..w.len() { if head[i] != w[i] { return false } }
+    head[w.len()] == 32u8 || head[w.len()] == 63u8 }
+/// The value of a header as a slice of `head`: from, to. Equal when there is none. Of several the last counts.
+pub fn header(head: [u8], name: str) -> (usize, usize) { let mut found = (0usize, 0usize)
+    let mut i = 0usize
+    while i < head.len() { let mut e = i
+        while e < head.len() && head[e] != 10u8 { e += 1usize }
+        let n = name.len()
+        if is_at(head, i, name.as_bytes()) && i + n < e && head[i + n] == 58u8 { let mut a = i + n + 1usize
+            let mut z = e
+            while a < z && head[a] == 32u8 { a += 1usize }
+            while z > a && (head[z - 1usize] == 13u8 || head[z - 1usize] == 32u8) { z -= 1usize }
+            found = (a, z) }
+        i = e + 1usize }
+    found }
+/// Who is asking, as one number: the address of the socket, or, when a proxy on this machine passes them on, the address it names last.
+pub fn who_asks(head: [u8], ip: u32) -> u32 {
+    if ip != 2130706433u32 { return ip }
+    let (a, z) = header(head, "x-forwarded-for")
+    if a == z { return ip }
+    let mut from = z
+    while from > a && head[from - 1usize] != 44u8 && head[from - 1usize] != 32u8 { from -= 1usize }
+    let mut h = 2166136261u32
+    for i in from..z { h = (h ^ head[i].to_u32()).wrapping_mul(16777619u32) }
+    h }
+
+/// Puts one whole message into a line to be sent.
+pub fn put_frame(mut out: Vec<u8>, kind: u8, msg: [u8]) { let n = msg.len()
+    out.push(128u8 | kind)
+    if n < 126usize { out.push(n.to_u8()) } else if n < 65536usize { out.push(126u8)
+        out.push((n >> 8u32).to_u8())
+        out.push((n & 255usize).to_u8()) } else { return }
+    for b in msg { out.push(b) } }
+pub const PING: u8 = 9u8
+pub const PONG: u8 = 10u8
+pub const BINARY: u8 = 2u8
+pub const CLOSE: u8 = 8u8
+
+pub enum Got { Nothing, Message(Vec<u8>), Ping(Vec<u8>), Pong, Close, Wrong }
+/// Takes the first frame out of `inbox` from `at` on, moving `at` past it. Parts of a longer message gather in `parts`.
+pub fn next_frame(inbox: [u8], mut at: usize, mut parts: Vec<u8>, mut open: bool, most: usize) -> Got {
+    let h = match parse_frame_header(inbox[at..inbox.len()], true, false, most.to_u64()) { Ok(h) => h, Err(e) => { return match e { .Truncated => Got.Nothing, _ => Got.Wrong } } }
+    let from = at + h.header_len
+    let n = h.payload_len.to_usize()
+    if inbox.len() - from < n { return Got.Nothing }
+    let mut body: Vec<u8> = Vec.new()
+    for i in 0usize..n { body.push(inbox[from + i] ^ h.mask_key[i & 3usize]) }
+    at = from + n
+    match h.opcode {
+        .Ping => Got.Ping(body),
+        .Pong => Got.Pong,
+        .Close => Got.Close,
+        .Continuation => { if !open || parts.len() + n > most { return Got.Wrong }
+            for b in body.as_slice() { parts.push(b) }
+            if !h.fin { return Got.Nothing }
+            open = false
+            let whole = parts.clone()
+            parts.clear()
+            Got.Message(whole) }
+        _ => { if open { return Got.Wrong }
+            if h.fin { return Got.Message(body) }
+            open = true
+            parts = body
+            Got.Nothing }
+    }
+}
+
+test "reads a request" {
+    let r = "GET /ws?x=1 HTTP/1.1\r\nHost: a\r\nX-Forwarded-For: 9.9.9.9, 10.0.0.2\r\n\r\nrest"
+    let b = r.as_bytes()
+    let e = head_end(b)
+    assert e == b.len() - 4usize
+    let head = b[0usize..e]
+    assert wants(head, "GET /ws") && !wants(head, "GET /w") && !wants(head, "GET /")
+    let (a, z) = header(head, "host")
+    assert z - a == 1usize && b[a] == 97u8
+    assert who_asks(head, 5u32) == 5u32 && who_asks(head, 2130706433u32) != 2130706433u32
+    assert head_end("GET / HTTP/1.1\r\nHost".as_bytes()) == 0usize
+}
+test "frames in pieces" {
+    let mut parts: Vec<u8> = Vec.new()
+    let mut open = false
+    let mut at = 0usize
+    let b = [2u8, 130u8, 0u8, 0u8, 0u8, 0u8, 7u8, 8u8, 128u8, 129u8, 1u8, 0u8, 0u8, 0u8, 8u8]
+    match next_frame(b, mut at, mut parts, mut open, 100usize) { .Nothing => {}, _ => { assert false } }
+    assert open && at == 8usize
+    match next_frame(b, mut at, mut parts, mut open, 100usize) { .Message(m) => { assert m.len() == 3usize && m[2usize] == 9u8 }, _ => { assert false } }
+    assert !open && at == b.len()
+}
+test "any bytes at all" (forall b: [u8; 24]) {
+    let mut parts: Vec<u8> = Vec.new()
+    let mut open = false
+    let mut at = 0usize
+    for _ in 0..6 { if at < b.len() { match next_frame(b, mut at, mut parts, mut open, 64usize) { .Wrong => { return }, _ => {} } } }
+    assert at <= b.len() && parts.len() <= 64usize
+    let _ = head_end(b)
+    let _ = who_asks(b, 2130706433u32)
+}

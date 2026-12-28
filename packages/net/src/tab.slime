@@ -1,0 +1,42 @@
+//! A relay for the browser itself: when the game is opened as a file there is no server, so the page that opens a room keeps it, in a
+//! worker, and the other tabs talk to it over a BroadcastChannel. The calls are made by web/net.mjs. The rooms are the same as the relay's.
+use kit.*
+use crate.bytes.*
+use crate.room.*
+
+/// Lies in memory that begins as zeros. web/net.mjs sets aside `TAB` bytes for it.
+pub struct Tab { pub room: Room, pub log: [u8; 1048576] }
+
+/// Mail as words for the page: for whom, how many bytes, the bytes four to a word.
+fn pack(mail: Vec<u8>, mut out: [u32]) -> i32 { let mut n = 0usize
+    let mut i = 0usize
+    while i + 3usize <= mail.len() { let size = mail[i + 1usize].to_usize() + mail[i + 2usize].to_usize() * 256usize
+        let words = (size + 3usize) / 4usize
+        if n + 2usize + words > out.len() { break }
+        out[n] = mail[i].to_u32()
+        out[n + 1usize] = size.to_u32()
+        for w in 0usize..words { let mut x = 0u32
+            for k in 0usize..4usize { if w * 4usize + k < size { x = x | mail[i + 3usize + w * 4usize + k].to_u32() << (k * 8usize).to_u32() } }
+            out[n + 2usize + w] = x }
+        n += 2usize + words
+        i += 3usize + size }
+    n.to_i32() }
+
+@export("tab_open")
+pub fn tab_open(mut t: Tab, code: i32, seed: u32, pace: f64, now: f64) { open_room(mut t.room, code, seed, 1, pace, now) }
+@export("tab_enter")
+pub fn tab_enter(mut t: Tab, key: u32, key_too: u32, older: u32, older_too: u32, now: f64) -> i32 { enter(mut t.room, [key, key_too], [older, older_too], now) }
+@export("tab_cut")
+pub fn tab_cut(mut t: Tab, who: i32, now: f64) { cut(mut t.room, who, now) }
+@export("tab_hear")
+pub fn tab_hear(mut t: Tab, who: i32, words: [u32], now: f64, mut out: [u32]) -> i32 {
+    let mut b: Vec<u8> = Vec.new()
+    for w in words { put32(mut b, w) }
+    let mut mail: Vec<u8> = Vec.new()
+    hear(mut t.room, who, b.as_slice(), now, mut mail)
+    pack(mail, mut out) }
+@export("tab_turn")
+pub fn tab_turn(mut t: Tab, now: f64, mut out: [u32]) -> i32 {
+    let mut mail: Vec<u8> = Vec.new()
+    turn_room(mut t.room, now, mut t.log, mut mail)
+    pack(mail, mut out) }

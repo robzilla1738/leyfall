@@ -1,0 +1,318 @@
+//! The relay: one program that serves the game's page and passes orders between the players of every room. See docs/MULTIPLAYER.md.
+//! Rooms themselves live in `net.room`; this file is about sockets. One loop does it all: read what has come, let the rooms take their
+//! turn, write what can be written, wait a moment.
+use net.*
+use net.bytes.*
+pub mod web
+use web.*
+
+const LINES_MOST: usize = 240usize      // connections at once
+const LINES_EACH: i32 = 40              // from one address
+const HALLS_MOST: usize = 48usize       // rooms at once
+const HALLS_EACH: i32 = 6               // opened from one address
+const WORD_MOST: usize = 4096usize      // bytes in one message from a player
+const QUEUE_MOST: usize = 262144usize   // bytes that may wait for a slow reader
+const GUESSES: i32 = 12                 // wrong room codes from one address in a minute
+const LOBBY_EMPTY_MS: f64 = 60000.0f64  // a room nobody is connected to closes after this
+const PLAY_EMPTY_MS: f64 = 300000.0f64
+const DULL_MS: f64 = 7200000.0f64       // a room where nobody has done a thing
+
+const NEW: i32 = 0                      // has yet to say what it wants
+const SOCKET: i32 = 1                   // a player's page
+const LAST: i32 = 2                     // closes once everything is written
+
+struct Line {
+    s: TcpStream, kind: i32, ip: u32,
+    inbox: Vec<u8>, parts: Vec<u8>, open: bool,
+    out: Vec<u8>, out_at: usize,
+    page: bool, page_at: usize,         // is being sent the page, and how far
+    born: f64, heard: f64, pinged: f64,
+    hall: i32, member: i32,
+}
+struct Hall { room: Room, log: Vec<u8>, lines: [i32; 16], build: u32, ip: u32, stirred: f64 }
+@copy
+struct Guess { ip: u32, n: i32, since: f64 }
+struct Server {
+    lines: Vec<Line>, halls: Vec<Hall>, guesses: Vec<Guess>, dice: u32,
+    turn: i32, pace: f64, file: String, page: Vec<u8>, read_at: f64,
+}
+
+fn number(s: str, or: i32) -> i32 { let mut v = 0
+    if s.len() == 0usize || s.len() > 8usize { return or }
+    for c in s.bytes() { if c < 48u8 || c > 57u8 { return or }
+        v = v * 10 + (c - 48u8).to_i32() }
+    v }
+
+fn next_of(mut l: Line, mut at: usize) -> Got { next_frame(l.inbox.as_slice(), mut at, mut l.parts, mut l.open, WORD_MOST) }
+fn turn_hall(mut h: Hall, now: f64, mut mail: Vec<u8>) {
+    while h.log.len() < h.room.log_n + 8192usize { for _ in 0..16384 { h.log.push(0u8) } }
+    turn_room(mut h.room, now, mut h.log.as_mut_slice(), mut mail) }
+
+impl Server {
+    // ------------------------------------------------------------ the page
+    fn read_page(mut self, now: f64) uses { Fs } {
+        if now - self.read_at < 2000.0f64 { return }
+        for i in 0usize..self.lines.len() { if self.lines[i].page { return } }       // someone is half way through it
+        self.read_at = now
+        match Fs.read_bytes(self.file.as_str()) { Ok(b) => { self.page = b }, Err(_) => {} } }
+    fn answer(mut self, i: usize, status: str, kind: str, body: str) {
+        let mut h = String.from("HTTP/1.1 ")
+        h.push_str("{status}\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {body.len()}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}")
+        self.lines[i].kind = LAST
+        for b in h.bytes() { self.lines[i].out.push(b) } }
+    /// Once the head of a request is there. False closes the line.
+    fn greet(mut self, i: usize, now: f64) -> bool uses { Fs, Ws } {
+        let end = head_end(self.lines[i].inbox.as_slice())
+        if end == 0usize { return self.lines[i].inbox.len() < 8192usize && now - self.lines[i].born < 10000.0f64 }
+        let head = self.lines[i].inbox.drain(0usize..end)
+        let h = head.as_slice()
+        let ip = who_asks(h, self.lines[i].ip)
+        self.lines[i].ip = ip
+        let mut same = 0
+        for k in 0usize..self.lines.len() { if self.lines[k].ip == ip { same += 1 } }
+        if same > LINES_EACH { self.answer(i, "429 Too Many Requests", "text/plain", "Too many connections from here.\n")
+            return true }
+        if wants(h, "GET /ws") { match Ws.server_upgrade(h, 8192u32) { Ok(hello) => { for b in hello.as_slice() { self.lines[i].out.push(b) }
+                self.lines[i].kind = SOCKET
+                self.lines[i].heard = now }, Err(_) => { self.answer(i, "400 Bad Request", "text/plain", "This address is for the game.\n") } }
+            return true }
+        if wants(h, "GET /health") { let rooms = self.halls.len()
+            let people = self.people()
+            self.answer(i, "200 OK", "text/plain", "ok rooms={rooms} players={people}\n")
+            return true }
+        let only_head = wants(h, "HEAD /") || wants(h, "HEAD /index.html")
+        if only_head || wants(h, "GET /") || wants(h, "GET /index.html") { self.read_page(now)
+            if self.page.len() == 0usize { self.answer(i, "503 Service Unavailable", "text/plain", "The game has not been built yet. Run tools/build.sh.\n")
+                return true }
+            let n = self.page.len()
+            let t = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {n}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+            for b in t.bytes() { self.lines[i].out.push(b) }
+            self.lines[i].kind = LAST
+            self.lines[i].page = !only_head
+            self.lines[i].page_at = 0usize
+            return true }
+        self.answer(i, "404 Not Found", "text/plain", "There is nothing here.\n")
+        true
+    }
+
+    // ------------------------------------------------------------ players
+    fn people(self) -> i32 { let mut n = 0
+        for i in 0usize..self.lines.len() { if self.lines[i].hall >= 0 { n += 1 } }
+        n }
+    fn refuse(mut self, i: usize, why: i32) { let mut m: Vec<u8> = Vec.new()
+        put_no(mut m, why)
+        put_frame(mut self.lines[i].out, BINARY, m.as_slice())
+        self.bye(i) }
+    /// Says goodbye and closes once that is written.
+    fn bye(mut self, i: usize) { if self.lines[i].kind == LAST { return }
+        put_frame(mut self.lines[i].out, CLOSE, [3u8, 232u8])
+        self.lines[i].kind = LAST }
+    /// Takes a line out of its room. `cut` when its player may come back.
+    fn unhook(mut self, i: usize, now: f64) { let h = self.lines[i].hall
+        if h < 0 { return }
+        let m = self.lines[i].member
+        self.lines[i].hall = -1
+        if self.halls[h.to_usize()].lines[m.to_usize()] == i.to_i32() { self.halls[h.to_usize()].lines[m.to_usize()] = -1
+            cut(mut self.halls[h.to_usize()].room, m, now) } }
+    fn guessed_too_much(mut self, ip: u32, now: f64) -> bool {
+        self.guesses.retain_mut(|mut g| now - g.since < 60000.0f64)
+        for i in 0usize..self.guesses.len() { if self.guesses[i].ip == ip { return self.guesses[i].n >= GUESSES } }
+        false }
+    fn guessed_wrong(mut self, ip: u32, now: f64) {
+        for i in 0usize..self.guesses.len() { if self.guesses[i].ip == ip { self.guesses[i].n += 1
+            return } }
+        if self.guesses.len() < 1000usize { self.guesses.push(Guess { ip: ip, n: 1, since: now }) } }
+    fn roll(mut self) -> u32 { self.dice = self.dice ^ self.dice << 13u32
+        self.dice = self.dice ^ self.dice >> 17u32
+        self.dice = self.dice ^ self.dice << 5u32
+        self.dice }
+    /// The first message of a page: which game it is, who it is, which room it wants.
+    fn hello(mut self, i: usize, b: [u8], now: f64) {
+        let mut f = finger(0usize)
+        let kind = f.get8(b)
+        let protocol = f.get8(b)
+        let build = f.get32(b)
+        let key = [f.get32(b), f.get32(b)]
+        let older = [f.get32(b), f.get32(b)]
+        let code = f.get32(b)
+        if f.bad || kind != C_HELLO || (key[0usize] == 0u32 && key[1usize] == 0u32) { self.bye(i)
+            return }
+        self.dice = (self.dice ^ key[1usize] ^ (now * 1000.0f64 % 4000000000.0f64).trunc_i64().to_u32()) | 1u32
+        if protocol != PROTOCOL { self.refuse(i, NO_BUILD)
+            return }
+        let ip = self.lines[i].ip
+        if self.guessed_too_much(ip, now) { self.refuse(i, NO_BUSY)
+            return }
+        let mut h = -1
+        if code == 0u32 { h = self.open_hall(ip, build, now)
+            if h < 0 { self.refuse(i, NO_BUSY)
+                return } } else { for k in 0usize..self.halls.len() { if self.halls[k].room.lobby.code.to_u32() == code { h = k.to_i32() } }
+            if h < 0 { self.guessed_wrong(ip, now)
+                self.refuse(i, NO_ROOM)
+                return } }
+        let k = h.to_usize()
+        if self.halls[k].build != build { self.refuse(i, NO_BUILD)
+            return }
+        let m = enter(mut self.halls[k].room, key, older, now)
+        if m < 0 { self.refuse(i, 0 - m)
+            return }
+        let old = self.halls[k].lines[m.to_usize()]
+        self.halls[k].lines[m.to_usize()] = i.to_i32()
+        self.lines[i].hall = h
+        self.lines[i].member = m
+        if old >= 0 { self.lines[old.to_usize()].hall = -1
+            self.refuse(old.to_usize(), NO_ELSEWHERE) }
+    }
+    fn open_hall(mut self, ip: u32, build: u32, now: f64) -> i32 {
+        let mut same = 0
+        for k in 0usize..self.halls.len() { if self.halls[k].ip == ip { same += 1 } }
+        if self.halls.len() >= HALLS_MOST || same >= HALLS_EACH { return -1 }
+        let mut code = 0
+        for _ in 0..50 { let c = 1 + (self.roll() % CODES.to_u32()).to_i32()
+            let mut free = true
+            for k in 0usize..self.halls.len() { if self.halls[k].room.lobby.code == c { free = false } }
+            if free && code == 0 { code = c } }
+        if code == 0 { return -1 }
+        let mut hall = Hall { room: new_room(), log: Vec.new(), lines: [-1; 16], build: build, ip: ip, stirred: now }
+        let seed = self.roll()
+        open_room(mut hall.room, code, seed, self.turn, self.pace, now)
+        self.halls.push(hall)
+        self.halls.len().to_i32() - 1
+    }
+    fn deliver(mut self, h: usize, mail: Vec<u8>) { let mut i = 0usize
+        let b = mail.as_slice()
+        while i + 3usize <= b.len() { let who = b[i].to_usize()
+            let n = b[i + 1usize].to_usize() + b[i + 2usize].to_usize() * 256usize
+            i += 3usize
+            let line = self.halls[h].lines[who]
+            if line >= 0 { let l = line.to_usize()
+                if n == 0usize { self.halls[h].lines[who] = -1
+                    self.lines[l].hall = -1
+                    self.bye(l) } else { put_frame(mut self.lines[l].out, BINARY, b[i..i + n]) } }
+            i += n } }
+    fn listen(mut self, i: usize, now: f64) {
+        let mut at = 0usize
+        let mut before = 1usize
+        while at != before && self.lines[i].kind == SOCKET { before = at
+            let got = next_of(mut self.lines[i], mut at)
+            match got {
+                .Nothing => {}
+                .Pong => {}
+                .Ping(b) => { put_frame(mut self.lines[i].out, PONG, b.as_slice()) }
+                .Close => { self.bye(i) }
+                .Wrong => { self.bye(i) }
+                .Message(b) => { let h = self.lines[i].hall
+                    if h < 0 { self.hello(i, b.as_slice(), now) } else { let mut mail: Vec<u8> = Vec.new()
+                        let m = self.lines[i].member
+                        if b.len() > 0usize && b[0usize].to_u32() != C_BEAT && b[0usize].to_u32() != C_ACK { self.halls[h.to_usize()].stirred = now }
+                        hear(mut self.halls[h.to_usize()].room, m, b.as_slice(), now, mut mail)
+                        self.deliver(h.to_usize(), mail) } }
+            } }
+        if at > 0usize { let _ = self.lines[i].inbox.drain(0usize..at) }
+    }
+
+    // ------------------------------------------------------------ one round of the loop
+    /// Reads and writes one line. False when it is over.
+    fn serve(mut self, i: usize, now: f64) -> bool uses { Net, Fs, Ws } {
+        let mut b = [0u8; 4096]
+        for _ in 0..4 { match self.lines[i].s.read(b.as_slice(), 0u64) {
+            Ok(n) => { if n == 0usize { return false }
+                self.lines[i].heard = now
+                if self.lines[i].kind != LAST { for k in 0usize..n { self.lines[i].inbox.push(b[k]) } }
+                if n < 4096usize { break } }
+            Err(e) => { if e != IoError.WouldBlock { return false }
+                break } } }
+        if self.lines[i].kind == NEW && !self.greet(i, now) { return false }
+        if self.lines[i].kind == SOCKET { self.listen(i, now) }
+        if self.lines[i].kind == SOCKET { let quiet = now - self.lines[i].heard
+            if quiet > 15000.0f64 || (self.lines[i].hall < 0 && now - self.lines[i].born > 15000.0f64) { return false }
+            if quiet > 4000.0f64 && now - self.lines[i].pinged > 4000.0f64 { self.lines[i].pinged = now
+                put_frame(mut self.lines[i].out, PING, [1u8]) } }
+        if self.lines[i].kind == LAST && now - self.lines[i].heard > 20000.0f64 { return false }
+        self.write(i, now)
+    }
+    fn write(mut self, i: usize, now: f64) -> bool uses { Net } {
+        for _ in 0..8 { let from = self.lines[i].out_at
+            let end = self.lines[i].out.len()
+            let sent = if from < end { self.lines[i].s.write(self.lines[i].out.as_slice()[from..end], 0u64) } else if self.lines[i].page { let p = self.lines[i].page_at
+                let to = if self.page.len() - p > 65536usize { p + 65536usize } else { self.page.len() }
+                self.lines[i].s.write(self.page.as_slice()[p..to], 0u64) } else { break }
+            match sent {
+                Ok(n) => { if self.lines[i].kind == LAST { self.lines[i].heard = now }
+                    if from < end { self.lines[i].out_at += n
+                        if self.lines[i].out_at >= end { self.lines[i].out.clear()
+                            self.lines[i].out_at = 0usize } } else { self.lines[i].page_at += n
+                        if self.lines[i].page_at >= self.page.len() { self.lines[i].page = false } } }
+                Err(e) => { if e != IoError.WouldBlock { return false }
+                    break } } }
+        if self.lines[i].out.len() == 0usize && !self.lines[i].page && self.lines[i].kind == LAST { let _ = self.lines[i].s.shutdown_write()
+            return false }
+        self.lines[i].out.len() - self.lines[i].out_at < QUEUE_MOST
+    }
+    fn drop_line(mut self, i: usize, now: f64) uses { Net } { self.unhook(i, now)
+        match self.lines.swap_remove(i) { Some(l) => { let Line { s, kind: _, ip: _, inbox: _, parts: _, open: _, out: _, out_at: _, page: _, page_at: _, born: _, heard: _, pinged: _, hall: _, member: _ } = l
+            let _ = s.close() }, None => {} }
+        // the last line now has this number
+        if i < self.lines.len() { let h = self.lines[i].hall
+            if h >= 0 { self.halls[h.to_usize()].lines[self.lines[i].member.to_usize()] = i.to_i32() } } }
+    fn rooms(mut self, now: f64) { let mut h = 0usize
+        while h < self.halls.len() {
+            let mut mail: Vec<u8> = Vec.new()
+            turn_hall(mut self.halls[h], now, mut mail)
+            self.deliver(h, mail)
+            let lonely = self.halls[h].room.lonely
+            let empty = if self.halls[h].room.lobby.phase == PHASE_PLAY { PLAY_EMPTY_MS } else { LOBBY_EMPTY_MS }
+            if (lonely >= 0.0f64 && now - lonely > empty) || now - self.halls[h].stirred > DULL_MS { self.close_hall(h) } else { h += 1usize } } }
+    fn close_hall(mut self, h: usize) {
+        for m in 0usize..16usize { let l = self.halls[h].lines[m]
+            if l >= 0 { self.lines[l.to_usize()].hall = -1
+                self.refuse(l.to_usize(), NO_CLOSED) } }
+        let _ = self.halls.swap_remove(h)
+        if h < self.halls.len() { for m in 0usize..16usize { let l = self.halls[h].lines[m]
+            if l >= 0 { self.lines[l.to_usize()].hall = h.to_i32() } } } }
+    /// How long to wait for the next round.
+    fn rest(self) -> u64 { for h in 0usize..self.halls.len() { if self.halls[h].room.lobby.phase == PHASE_PLAY { return 2000000u64 } }
+        for i in 0usize..self.lines.len() { if self.lines[i].page { return 1000000u64 } }
+        if self.lines.len() > 0usize { 8000000u64 } else { 200000000u64 } }
+}
+
+/// `--port 7777 --host 0.0.0.0 --page index.html`, the page being a file inside the folder the program may read;
+/// `--turn 1..6` ticks that travel together, `--pace 1` how much faster than life matches run (for tests).
+pub fn main() -> i32 uses { Net, Ws, Clock, Process, Console, Fs } {
+    Process.install_shutdown_signals()
+    let mut port = 7777
+    let mut host = String.from("0.0.0.0")
+    let mut file = String.from("index.html")
+    let mut turn = 1
+    let mut pace = 1
+    let mut k = 1u32
+    while k + 1u32 < Process.arg_count() { let a = Process.arg(k)
+        let v = Process.arg(k + 1u32)
+        if a == "--port" { port = number(v.as_str(), port) } else if a == "--host" { host = v } else if a == "--page" { file = v } else if a == "--turn" { turn = number(v.as_str(), 1) } else if a == "--pace" { pace = number(v.as_str(), 1) } else { println("Unknown setting {a}")
+            return 2 }
+        k += 2u32 }
+    let at = "{host}:{port}"
+    let door = match Net.tcp_listen_addr(at.as_str()) { Ok(d) => d, Err(e) => { println("Cannot listen on {at}: {e}")
+        return 1 } }
+    let began = Clock.now_ns()
+    let roll = (began ^ Clock.unix_ms().to_u64().wrapping_mul(2654435761u64)).wrapping_to_u32() | 1u32
+    println("Leyfall relay on {at}")
+    let mut s = Server { lines: Vec.new(), halls: Vec.new(), guesses: Vec.new(), dice: roll, turn: turn, pace: pace.to_f64(), file: file, page: Vec.new(), read_at: 0.0f64 - 9999.0f64 }
+    loop {
+        if Process.shutdown_requested() { println("Leyfall relay closed")
+            Process.exit(0) }
+        let mut wait = Clock.now_ns() + s.rest()
+        loop { match door.accept(wait) { Ok(p) => { let (stream, peer) = p
+                wait = 0u64
+                let now = (Clock.now_ns() - began).to_f64() / 1000000.0f64
+                if s.lines.len() >= LINES_MOST { let _ = stream.close() } else { s.lines.push(Line { s: stream, kind: NEW, ip: peer.ip(), inbox: Vec.new(), parts: Vec.new(), open: false, out: Vec.new(), out_at: 0usize, page: false, page_at: 0usize, born: now, heard: now, pinged: 0.0f64, hall: -1, member: -1 }) } }
+            Err(_) => { break } } }
+        let now = (Clock.now_ns() - began).to_f64() / 1000000.0f64
+        let mut i = 0usize
+        while i < s.lines.len() { if s.serve(i, now) { i += 1usize } else { s.drop_line(i, now) } }
+        s.rooms(now)
+        let mut i = 0usize
+        while i < s.lines.len() { if s.write(i, now) { i += 1usize } else { s.drop_line(i, now) } }
+    }
+    0
+}
