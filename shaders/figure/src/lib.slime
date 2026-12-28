@@ -737,7 +737,10 @@ pub fn lie(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @
     let r = max(a.w, b.z * 1.25)
     let q = vec2(p.x, p.z) * r
     let at = vec3(a.x + q.x, a.y + q.x * b.x + q.y * b.y + 0.03, a.z + q.y)
-    Foot { clip: f.view * vec4(at, 1.0), uv: q, ink: tint, how: vec4(1.0 / max(a.w, 0.001), b.z, b.w, fx.x * fx.w) }
+    // as deep as something a little nearer to the eye, so bumps in the ground do not bite pieces out of the ring
+    let clip = f.view * vec4(at, 1.0)
+    let near = f.view * vec4(at + unit(f.eye.xyz - at) * (0.42 * sat(dot(p.xz, p.xz))), 1.0)
+    Foot { clip: vec4(clip.xy, near.z / near.w * clip.w, clip.w), uv: q, ink: tint, how: vec4(1.0 / max(a.w, 0.001), b.z, b.w, fx.x * fx.w) }
 }
 @gpu(fragment)
 pub fn ring(v: Foot, @binding(0, 13) soft: sampler, @binding(0, 7) tooth: texture2d<f32>) -> @location(0) vec4 {
@@ -750,6 +753,8 @@ pub fn ring(v: Foot, @binding(0, 13) soft: sampler, @binding(0, 7) tooth: textur
     let line = ramp(0.050, 0.022, abs(d)) * (0.45 + 0.80 * brush)
     let halo = ramp(-0.30, 0.0, d) * ramp(0.03, 0.0, d) * 0.13
     let c = v.ink.xyz * ((line + halo) * v.ink.w)
-    let cover = sat(line * v.ink.w * 0.75)
+    // a dark bed under the line keeps it readable on pale stones of its own colour
+    let bed = ramp(0.135, 0.040, abs(d)) * 0.42
+    let cover = sat((line * 0.85 + bed) * v.ink.w)
     vec4(dark.xyz * (1.0 - cover) + c, dark.w * (1.0 - cover) + cover)
 }
