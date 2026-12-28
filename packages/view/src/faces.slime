@@ -2,8 +2,6 @@
 //! Each cell is `FACE` pixels wide, light as in the scene (pane's `face` tones it), alpha 0 where nothing is.
 use kit.*
 use wire.*
-use field.*
-use sim.*
 use cast.{pose as move_body, skeleton, rows, at_rest, cue, tall}
 use crate.frame.*
 
@@ -17,14 +15,11 @@ fn framing(v: i32) -> vec4 {
     }
 }
 /// Call it once, right after `draw` or `portrait` in the first picture for which the models are there; and again when a model has changed.
-pub fn faces(mut d: Deck) {
+/// `after` is the stage's own `air`, which it puts back for the glass.
+pub fn faces(mut d: Deck, after: Air) {
     d.texture(X_FACES, F_RGBA16F, FACE * 5, FACE * 2, 0, T_LINEAR)
     d.texture(X_FACES_DEPTH, F_DEPTH24, FACE * 5, FACE * 2, 1, 0)
     d.target(S_FACES, FACE * 5, FACE * 2, X_FACES, -1, X_FACES_DEPTH, 4)
-    let f = d.room(LAND * LAND)
-    if f < 0 { return }
-    for i in 0..LAND * LAND { d.word(f + i, pack4(0.0, 0.0, 0.0, 1.0)) }
-    d.pixels(X_BLOOM_FIELD, 0, 0, LAND, LAND, f)
     let bones = d.room(480 * 10)
     let at = d.room(16 * 10)
     if bones < 0 || at < 0 { return }
@@ -72,4 +67,6 @@ pub fn faces(mut d: Deck) {
     d.clip(0, 0, 0, 0)
     d.resolve(S_FACES, true, false)
     d.mips(X_FACES)
+    d.pass(S_SCREEN, 0, vec4(0.0))
+    after.send(mut d)
 }

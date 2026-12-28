@@ -15,7 +15,10 @@ const wire = read('packages/wire/src/lib.slime'), number = n => +wire.match(new 
 for (const [i, p] of pipes.entries()) if (!new RegExp(`pub const P_${p.name.toUpperCase()}: i32 = ${i}\\b`).test(wire)) throw Error(`wire: P_${p.name.toUpperCase()} should be ${i}`)
 const game = JSON.parse(read('build/game.json'))
 if (game.fields[0].name !== 'deck' || game.fields[0].cpu_offset !== 0) throw Error('play.Game must begin with its deck')
-const bundle = {layouts, pipes, programs, gameBytes:game.cpu_size_bytes, pool:number('POOL'), tape:number('TAPE'), speaker:fs.existsSync('build/speaker.wasm')}
+// `slime inspect layout` counts an element of a [u8; N] or [bool; N] as one byte, but on the web it takes four (World.walk and
+// World.sight alone make 200 KB). Without room to spare the page's own buffers lie on top of the end of `Game`.
+const spare = 4 << 20
+const bundle = {layouts, pipes, programs, gameBytes:game.cpu_size_bytes + spare, pool:number('POOL'), tape:number('TAPE'), speaker:fs.existsSync('build/speaker.wasm')}
 const parts = [read('web/page.html')]
 for (const w of ['play', 'forge', ...bundle.speaker ? ['speaker'] : []]) parts.push(`<script id="${w}" type="application/wasm">${fs.readFileSync(`build/${w}.wasm`).toString('base64')}</script>\n`)
 parts.push(`<script type="module">\nconst bundle = ${JSON.stringify(bundle).replaceAll('</', '<\\/')}\n`)
