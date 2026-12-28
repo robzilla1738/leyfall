@@ -1,11 +1,13 @@
 //! Skeletons and what moves them.
 use kit.*
+use sculpt.{evenly}
 
 pub const BONES: usize = 40usize
 
 /// Where the joints rest, in the model's own space: it faces +z, +x is its own left, y is up, feet at 0.
-pub struct Rig { pub n: i32, pub parent: [i32; 40], pub at: [vec3; 40] }
-pub fn rig_new() -> Rig { Rig { n: 0, parent: [-1; 40], at: [vec3(0.0); 40] } }
+/// Order matters: first every single joint, then the pairs (left, right, left, right), then things held in a hand.
+pub struct Rig { pub n: i32, pub pairs: i32, pub parent: [i32; 40], pub at: [vec3; 40] }
+pub fn rig_new() -> Rig { Rig { n: 0, pairs: 40, parent: [-1; 40], at: [vec3(0.0); 40] } }
 impl Rig {
     /// Adds a joint below `parent` (-1 for the root) and returns its number. Parents come first.
     pub fn joint(mut self, parent: i32, x: f32, y: f32, z: f32) -> i32 { let i = self.n.to_usize()
@@ -13,6 +15,139 @@ impl Rig {
         self.at[i] = vec3(x, y, z)
         self.n += 1
         self.n - 1 }
+    /// Adds a left joint and its mirror image, and returns the left one's number; the right one is the next. A parent that is itself
+    /// one of a pair stands for both.
+    pub fn pair(mut self, parent: i32, x: f32, y: f32, z: f32) -> i32 {
+        if self.pairs > self.n { self.pairs = self.n }
+        let left = self.joint(parent, x, y, z)
+        let other = if parent >= self.pairs { parent + 1 } else { parent }
+        self.joint(other, 0.0 - x, y, z)
+        left }
+    /// `n` joints in a row along the smooth curve through `nodes`, for tails, necks, capes. A tube of clay through the same nodes whose
+    /// glaze is `.chained(n, 1)` hangs on them exactly. Returns the first.
+    pub fn string(mut self, parent: i32, nodes: [vec4], n: i32) -> i32 {
+        let mut line: Vec<vec4> = Vec.new()
+        evenly(nodes, n + 1, mut line)
+        let first = self.n
+        for i in 0..n { let q = line[i.to_usize()]
+            let up = if i == 0 { parent } else { first + i - 1 }
+            self.joint(up, q.x, q.y, q.z) }
+        first }
+    /// The same on both sides. The left row is first, first + 2, first + 4..., so its glaze is `.chained(n, 2)`.
+    pub fn strings(mut self, parent: i32, nodes: [vec4], n: i32) -> i32 {
+        let mut line: Vec<vec4> = Vec.new()
+        evenly(nodes, n + 1, mut line)
+        let first = self.n
+        for i in 0..n { let q = line[i.to_usize()]
+            let up = if i == 0 { parent } else { first + i * 2 - 2 }
+            self.pair(up, q.x, q.y, q.z) }
+        first }
+
+    // ------------------------------------------------------------ where things are in a pose
+    /// The turn, place and stretch of a joint in model space, as posed so far.
+    pub fn stand(self, p: Pose, j: i32) -> Stance {
+        let mut way = [0; 12]
+        let mut n = 0usize
+        let mut i = j
+        while i >= 0 && n < 12usize { way[n] = i
+            n += 1usize
+            i = self.parent[i.to_usize()] }
+        let mut s = Stance { turn: no_turn(), at: vec3(0.0), grow: vec3(1.0) }
+        let mut from = vec3(0.0)
+        while n > 0usize { n -= 1usize
+            let k = way[n].to_usize()
+            s.at = s.at + qrot(s.turn, (self.at[k] - from + p.move[k]) * s.grow)
+            s.turn = qmul(s.turn, p.turn[k])
+            s.grow = s.grow * p.grow[k]
+            from = self.at[k] }
+        s }
+    /// Where a point given in the model at rest is now, if joint `j` carries it.
+    pub fn carry(self, p: Pose, j: i32, rest: vec3) -> vec3 { let s = self.stand(p, j)
+        s.at + qrot(s.turn, (rest - self.at[j.to_usize()]) * s.grow) }
+    /// Turns joint `j` so that in model space it is turned by `q` from rest, whatever its parents do.
+    pub fn face(self, mut p: Pose, j: i32, q: vec4) { let up = self.parent[j.to_usize()]
+        let u = if up < 0 { no_turn() } else { self.stand(p, up).turn }
+        p.turn[j.to_usize()] = qmul(qinv(u), q) }
+    /// Bends two bones so that joint `end` lands on `goal` (model space): legs onto footprints, hands onto hilts. `upper` and `lower` are the joints
+    /// at the top and the middle. The middle joint points toward `out`. A goal out of reach is met as far as the limb goes.
+    pub fn reach(self, mut p: Pose, upper: i32, lower: i32, end: i32, goal: vec3, out: vec3) {
+        let up = self.parent[upper.to_usize()]
+        let s = if up < 0 { Stance { turn: no_turn(), at: vec3(0.0), grow: vec3(1.0) } } else { self.stand(p, up) }
+        let h = self.stand(p, upper).at
+        let a = self.at[lower.to_usize()] - self.at[upper.to_usize()]
+        let b = self.at[end.to_usize()] - self.at[lower.to_usize()]
+        let la = sqrt(dot3(a, a)) * s.grow.y
+        let lb = sqrt(dot3(b, b)) * s.grow.y
+        let to = goal - h
+        let far = clamp(sqrt(dot3(to, to)), abs(la - lb) + 0.001, (la + lb) * 0.9995)
+        let t = dir3(to)
+        let along = (la * la - lb * lb + far * far) / (2.0 * far)
+        let high = sqrt(max(la * la - along * along, 0.0))
+        let side = dir3(out - t * dot3(out, t))
+        let knee = t * along + side * high
+        let rest = cross3(a, b)
+        let axis = if dot3(rest, rest) < 0.0000001 { cross3(a, out) } else { rest }
+        let bent = cross3(knee, t * far - knee)
+        let now = if dot3(bent, bent) < 0.0000001 { cross3(knee, side * -1.0) } else { bent }
+        let qa = swing(a, axis, knee, now)
+        let qb = swing(b, axis, t * far - knee, now)
+        p.turn[upper.to_usize()] = qmul(qinv(s.turn), qa)
+        p.turn[lower.to_usize()] = qmul(qinv(qa), qb) }
+    /// A leg with a high ankle (birds, cats, hooves): hip, knee, ankle, toe. The shin above the toe leans back by `lean` radians.
+    pub fn tread_on(self, mut p: Pose, hip: i32, knee: i32, ankle: i32, toe: i32, goal: vec3, lean: f32, out: vec3) {
+        let m = self.at[ankle.to_usize()] - self.at[toe.to_usize()]
+        let l = sqrt(dot3(m, m))
+        let k = vec3(m.x * 0.5, l * cosine(lean), 0.0 - l * sine(lean))
+        let up = goal + dir3(k) * l
+        self.reach(mut p, hip, knee, ankle, up, out)
+        // the ankle turns so that the shin goes exactly from where it is to the goal
+        let at = self.stand(p, ankle)
+        let q = arc(dir3(m * -1.0), dir3(goal - at.at))
+        self.face(mut p, ankle, q) }
+    /// Turns a joint so that its front looks along `way` (model space), by the share `k`, never further than `most` radians.
+    pub fn look(self, mut p: Pose, j: i32, way: vec3, k: f32, most: f32) {
+        let up = self.parent[j.to_usize()]
+        let u = if up < 0 { no_turn() } else { self.stand(p, up).turn }
+        let w = dir3(qrot(qinv(u), way))
+        let yaw = clamp(atan2(w.x, w.z), 0.0 - most, most) * k
+        let pitch = clamp(0.0 - asin(clamp(w.y, -1.0, 1.0)), 0.0 - most, most) * k
+        p.bend(j, pitch, yaw, 0.0) }
+    /// Lets a chain of joints trail behind: each leans with the wind it feels from the body's own speed and turning, later ones later.
+    /// `give` is how far the whole chain leans at walking speed, in radians. `step` is 2 for a row from `strings`.
+    pub fn trail(self, mut p: Pose, c: Cue, first: i32, n: i32, step: i32, give: f32) {
+        for i in 0..n { let j = (first + i * step).to_usize()
+            let lag = i.to_f32() / max((n - 1).to_f32(), 1.0) * 2.0
+            let k = min(floor(lag).trunc_i32(), 1)
+            let f = lag - k.to_f32()
+            let d = blend3(c.drift[k.to_usize()], c.drift[(k + 1).to_usize()], f)
+            let w = if k == 0 { blend(c.whirl.x, c.whirl.y, f) } else { blend(c.whirl.y, c.whirl.z, f) }
+            let at = self.at[j]
+            let far = if i < n - 1 { self.at[(first + (i + 1) * step).to_usize()] - at } else { at - self.at[self.parent[j].to_usize()] }
+            // what it feels: the air going by
+            let wind = vec3(0.0 - d.x - w * at.z, 0.0 - d.y, 0.0 - d.z + w * at.x) * (1.0 / 3.9)
+            let u = self.stand(p, self.parent[j]).turn
+            let a = qrot(qinv(u), wind)
+            let e = dir3(far)
+            let x = cross3(e, a)
+            let l = sqrt(dot3(x, x))
+            if l < 0.0001 { continue }
+            p.turn[j] = qmul(turn(x * (1.0 / l), clamp(l * give / n.to_f32(), -0.9, 0.9)), p.turn[j]) } }
+    /// Sends a slow wave down a chain: `side` radians left and right, `lift` up and down, `beats` a second, `long` waves on it at once.
+    pub fn wave(self, mut p: Pose, time: f32, first: i32, n: i32, step: i32, side: f32, lift: f32, beats: f32, long: f32) {
+        for i in 0..n { let u = (i + 1).to_f32() / n.to_f32()
+            let a = (time * beats - u * long) * TAU
+            p.bend(first + i * step, lift * u * cosine(a), side * u * sine(a), 0.0) } }
+}
+/// A joint in model space.
+@copy
+pub struct Stance { pub turn: vec4, pub at: vec3, pub grow: vec3 }
+/// The turn that takes direction `a` to `b` and, as near as it can, normal `n` to `m`.
+fn swing(a: vec3, n: vec3, b: vec3, m: vec3) -> vec4 {
+    let q = arc(dir3(a), dir3(b))
+    let v = qrot(q, dir3(n))
+    let w = dir3(m)
+    let x = dir3(b)
+    qnorm(qmul(turn(x, atan2(dot3(cross3(v, w), x), dot3(v, w))), q))
 }
 
 /// How far each joint is turned, moved and stretched from rest.
@@ -23,8 +158,16 @@ impl Pose {
     pub fn bend(mut self, j: i32, pitch: f32, yaw: f32, roll: f32) { let i = j.to_usize()
         self.turn[i] = qmul(self.turn[i], euler(pitch, yaw, roll)) }
     pub fn slide(mut self, j: i32, d: vec3) { self.move[j.to_usize()] = self.move[j.to_usize()] + d }
+    /// `bend` with the three angles in one.
+    pub fn tilt(mut self, j: i32, by: vec3) { self.bend(j, by.x, by.y, by.z) }
     /// Stretches a joint and all below it.
     pub fn swell(mut self, j: i32, s: vec3) { self.grow[j.to_usize()] = self.grow[j.to_usize()] * s }
+    /// Taller and thinner for positive `k`, flatter and wider for negative, always the same volume.
+    pub fn squash(mut self, j: i32, k: f32) { let w = 1.0 / sqrt(max(1.0 + k, 0.2))
+        self.swell(j, vec3(w, 1.0 + k, w)) }
+    /// Bends a row of joints together: each takes its share.
+    pub fn curl(mut self, first: i32, n: i32, step: i32, pitch: f32, yaw: f32, roll: f32) { let k = 1.0 / n.to_f32()
+        for i in 0..n { self.bend(first + i * step, pitch * k, yaw * k, roll * k) } }
 }
 
 /// Everything an animation may know.
@@ -35,7 +178,7 @@ pub struct Cue {
     pub since: f32,        // seconds since the act began
     pub n: i32,            // which swing this is, so attacks can alternate
     pub time: f32,         // seconds, for breath and idle drift; already offset per figure
-    pub stride: f32,       // distance walked so far divided by body length: feet follow this, never `time`
+    pub stride: f32,       // distance walked so far divided by `tall(mesh)`: feet follow this, never `time`
     pub pace: f32,         // speed over normal walking speed, 0 standing, eased
     pub drift: [vec3; 3],  // its own velocity as felt by things that trail: quick, slower, slowest. Units a second, local
     pub whirl: vec3,       // turning speed as felt by the same three
@@ -49,6 +192,127 @@ pub struct Cue {
 }
 pub fn cue() -> Cue { Cue { act: 0, t: 0.0, since: 0.0, n: 0, time: 0.0, stride: 0.0, pace: 0.0, drift: [vec3(0.0); 3], whirl: vec3(0.0), aim: vec3(0.0, 0.0, 1.0), look: vec3(0.0, 0.0, 1.0),
     flinch: 0.0, hp: 1.0, mana: 1.0, charge: [0.0; 4], lift: 0.0, seed: 0.0 } }
+
+// ---------------------------------------------------------------- walking
+/// One foot in its step: how far ahead of its resting place, how high (0..1), how the sole tips (positive: toes down), how much weight it bears.
+@copy
+pub struct Tread { pub ahead: f32, pub up: f32, pub tip: f32, pub load: f32 }
+/// `phase` counts steps of this foot (whole part ignored). `long` is how far the body goes in one full cycle, `stay` the share of it the
+/// foot stands. While it stands it moves back exactly as fast as the body moves on, so it does not slide.
+pub fn tread(phase: f32, long: f32, stay: f32) -> Tread {
+    let f = phase - floor(phase)
+    let half = long * stay * 0.5
+    if f < stay { let s = f / stay
+        Tread { ahead: half * (1.0 - 2.0 * s), up: 0.0, tip: 0.5 * ramp(0.55, 1.0, s) - 0.25 * ramp(0.25, 0.0, s), load: sine(s * PI) } } else {
+        // leaves and lands at the speed of the ground
+        let s = (f - stay) / (1.0 - stay)
+        let v = 0.0 - long * (1.0 - stay)
+        let s2 = s * s
+        let s3 = s2 * s
+        let a = (2.0 * s3 - 3.0 * s2 + 1.0) * (0.0 - half) + (s3 - 2.0 * s2 + s) * v + (3.0 * s2 - 2.0 * s3) * half + (s3 - s2) * v
+        Tread { ahead: a, up: sine(pow(s, 0.8) * PI), tip: blend(0.5, -0.25, ease(s)) + 0.45 * sine(s * PI), load: 0.0 } }
+}
+/// How far into its cycle each foot is. Four feet: hind left, hind right, front left, front right. Six: front to back, left then right.
+pub const TWO_FEET: [f32; 2] = [0.0, 0.5]
+pub const AMBLE: [f32; 4] = [0.0, 0.5, 0.25, 0.75]
+pub const TROT: [f32; 4] = [0.0, 0.5, 0.5, 0.0]
+pub const GALLOP: [f32; 4] = [0.0, 0.12, 0.5, 0.62]
+pub const TRIPOD: [f32; 6] = [0.0, 0.5, 0.5, 0.0, 0.0, 0.5]
+
+// ---------------------------------------------------------------- acting
+/// The strike of every attack and ability falls here in `cue.t`. Rules, effects and sounds may count on it.
+pub const HIT: f32 = 0.35
+/// The three beats of an action at `t`: x winds up, y strikes, z settles. x and y are weights for a wind-up pose and a strike pose
+/// that hand over to each other in the blink before `hit`; z rises from 0 to 1 as it all comes to rest. x starts and y ends at 0.
+pub fn beats(t: f32, hit: f32, hold: f32) -> vec3 {
+    let snap = hit * 0.74
+    let go = ramp(snap, hit, t)
+    let away = ramp(hit + hold, 1.0, t)
+    vec3(ease_out(t / snap) * (1.0 - go), go * (1.0 - away), away)
+}
+/// A blow that shakes: 0, jumps to 1 at `hit`, rings out.
+pub fn jolt(t: f32, hit: f32) -> f32 { if t < hit { 0.0 } else { let s = (t - hit) / (1.0 - hit)
+        cosine(s * 22.0) * (1.0 - s) * (1.0 - s) * (1.0 - s) } }
+/// Breathing, 0..1: in quickly, out slowly, a pause. `beat` breaths a second.
+pub fn breath(c: Cue, beat: f32) -> f32 { let x = c.time * beat + c.seed
+    let f = x - floor(x)
+    if f < 0.38 { ease(f / 0.38) } else { 1.0 - ease((f - 0.38) / 0.52) } }
+/// Eyes shut for a moment now and then, 0 open to 1 shut.
+pub fn blinking(c: Cue) -> f32 { let x = c.time * 0.29 + c.seed * 7.0
+    let i = floor(x)
+    let f = (x - i) * 24.0 - hash1(i.trunc_i32(), 5u32) * 18.0
+    if f > 0.0 && f < 1.0 { sine(f * PI) } else { 0.0 } }
+/// Looks around when idle: yaw and pitch that rest on one thing for a while, then dart to another. Between -1 and 1.
+pub fn glance(c: Cue, every: f32) -> vec2 { let x = c.time / every + c.seed * 9.0
+    let i = floor(x)
+    let k = ease_out((x - i) * every * 3.2)
+    let n = i.trunc_i32()
+    vec2(blend(hash1(n - 1, 11u32), hash1(n, 11u32), k) * 2.0 - 1.0, blend(hash1(n - 1, 12u32), hash1(n, 12u32), k) * 2.0 - 1.0) }
+/// Weight that moves from one foot to the other and stays a while: -1 on the right, 1 on the left.
+pub fn sway(c: Cue, every: f32) -> f32 { let s = sine((c.time / every + c.seed) * TAU)
+    clamp(s * 1.8, -1.0, 1.0) * (1.0 - 0.15 * abs(s)) }
+
+// ---------------------------------------------------------------- the puppet
+/// The strings of a creature on two legs. Acts set and blend these few numbers; the champion then turns them into joints once, with
+/// `reach` for the limbs. So a blend of two acts still has its feet on the ground and both hands on the weapon.
+/// Turns are (pitch, yaw, roll). Feet and hands are places in the model; hands move along with the chest unless `steady` is 1.
+@copy
+pub struct Puppet {
+    pub hips: vec3, pub hips_turn: vec3,          // moved and turned from rest
+    pub chest: vec3, pub neck: vec3, pub head: vec3,
+    pub foot_l: vec3, pub foot_r: vec3,           // where the feet stand
+    pub sole_l: vec3, pub sole_r: vec3,           // how the soles are turned
+    pub hand_l: vec3, pub hand_r: vec3,
+    pub elbow_l: vec3, pub elbow_r: vec3,         // which way the elbows point
+    pub held: vec3,                               // turn of what the hands hold, in the model
+    pub steady: f32,
+    pub open: f32,                                // cape, wings, petals, shell: whatever opens
+    pub more: vec4,                               // four more for the champion's own use
+}
+impl Puppet {
+    /// This puppet, drawn toward `b` by the share `k`.
+    pub fn toward(self, b: Puppet, k: f32) -> Puppet {
+        if k <= 0.0 { return self }
+        if k >= 1.0 { return b }
+        let a = self
+        Puppet { hips: blend3(a.hips, b.hips, k), hips_turn: blend3(a.hips_turn, b.hips_turn, k), chest: blend3(a.chest, b.chest, k), neck: blend3(a.neck, b.neck, k), head: blend3(a.head, b.head, k),
+            foot_l: blend3(a.foot_l, b.foot_l, k), foot_r: blend3(a.foot_r, b.foot_r, k), sole_l: blend3(a.sole_l, b.sole_l, k), sole_r: blend3(a.sole_r, b.sole_r, k),
+            hand_l: blend3(a.hand_l, b.hand_l, k), hand_r: blend3(a.hand_r, b.hand_r, k), elbow_l: blend3(a.elbow_l, b.elbow_l, k), elbow_r: blend3(a.elbow_r, b.elbow_r, k),
+            held: blend3(a.held, b.held, k), steady: blend(a.steady, b.steady, k), open: blend(a.open, b.open, k), more: a.more + (b.more - a.more) * k } }
+    /// Wind-up, strike and settle from three poses, with the weights of `beats`.
+    pub fn play(self, wound: Puppet, struck: Puppet, w: vec3) -> Puppet { self.toward(wound, w.x).toward(struck, w.y) }
+    /// Adds walking to a standing pose, as strong as `c.pace`. `tall` is `tall(mesh)`.
+    pub fn walk(self, c: Cue, tall: f32, g: Gait) -> Puppet {
+        let k = c.pace
+        if k <= 0.001 { return self }
+        let mut a = self
+        let phase = c.stride * tall / g.long
+        let l = tread(phase, g.long, g.stay)
+        let r = tread(phase + 0.5, g.long, g.stay)
+        let x = g.narrow
+        a.foot_l = blend3(a.foot_l, vec3(x, l.up * g.high, l.ahead + g.under), k)
+        a.foot_r = blend3(a.foot_r, vec3(0.0 - x, r.up * g.high, r.ahead + g.under), k)
+        a.sole_l = blend3(a.sole_l, vec3(l.tip, 0.0, 0.0), k)
+        a.sole_r = blend3(a.sole_r, vec3(r.tip, 0.0, 0.0), k)
+        // lowest just after a foot lands, highest in the air
+        let turn = phase * TAU
+        let mid = g.stay * 0.5 * TAU
+        let beat = cosine((turn - mid) * 2.0)
+        let twist = cosine(turn)
+        a.hips = a.hips + vec3(cosine(turn - mid) * 0.02, 0.0 - beat * g.bob - g.crouch, 0.0) * k
+        a.hips_turn = a.hips_turn + vec3(g.lean * 0.6, g.twist * twist * -1.0, 0.04 * cosine(turn - mid)) * k
+        a.chest = a.chest + vec3(g.lean * 0.4 + 0.05 * beat, g.twist * twist * 1.7, 0.0) * k
+        a.neck = a.neck + vec3(g.lean * -0.5, g.twist * twist * -0.4, 0.0) * k
+        a.head = a.head + vec3(g.lean * -0.45 - 0.04 * beat, g.twist * twist * -0.3, 0.0) * k
+        a.hand_l = a.hand_l + vec3(0.0, 0.03 * beat, 0.0 - g.swing * twist) * k
+        a.hand_r = a.hand_r + vec3(0.0, 0.03 * beat, g.swing * twist) * k
+        a }
+}
+/// A way of walking. Lengths in units, angles in radians.
+@copy
+pub struct Gait { pub long: f32, pub stay: f32, pub high: f32,   // ground covered in one full cycle, share of it a foot stands, how high it lifts
+    pub bob: f32, pub crouch: f32, pub lean: f32, pub twist: f32, pub swing: f32,
+    pub narrow: f32, pub under: f32 }                            // how far feet land from the middle, and ahead of the hips
 
 /// Blends `a` toward `b`.
 pub fn between(mut a: Pose, b: Pose, n: i32, k: f32) {
@@ -80,4 +344,55 @@ pub fn rows(r: Rig, p: Pose, mut out: [vec4; 120]) {
         out[k + 1usize] = vec4(x.y, y.y, z.y, d.y)
         out[k + 2usize] = vec4(x.z, y.z, z.z, d.z)
     }
+}
+
+/// Two legs of made-up bones, for the tests.
+fn stilts() -> Rig { let mut r = rig_new()
+    let root = r.joint(-1, 0.0, 0.0, 0.0)
+    let hips = r.joint(root, 0.0, 1.0, 0.0)
+    let thigh = r.pair(hips, 0.15, 1.0, 0.0)
+    let shin = r.pair(thigh, 0.15, 0.55, 0.05)
+    r.pair(shin, 0.15, 0.1, 0.0)
+    r }
+test "pairs hang on their own side" {
+    let r = stilts()
+    assert r.n == 8 && r.pairs == 2
+    assert r.parent[4] == 2 && r.parent[5] == 3 && r.parent[7] == 5
+    assert r.at[7].x == -0.15
+}
+test "a leg reaches its goal and the rows agree" {
+    let r = stilts()
+    let mut p = at_rest()
+    p.bend(1, 0.3, 0.4, 0.1)
+    p.slide(1, vec3(0.05, -0.1, 0.0))
+    let goal = vec3(0.3, 0.25, 0.3)
+    r.reach(mut p, 2, 4, 6, goal, vec3(0.0, 0.0, 1.0))
+    let e = r.stand(p, 6).at - goal
+    assert abs(e.x) + abs(e.y) + abs(e.z) < 0.002
+    let knee = r.stand(p, 4).at
+    assert knee.z > 0.1
+    let mut out = [vec4(0.0); 120]
+    rows(r, p, mut out)
+    let k = 6usize * 3usize
+    let q = r.at[6]
+    let y = out[k + 1usize].x * q.x + out[k + 1usize].y * q.y + out[k + 1usize].z * q.z + out[k + 1usize].w
+    assert abs(y - goal.y) < 0.002
+}
+test "feet that stand do not slide" {
+    let long = 2.4
+    let mut last = tread(0.0, long, 0.4)
+    for i in 1..200 { let phase = i.to_f32() * 0.01
+        let f = tread(phase, long, 0.4)
+        if last.up == 0.0 && f.up == 0.0 { assert abs(f.ahead + 0.01 * long - last.ahead) < 0.0001 }
+        // and never jump
+        assert abs(f.ahead - last.ahead) < 0.12 && abs(f.up - last.up) < 0.12
+        last = f }
+}
+test "beats hand over" {
+    let a = beats(0.0, HIT, 0.1)
+    let b = beats(HIT, HIT, 0.1)
+    let c = beats(1.0, HIT, 0.1)
+    assert a.x == 0.0 && a.y == 0.0
+    assert b.y > 0.99 && b.x < 0.01
+    assert c.y < 0.01 && c.z > 0.99
 }
