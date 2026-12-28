@@ -56,6 +56,7 @@ pub struct Link {
     pub lead: f32,                 // ticks of cushion kept against an unsteady connection
     pub drifts: i32,               // times this copy went its own way and was played again
     pub paused: bool,              // alone only
+    pub own: Name,
     pub seed: u32,                 // stir something in at the start, so that no two evenings alone are the same
     pub out: [u32; 3072], pub out_n: i32,       // for the page: messages, each its length and then its words
     pub asks: [i32; 16], pub ask_n: i32,        // for the page: pairs, see wire.Deck.ask
@@ -96,7 +97,9 @@ impl Link {
         put8(mut m, C_LEAVE)
         self.say(m)
         self.ask(4, 0) } }
-    pub fn name(mut self, n: Name) { let mut m: Vec<u8> = Vec.new()
+    /// What the others see. Say it once, before or after coming in; it is told to every room from then on.
+    pub fn name(mut self, n: Name) { self.own = n
+        let mut m: Vec<u8> = Vec.new()
         put8(mut m, C_NAME)
         put_name(mut m, n)
         self.say(m) }
@@ -383,7 +386,9 @@ impl Link {
             if a.here != GONE && b.here != GONE && a.seat >= 0 && a.seat == b.seat { let was = old.chairs[a.seat.to_usize()].held
                 let is = l.chairs[b.seat.to_usize()].held
                 if is && !was { self.tell(SAY_BOT, b) }
-                if was && !is { self.tell(SAY_BACK, b) } } } } else { self.said_n = 0 }
+                if was && !is { self.tell(SAY_BACK, b) } } } } else { self.said_n = 0
+            if self.own.n > 0 { let n = self.own
+                self.name(n) } }
         if l.phase == PHASE_LOBBY { self.playing = false
             self.match_id = 0u32
             self.resume = false } else if l.match_id != self.match_id { self.match_id = l.match_id

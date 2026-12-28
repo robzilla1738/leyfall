@@ -30,7 +30,7 @@ struct Table {
 }
 fn new_link() -> Link {
     Link { wire: 0, trouble: 0, lobby: no_lobby(), said: [Said { what: 0, seat: 0, name: no_name(), n: 0, text: [0u32; 120], age: 0.0 }; 24], said_n: 0, playing: false, tick: 0, have: 0, between: 0.0,
-        stalled: 0.0, hurry: false, rtt: 0, lead: 0.0, drifts: 0, paused: false, seed: 7u32, out: [0u32; 3072], out_n: 0, asks: [0; 16], ask_n: 0, home: new_room(), at_home: false, match_id: 0u32,
+        stalled: 0.0, hurry: false, rtt: 0, lead: 0.0, drifts: 0, paused: false, own: no_name(), seed: 7u32, out: [0u32; 3072], out_n: 0, asks: [0; 16], ask_n: 0, home: new_room(), at_home: false, match_id: 0u32,
         opening: false, resume: false, over_told: false, held: [0u32; 10240], from: 0usize, to: 0usize, off: 0usize, time: 0.0f64, debt: 0.0f64, early: 0.0f64, late: 0.0f64, timed: false, burst: 0.0, dry: false,
         acked: 0, acked_off: 0usize, ack_time: 0.0f64, resume_time: 0.0f64, digest: 0u32, sum_tick: 0, sum_v: 0u32, sum_new: false, slip: [Order { seat: 0, kind: 0, a: 0, target: -1, at: vec2(0.0, 0.0) }; 24],
         slip_n: 0, slip_time: 0.0f64, delay: 0, asked: 0.0f64, asked_at: -1, given: 0, seen: 0 }
@@ -280,4 +280,12 @@ test "the cushion fits the wire: small on a good one, enough on a bad one" {
         // an order is carried out after the way there and back, up to two ticks of waiting for the next one, and the cushion
         let most = lines[c][0usize] * 2.0 + lines[c][1usize] * 2.0 + (t.links[1usize].lead + 2.5) * 33.4 + lines[c][2usize] * 200000.0
         assert t.links[1usize].delay > 0 && t.links[1usize].delay.to_f32() <= most }
+}
+
+test "a name said once is known in every room" {
+    let mut t = table(2, 3u32, 20.0, 5.0)
+    t.links[1usize].own = name_of("Rowan")
+    t.run(0.5)
+    assert t.links[0usize].lobby.members[1usize].name.n == 5 && t.links[0usize].lobby.members[1usize].name.c[0usize] == 82u32
+    assert t.links[0usize].lobby.members[0usize].name.n == 6
 }

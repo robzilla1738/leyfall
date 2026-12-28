@@ -2,6 +2,7 @@
 //
 //   tools/build.sh && node tools/nettest.mjs            about a minute; SLIME names the compiler when the relay must be built
 //   node tools/nettest.mjs quick                        the same with a shorter match
+//   node tools/nettest.mjs turn=2                       with ticks that travel in pairs
 //   node tools/nettest.mjs relay=wss://example.org      only that a room opens, fills and plays over a relay that runs elsewhere
 //
 // The players are the real play.wasm with the real web/net.mjs, without drawing. Between them and the relay sits a wire that is slow,
@@ -13,7 +14,7 @@ import {spawn, execFileSync} from 'node:child_process'
 import {room, roomText} from '../web/net.mjs'
 
 process.chdir(path.join(import.meta.dirname, '..'))
-const args = process.argv.slice(2), quick = args.includes('quick'), abroad = args.find(a => a.startsWith('relay='))?.slice(6)
+const args = process.argv.slice(2), quick = args.includes('quick'), abroad = args.find(a => a.startsWith('relay='))?.slice(6), turn = args.find(a => a.startsWith('turn='))?.slice(5) ?? '1'
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const programs = {play:fs.readFileSync('build/play.wasm')}
 const game = JSON.parse(fs.readFileSync('build/game.json')), wire = fs.readFileSync('packages/wire/src/lib.slime', 'utf8')
@@ -30,7 +31,7 @@ async function relay(port, pace) {
   const bin = 'build/relay/relay', src = ['packages/relay/src', 'packages/net/src', 'packages/sim/src', 'packages/kit/src'].flatMap(d => fs.readdirSync(d).map(f => path.join(d, f)))
   if (!fs.existsSync(bin) || src.some(f => fs.statSync(f).mtimeMs > fs.statSync(bin).mtimeMs))
     execFileSync(process.env.SLIME ?? 'slime', ['build', 'packages/relay', '--backend', 'native', '--release', '-o', 'build/relay'], {stdio:['ignore', 'ignore', 'inherit']})
-  const child = spawn(bin, ['--host', '127.0.0.1', '--port', String(port), '--pace', String(pace)], {env:{SLIME_GRANT_NET:`127.0.0.1:${port}`, SLIME_GRANT_FS_ROOT:'dist', SLIME_GRANT_FS_RO:'1'}, stdio:['ignore', 'pipe', 'inherit']})
+  const child = spawn(bin, ['--host', '127.0.0.1', '--port', String(port), '--pace', String(pace), '--turn', turn], {env:{SLIME_GRANT_NET:`127.0.0.1:${port}`, SLIME_GRANT_FS_ROOT:'dist', SLIME_GRANT_FS_RO:'1'}, stdio:['ignore', 'pipe', 'inherit']})
   let gone = null
   child.on('exit', (code, signal) => { gone = signal ?? code })
   await new Promise((yes, no) => { child.stdout.once('data', yes); child.once('exit', () => no(Error('The relay did not start'))) })
@@ -192,8 +193,8 @@ if (abroad) {
   await cedar.until('coming back', p => p.told('wire') === 2 && p.told('hurry') === 0 && p.told('have') - p.told('tick') < 12)
   const back = life()
   await later(LIFE * .4)
-  // 3. a page that is closed for a while and opened again: a bot plays meanwhile, then the match is played back
-  const kept = birch.boxes, sums = birch.sums
+  // 3. a page that is closed for a while, and the link opened in a new tab: a bot plays meanwhile, then the match is played back
+  const kept = {localStorage:birch.boxes.localStorage}, sums = birch.sums
   birch.close()
   await wait(3200)
   const again = people[1] = new Player('Birch', at(1), PACE, kept), t0 = performance.now()
@@ -241,6 +242,7 @@ if (abroad) {
   // 7. the page itself
   const page = await fetch(`http://127.0.0.1:${base + 1}/`), body = Buffer.from(await page.arrayBuffer())
   expect(page.status === 200 && body.equals(fs.readFileSync('dist/index.html')), 'the relay serves dist/index.html as it is')
+  expect((await fetch(page.url, {headers:{'If-None-Match':page.headers.get('etag')}})).status === 304, 'a browser that has it already is told so')
   expect((await fetch(`http://127.0.0.1:${base + 1}/play.wasm`)).status === 404, 'and nothing else')
   await calm.stop()
 }
