@@ -11,6 +11,7 @@ use sim.walk.*
 use sim.verbs.*
 use sim.growth.*
 use sim.shop.*
+use sim.bots.wish_of
 use crate.place.{draw, ill, mmss}
 
 pub struct Tally { pub ok: i32, pub bad: i32 }
@@ -365,6 +366,51 @@ fn home_trial(mut w: World, mut t: Tally) {
     expect(mut t, w.units[0].hp > 0.0 && at_spring(w, 0), "the fallen return at the spring")
 }
 
+// ---------------------------------------------------------------- how hard a combo hits
+/// Everything champion `c` has, once each, with attacks in between, on a soft target of the same level that stands still. Returns the share of its health that is gone after `secs`.
+pub fn combo(mut w: World, c: i32, lv: i32, secs: f32) -> f32 {
+    let mut s = setup()
+    s.champs = ALL
+    s.champs[0] = c
+    s.champs[5] = if c == 2 { 6 } else { 2 }
+    s.bots = [0; 10]
+    open_match(mut w, s)
+    // what it would carry by then: shoes and one finished relic from level 8, two from 12, three from 15
+    let wish = wish_of(c)
+    for k in 0..(if lv < 8 { 0 } else if lv < 12 { 2 } else if lv < 15 { 3 } else { 4 }) { w.seats[0].relics[k] = wish[k + 1] }
+    for i in 1..10 { let far = seat(SPRING, i / 5)
+        if i != 5 { put(mut w, i, far) } }
+    put(mut w, 0, vec2(-2.0, 2.0))
+    put(mut w, 5, vec2(0.6, -0.6))
+    grown(mut w, 0, lv)
+    grown(mut w, 5, lv)
+    wait(mut w, 0.3)
+    let mut done = [false; 4]
+    let turn = [2, 1, 0, 3]
+    let full = w.units[5].hp_max
+    let mut low = full
+    for k in 0..(secs * 30.0).trunc_i32() { let mut l: Vec<Order> = []
+        let mut cast = false
+        if w.units[0].job < 0 && w.units[0].dash_t <= 0.0 && w.units[0].busy <= 0.0 { for q in 0..4 { let slot = turn[q]
+            if cast || done[slot] || !can_cast(w, 0, slot) { continue }
+            let at = w.units[5].pos
+            l.push(Order { seat: 0, kind: O_CAST, a: slot, target: 5, at: at })
+            done[slot] = true
+            cast = true } }
+        if !cast && k % 6 == 0 { l.push(Order { seat: 0, kind: O_HIT, a: 0, target: 5, at: vec2(0.0, 0.0) }) }
+        step(mut w, l)
+        low = min(low, w.units[5].hp)
+        if w.units[5].hp <= 0.0 { return 1.0 } }
+    1.0 - low / full
+}
+fn combo_trial(mut w: World, mut t: Tally) {
+    let mut sum = 0.0
+    for c in 0..10 { let half = combo(mut w, c, 8, 3.5)
+        expect(mut t, half < 1.0, "champion {c} does not kill from full health with one combo before level 9 ({half * 100.0:.0}%)")
+        sum += half }
+    expect(mut t, sum > 4.0 && sum < 7.0, "a combo at level 8 takes about 60% of a soft target ({sum * 10.0:.0}% on average)")
+}
+
 // ---------------------------------------------------------------- whole matches
 fn whole_match(mut w: World, seed: i32, mirror: bool, minutes: f32, mut t: Tally) -> u32 {
     let s = draw(seed, mirror, 3)
@@ -408,8 +454,8 @@ fn fair_trial(mut w: World, mut t: Tally) {
 
 pub fn trials(mut w: World) -> i32 uses { Clock } {
     let mut t = Tally { ok: 0, bad: 0 }
-    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "whole matches", "fairness"]
-    for k in 0..13 { let from = Clock.now_ns()
+    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "combos", "whole matches", "fairness"]
+    for k in 0..14 { let from = Clock.now_ns()
         let before = t.bad
         match k {
             0 => { walking_trial(mut w, mut t) }
@@ -423,7 +469,8 @@ pub fn trials(mut w: World) -> i32 uses { Clock } {
             8 => { shop_trial(mut w, mut t) }
             9 => { home_trial(mut w, mut t) }
             10 => { end_trial(mut w, mut t) }
-            11 => { match_trial(mut w, mut t) }
+            11 => { combo_trial(mut w, mut t) }
+            12 => { match_trial(mut w, mut t) }
             _ => { fair_trial(mut w, mut t) }
         }
         let word = if t.bad == before { "good" } else { "WRONG" }
