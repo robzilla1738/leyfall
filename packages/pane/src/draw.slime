@@ -114,6 +114,30 @@ impl Look {
 /// Half the height of a capital, as a share of the size: to set words level with a middle line.
 pub const CAP_HALF: f32 = 0.3525
 
+/// The words of the game that always have the same colour in `prose`.
+fn learn(mut p: Pen) {
+    p.term_n = 0
+    p.teach("ember", magic_ink(0))
+    p.teach("frost", magic_ink(1))
+    p.teach("storm", magic_ink(2))
+    p.teach("wild", magic_ink(3))
+    p.teach("astral", magic_ink(4))
+    p.teach("shade", magic_ink(5))
+    p.teach("magic", tint(0xc4a8ffu32, 1.0))
+    p.teach("attack attacks", tint(0xffb37au32, 1.0))
+    p.teach("health heal heals healed healing", VITAL)
+    p.teach("mana", MANA_INK)
+    p.teach("gold", COIN)
+    p.teach("stun stuns stunned slow slows slowed slower root roots rooted silence silences silenced toss tosses tossed hold holds", HOLD_INK)
+    p.teach("shield shields", tint(0xdfe6ffu32, 1.0))
+    p.teach("surge surges primed prime primes", tint(0xffe08au32, 1.0))
+    p.teach("bloom", tint(0xff9ac0u32, 1.0))
+    p.teach("armour ward", tint(0xf0cf8cu32, 1.0))
+    p.teach("haste faster", tint(0x8cf0dcu32, 1.0))
+    p.teach("dawn", side_ink(0))
+    p.teach("dusk", side_ink(1))
+}
+
 /// A place that can be pointed at.
 @copy
 struct Spot { id: i32, x: f32, y: f32, w: f32, h: f32, round: bool }
@@ -129,6 +153,8 @@ pub struct Pen {
     cut: vec4,
     pub letters: Letters, ready: bool,
     line: [i32; 600],
+    page: [u32; 1600],                  // the text being set as prose
+    term_key: [u32; 96], term_ink: [vec4; 96], term_n: i32,     // words that have a colour of their own
     pub hand: Hand,
     pub x: f32, pub y: f32,             // the pointer in units
     spots: [Spot; 512], spot_n: i32,
@@ -144,7 +170,8 @@ impl Pen {
     /// Call it before anything reads `hot` or `clicked`: they speak of what was drawn last time.
     pub fn begin(mut self, w: f32, h: f32, scale: f32, size: f32, dt: f32) {
         if !self.ready { self.ready = true
-            measure(mut self.letters) }
+            measure(mut self.letters)
+            learn(mut self) }
         self.u = min(max(h / 1080.0, 0.70 * scale) * size, w / 1240.0)
         self.w = w / self.u
         self.h = h / self.u
@@ -204,6 +231,9 @@ impl Pen {
     }
     /// Goes from 0 to 1 while `on`, and back, at `rate` a second. Kept under `id`; one that is no longer asked for is forgotten.
     pub fn warm(mut self, id: i32, on: bool, rate: f32) -> f32 { self.toward(id, flag(on), rate) }
+    /// Warms while the pointer is on `id`, or while `also`.
+    pub fn heat(mut self, id: i32, also: bool) -> f32 { let on = self.hot == id || self.grip == id || also
+        self.toward(id, flag(on), 14.0) }
     /// Follows `goal` softly.
     pub fn toward(mut self, id: i32, goal: f32, rate: f32) -> f32 {
         let mut k = (id.wrapping_mul(7919) & 255).to_usize()
@@ -387,6 +417,80 @@ impl Pen {
     }
     /// Sets words level with the middle of `r`, at its left, middle or right by `l.side`.
     pub fn text_in(mut self, r: Rect, l: Look, s: str) { self.text(r.x + r.w * l.side, r.y + r.h * 0.5 + l.size * CAP_HALF, l, s) }
+
+    /// The look made smaller, if it must be, so that the words are no wider than `w`.
+    pub fn fit(mut self, l: Look, s: str, w: f32) -> Look { let have = self.wide(l, s)
+        let mut out = l
+        if have > w && have > 0.0 { out.size = l.size * w / have }
+        out }
+    /// Sets text in lines no wider than `w`, its top at `y`. Numbers and words of the game take their own colours. Returns how high it is.
+    pub fn prose(mut self, x: f32, y: f32, w: f32, l: Look, s: str) -> f32 { self.flow(x, y, w, l, s, true) }
+    /// How high `prose` would be.
+    pub fn prose_high(mut self, w: f32, l: Look, s: str) -> f32 { self.flow(0.0, 0.0, w, l, s, false) }
+    fn flow(mut self, x: f32, y: f32, w: f32, l: Look, s: str, show: bool) -> f32 {
+        let mut n = 0
+        for c in s.chars() { if n < 1600 { self.page[n.to_usize()] = c.to_u32()
+            n += 1 } }
+        if n == 0 { return 0.0 }
+        let high = l.size * 1.38
+        let space = l.size * 0.215 + if l.size * self.u < 15.0 { self.px * 0.4 } else { 0.0 }
+        let mut tail = 0.0
+        let mut line_y = y + l.size * 0.98
+        let mut at = 0.0
+        let mut i = 0
+        while i < n {
+            let c = self.page[i.to_usize()]
+            if c == 32u32 { i += 1
+                continue }
+            if c == 10u32 { i += 1
+                at = 0.0
+                line_y += high * 1.12
+                continue }
+            // one word
+            let mut m = 0
+            let mut key = 5381u32
+            let mut digit = false
+            let mut seen = false
+            while i < n && self.page[i.to_usize()] != 32u32 && self.page[i.to_usize()] != 10u32 {
+                let k = self.page[i.to_usize()]
+                let low = if k >= 65u32 && k <= 90u32 { k + 32u32 } else { k }
+                if low >= 97u32 && low <= 122u32 { key = key.wrapping_mul(33u32) ^ low
+                    seen = true }
+                if k >= 48u32 && k <= 57u32 && !seen { digit = true }
+                if m < 600 { self.line[m.to_usize()] = glyph_of(k)
+                    m += 1 }
+                i += 1 }
+            let mut look = l
+            look.side = 0.0
+            if digit { look.hand = STRONG
+                look.head = mingle(l.head, vec4(1.0, 0.97, 0.88, l.head.w), 0.8)
+                look.foot = look.head } else if seen { for t in 0..self.term_n { if self.term_key[t.to_usize()] == key { look.hand = STRONG
+                look.head = thin(self.term_ink[t.to_usize()], l.head.w)
+                look.foot = look.head
+                break } } }
+            let air = self.small_air(look)
+            let wide = self.run(look.hand, 0, m, air) * self.grade(look) * self.px
+            if at > 0.0 { at += space + (tail + word_edge(self.letters, look.hand, self.line[0], false)) * l.size * 0.01 }
+            if at > 0.0 && at + wide > w { at = 0.0
+                line_y += high }
+            tail = word_edge(self.letters, look.hand, self.line[(m - 1).to_usize()], true)
+            if show { let px = (x + at) * self.u
+                let py = line_y * self.u
+                self.draw_run(look, 0, m, px, py) }
+            at += wide }
+        line_y - y + l.size * 0.36
+    }
+    fn teach(mut self, words: str, ink: vec4) {
+        let mut key = 5381u32
+        for c in words.chars() { let k = c.to_u32()
+            if k == 32u32 { self.term_key[self.term_n.to_usize()] = key
+                self.term_ink[self.term_n.to_usize()] = ink
+                self.term_n += 1
+                key = 5381u32 } else { key = key.wrapping_mul(33u32) ^ k } }
+        self.term_key[self.term_n.to_usize()] = key
+        self.term_ink[self.term_n.to_usize()] = ink
+        self.term_n += 1
+    }
 
     // ------------------------------------------------------------ out
     /// Sends the list. `faces` says whether X_FACES has been painted; until then the letters stand in for it, unseen.
