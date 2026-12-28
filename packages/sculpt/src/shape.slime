@@ -1,0 +1,117 @@
+//! The finished model: packed corners and triangles, and how a corner looks.
+use kit.*
+use wire.*
+
+/// How one corner looks and what carries it. Start from `glaze(ink, material, bone)` and chain what differs.
+@copy
+pub struct Glaze {
+    pub ink: u32,            // 0xrrggbb as painted
+    pub gloss: f32, pub glow: f32, pub thin: f32,   // 0..1 each
+    pub mat: i32,            // wire.M_*
+    pub bone: i32,
+    pub tip: u32, pub tip_from: f32, pub tip_to: f32,   // the colour it turns to along its length
+    pub chain: i32, pub step: i32,                      // how many bones carry it from start to end, and how far apart their numbers are
+    pub sway: f32,           // how far wind and springs move its end
+}
+pub fn glaze(ink: u32, mat: i32, bone: i32) -> Glaze { Glaze { ink: ink, gloss: 0.3, glow: 0.0, thin: 0.0, mat: mat, bone: bone, tip: ink, tip_from: 0.0, tip_to: 0.0, chain: 1, step: 1, sway: 0.0 } }
+impl Glaze {
+    pub fn on(self, bone: i32) -> Glaze { Glaze { bone: bone, ..self } }
+    pub fn inked(self, ink: u32) -> Glaze { Glaze { ink: ink, tip: ink, tip_from: 0.0, tip_to: 0.0, ..self } }
+    pub fn of(self, mat: i32) -> Glaze { Glaze { mat: mat, ..self } }
+    pub fn glossy(self, k: f32) -> Glaze { Glaze { gloss: k, ..self } }
+    pub fn lit(self, k: f32) -> Glaze { Glaze { glow: k, ..self } }
+    pub fn sheer(self, k: f32) -> Glaze { Glaze { thin: k, ..self } }
+    /// Turns to another colour along the form's length, between the shares `from` and `to` of it.
+    pub fn fade(self, tip: u32, from: f32, to: f32) -> Glaze { Glaze { tip: tip, tip_from: from, tip_to: to, ..self } }
+    /// Carried from start to end by `n` bones in a row, beginning with its own. `step` is 2 for bones that come in pairs.
+    pub fn chained(self, n: i32, step: i32) -> Glaze { Glaze { chain: n, step: step, ..self } }
+    pub fn swaying(self, k: f32) -> Glaze { Glaze { sway: k, ..self } }
+    /// Its painted colour at `u` along it, 0..1 each.
+    pub fn ink_at(self, u: f32) -> vec3 { if self.tip_to == self.tip_from { ink3(self.ink) } else { blend3(ink3(self.ink), ink3(self.tip), ramp(self.tip_from, self.tip_to, u)) } }
+    /// Which bones carry it at `u` along it.
+    pub fn carry(self, u: f32) -> Carry { carried(self.bone, self.chain, self.step, u) }
+}
+/// Four bones and their shares.
+@copy
+pub struct Carry { pub bones: vec4, pub shares: vec4 }
+pub fn carried(first: i32, chain: i32, step: i32, u: f32) -> Carry {
+    if chain < 2 { return Carry { bones: vec4(first.to_f32(), 0.0, 0.0, 0.0), shares: vec4(1.0, 0.0, 0.0, 0.0) } }
+    let x = clamp(u * chain.to_f32() - 0.5, 0.0, (chain - 1).to_f32())
+    let i = min(floor(x).trunc_i32(), chain - 2)
+    let k = x - i.to_f32()
+    Carry { bones: vec4((first + i * step).to_f32(), (first + (i + 1) * step).to_f32(), 0.0, 0.0), shares: vec4(1.0 - k, k, 0.0, 0.0) }
+}
+
+/// How a spot looks once all is mixed. `mat` is a class of wire (`M_*`), `ink` as painted, 0..1.
+@copy
+pub struct Look { pub ink: vec3, pub gloss: f32, pub glow: f32, pub thin: f32, pub mat: i32 }
+pub fn look_of(g: Glaze) -> Look { Look { ink: ink3(g.ink), gloss: g.gloss, glow: g.glow, thin: g.thin, mat: g.mat } }
+/// Painted colour as three numbers 0..1.
+pub fn ink3(c: u32) -> vec3 { vec3(((c >> 16u32) & 255u32).to_f32(), ((c >> 8u32) & 255u32).to_f32(), (c & 255u32).to_f32()) * (1.0 / 255.0) }
+
+/// A finished model. Triangles wind counterclockwise seen from outside.
+pub struct Shape { pub corners: Vec<u32>, pub indices: Vec<u32> }
+pub fn shape() -> Shape { Shape { corners: Vec.new(), indices: Vec.new() } }
+impl Shape {
+    pub fn count(self) -> i32 { (self.corners.len() / 8usize).to_i32() }
+    /// Adds a corner and returns its number. `shade` darkens creases, `bend` is how far wind or springs move it.
+    pub fn corner(mut self, p: vec3, n: vec3, g: Glaze, shade: f32, bend: f32) -> i32 {
+        self.joined(p, n, g, shade, bend, vec4(g.bone.to_f32(), 0.0, 0.0, 0.0), vec4(1.0, 0.0, 0.0, 0.0))
+    }
+    /// The same, carried by up to four bones. `bones` holds their numbers, `shares` adds up to 1.
+    pub fn joined(mut self, p: vec3, n: vec3, g: Glaze, shade: f32, bend: f32, bones: vec4, shares: vec4) -> i32 {
+        self.raw(p, n, paint(g.ink, shade), pack4(g.gloss, g.glow, g.thin, g.mat.to_f32() / 255.0), bend, bones, shares) }
+    /// The same with a finished look.
+    pub fn stand(mut self, p: vec3, n: vec3, l: Look, shade: f32, bend: f32, bones: vec4, shares: vec4) -> i32 {
+        self.raw(p, n, pack4(l.ink.x, l.ink.y, l.ink.z, shade), pack4(l.gloss, l.glow, l.thin, l.mat.to_f32() / 255.0), bend, bones, shares) }
+    fn raw(mut self, p: vec3, n: vec3, ink: u32, surface: u32, bend: f32, bones: vec4, shares: vec4) -> i32 {
+        let i = self.count()
+        self.corners.push(p.x.to_bits())
+        self.corners.push(p.y.to_bits())
+        self.corners.push(p.z.to_bits())
+        self.corners.push(pack_normal(n, bend))
+        self.corners.push(ink)
+        self.corners.push(surface)
+        self.corners.push(pack4(bones.x / 255.0, bones.y / 255.0, bones.z / 255.0, bones.w / 255.0))
+        self.corners.push(pack_shares(shares))
+        i
+    }
+    pub fn face(mut self, a: i32, b: i32, c: i32) { self.indices.push(a.to_u32())
+        self.indices.push(b.to_u32())
+        self.indices.push(c.to_u32()) }
+    pub fn quad(mut self, a: i32, b: i32, c: i32, d: i32) { self.face(a, b, c)
+        self.face(a, c, d) }
+}
+/// Four shares as bytes that add up to exactly 255.
+pub fn pack_shares(w: vec4) -> u32 {
+    let k = 1.0 / max(w.x + w.y + w.z + w.w, 0.0001)
+    let y = byte(w.y * k)
+    let z = byte(w.z * k)
+    let q = byte(w.w * k)
+    let x = byte(w.x * k)
+    let sum = x + y + z + q
+    // the largest takes up what rounding lost
+    if x >= y && x >= z && x >= q { (x + 255u32 - sum) | (y << 8u32) | (z << 16u32) | (q << 24u32) }
+    else if y >= z && y >= q { x | ((y + 255u32 - sum) << 8u32) | (z << 16u32) | (q << 24u32) }
+    else if z >= q { x | (y << 8u32) | ((z + 255u32 - sum) << 16u32) | (q << 24u32) }
+    else { x | (y << 8u32) | (z << 16u32) | ((q + 255u32 - sum) << 24u32) }
+}
+/// A ball squashed to `r`.
+pub fn ball(mut s: Shape, at: vec3, r: vec3, g: Glaze, round: i32, rings: i32) {
+    let first = s.count()
+    for j in 0..rings + 1 { let v = j.to_f32() / rings.to_f32() * PI
+        for i in 0..round + 1 { let u = i.to_f32() / round.to_f32() * TAU
+            let n = vec3(sine(v) * sine(u), cosine(v), sine(v) * cosine(u))
+            s.corner(at + n * r, dir3(vec3(n.x / r.x, n.y / r.y, n.z / r.z)), g, 0.7 + 0.3 * n.y, 0.0) } }
+    for j in 0..rings { for i in 0..round { let a = first + j * (round + 1) + i
+        if j > 0 { s.face(a, a + round + 1, a + 1) }
+        if j < rings - 1 { s.face(a + 1, a + round + 1, a + round + 2) } } }
+}
+/// A flat grid of `nx` by `nz` cells from corner (-1, -1) to (1, 1) scaled by `half`, facing up.
+pub fn grid(mut s: Shape, half: vec2, nx: i32, nz: i32, g: Glaze) {
+    let first = s.count()
+    for j in 0..nz + 1 { for i in 0..nx + 1 {
+        s.corner(vec3((i.to_f32() / nx.to_f32() * 2.0 - 1.0) * half.x, 0.0, (j.to_f32() / nz.to_f32() * 2.0 - 1.0) * half.y), vec3(0.0, 1.0, 0.0), g, 1.0, 0.0) } }
+    for j in 0..nz { for i in 0..nx { let a = first + j * (nx + 1) + i
+        s.quad(a, a + nx + 1, a + nx + 2, a + 1) } }
+}

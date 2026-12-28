@@ -1,0 +1,127 @@
+//! Is a model sound? Used by the tests here and in `cast`.
+use kit.*
+use wire.*
+use crate.shape.*
+use crate.form.*
+use crate.clay.*
+use crate.wares.*
+
+/// What a look over a model found. Everything but `corners`, `faces` and the box should be zero or, for `inward`, small.
+@copy
+pub struct Report { pub corners: i32, pub faces: i32, pub lo: vec3, pub hi: vec3,
+    pub lost: i32,      // indices out of range, or numbers that are not numbers
+    pub thin: i32,      // faces without area
+    pub inward: i32,    // faces that turn their back on their own corners' direction
+    pub loose: i32,     // corners whose bone shares do not add up, or use a bone past `bones`
+    pub volume: f32 }   // above zero when the whole winds outward, about zero for thin leaves
+pub fn inspect(s: Shape, bones: i32) -> Report {
+    let mut r = Report { corners: s.count(), faces: (s.indices.len() / 3usize).to_i32(), lo: vec3(1000.0), hi: vec3(-1000.0), lost: 0, thin: 0, inward: 0, loose: 0, volume: 0.0 }
+    for i in 0usize..s.corners.len() / 8usize { let p = place(s, i)
+        if !(p.x > -100.0 && p.x < 100.0 && p.y > -100.0 && p.y < 100.0 && p.z > -100.0 && p.z < 100.0) { r.lost += 1 }
+        r.lo = vec3(min(r.lo.x, p.x), min(r.lo.y, p.y), min(r.lo.z, p.z))
+        r.hi = vec3(max(r.hi.x, p.x), max(r.hi.y, p.y), max(r.hi.z, p.z))
+        let b = s.corners[i * 8usize + 6usize]
+        let w = s.corners[i * 8usize + 7usize]
+        let mut sum = 0u32
+        for k in 0u32..4u32 { let share = (w >> (k * 8u32)) & 255u32
+            sum += share
+            if share > 0u32 && ((b >> (k * 8u32)) & 255u32).to_i32() >= bones { r.loose += 1 } }
+        if sum < 253u32 || sum > 257u32 { r.loose += 1 } }
+    for f in 0usize..s.indices.len() / 3usize { let a = s.indices[f * 3usize].to_usize()
+        let b = s.indices[f * 3usize + 1usize].to_usize()
+        let c = s.indices[f * 3usize + 2usize].to_usize()
+        if a.to_i32() >= r.corners || b.to_i32() >= r.corners || c.to_i32() >= r.corners { r.lost += 1
+            continue }
+        let p = place(s, a)
+        let q = place(s, b)
+        let o = place(s, c)
+        let g = cross3(q - p, o - p)
+        r.volume += dot3(p, cross3(q, o)) / 6.0
+        if dot3(g, g) < 0.00000000000001 { r.thin += 1 } else if dot3(g, way(s, a) + way(s, b) + way(s, c)) <= 0.0 { r.inward += 1 } }
+    r
+}
+impl Report {
+    /// True when nothing is wrong. A few faces in a thousand may lie across a sharp crease.
+    pub fn sound(self) -> bool { self.lost == 0 && self.loose == 0 && self.volume > -0.0001 && self.thin * 200 <= self.faces && self.inward * 50 <= self.faces }
+}
+fn place(s: Shape, i: usize) -> vec3 { vec3(f32.from_bits(s.corners[i * 8usize]), f32.from_bits(s.corners[i * 8usize + 1usize]), f32.from_bits(s.corners[i * 8usize + 2usize])) }
+fn way(s: Shape, i: usize) -> vec3 { let w = s.corners[i * 8usize + 3usize]
+    vec3(signed(w), signed(w >> 8u32), signed(w >> 16u32)) }
+fn signed(b: u32) -> f32 { let v = (b & 255u32).to_i32()
+    (if v > 127 { v - 256 } else { v }).to_f32() / 127.0 }
+
+/// A plain glaze for tests.
+fn grey() -> Glaze { glaze(0x808080u32, M_PLAIN, 0) }
+fn fired(c: Clay) -> Report { let mut s = shape()
+    c.fire(mut s, 6000)
+    inspect(s, 1) }
+
+test "a ball has a ball's size" {
+    let mut c = clay(0.05, 20)
+    c.add(orb(vec3(0.0, 1.0, 0.0), 0.5), grey())
+    let r = fired(c)
+    assert r.sound() && r.faces <= 6000
+    assert abs(r.volume - 0.5236) < 0.01 && abs(r.hi.y - 1.5) < 0.01
+}
+test "every form comes out whole" {
+    let up = vec3(0.0, 1.0, 0.0)
+    let front = vec3(0.0, 0.0, 1.0)
+    let forms = [egg(up, vec3(0.3, 0.5, 0.2)).pinched(0.4).turned(0.3, 0.2, 0.1), limb(vec3(0.0), up, 0.2, 0.1), cone(vec3(0.0), up, 0.3, 0.1, 0.03), brick(up, vec3(0.3, 0.2, 0.4), 0.05).tapered(0.6, 0.8),
+        wedge(up, vec3(0.3, 0.4, 0.2), 0.02), hoop(up, 0.4, 0.08, 0.05).oval(1.0, 0.7, up), lathe(up, [vec2(0.2, 0.0), vec2(0.4, 0.3), vec2(0.1, 0.8)]), tube([vec4(0.0, 0.0, 0.0, 0.1), vec4(0.3, 0.5, 0.0, 0.08), vec4(0.0, 1.0, 0.2, 0.02)]).oval(1.4, 0.7, front),
+        coil(up, 1.5, 0.1, 0.4, 0.3, 0.05, 0.1), plate(up, front, up, 0.1, [vec2(-0.3, -0.3), vec2(0.3, -0.3), vec2(0.0, 0.4)]).beveled(0.1), petal(up, up, front, 0.8, 0.4, 0.08, 0.2), rock(up, vec3(0.4, 0.3, 0.5), 16, 0.03, 4u32), crystal(vec3(0.0), up, 0.2, 6, 0.3, 3u32),
+        disc(up, front, 0.4, 0.1), orb(up, 0.4).cracked(0.2, 0.03, 0.1, 2u32), orb(up, 0.4).pebbled(0.2, 0.04, 2u32), orb(up, 0.4).hewn(0.2, 0.04, 2u32), orb(up, 0.4).folded(0.2, 0.04, 2u32), orb(up, 0.4).chipped(0.2, 0.04, 2u32), orb(up, 0.4).plated(0.2, 0.04, 2u32), orb(up, 0.4).ribbed(0.1, 0.03), orb(up, 0.4).lumpy(0.2, 0.04, 2u32)]
+    for i in 0usize..forms.len() { let mut c = clay(0.025, 20)
+        c.add(forms[i].again(), grey())
+        let r = fired(c)
+        if !r.sound() { println("form {i}: faces {r.faces} lost {r.lost} thin {r.thin} inward {r.inward} loose {r.loose} volume {r.volume}") }
+        assert r.sound() && r.faces > 60 }
+}
+test "carving and keeping" {
+    let mut c = clay(0.03, 20)
+    c.add(brick(vec3(0.0), vec3(0.5), 0.0), grey())
+    c.carve(orb(vec3(0.5), 0.4), grey())
+    c.keep(half(vec3(0.0), vec3(0.0, 1.0, 0.0)))
+    let r = fired(c)
+    assert r.sound() && abs(r.volume - 0.5) < 0.01
+    assert r.faces < 700
+}
+test "mirrored forms take the other bone" {
+    let mut c = clay(0.04, 1)
+    c.twin = true
+    c.add(orb(vec3(1.0, 0.0, 0.0), 0.3), grey().on(1))
+    let mut s = shape()
+    c.fire(mut s, 3000)
+    assert inspect(s, 3).sound()
+    let mut wrong = 0
+    for i in 0..s.count() { let b = s.corners[(i * 8 + 6).to_usize()] & 255u32
+        if (s.at(i).x > 0.0) != (b == 1u32) { wrong += 1 } }
+    assert wrong == 0
+    assert twin_bone(4, 1) == 3 && twin_bone(0, 1) == 0
+}
+test "wares are whole" {
+    let up = vec3(0.0, 1.0, 0.0)
+    let front = vec3(0.0, 0.0, 1.0)
+    let g = grey().chained(3, 1).swaying(1.0).fade(0xff0000u32, 0.2, 0.9)
+    for i in 0..13 { let mut s = shape()
+        match i {
+            0 => s.rod([vec4(0.0, 0.0, 0.0, 0.1), vec4(0.2, 0.5, 0.0, 0.08), vec4(0.0, 1.0, 0.0, 0.0)], g, 8, 8),
+            1 => s.sweep([vec4(0.0, 0.0, 0.0, 0.1), vec4(0.0, 1.0, 0.1, 0.2)], front, [vec2(-1.0, -0.3), vec2(1.0, -0.3), vec2(1.0, 0.3), vec2(-1.0, 0.3)], true, 1.0, g, 6),
+            2 => s.blade([vec4(0.0, 0.0, 0.0, 0.1), vec4(0.0, 0.8, 0.1, 0.12), vec4(0.0, 1.2, 0.2, 0.0)], vec3(1.0, 0.0, 0.0), 0.05, 0.4, g, g, 8),
+            3 => s.vane(V_FEATHER, vec3(0.0), up, front, 0.5, 0.15, 0.2, g, 5),
+            4 => s.vane(V_LEAF, vec3(0.0), up, front, 0.5, 0.15, 0.2, g, 5),
+            5 => s.sheet(6, 8, |u, v| vec3(u - 0.5, 1.0 - v, 0.2 * sine(v * 3.0 + u * 5.0)), 0.03, g, g, 1),
+            6 => s.turned(vec3(0.0), up, [vec2(0.0, 0.0), vec2(0.3, 0.0), vec2(0.2, 0.4), vec2(0.0, 0.5)], 12, g),
+            7 => s.gem(vec3(0.0), up, 0.2, 6, 0.3, g, 5u32),
+            8 => s.gem(vec3(0.0), up, 0.2, 5, -0.3, g, 5u32),
+            9 => s.slab(vec3(0.0), front, up, [vec2(-0.3, -0.3), vec2(0.3, -0.3), vec2(0.35, 0.2), vec2(0.0, 0.4), vec2(-0.35, 0.2)], 0.04, 0.6, 0.03, 0.05, g, g),
+            10 => s.stud(vec3(0.0), front, 0.1, 0.06, g, 8),
+            11 => s.chain([vec4(0.0, 0.0, 0.0, 0.04), vec4(0.2, -0.3, 0.0, 0.04), vec4(0.5, 0.0, 0.0, 0.04)], 9, g),
+            _ => { let m = s.mark()
+                s.rod([vec4(0.3, 0.0, 0.0, 0.1), vec4(0.4, 1.0, 0.0, 0.05)], g, 8, 4)
+                s.mirror(m, 0)
+                s.place(m, vec3(0.0, 1.0, 0.0), turn(up, 0.5), 2.0)
+                s.brush(m, |d| Dab { shade: d.shade * 0.5, ..d }) } }
+        let r = inspect(s, 4)
+        if !r.sound() { println("ware {i}: faces {r.faces} lost {r.lost} thin {r.thin} inward {r.inward} loose {r.loose} volume {r.volume}") }
+        assert r.sound() }
+}

@@ -1,0 +1,218 @@
+//! Fewer triangles for the same shape: takes away the edges whose loss changes the surface least.
+use kit.*
+
+/// How far a point is from the planes that met here, squared and added up. Ten numbers.
+@copy
+struct Bowl { a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64, j: f64 }
+fn bowl(n: vec3, d: f64, w: f64) -> Bowl { let x = n.x.to_f64()
+    let y = n.y.to_f64()
+    let z = n.z.to_f64()
+    Bowl { a: x * x * w, b: x * y * w, c: x * z * w, d: x * d * w, e: y * y * w, f: y * z * w, g: y * d * w, h: z * z * w, i: z * d * w, j: d * d * w } }
+fn both(p: Bowl, q: Bowl) -> Bowl { Bowl { a: p.a + q.a, b: p.b + q.b, c: p.c + q.c, d: p.d + q.d, e: p.e + q.e, f: p.f + q.f, g: p.g + q.g, h: p.h + q.h, i: p.i + q.i, j: p.j + q.j } }
+fn depth(q: Bowl, p: vec3) -> f64 { let x = p.x.to_f64()
+    let y = p.y.to_f64()
+    let z = p.z.to_f64()
+    q.a * x * x + 2.0f64 * (q.b * x * y + q.c * x * z + q.d * x + q.f * y * z + q.g * y + q.i * z) + q.e * y * y + q.h * z * z + q.j }
+
+@copy
+struct Edge { cost: f32, u: i32, v: i32, stamp: i32, at: vec3 }
+
+struct Trim { bowls: Vec<Bowl>, first: Vec<i32>, next: Vec<i32>, stamp: Vec<i32>, heap: Vec<Edge>, mark: Vec<i32>, marks: i32, alive: i32 }
+
+fn less(a: Edge, b: Edge) -> bool { a.cost < b.cost }
+fn sink(mut h: Vec<Edge>, e: Edge) {
+    let mut i = h.len()
+    h.push(e)
+    while i > 0usize { let up = (i - 1usize) / 2usize
+        if h[up].cost <= e.cost { break }
+        h[i] = h[up]
+        i = up }
+    h[i] = e
+}
+fn lift(mut h: Vec<Edge>) -> Edge {
+    let best = h[0usize]
+    let n = h.len() - 1usize
+    let e = h[n]
+    h.truncate(n)
+    if n == 0usize { return best }
+    let mut i = 0usize
+    loop { let mut k = i * 2usize + 1usize
+        if k >= n { break }
+        if k + 1usize < n && h[k + 1usize].cost < h[k].cost { k += 1usize }
+        if h[k].cost >= e.cost { break }
+        h[i] = h[k]
+        i = k }
+    h[i] = e
+    best
+}
+
+/// Where to put the point that replaces `u` and `v`, and what it costs.
+fn weigh(t: Trim, at: Vec<vec3>, u: i32, v: i32, slack: f64) -> Edge {
+    let a = at[u.to_usize()]
+    let b = at[v.to_usize()]
+    let q = both(t.bowls[u.to_usize()], t.bowls[v.to_usize()])
+    let m = (a + b) * 0.5
+    let mut best = m
+    let mut cost = depth(q, m)
+    let ca = depth(q, a)
+    let cb = depth(q, b)
+    if ca < cost { cost = ca
+        best = a }
+    if cb < cost { cost = cb
+        best = b }
+    // the lowest point of the bowl, if it has one nearby
+    let det = q.a * (q.e * q.h - q.f * q.f) - q.b * (q.b * q.h - q.f * q.c) + q.c * (q.b * q.f - q.e * q.c)
+    let size = q.a + q.e + q.h
+    if det > 0.0001f64 * size * size * size { let k = -1.0f64 / det
+        let p = vec3((k * (q.d * (q.e * q.h - q.f * q.f) - q.b * (q.g * q.h - q.f * q.i) + q.c * (q.g * q.f - q.e * q.i))).to_f32(),
+            (k * (q.a * (q.g * q.h - q.f * q.i) - q.d * (q.b * q.h - q.f * q.c) + q.c * (q.b * q.i - q.g * q.c))).to_f32(),
+            (k * (q.a * (q.e * q.i - q.g * q.f) - q.b * (q.b * q.i - q.g * q.c) + q.d * (q.b * q.f - q.e * q.c))).to_f32())
+        let e = p - m
+        let l = b - a
+        if dot3(e, e) < dot3(l, l) { let c = depth(q, p)
+            if c < cost { cost = c
+                best = p } } }
+    let l = b - a
+    Edge { cost: (max(cost, 0.0f64) + slack * dot3(l, l).to_f64()).to_f32(), u: u, v: v, stamp: t.stamp[u.to_usize()] + t.stamp[v.to_usize()], at: best }
+}
+
+/// Takes edges away until `budget` triangles are left or the next would move the surface by more than about `loose`.
+/// `kind[face]` names how a face looks: lines between different looks are held in place. `care[corner]` above 1 keeps detail.
+/// Dead faces end with all corners the same.
+pub fn trim(mut at: Vec<vec3>, mut faces: Vec<i32>, kind: Vec<i32>, care: Vec<f32>, budget: i32, loose: f32) {
+    let vn = at.len()
+    let fn3 = faces.len()
+    let zero = Bowl { a: 0.0f64, b: 0.0f64, c: 0.0f64, d: 0.0f64, e: 0.0f64, f: 0.0f64, g: 0.0f64, h: 0.0f64, i: 0.0f64, j: 0.0f64 }
+    let mut t = Trim { bowls: Vec.with_capacity(vn), first: Vec.with_capacity(vn), next: Vec.with_capacity(fn3), stamp: Vec.with_capacity(vn), heap: Vec.with_capacity(fn3 * 3usize), mark: Vec.with_capacity(vn), marks: 0, alive: (fn3 / 3usize).to_i32() }
+    for i in 0usize..vn { t.bowls.push(zero)
+        t.first.push(-1)
+        t.stamp.push(0)
+        t.mark.push(0) }
+    let mut area = 0.0
+    for c in 0usize..fn3 { let v = faces[c].to_usize()
+        t.next.push(t.first[v])
+        t.first[v] = c.to_i32() }
+    for f in 0usize..fn3 / 3usize { let i = f * 3usize
+        let a = at[faces[i].to_usize()]
+        let b = at[faces[i + 1usize].to_usize()]
+        let c = at[faces[i + 2usize].to_usize()]
+        let g = cross3(b - a, c - a)
+        let l = sqrt(dot3(g, g))
+        if l < 0.0000000001 { continue }
+        area += l
+        let n = g * (1.0 / l)
+        let w = (care[faces[i].to_usize()] * l).to_f64()
+        let q = bowl(n, 0.0f64 - dot3(n, a).to_f64(), w)
+        for k in 0usize..3usize { let v = faces[i + k].to_usize()
+            t.bowls[v] = both(t.bowls[v], q) }
+        // hold the lines where the look changes
+        for k in 0usize..3usize { let u = faces[i + k]
+            let v = faces[i + (k + 1usize) % 3usize]
+            let o = across(t, faces, u, v, f.to_i32())
+            if o < 0 || kind[o.to_usize()] != kind[f] { let e = at[v.to_usize()] - at[u.to_usize()]
+                let s = dir3(cross3(e, n))
+                let r = bowl(s, 0.0f64 - dot3(s, at[u.to_usize()]).to_f64(), (dot3(e, e) * 6.0).to_f64())
+                t.bowls[u.to_usize()] = both(t.bowls[u.to_usize()], r)
+                t.bowls[v.to_usize()] = both(t.bowls[v.to_usize()], r) } } }
+    let face = (area / fn3.to_f32() * 3.0).to_f64()      // twice the usual face
+    let slack = face * 0.00002f64
+    let stop = (loose * loose).to_f64() * face * 4.0f64
+    for i in 0usize..fn3 { let u = faces[i]
+        let v = faces[if i % 3usize == 2usize { i - 2usize } else { i + 1usize }]
+        if u < v { let e = weigh(t, at, u, v, slack)
+            sink(mut t.heap, e) } }
+    let mut ring: Vec<i32> = Vec.new()
+    while t.heap.len() > 0usize {
+        let e = lift(mut t.heap)
+        if t.alive <= budget && e.cost.to_f64() > stop { break }
+        let u = e.u.to_usize()
+        let v = e.v.to_usize()
+        if t.first[u] < 0 || t.first[v] < 0 || t.stamp[u] + t.stamp[v] != e.stamp { continue }
+        if !joined(mut t, faces, e.u, e.v) || turns(t, at, faces, e.u, e.v, e.at) || turns(t, at, faces, e.v, e.u, e.at) { continue }
+        // v becomes u
+        at[u] = e.at
+        t.bowls[u] = both(t.bowls[u], t.bowls[v])
+        let mut c = t.first[v]
+        let mut keep = -1
+        while c >= 0 { let n = t.next[c.to_usize()]
+            let f = c.to_usize() / 3usize * 3usize
+            if faces[c.to_usize()] < 0 { c = n
+                continue }
+            if faces[f] == e.u || faces[f + 1usize] == e.u || faces[f + 2usize] == e.u { faces[f] = -1
+                faces[f + 1usize] = -1
+                faces[f + 2usize] = -1
+                t.alive -= 1 } else { faces[c.to_usize()] = e.u
+                t.next[c.to_usize()] = keep
+                keep = c }
+            c = n }
+        c = t.first[u]
+        while c >= 0 { let n = t.next[c.to_usize()]
+            if faces[c.to_usize()] == e.u { t.next[c.to_usize()] = keep
+                keep = c }
+            c = n }
+        t.first[u] = keep
+        t.first[v] = -1
+        t.stamp[u] = t.stamp[u] + t.stamp[v] + 1
+        // weigh the edges round it again
+        t.marks += 1
+        ring.clear()
+        c = keep
+        while c >= 0 { let f = c.to_usize() / 3usize * 3usize
+            for k in 0usize..3usize { let w = faces[f + k]
+                if w >= 0 && w != e.u && t.mark[w.to_usize()] != t.marks { t.mark[w.to_usize()] = t.marks
+                    ring.push(w) } }
+            c = t.next[c.to_usize()] }
+        for i in 0usize..ring.len() { let next = weigh(t, at, e.u, ring[i], slack)
+            sink(mut t.heap, next) }
+    }
+}
+/// The other face that has the edge v-u.
+fn across(t: Trim, faces: Vec<i32>, u: i32, v: i32, but: i32) -> i32 {
+    let mut c = t.first[v.to_usize()]
+    while c >= 0 { let f = c.to_usize() / 3usize
+        if f.to_i32() != but { let i = f * 3usize
+            let n = c.to_usize() - i
+            if faces[i + (n + 1usize) % 3usize] == u { return f.to_i32() } }
+        c = t.next[c.to_usize()] }
+    -1
+}
+/// May u and v become one? Only if they share exactly the corners of the faces between them.
+fn joined(mut t: Trim, faces: Vec<i32>, u: i32, v: i32) -> bool {
+    t.marks += 1
+    let mut c = t.first[u.to_usize()]
+    let mut shared = 0
+    while c >= 0 { let f = c.to_usize() / 3usize * 3usize
+        for k in 0usize..3usize { let w = faces[f + k]
+            if w == v { shared += 1 }
+            if w >= 0 && w != u && w != v { t.mark[w.to_usize()] = t.marks } }
+        c = t.next[c.to_usize()] }
+    let mark = t.marks
+    t.marks += 1
+    let mut common = 0
+    c = t.first[v.to_usize()]
+    while c >= 0 { let f = c.to_usize() / 3usize * 3usize
+        for k in 0usize..3usize { let w = faces[f + k]
+            if w >= 0 && w != u && w != v && t.mark[w.to_usize()] == mark { common += 1
+                t.mark[w.to_usize()] = t.marks } }
+        c = t.next[c.to_usize()] }
+    shared > 0 && common <= shared && common <= 2
+}
+/// Would moving `u` to `p` fold a face over? Faces that also hold `v` vanish and do not count.
+fn turns(t: Trim, at: Vec<vec3>, faces: Vec<i32>, u: i32, v: i32, p: vec3) -> bool {
+    let mut c = t.first[u.to_usize()]
+    while c >= 0 { let i = c.to_usize()
+        let f = i / 3usize * 3usize
+        if faces[i] >= 0 && faces[f] != v && faces[f + 1usize] != v && faces[f + 2usize] != v {
+            let n = i - f
+            let a = at[u.to_usize()]
+            let b = at[faces[f + (n + 1usize) % 3usize].to_usize()]
+            let d = at[faces[f + (n + 2usize) % 3usize].to_usize()]
+            let g = cross3(b - a, d - a)
+            let h = cross3(b - p, d - p)
+            let hh = dot3(h, h)
+            let e = d - b
+            let far = max(dot3(e, e), max(dot3(b - p, b - p), dot3(d - p, d - p)))
+            if dot3(g, h) <= 0.25 * sqrt(dot3(g, g) * hh) || hh < far * far * 0.0009 { return true } }
+        c = t.next[i] }
+    false
+}
