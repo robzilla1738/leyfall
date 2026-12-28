@@ -68,7 +68,7 @@ export function measure(l, r, rate) {
   // envelope over 2 ms
   const hop = Math.round(rate * .002), env = []
   for (let i = 0; i < n; i += hop) { let s = 0; for (let j = i; j < Math.min(n, i + hop); j++) s += l[j] * l[j] + r[j] * r[j]; env.push(Math.sqrt(s / hop / 2)) }
-  const top = Math.max(...env), t10 = env.findIndex(e => e > top * .1), t90 = env.findIndex(e => e > top * .9)
+  const top = env.reduce((a, b) => Math.max(a, b), 0), t10 = env.findIndex(e => e > top * .1), t90 = env.findIndex(e => e > top * .9)
   let last = env.length - 1; while (last > 0 && env[last] < top * .01) last--
   // where its power is
   const size = 4096, bins = new Float64Array(size / 2)

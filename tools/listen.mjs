@@ -5,11 +5,12 @@
 //   node tools/listen.mjs wav what...             shots/WHAT.wav
 //   node tools/listen.mjs music calm 60           a minute of the soundtrack in that mood: shots/music-calm.wav and .png
 //   node tools/listen.mjs story                   a match in four minutes, with fights and all: shots/story.wav and .png
+//   node tools/listen.mjs tune                    is the orchestra in tune, in hundredths of a half tone
 //   node tools/listen.mjs speed                   how much of a core the desk takes, quiet and at its busiest
 // `what` is a number, a range 64..69, a name from packages/audio/src/names.slime without N_, or champ:3
 import fs from 'node:fs'
 import crypto from 'node:crypto'
-import {wav, measure, loudness, paint, Picture} from './ears.mjs'
+import {wav, measure, loudness, spectrum, paint, Picture} from './ears.mjs'
 
 const source = fs.readFileSync('packages/audio/src/names.slime', 'utf8'), number = {}, name = {}
 for (const [, k, v] of source.matchAll(/pub const N_([A-Z_0-9]+): i32 = (\d+)/g)) { number[k] = +v; if (+v >= 16) name[v] = k }
@@ -122,6 +123,40 @@ if (process.argv[1]?.endsWith('listen.mjs')) {
       const m = measure(l, r, 48000), loud = loudness(l, r, 48000, 3)
       console.log(`${name.padEnd(12)} ${loud.whole.toFixed(1)} LU overall, ${loud.most.toFixed(1)} at most, peak ${m.peak.toFixed(1)} dB, crest ${m.crest.toFixed(0)}, ${m.bright.toFixed(0)} Hz, low ${(m.low * 100).toFixed(0)}%, wide ${m.wide.toFixed(2)}, ${most} voices, ${(core * 100).toFixed(1)}% of a core`)
       wav(`shots/music-${name}.wav`, l, r, 48000); strips(`shots/music-${name}.png`, l, r, 48000, marks)
+    }
+  } else if (verb === 'story') {
+    const acts = [['menu', 12], ['choose', 14], ['calm', 40], ['stir', 18], ['war', 26], ['calm', 34], ['wyrm', 22], ['war', 14], ['dead', 12], ['leyfall', 26], ['leyfall-war', 26], ['won', 18]], total = acts.reduce((a, b) => a + b[1], 0), out = []
+    for (const part of ['music', 'effects', 'both']) {
+      const d = await desk(), marks = []; let seed = 5, when = 0, act = -1, until = 0, was = -1, most = 0
+      const luck = () => (seed = seed * 16807 % 2147483647) / 2147483647, one = a => a[luck() * a.length | 0], due = {}
+      d.ask(number.MUSIC_LEVEL, part === 'effects' ? 0 : .6); d.ask(number.EFFECTS_LEVEL, part === 'music' ? 0 : .8)
+      const every = (t, name, gap, f) => { due[name] ??= t + gap * luck(); if (t >= due[name]) { due[name] = t + gap * (.5 + luck()); f() } }
+      const {l, r, core} = d.run(total, t => {
+        if (t >= until) { act++; d.mood(moods[acts[act][0]]); until += acts[act][1]; if (acts[act][0] === 'calm') d.ask(number.PLACE, .5, .6, 0, 0); if (acts[act][0] === 'dead') d.ask(number.YOU_FELL); if (acts[act][0] === 'won') d.ask(number.WON); if (acts[act][0] === 'leyfall') { d.ask(number.LEYFALL); d.ask(number.WEATHER, 0, 1, .4, 0) } }
+        const name = acts[act][0], k = d.look(); most = Math.max(most, k.voices); if (k.scene !== was) marks.push([t, `${name} ${was = k.scene}`])
+        const far = () => luck() * .6, pan = () => luck() * 1.4 - .7
+        if (/calm|stir|war|wyrm|leyfall/.test(name)) { every(t, 'minion', .35, () => d.ask(one([96, 97, 97, 101]), .5, pan(), 1, far())); every(t, 'gold', 6, () => d.ask(40)); every(t, 'attack', name === 'calm' ? 2.5 : .5, () => { const c = luck() * 10 | 0; d.ask(200 + c * 16, .8, pan(), 1, far()); d.ask(201 + c * 16, .8, pan(), 1, far()) }) }
+        if (/stir|war|wyrm/.test(name)) { const w = /war/.test(name) ? .7 : 2; every(t, 'cast', w, () => { const c = luck() * 10 | 0, q = luck() * 3.4 | 0; d.ask(202 + c * 16 + q, .9, pan(), 1, far()) }); every(t, 'land', w, () => { const c = luck() * 10 | 0, q = luck() * 3.4 | 0; d.ask(206 + c * 16 + q, .9, pan(), 1, far()); d.ask(72 + (luck() * 6 | 0), .8, pan(), 1, far()) }) }
+        if (/war/.test(name)) { every(t, 'surge', 5, () => d.ask(88 + (luck() * 6 | 0), 1, pan(), 1, far() * .5)); every(t, 'felled', 9, () => d.ask(141)) }
+        if (name === 'wyrm') every(t, 'wyrm', 4, () => d.ask(one([128, 129]), .9, pan(), 1, .2))
+      })
+      const m = measure(l, r, 48000), loud = loudness(l, r, 48000, 3)
+      console.log(`${part.padEnd(8)} ${loud.whole.toFixed(1)} LU overall, ${loud.most.toFixed(1)} at most, peak ${m.peak.toFixed(1)} dB, ${most} voices, ${(core * 100).toFixed(1)}% of a core`)
+      out.push({l, r}); if (part === 'both') { wav('shots/story.wav', l, r, 48000); strips('shots/story.png', l, r, 48000, marks) }
+    }
+    let t = 0; for (const [name, long] of acts) { console.log(name.padEnd(12), ...out.map(({l, r}, i) => ['music', 'effects', 'both'][i] + ' ' + loudness(l.subarray(t * 48000, (t + long) * 48000), r.subarray(t * 48000, (t + long) * 48000), 48000).whole.toFixed(1).padStart(6))); t += long }
+  } else if (verb === 'tune') {
+    const ranges = [...fs.readFileSync('packages/audio/src/orchestra.slime', 'utf8').matchAll(/who == ([A-Z_]+) \{ return Range \{ low: (\d+), step: (\d+), many: (\d+)/g)]
+    for (const [, who, low, step, many] of ranges) {
+      const off = []
+      for (let z = 0; z < many; z++) {
+        const b = s.bake((PLAYERS[who] + z) * 8), f = 440 * 2 ** ((+low + z * step - 69) / 12), n = 32768, m = b.l.map((v, i) => v + b.r[i]), p = spectrum(m, Math.min(who === 'SHORT' ? 5000 : 40000, m.length >> 1), n)
+        let sum = 0, all = 0
+        for (let h = 1; h <= 8; h++) { let best = 0, at = 0; for (let k = Math.floor(f * h * .972 * n / 44100); k <= f * h * 1.029 * n / 44100; k++) if (p[k] > best) { best = p[k]; at = k }
+          const [x, y, w] = [p[at - 1], p[at], p[at + 1]].map(v => Math.log(v + 1e-20)), k = at + (x - w) / (2 * (x - 2 * y + w)); if (at > 2) { sum += best * 1200 * Math.log2(k * 44100 / n / (f * h)); all += best } }
+        off.push((sum / all).toFixed(0))
+      }
+      console.log(who.padEnd(10), off.map(o => o.padStart(4)).join(' '))
     }
   } else if (verb === 'bank') {
     let bytes = 0, took = 0, secs = 0; const bad = []
