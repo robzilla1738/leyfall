@@ -50,22 +50,22 @@ fn body(p: vec3, n: vec4, ink: vec4, mat: vec4, j: vec4u, w: vec4, a: vec4, b: v
     let s = standing(p, n.xyz, j, w, a, b, rows)
     Body { clip: f.view * vec4(s.at, 1.0), at: s.at, n: s.n, ink: vec4(lin(ink.xyz), ink.w), mat: vec4(mat.xyz, mat.w * 255.0), rest: p, tint: tint, fx: fx, side: vec4(n.xyz, s.at.y - a.y) }
 }
+/// A corner that is not drawn in this pass, known before its bones are looked up.
+fn nowhere() -> Body { Body { clip: vec4(2.0, 2.0, 2.0, 1.0), at: vec3(0.0), n: vec3(0.0, 1.0, 0.0), ink: vec4(0.0), mat: vec4(0.0), rest: vec3(0.0), tint: vec4(0.0), fx: vec4(0.0), side: vec4(0.0) } }
 @gpu(vertex)
 pub fn stand(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
     @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4,
     @binding(0, 0) @uniform f: Frame, @binding(0, 3) rows: texture2d<f32>) -> Body {
-    let mut v = body(p, n, ink, mat, j, w, a, b, tint, fx, f, rows)
-    if clear_part(mat) { v.clip = vec4(2.0, 2.0, 2.0, 1.0) }
-    v
+    if clear_part(mat) { return nowhere() }
+    body(p, n, ink, mat, j, w, a, b, tint, fx, f, rows)
 }
 /// Ghosts: a figure whose `fx.w` is 1 and that does not dissolve shows only its clear parts here, since the solid ones are drawn already.
 @gpu(vertex)
 pub fn haunt(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
     @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4,
     @binding(0, 0) @uniform f: Frame, @binding(0, 3) rows: texture2d<f32>) -> Body {
-    let mut v = body(p, n, ink, mat, j, w, a, b, tint, fx, f, rows)
-    if fx.w >= 1.0 && fx.y <= 0.0 && !clear_part(mat) { v.clip = vec4(2.0, 2.0, 2.0, 1.0) }
-    v
+    if fx.w >= 1.0 && fx.y <= 0.0 && !clear_part(mat) { return nowhere() }
+    body(p, n, ink, mat, j, w, a, b, tint, fx, f, rows)
 }
 /// The outline: the figure blown up a little, only its far side drawn. `tint.w` is the width in thousandths of the distance.
 @gpu(vertex)
