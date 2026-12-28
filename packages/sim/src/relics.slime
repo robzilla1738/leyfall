@@ -1,0 +1,215 @@
+//! What can be bought, as numbers. Names and words are in `lore`. What the powers do is in the rules.
+
+/// Powers a finished relic can have. One of each counts, however many are carried.
+pub const Z_NONE: i32 = 0
+pub const Z_FIREFLY: i32 = 1     // every third attack sends a firefly: 25 + 35% attack, song
+pub const Z_THORNS_BITE: i32 = 2 // attacks also burn 3% of the target's health over 2 s
+pub const Z_LONG_DUSK: i32 = 3   // crits deal 40% more
+pub const Z_SPLIT: i32 = 4       // each attack lowers armour 5% for 5 s, up to five times
+pub const Z_HUNTER: i32 = 5      // after an ability the next attack deals 60% attack more and slows 25% for 1.5 s, 4 s rest
+pub const Z_LAST_PETAL: i32 = 6  // under 30% health: shield of 200 + 60% attack for 4 s, 60 s rest
+pub const Z_NIGHT_INK: i32 = 7   // spirit counts 22% more
+pub const Z_ECHO: i32 = 8        // every 9 s an ability strikes again for 60 + 25% spirit, and two foes near
+pub const Z_EMBER: i32 = 9       // abilities burn 1.5% of the target's health a second for 3 s
+pub const Z_STILLWATER: i32 = 10 // use: cannot be hurt or act for 2 s, 90 s rest
+pub const Z_THIN: i32 = 11       // ignores 35% of veil
+pub const Z_FORK: i32 = 12       // chords you complete deal 40% more and return 15% mana
+pub const Z_SPINES: i32 = 13     // attackers take 12 + 12% of your armour, song
+pub const Z_MOSS: i32 = 14       // 5 s out of a fight: 4% health a second
+pub const Z_HUM: i32 = 15        // foes within 3 take 12 + 1% of your health a second
+pub const Z_SECOND_DAWN: i32 = 16 // on death: stand up again after 3 s with half health, 240 s rest
+pub const Z_ROOTS: i32 = 17      // 8% more health; your Bloom reaches further
+pub const Z_BOWL: i32 = 18       // your heals and shields are 20% stronger and give 25% attack speed for 4 s
+pub const Z_KITE: i32 = 19       // use: you and friends within 6 run 35% faster for 3 s, 60 s rest
+pub const Z_RAIN: i32 = 20       // use: heals friends in 4 around a place for 120 + 15 a level over 2 s, 90 s rest
+pub const Z_GATE: i32 = 21       // use: shields a friend and yourself for 150 + 15 a level, 45 s rest
+pub const Z_SURE: i32 = 22       // slows are 35% weaker on you
+pub const Z_SHARE: i32 = 23      // a takedown nearby by a friend gives 40 gold; 1.2 gold a second
+pub const Z_BLOCK: i32 = 24      // attacks of Voices deal 8 less
+pub const Z_SIP: i32 = 25        // use one: 130 health over 8 s
+pub const Z_LITTLE_STEAL: i32 = 26 // last hits heal 6
+pub const Z_LITTLE_INK: i32 = 27 // last hits give 8 mana
+
+pub const G_START: i32 = 0
+pub const G_PART: i32 = 1
+pub const G_SHOES: i32 = 2
+pub const G_ATTACK: i32 = 3
+pub const G_SPIRIT: i32 = 4
+pub const G_GUARD: i32 = 5
+pub const G_FRIEND: i32 = 6
+
+/// `cost` is the whole price; what the parts already carried are worth comes off it.
+@copy
+pub struct Relic {
+    pub group: i32, pub cost: i32, pub parts: [i32; 3], pub power: i32, pub usable: bool,
+    pub attack: f32, pub spirit: f32, pub health: f32, pub mana: f32, pub armor: f32, pub veil: f32,
+    pub haste: f32, pub rate: f32, pub crit: f32, pub speed: f32, pub steal: f32, pub pierce: f32, pub regen: f32, pub mana_regen: f32,
+}
+pub const RELICS: i32 = 38
+fn base(group: i32, cost: i32, a: i32, b: i32, c: i32, power: i32) -> Relic {
+    Relic { group: group, cost: cost, parts: [a, b, c], power: power, usable: false, attack: 0.0, spirit: 0.0, health: 0.0, mana: 0.0, armor: 0.0, veil: 0.0,
+        haste: 0.0, rate: 0.0, crit: 0.0, speed: 0.0, steal: 0.0, pierce: 0.0, regen: 0.0, mana_regen: 0.0 }
+}
+/// `rate`, `crit`, `speed`, `steal` and `pierce` are shares (0.15 is 15%), the rest plain numbers.
+pub fn relic(i: i32) -> Relic {
+    let mut r = base(G_PART, 0, -1, -1, -1, Z_NONE)
+    match i {
+        // to begin with
+        0 => { r = base(G_START, 450, -1, -1, -1, Z_LITTLE_STEAL)
+            r.attack = 8.0
+            r.health = 80.0
+            r.steal = 0.02 }
+        1 => { r = base(G_START, 400, -1, -1, -1, Z_LITTLE_INK)
+            r.spirit = 15.0
+            r.health = 70.0
+            r.mana_regen = 1.2 }
+        2 => { r = base(G_START, 450, -1, -1, -1, Z_BLOCK)
+            r.health = 110.0
+            r.regen = 1.4 }
+        3 => { r = base(G_START, 400, -1, -1, -1, Z_SHARE)
+            r.health = 60.0
+            r.spirit = 8.0
+            r.mana_regen = 0.8 }
+        4 => { r = base(G_START, 50, -1, -1, -1, Z_SIP)
+            r.usable = true }
+        // parts
+        5 => { r.cost = 350
+            r.attack = 10.0 }
+        6 => { r.cost = 435
+            r.spirit = 20.0 }
+        7 => { r.cost = 350
+            r.mana = 220.0
+            r.mana_regen = 0.6 }
+        8 => { r.cost = 300
+            r.armor = 15.0 }
+        9 => { r.cost = 350
+            r.veil = 15.0 }
+        10 => { r.cost = 400
+            r.health = 150.0 }
+        11 => { r.cost = 300
+            r.rate = 0.12 }
+        12 => { r.cost = 350
+            r.haste = 8.0 }
+        13 => { r.cost = 400
+            r.crit = 0.10 }
+        14 => { r.cost = 300
+            r.speed = 0.07 }
+        // shoes
+        15 => { r = base(G_SHOES, 1000, 14, 11, -1, Z_NONE)
+            r.speed = 0.14
+            r.rate = 0.20 }
+        16 => { r = base(G_SHOES, 1000, 14, 12, -1, Z_NONE)
+            r.speed = 0.14
+            r.haste = 15.0 }
+        17 => { r = base(G_SHOES, 1050, 14, 8, 9, Z_SURE)
+            r.speed = 0.13
+            r.armor = 16.0
+            r.veil = 16.0 }
+        // attack
+        18 => { r = base(G_ATTACK, 2700, 11, 13, 5, Z_FIREFLY)
+            r.rate = 0.35
+            r.crit = 0.20
+            r.speed = 0.04 }
+        19 => { r = base(G_ATTACK, 2900, 5, 11, 5, Z_THORNS_BITE)
+            r.attack = 35.0
+            r.rate = 0.22
+            r.steal = 0.10 }
+        20 => { r = base(G_ATTACK, 3200, 5, 13, 5, Z_LONG_DUSK)
+            r.attack = 60.0
+            r.crit = 0.20 }
+        21 => { r = base(G_ATTACK, 2900, 5, 10, 12, Z_SPLIT)
+            r.attack = 38.0
+            r.health = 280.0
+            r.haste = 12.0 }
+        22 => { r = base(G_ATTACK, 2800, 5, 12, 5, Z_HUNTER)
+            r.attack = 50.0
+            r.haste = 18.0
+            r.pierce = 0.08 }
+        23 => { r = base(G_ATTACK, 2850, 5, 9, 5, Z_LAST_PETAL)
+            r.attack = 45.0
+            r.veil = 40.0
+            r.haste = 10.0 }
+        // spirit
+        24 => { r = base(G_SPIRIT, 3200, 6, 6, 6, Z_NIGHT_INK)
+            r.spirit = 105.0 }
+        25 => { r = base(G_SPIRIT, 2800, 6, 7, 12, Z_ECHO)
+            r.spirit = 80.0
+            r.mana = 400.0
+            r.haste = 18.0 }
+        26 => { r = base(G_SPIRIT, 2900, 6, 10, 6, Z_EMBER)
+            r.spirit = 70.0
+            r.health = 300.0 }
+        27 => { r = base(G_SPIRIT, 2900, 6, 8, 12, Z_STILLWATER)
+            r.spirit = 75.0
+            r.armor = 45.0
+            r.haste = 10.0
+            r.usable = true }
+        28 => { r = base(G_SPIRIT, 2800, 6, 6, -1, Z_THIN)
+            r.spirit = 75.0 }
+        29 => { r = base(G_SPIRIT, 2500, 6, 7, 12, Z_FORK)
+            r.spirit = 55.0
+            r.mana = 350.0
+            r.haste = 22.0 }
+        // guard
+        30 => { r = base(G_GUARD, 2500, 8, 10, 8, Z_SPINES)
+            r.health = 300.0
+            r.armor = 65.0 }
+        31 => { r = base(G_GUARD, 2700, 9, 10, 10, Z_MOSS)
+            r.health = 400.0
+            r.veil = 55.0
+            r.regen = 3.0 }
+        32 => { r = base(G_GUARD, 2700, 10, 8, 12, Z_HUM)
+            r.health = 350.0
+            r.armor = 40.0
+            r.haste = 12.0 }
+        33 => { r = base(G_GUARD, 2900, 8, 9, -1, Z_SECOND_DAWN)
+            r.armor = 40.0
+            r.veil = 40.0 }
+        34 => { r = base(G_GUARD, 3000, 10, 10, 10, Z_ROOTS)
+            r.health = 700.0
+            r.regen = 2.5 }
+        // friends
+        35 => { r = base(G_FRIEND, 2200, 7, 12, 6, Z_BOWL)
+            r.spirit = 35.0
+            r.haste = 18.0
+            r.mana_regen = 2.0 }
+        36 => { r = base(G_FRIEND, 2300, 12, 10, -1, Z_KITE)
+            r.health = 220.0
+            r.haste = 15.0
+            r.speed = 0.05
+            r.usable = true }
+        _ => { r = base(G_FRIEND, 2300, 9, 10, 8, Z_GATE)
+            r.health = 250.0
+            r.armor = 30.0
+            r.veil = 30.0
+            r.usable = true }
+    }
+    r
+}
+
+// ---------------------------------------------------------------- verses: at level 3 pick from 0-7, at 7 from 8-15, at 11 from 16-23
+pub const VERSES: i32 = 24
+pub const V_THIRD_TIME: i32 = 0  // every third ability costs nothing and rests 25% less
+pub const V_BAREFOOT: i32 = 1    // 20% faster on your own Bloom instead of 8%
+pub const V_GREEN_THUMB: i32 = 2 // your Bloom bursts are 40% wider; last hits heal 2% health
+pub const V_GRUDGE: i32 = 3      // 12% more damage to whoever took you down last
+pub const V_WARM_HANDS: i32 = 4  // heals and shields you give are 20% stronger
+pub const V_LONG_REACH: i32 = 5  // attack range +0.7 at range, +0.35 up close
+pub const V_THRIFT: i32 = 6      // finished relics cost 8% less
+pub const V_SECOND_WIND: i32 = 7 // under 35% health: 25% faster for 3 s, 30 s rest
+pub const V_ANSWER: i32 = 8      // your chords jump to a foe nearby for 60%
+pub const V_SPRINGHEEL: i32 = 9  // takedowns ready your Leap
+pub const V_NETTLES: i32 = 10    // foes on your Bloom near you are 12% slower
+pub const V_HUNGRY: i32 = 11     // abilities heal you for 10% of what they deal to Voices
+pub const V_GLASS: i32 = 12      // deal 15% more, take 8% more
+pub const V_OLD_BARK: i32 = 13   // take 12% less while two or more foes are near
+pub const V_OVERTURE: i32 = 14   // first strike on a Voice above 90% health: 50 + 8 a level more
+pub const V_REFRAIN: i32 = 15    // using R readies Q, W and E
+pub const V_ENCORE: i32 = 16     // takedowns give back 40% of the rest of R
+pub const V_SWELL: i32 = 17      // each ability hit: 3% more damage for 5 s, up to 18%
+pub const V_DUET: i32 = 18       // with exactly one friend near, both deal 10% more
+pub const V_GIANT: i32 = 19      // 15% larger, 15% more health
+pub const V_LAST_WORD: i32 = 20  // when you fall: 25% of your health as damage around, and a great burst of Bloom
+pub const V_UNBROKEN: i32 = 21   // stuns, roots and silences are 35% shorter on you
+pub const V_LONG_NOTE: i32 = 22  // your notes last 8 s, and your targets can be chorded again after 3 s
+pub const V_TWILIGHT: i32 = 23   // 10% attack and spirit while your side holds more land
