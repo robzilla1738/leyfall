@@ -78,7 +78,7 @@ export async function desk(want = () => true, rate = 48000) {
   return {rate, words:at,
     ask(kind, gain = 1, pan = 0, pitch = 1, extra = 0) { x.ask(state, kind, gain, pan, pitch, extra) },
     mood(m) { eight.data.set(m); x.mood(state, eight.at, 8) },
-    look() { x.look(state, eight.ref); const [scene, bars, voices, peak] = eight.data; return {scene, bars, voices, peak} },
+    look() { x.look(state, eight.ref); const [scene, bars, voices, peak, held] = eight.data; return {scene, bars, voices, peak, held} },
     /// `each` is called with the time, `often` times a second.
     run(seconds, each, often = 10) {
       const blocks = Math.floor(seconds * rate / 128), a = new Float32Array(blocks * 128), b = new Float32Array(blocks * 128), every = Math.round(rate / 128 / often)
@@ -158,17 +158,17 @@ if (process.argv[1]?.endsWith('listen.mjs')) {
     const {instance:{exports:x}} = await WebAssembly.instantiate(fs.readFileSync('build/rehearse.wasm')), stand = x.__slime_bump_alloc(size.cpu_size_bytes + (1 << 20), 16), tape = stand + wide('POOL') * 4, end = tape + wide('TAPE') * 4
     x.open(stand, seed, 0, champ)
     for (let t = 0; t < from * 30; t++) x.tick(stand, t > from * 30 - 60 ? 1 : 0)
-    const d = await desk(), marks = [], count = {}, loudest = {}; let was = -1, most = 0, orders = 0, ticks = 0, feel = []
+    const d = await desk(), marks = [], count = {}, loudest = {}; let was = -1, most = 0, orders = 0, ticks = 0, feel = [], hold = []
     d.ask(number.MUSIC_LEVEL, .6); d.ask(number.EFFECTS_LEVEL, .8)
     const {l, r, core} = d.run(long, t => {
       while (ticks < t * 30) { ticks++; x.tick(stand, 1)
         const n = new Int32Array(x.memory.buffer, end, 2)[1], w = new Int32Array(x.memory.buffer, tape, n), f = new Float32Array(x.memory.buffer, tape, n)
         for (let i = 0; i < n;) if (w[i] === 20) { const k = w[i + 1]; d.ask(k, f[i + 2], f[i + 3], f[i + 4], f[i + 5]); if (k > 6) { orders++; count[k] = (count[k] ?? 0) + 1; loudest[k] = Math.max(loudest[k] ?? 0, f[i + 2]) } i += 6 } else if (w[i] === 21) { d.mood(feel = [...f.subarray(i + 1, i + 9)]); i += 9 } else throw Error('Order ' + w[i] + ' in a match without pictures') }
-      const k = d.look(); most = Math.max(most, k.voices); if (k.scene !== was) marks.push([t, `SCENE ${was = k.scene} ${feel[2]?.toFixed(1)}`])
+      const k = d.look(); hold.push(k.held); most = Math.max(most, k.voices); if (k.scene !== was) marks.push([t, `SCENE ${was = k.scene} ${feel[2]?.toFixed(1)}`])
     }, 40)
     const m = measure(l, r, 48000), loud = loudness(l, r, 48000, 3)
     console.log(Object.keys(count).sort((a, b) => count[b] - count[a]).map(k => `${label(+k)} ${count[k]} (${loudest[k].toFixed(2)})`).join(', '))
-    console.log(`${(orders / long).toFixed(1)} sounds a second; ${loud.whole.toFixed(1)} LU overall, ${loud.most.toFixed(1)} at most, peak ${m.peak.toFixed(1)} dB, ${most} voices, ${(core * 100).toFixed(1)}% of a core; ${marks.map(([t, s]) => t.toFixed(0) + ' ' + s).join(', ')}`)
+    console.log(`${(orders / long).toFixed(1)} sounds a second; ${loud.whole.toFixed(1)} LU overall, ${loud.most.toFixed(1)} at most, the limiter at work ${(hold.filter(h => h > .02).length / hold.length * 100).toFixed(0)}% of the time and at most by ${(-20 * Math.log10(1 - Math.max(...hold))).toFixed(1)} dB, ${most} voices, ${(core * 100).toFixed(1)}% of a core; ${marks.map(([t, s]) => t.toFixed(0) + ' ' + s).join(', ')}`)
     wav(`shots/match-${champ}-${from}.wav`, l, r, 48000); strips(`shots/match-${champ}-${from}.png`, l, r, 48000, marks)
   } else if (verb === 'page') {
     const {chromium} = createRequire(import.meta.url)('playwright'), browser = await chromium.launch({args:['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']})
