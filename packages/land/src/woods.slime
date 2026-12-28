@@ -1,0 +1,312 @@
+//! What grew over the ruins: trunks like towers, roots, dead trees, giant mushrooms; and the small stories of the camps.
+use kit.*
+use wire.*
+use sculpt.*
+use crate.carve.*
+use crate.rocks.*
+
+/// Limbs that melt into one another, wrapped in bark.
+@copy
+struct Limbs { a: [vec4; 40], b: [vec4; 40], n: i32, bark: f32, twist: f32, hollow: vec4, dead: bool, seed: u32, moss: f32 }
+fn limbs(seed: u32, dead: bool) -> Limbs { Limbs { a: [vec4(0.0); 40], b: [vec4(0.0); 40], n: 0, bark: 0.13, twist: 0.5, hollow: vec4(0.0), dead: dead, seed: seed, moss: 1.0 } }
+impl Limbs {
+    fn add(mut self, a: vec3, ra: f32, b: vec3, rb: f32) { if self.n < 40 { let i = self.n.to_usize()
+        self.a[i] = vec4(a.x, a.y, a.z, ra)
+        self.b[i] = vec4(b.x, b.y, b.z, rb)
+        self.n += 1 } }
+    /// A limb in `steps` pieces along a curve that leaves `from` toward `way` and bends by `sag` downward.
+    fn curl(mut self, from: vec3, way: vec3, long: f32, ra: f32, rb: f32, sag: f32, steps: i32, wild: f32) {
+        let mut p = from
+        let mut v = dir3(way)
+        let l = long / steps.to_f32()
+        for i in 0..steps { let t = i.to_f32() / steps.to_f32()
+            let k = (self.n * 7 + i).wrapping_to_u32()
+            v = dir3(v + vec3((hash1(i, self.seed + k) - 0.5) * wild, 0.0 - sag / steps.to_f32(), (hash1(i, self.seed + k + 50u32) - 0.5) * wild))
+            let q = p + v * l
+            self.add(p, blend(ra, rb, t), q, blend(ra, rb, t + 1.0 / steps.to_f32()))
+            p = q }
+    }
+}
+impl Form for Limbs {
+    fn far(self, p: vec3) -> f32 {
+        let mut d = 9.0
+        for i in 0usize..self.n.to_usize() { let a = self.a[i]
+            let b = self.b[i]
+            let e = limb(p, a.xyz, b.xyz, a.w, b.w)
+            if e < d + 0.3 { d = melt(d, e, 0.10 + 0.35 * min(a.w, 0.5)) } }
+        if self.hollow.w > 0.0 { d = worn_max(d, 0.0 - egg(p - self.hollow.xyz, vec3(self.hollow.w * 0.62, self.hollow.w * 1.15, self.hollow.w)), 0.10) }
+        if d > 0.5 { return d - 0.1 }
+        // bark: long ridges that wind round the trunk
+        let a = atan2(p.x, p.z) + p.y * self.twist
+        let ridge = noise3(vec3(sine(a) * 3.2, p.y * 0.55, cosine(a) * 3.2), self.seed) * 0.65 + noise3(vec3(p.x * 5.0, p.y * 1.3, p.z * 5.0), self.seed + 3u32) * 0.35
+        d + (0.5 - ridge) * self.bark * 2.6
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        if self.hollow.w > 0.0 { let q = p - self.hollow.xyz
+            let e = egg(q, vec3(self.hollow.w * 0.62, self.hollow.w * 1.15, self.hollow.w))
+            if e < 0.07 { return coat(tint(0x9affc8u32, 0x2f6b5cu32, ramp(-0.05, 0.07, e)), M_RUNE, 0.2, 0.42 * ramp(0.07, -0.02, e)) } }
+        let blot = noise3(p * vec3(2.4, 0.9, 2.4), self.seed + 7u32)
+        let dark = if self.dead { 0x2f2b3bu32 } else { 0x35303cu32 }
+        let mid = if self.dead { 0x6d6570u32 } else { 0x6b5a4eu32 }
+        let high = if self.dead { 0xb7abaau32 } else { 0xb09a7cu32 }
+        let mut ink = tint(dark, mid, ramp(0.2, 0.75, free * 0.75 + blot * 0.4))
+        ink = tint(ink, high, ramp(0.25, 0.75, edge * 0.8 + blot * 0.35 + n.y * 0.15 - 0.1) * free)
+        // moss climbs the north side and lies on every root
+        let green = n.y * 0.85 + (noise3(p * 1.9, self.seed + 13u32) - 0.5) * 1.1 + ramp(1.3, 0.0, p.y) * 0.35 + (self.moss - 1.0)
+Glaze { ink: ink, gloss: 0.15, glow: if self.dead { 0.45 } else { 0.0 }, thin: if self.dead { 0.0 } else { sat(green * 0.66 + 0.06) }, mat: M_WOOD, bone: 0 }
+    }
+}
+
+/// Trunks. 0 upright with a lit hollow, 1 leaning and forked, 2 slender and pale. All end about 3.4 up, inside their crowns.
+pub fn trunk(kind: i32, mut s: Shape) {
+    let mut t = limbs(150u32 + kind.to_u32(), false)
+    let mut d = dice(500u32 + kind.to_u32())
+    match kind {
+        0 => { t.add(vec3(0.0, -0.3, 0.0), 0.95, vec3(0.05, 1.0, 0.0), 0.68)
+            t.add(vec3(0.05, 1.0, 0.0), 0.68, vec3(-0.05, 2.4, -0.05), 0.60)
+            t.add(vec3(-0.05, 2.4, -0.05), 0.60, vec3(0.1, 3.3, 0.0), 0.62)
+            for i in 0..4 { let a = i.to_f32() * 1.57 + 0.5
+                t.curl(vec3(0.1, 3.1, 0.0), vec3(sine(a), 0.75, cosine(a)), 1.5, 0.34, 0.15, -0.3, 3, 0.5) }
+            t.hollow = vec4(0.12, 0.95, 0.72, 0.46) }
+        1 => { t.add(vec3(0.0, -0.3, 0.0), 0.80, vec3(0.25, 0.9, 0.0), 0.58)
+            t.add(vec3(0.25, 0.9, 0.0), 0.58, vec3(0.05, 1.8, 0.05), 0.50)
+            t.curl(vec3(0.05, 1.7, 0.05), vec3(0.75, 1.0, 0.0), 1.9, 0.42, 0.24, -0.4, 4, 0.5)
+            t.curl(vec3(0.05, 1.7, 0.05), vec3(-0.7, 1.0, 0.15), 1.9, 0.38, 0.22, -0.5, 4, 0.5)
+            t.curl(vec3(0.0, 1.9, 0.0), vec3(0.0, 1.0, -0.5), 1.5, 0.28, 0.16, -0.3, 3, 0.5) }
+        _ => { t.bark = 0.05
+            t.moss = 0.8
+            t.add(vec3(0.0, -0.3, 0.0), 0.46, vec3(0.12, 1.0, 0.0), 0.31)
+            t.add(vec3(0.12, 1.0, 0.0), 0.31, vec3(-0.1, 2.1, 0.05), 0.27)
+            t.add(vec3(-0.1, 2.1, 0.05), 0.27, vec3(0.05, 3.2, 0.0), 0.24)
+            t.curl(vec3(-0.1, 2.0, 0.05), vec3(-0.9, 0.9, 0.1), 1.2, 0.19, 0.10, -0.5, 3, 0.5)
+            t.curl(vec3(-0.05, 2.4, 0.05), vec3(0.9, 0.8, 0.2), 1.2, 0.18, 0.10, -0.5, 3, 0.5) }
+    }
+    let n = if kind == 2 { 5 } else { 8 }
+    let thick = if kind == 2 { 0.20 } else { 0.36 }
+    for i in 0..n { let a = (i.to_f32() + d.span(-0.3, 0.3)) / n.to_f32() * TAU
+        let out = vec3(sine(a), 0.42, cosine(a))
+        t.curl(vec3(sine(a) * 0.30, 0.26, cosine(a) * 0.30), out, d.span(1.35, 2.1) * if kind == 2 { 0.65 } else { 1.0 }, thick, thick * 0.35, 1.15, 4, 0.55) }
+    let r = if kind == 2 { 1.35 } else { 2.05 }
+    carve(mut s, t, vec3(0.0 - r, -0.15, 0.0 - r), vec3(r, 4.3, r), if kind == 2 { 0.11 } else { 0.14 }, 0.0, true)
+}
+/// Roots that arch out of the ground beside a path. They face +z. 0 one great arch, 1 a tangle.
+pub fn root(kind: i32, mut s: Shape) {
+    let mut t = limbs(170u32 + kind.to_u32(), false)
+    t.twist = 0.0
+    t.bark = 0.06
+    if kind == 0 {
+        t.curl(vec3(-1.35, -0.15, 0.0), vec3(0.45, 1.0, 0.0), 1.5, 0.38, 0.31, 1.25, 4, 0.25)
+        t.curl(vec3(-0.35, 0.86, 0.05), vec3(1.0, -0.05, 0.0), 1.9, 0.31, 0.22, 0.75, 4, 0.3)
+        t.curl(vec3(-0.2, 0.75, 0.05), vec3(0.7, -0.35, 0.6), 1.25, 0.20, 0.10, 0.7, 4, 0.4)
+        t.curl(vec3(-0.9, 0.3, 0.1), vec3(-0.5, -0.1, 0.8), 0.9, 0.20, 0.10, 0.6, 3, 0.4)
+    } else {
+        for i in 0..5 { let x = -1.1 + i.to_f32() * 0.5
+            let w = if i % 2 == 0 { 1.0 } else { -1.0 }
+            t.curl(vec3(x, 0.02, -0.35), vec3(0.75 * w, 0.75, 0.55), 1.45, 0.24, 0.10, 1.3, 4, 0.5) } }
+    carve(mut s, t, vec3(-1.95, -0.12, -0.75), vec3(1.95, 1.4, 1.05), 0.12, 0.0, true)
+}
+/// A dead tree, all bare arms. Hollowhorn's place is ringed with them.
+pub fn dead_tree(mut s: Shape) {
+    let mut t = limbs(181u32, true)
+    t.twist = 1.3
+    t.bark = 0.06
+    t.add(vec3(0.0, -0.3, 0.0), 0.55, vec3(-0.18, 0.8, 0.0), 0.36)
+    t.add(vec3(-0.18, 0.8, 0.0), 0.36, vec3(0.12, 1.6, 0.0), 0.29)
+    t.curl(vec3(0.12, 1.55, 0.0), vec3(0.8, 0.8, 0.1), 1.6, 0.24, 0.05, -0.9, 5, 0.7)
+    t.curl(vec3(0.10, 1.50, 0.0), vec3(-0.8, 0.9, 0.0), 1.7, 0.25, 0.05, -0.7, 5, 0.7)
+    t.curl(vec3(0.05, 1.7, 0.0), vec3(0.1, 1.0, -0.4), 1.2, 0.18, 0.05, -0.2, 3, 0.8)
+    t.curl(vec3(0.75, 2.1, 0.0), vec3(1.0, 0.1, 0.3), 0.8, 0.10, 0.035, -0.7, 3, 0.6)
+    t.curl(vec3(-0.65, 2.15, 0.0), vec3(-0.9, 0.1, 0.4), 0.8, 0.10, 0.035, -0.9, 3, 0.6)
+    for i in 0..6 { let a = i.to_f32() * 1.05 + 0.2
+        t.curl(vec3(sine(a) * 0.2, 0.18, cosine(a) * 0.2), vec3(sine(a), 0.35, cosine(a)), 1.1, 0.20, 0.06, 1.0, 3, 0.6) }
+    carve(mut s, t, vec3(-2.1, -0.12, -1.25), vec3(2.1, 3.5, 1.25), 0.105, 0.0, true)
+}
+
+// ---------------------------------------------------------------- giant mushrooms
+@copy
+struct Caps { at: [vec4; 5], n: i32, seed: u32 }
+impl Form for Caps {
+    fn far(self, p: vec3) -> f32 {
+        let mut d = 9.0
+        for i in 0..self.n { let c = self.at[i.to_usize()]
+            let r = c.w
+            let q = p - c.xyz
+            let foot = vec3(c.x * 0.72, -0.2, c.z * 0.72)
+            let stem = limb(p, foot, c.xyz - vec3(0.0, r * 0.05, 0.0), r * 0.30, r * 0.19)
+            let dome = egg(q, vec3(r, r * 0.72, r))
+            let under = q.y + r * 0.10 - 0.34 * r * sat(1.0 - len2(vec2(q.x, q.z)) / r)
+            let lip = len2(vec2(len2(vec2(q.x, q.z)) - r * 0.96, q.y + r * 0.08)) - r * 0.09
+            let cap = min(worn_max(dome, 0.0 - under, 0.03), lip)
+            d = min(d, min(melt(stem, limb(p, foot, foot + vec3(0.0, 0.3, 0.0), r * 0.42, r * 0.3), 0.1), cap)) }
+        d + (noise3(p * 2.2, self.seed) - 0.5) * 0.045
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        let mut best = 9.0
+        let mut c = self.at[0]
+        for i in 0..self.n { let k = self.at[i.to_usize()]
+            let e = len3(p - k.xyz) / k.w
+            if e < best { best = e
+                c = k } }
+        let q = p - c.xyz
+        let r = len2(vec2(q.x, q.z)) / c.w
+        if q.y > c.w * -0.10 && n.y > -0.2 {
+            let spot = noise3(p * (2.1 / c.w), self.seed + 4u32)
+            let skin = tint(tint(0x2f2c52u32, 0x4f7088u32, sat(q.y / c.w * 1.5 + 0.12 + (free - 0.8) * 0.5)), 0x9cc7b4u32, ramp(0.35, 0.9, q.y / c.w + (spot - 0.5) * 0.9) * 0.8)
+            return coat(tint(skin, 0xecebcdu32, ramp(0.60, 0.70, spot) * ramp(0.05, 0.2, q.y / c.w)), M_PLAIN, 0.45, 0.0) }
+        if r > 0.28 && n.y < 0.1 && q.y > c.w * -0.35 { let gill = 0.5 + 0.5 * cosine(atan2(q.x, q.z) * 26.0)
+            return coat(tint(0x6f9f98u32, 0xc8ffe6u32, gill), M_PETAL, 0.1, 0.45 * (0.5 + 0.5 * gill)) }
+        coat(tint(tint(0x5f5f6cu32, 0xd6d0b8u32, ramp(0.2, 0.8, free)), 0xf0f0dcu32, edge), M_PLAIN, 0.2, 0.0)
+    }
+}
+pub fn mushrooms(kind: i32, mut s: Shape) {
+    let mut c = Caps { at: [vec4(0.0); 5], n: 3, seed: 190u32 + kind.to_u32() }
+    if kind == 0 { c.at[0] = vec4(0.0, 2.05, -0.1, 1.05)
+        c.at[1] = vec4(1.05, 1.12, 0.35, 0.62)
+        c.at[2] = vec4(-0.95, 0.88, 0.45, 0.50)
+        carve(mut s, c, vec3(-1.55, -0.1, -1.25), vec3(1.8, 2.95, 1.1), 0.12, 0.0, true)
+    } else { c.at[0] = vec4(-0.35, 0.72, 0.0, 0.52)
+        c.at[1] = vec4(0.42, 0.50, 0.15, 0.40)
+        c.at[2] = vec4(0.0, 0.30, 0.52, 0.27)
+        c.at[3] = vec4(-0.85, 0.34, 0.35, 0.28)
+        c.n = 4
+        carve(mut s, c, vec3(-1.25, -0.1, -0.65), vec3(0.95, 1.2, 0.9), 0.075, 0.0, true) }
+}
+
+// ---------------------------------------------------------------- the camps
+/// Candles of all heights on a flat stone, their wax run down, flames upright.
+@copy
+struct Candles { at: [vec4; 9], seed: u32 }
+impl Form for Candles {
+    fn far(self, p: vec3) -> f32 {
+        let mut d = boulder_far(boulder(vec3(0.0, 0.0, 0.0), vec3(0.95, 0.26, 0.72), self.seed, WILD, 0.0), p)
+        for i in 0..9 { let c = self.at[i.to_usize()]
+            let q = p - vec3(c.x, c.y * 0.5, c.z)
+            let run = 0.03 * noise3(vec3(p.x * 9.0, p.y * 2.0, p.z * 9.0), self.seed)
+            d = melt(d, drum(q, c.w - 0.02 + run + 0.05 * ramp(0.3, 0.0, p.y), c.y * 0.5, 0.03), 0.05) }
+        d
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        for i in 0..9 { let c = self.at[i.to_usize()]
+            if len2(vec2(p.x - c.x, p.z - c.z)) < c.w * 1.35 && p.y > 0.16 {
+                let t = sat(p.y / c.y)
+                return coat(tint(0xa98a78u32, 0xffedc4u32, t * 0.8 + edge * 0.3), M_PLAIN, 0.45, 0.42 * t * t * t) } }
+        stonework(p, n, free, edge, WILD, 0.8, self.seed) }
+}
+pub fn candles(mut s: Shape) {
+    let mut c = Candles { at: [vec4(0.0); 9], seed: 201u32 }
+    let mut d = dice(201u32)
+    for i in 0..9 { let a = i.to_f32() * 2.4
+        let r = 0.16 * sqrt(i.to_f32()) * 1.25
+        c.at[i.to_usize()] = vec4(r * sine(a) * 1.15, 0.92 - 0.075 * i.to_f32() + d.span(-0.08, 0.08), r * cosine(a) * 0.85, 0.105 - 0.004 * i.to_f32()) }
+    carve(mut s, c, vec3(-1.1, -0.08, -0.85), vec3(1.1, 1.15, 0.85), 0.06, 0.0, true)
+    for i in 0..9 { let k = c.at[i.to_usize()]
+        flame(mut s, vec3(k.x, k.y + 0.01, k.z), 0.075, 0.24) }
+}
+/// A small upright flame, narrow at both ends.
+pub fn flame(mut s: Shape, at: vec3, r: f32, tall: f32) {
+    let g = coat(0xffc766u32, M_FLAME, 0.0, 1.0)
+    let first = s.count()
+    for j in 0..5 { let t = j.to_f32() / 4.0
+        let w = r * sine(PI * pow(t * 0.94 + 0.05, 0.62))
+        for i in 0..6 { let a = i.to_f32() / 6.0 * TAU
+            s.corner(at + vec3(sine(a) * w, t * tall, cosine(a) * w), vec3(sine(a), 0.2, cosine(a)), g, 1.0, t * 0.4) } }
+    for j in 0..4 { for i in 0..6 { let a = first + j * 6 + i
+        let b = first + j * 6 + (i + 1) % 6
+        s.quad(a, b, b + 6, a + 6) } }
+}
+/// A heap of shed antlers and an old stag's skull.
+pub fn antlers(mut s: Shape) {
+    let mut t = limbs(211u32, true)
+    t.bark = 0.02
+    t.twist = 0.0
+    for k in 0..4 { let a = k.to_f32() * 1.55 + 0.4
+        let from = vec3(sine(a) * 0.55, 0.02, cosine(a) * 0.35)
+        t.curl(from, vec3(0.0 - sine(a) * 0.35, 1.0, 0.0 - cosine(a) * 0.2), 1.35, 0.11, 0.035, -0.2, 4, 0.7)
+        t.curl(from + vec3(0.0, 0.45, 0.0), vec3(sine(a + 1.0), 0.9, cosine(a + 1.0)), 0.6, 0.07, 0.02, -0.4, 2, 0.4)
+        t.curl(from + vec3(0.0, 0.85, 0.0), vec3(sine(a - 1.2), 0.8, cosine(a - 1.2)), 0.5, 0.06, 0.02, -0.4, 2, 0.4) }
+    carve(mut s, Bones { arms: t, seed: 212u32 }, vec3(-1.15, -0.08, -0.95), vec3(1.15, 1.75, 0.95), 0.065, 0.0, true)
+}
+@copy
+struct Bones { arms: Limbs, seed: u32 }
+impl Form for Bones {
+    fn far(self, p: vec3) -> f32 {
+        let q = about_x(p - vec3(0.0, 0.24, 0.42), -0.35)
+        let m = vec3(abs(q.x), q.y, q.z)
+        let mut d = egg(q, vec3(0.24, 0.20, 0.28))
+        d = melt(d, limb(q, vec3(0.0, -0.02, 0.1), vec3(0.0, -0.08, 0.50), 0.17, 0.085), 0.08)
+        d = worn_max(d, 0.0 - egg(m - vec3(0.17, 0.03, 0.18), vec3(0.075, 0.07, 0.09)), 0.02)
+        min(d, self.arms.far(p)) }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        coat(tint(tint(0x5a4650u32, 0xc9b79bu32, ramp(0.1, 0.7, free)), 0xf4ead0u32, sat(edge * 0.9 + p.y * 0.2)), M_BONE, 0.35, 0.0) }
+}
+/// Scorched ground: stones burst by heat, glowing where they split. Emberback sleeps between them.
+@copy
+struct Scorch { heap: Heap }
+impl Form for Scorch {
+    fn far(self, p: vec3) -> f32 { let d = self.heap.far(p)
+        let c = abs(noise3(p * 1.5, 77u32) - 0.5)
+        d + 0.09 * ramp(0.05, 0.0, c) }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        let c = abs(noise3(p * 1.5, 77u32) - 0.5)
+        let hot = ramp(0.045, 0.012, c)
+        if hot > 0.3 { return coat(tint(0xc8321eu32, 0xffc05au32, hot), M_EMBER, 0.2, hot) }
+        coat(tint(tint(0x231d2cu32, 0x54464eu32, free), 0x9a8478u32, edge * 0.8 + ramp(0.6, 1.0, n.y) * 0.25), M_EMBER, 0.2, 0.0) }
+}
+pub fn scorch(mut s: Shape) {
+    let b = boulder(vec3(-0.45, 0.3, 0.0), vec3(0.75, 0.82, 0.60), 221u32, WILD, 0.0)
+    let mut h = Heap { part: [b; 4], n: 3, bed: 0.0, from: WILD, moss: 0.0, seed: 221u32 }
+    h.part[1] = boulder(vec3(0.62, 0.15, 0.2), vec3(0.60, 0.48, 0.52), 222u32, WILD, 0.0)
+    h.part[2] = boulder(vec3(0.10, 0.05, 0.62), vec3(0.42, 0.28, 0.36), 223u32, WILD, 0.0)
+    carve(mut s, Scorch { heap: h }, vec3(-1.35, -0.1, -0.75), vec3(1.35, 1.25, 1.05), 0.085, 1.0, true)
+}
+/// River pebbles somebody has stacked: Grumblestone's idea of a garden.
+pub fn cairn(mut s: Shape) {
+    let b = boulder(vec3(0.0, 0.16, 0.0), vec3(0.62, 0.30, 0.52), 231u32, TEAL, 0.8)
+    let mut h = Heap { part: [b; 4], n: 4, bed: 0.0, from: TEAL, moss: 0.75, seed: 231u32 }
+    h.part[1] = boulder(vec3(0.06, 0.55, 0.0), vec3(0.44, 0.22, 0.40), 232u32, TEAL, 0.8)
+    h.part[2] = boulder(vec3(-0.05, 0.86, 0.03), vec3(0.30, 0.17, 0.27), 233u32, TEAL, 0.8)
+    h.part[3] = boulder(vec3(0.03, 1.10, 0.0), vec3(0.18, 0.13, 0.17), 234u32, TEAL, 0.8)
+    for i in 0usize..4usize { h.part[i].soft = 0.22 }
+    carve(mut s, h, vec3(-0.8, -0.1, -0.7), vec3(0.8, 1.3, 0.7), 0.075, 1.0, true)
+}
+/// A bowl of stone on a broken stem, brim-full of light. Wisps drink from it.
+@copy
+struct Basin { seed: u32 }
+impl Form for Basin {
+    fn far(self, p: vec3) -> f32 {
+        let r = len2(vec2(p.x, p.z))
+        let mut d = drum(p - vec3(0.0, 0.10, 0.0), 0.52, 0.16, 0.06)
+        d = melt(d, drum(p - vec3(0.0, 0.42, 0.0), 0.24, 0.34, 0.05), 0.14)
+        let bowl = max(egg(p - vec3(0.0, 0.98, 0.0), vec3(0.78, 0.46, 0.78)), p.y - 1.02)
+        let within = egg(p - vec3(0.0, 1.06, 0.0), vec3(0.62, 0.30, 0.62))
+        d = melt(d, worn_max(bowl, 0.0 - within, 0.04), 0.08)
+        d = min(d, max(r - 0.60, abs(p.y - 0.94) - 0.03))
+        d + (noise3(p * 3.0, self.seed) - 0.5) * 0.04
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        if len2(vec2(p.x, p.z)) < 0.57 && p.y > 0.90 && p.y < 1.03 && n.y > 0.6 { return coat(tint(0x5fc4b8u32, 0xc4fff0u32, noise3(p * 4.0, 9u32)), M_RUNE, 0.8, 0.35) }
+        stonework(p, n, free, edge, WILD, 0.75, self.seed) }
+}
+pub fn basin(mut s: Shape) { let b = Basin { seed: 241u32 }
+    carve(mut s, b, vec3(-0.95, -0.08, -0.95), vec3(0.95, 1.2, 0.95), 0.08, 1.0, true)
+    inscribe(mut s, b, vec3(0.0, 0.82, 0.0), 0.30, 0.24, 51, 0xb8ffd8u32) }
+/// The reedstalkers' nest: a ring of bent reeds with three speckled eggs.
+@copy
+struct Nest { seed: u32 }
+impl Form for Nest {
+    fn far(self, p: vec3) -> f32 {
+        let r = len2(vec2(p.x, p.z))
+        let a = atan2(p.x, p.z)
+        let weave = 0.05 * sine(a * 17.0 + p.y * 16.0) + 0.04 * sine(a * 29.0 - p.y * 23.0)
+        let mut d = (len2(vec2(r - 0.72, (p.y - 0.18) * 1.2)) - 0.27 - weave) * 0.75
+        d = min(d, max(r - 0.72, abs(p.y - 0.06) - 0.06))
+        for i in 0..3 { let k = i.to_f32() * 2.1 + 0.4
+            d = min(d, egg(about_z(p - vec3(sine(k) * 0.24, 0.30, cosine(k) * 0.22), 0.35 * sine(k)), vec3(0.17, 0.23, 0.17))) }
+        d }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        for i in 0..3 { let k = i.to_f32() * 2.1 + 0.4
+            if egg(about_z(p - vec3(sine(k) * 0.24, 0.30, cosine(k) * 0.22), 0.35 * sine(k)), vec3(0.17, 0.23, 0.17)) < 0.03 {
+                return coat(if noise3(p * 13.0, 3u32) > 0.62 { 0x4f7f86u32 } else { 0xd3efe0u32 }, M_PORCELAIN, 0.6, 0.12) } }
+        coat(tint(tint(0x4a3c38u32, 0xa08a55u32, free * 1.1), 0xe2cf8cu32, edge), M_WOOD, 0.1, 0.0) }
+}
+pub fn nest(mut s: Shape) { carve(mut s, Nest { seed: 251u32 }, vec3(-1.15, -0.06, -1.15), vec3(1.15, 0.7, 1.15), 0.07, 0.0, true) }

@@ -1,0 +1,88 @@
+//! Everything that stands or grows, kept sorted by kind, and each picture only what the camera sees of it.
+//! The view calls `open_yard` once and `gather` once a picture (before any pass), then draws `prop_n[k]` instances
+//! from `prop_at[k]` in buffer B_PROPS for every prop kind k, and the same with `flora_n`, `flora_at` in B_FLORA.
+use kit.*
+use wire.*
+use field.*
+use crate.plot.*
+use crate.meadow.*
+
+pub const MANY_STANDS: usize = 2600usize
+pub const MANY_SPRIGS: usize = 24000usize
+pub struct Yard {
+    stand: [vec4; 5200], stand_n: i32,             // place and size; sine and cosine of the heading, kind, phase
+    sprig: [vec4; 48000], sprig_n: i32,            // place xz, size, heading; side, hue, phase, height
+    kind_of: [u8; 24000],
+    pub prop_at: [i32; 40], pub prop_n: [i32; 40],
+    pub flora_at: [i32; 40], pub flora_n: [i32; 40],
+}
+/// Fills a yard that starts out as zeros.
+pub fn open_yard(mut y: Yard) {
+    let mut all: Vec<Stand> = Vec.new()
+    stands(mut all)
+    y.stand_n = 0
+    for kind in 0..PROPS { y.prop_at[kind.to_usize()] = y.stand_n
+        for i in 0usize..all.len() { let g = all[i]
+        if g.kind != kind || y.stand_n >= 2600 { continue }
+        let k = (y.stand_n * 2).to_usize()
+        y.stand[k] = vec4(g.at.x, g.at.y, g.at.z, g.size)
+        y.stand[k + 1usize] = vec4(sine(g.yaw), cosine(g.yaw), kind.to_f32(), hash1(i.to_i32(), 3u32))
+        y.stand_n += 1 } }
+    let mut small: Vec<Sprig> = Vec.new()
+    grow(all, mut small)
+    y.sprig_n = 0
+    for kind in 0..FLORAS { y.flora_at[kind.to_usize()] = y.sprig_n
+        for i in 0usize..small.len() { let g = small[i]
+        if g.kind != kind || y.sprig_n >= 24000 { continue }
+        let k = (y.sprig_n * 2).to_usize()
+        y.sprig[k] = vec4(g.at.x, g.at.z, g.size, g.yaw)
+        y.sprig[k + 1usize] = vec4(g.side, g.hue, g.phase, g.at.y)
+        y.kind_of[y.sprig_n.to_usize()] = kind.to_u8()
+        y.sprig_n += 1 } }
+}
+/// How far a kind of prop reaches from its foot, at size 1: enough for its shadow too.
+fn girth(kind: i32) -> f32 { if kind < CRAG || kind >= CANDLES { 2.4 } else if kind == RIVER_STONE { 1.2 } else { 5.0 } }
+/// Does plant `kind` throw a shadow worth drawing? The small ones do not.
+pub fn casts(kind: i32) -> bool { kind >= CROWN && kind != FRINGE && kind != PADS }
+/// Picks what the camera sees through `view` (world to clip) and sends it. `land` is the match's field, -1 Dusk to +1 Dawn:
+/// plants of a side that does not hold their place are left out.
+pub fn gather(mut y: Yard, mut d: Deck, view: [f32; 16], land: [f32; 9216]) {
+    let wide = view[0] + 0.3
+    let tall = view[5] + 0.3
+    // every kind keeps its place in the buffer, so the bindings the host has made stay good
+    let at = d.room(y.stand_n * 8)
+    for k in 0usize..40usize { y.prop_n[k] = 0 }
+    for i in 0..y.stand_n { let a = y.stand[(i * 2).to_usize()]
+        let b = y.stand[(i * 2 + 1).to_usize()]
+        let kind = b.z.trunc_i32()
+        if !near_eye(view, a.xyz, girth(kind) * a.w, wide, tall) { continue }
+        let k = kind.to_usize()
+        let to = at + (y.prop_at[k] + y.prop_n[k]) * 8
+        y.prop_n[k] += 1
+        d.put4(to, a)
+        d.put4(to + 4, b) }
+    d.buffer(B_PROPS, at, y.stand_n * 8)
+    let bt = d.room(y.sprig_n * 8)
+    for k in 0usize..40usize { y.flora_n[k] = 0 }
+    for i in 0..y.sprig_n { let a = y.sprig[(i * 2).to_usize()]
+        let b = y.sprig[(i * 2 + 1).to_usize()]
+        if !near_eye(view, vec3(a.x, b.w, a.y), if b.x > 2.5 { 3.0 * a.z } else { 0.9 }, wide, tall) { continue }
+        if b.x < 2.5 { let held = land_at(land, a.x, a.y)
+            let mine = if b.x < 0.5 { 1.0 - abs(held) } else if b.x < 1.5 { held } else { 0.0 - held }
+            if mine < 0.08 { continue } }
+        let k = y.kind_of[i.to_usize()].to_usize()
+        let to = bt + (y.flora_at[k] + y.flora_n[k]) * 8
+        y.flora_n[k] += 1
+        d.put4(to, a)
+        d.put4(to + 4, b) }
+    d.buffer(B_FLORA, bt, y.sprig_n * 8)
+}
+fn land_at(land: [f32; 9216], x: f32, z: f32) -> f32 {
+    let i = clamp((x + 60.0) * 0.8, 0.0, 95.0).trunc_i32()
+    let j = clamp((z + 60.0) * 0.8, 0.0, 95.0).trunc_i32()
+    land[(j * 96 + i).to_usize()] }
+fn near_eye(m: [f32; 16], p: vec3, r: f32, wide: f32, tall: f32) -> bool {
+    let w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15]
+    let x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]
+    let y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]
+    abs(x) < w + r * wide && abs(y) < w + r * tall && w > 0.0 - r }

@@ -4,7 +4,7 @@ use wire.*
 use field.*
 use sim.*
 use cast.{pose as move_body, skeleton, rows, at_rest, between, cue, Cue, Pose, Rig}
-use land.{sprigs, stands, Sprig, Stand}
+use land.{Yard, open_yard, gather, casts}
 pub mod frame
 pub use frame.*
 pub mod atelier
@@ -18,8 +18,7 @@ pub struct Stage {
     pub air: Air, pub fx: Fx, pub ear: Ear,
     pub w: i32, pub h: i32, pub made: bool,
     pub shake: f32,
-    pub sprig_n: [i32; 40], pub sprig_at: [i32; 40],
-    pub stand_n: [i32; 40], pub stand_at: [i32; 40],
+    pub yard: Yard,
 }
 /// Fills a stage that starts out as zeros.
 pub fn open_stage(mut s: Stage) {
@@ -42,8 +41,7 @@ fn tables(mut s: Stage, mut d: Deck, w: i32, h: i32) {
         d.tap(2, X_BLOOM_FIELD)
         d.tap(3, X_BONES)
         d.tap(4, X_SHADE)
-        plant(mut s, mut d)
-        settle(mut s, mut d)
+        open_yard(mut s.yard)
     }
     if s.w != w || s.h != h {
         s.w = w
@@ -57,33 +55,14 @@ fn tables(mut s: Stage, mut d: Deck, w: i32, h: i32) {
             d.target(S_GLOW0 + i, max(w / k, 1), max(h / k, 1), X_GLOW0 + i, -1, -1, 1) }
     }
 }
-fn plant(mut s: Stage, mut d: Deck) {
-    let mut all: Vec<Sprig> = Vec.new()
-    sprigs(mut all)
-    let at = d.room(all.len().to_i32() * 8)
-    let mut n = 0
-    for kind in 0..40 { s.sprig_at[kind.to_usize()] = n
-        for i in 0usize..all.len() { let g = all[i]
-            if g.kind == kind { d.put4(at + n * 8, vec4(g.at.x, g.at.z, g.size, g.yaw))
-                d.put4(at + n * 8 + 4, vec4(g.side, g.hue, g.phase, g.at.y))
-                n += 1 } }
-        s.sprig_n[kind.to_usize()] = n - s.sprig_at[kind.to_usize()] }
-    d.buffer(B_FLORA, at, n * 8)
-}
-fn settle(mut s: Stage, mut d: Deck) {
-    let mut all: Vec<Stand> = Vec.new()
-    stands(mut all)
-    let at = d.room(all.len().to_i32() * 16)
-    let mut n = 0
-    for kind in 0..40 { s.stand_at[kind.to_usize()] = n
-        for i in 0usize..all.len() { let g = all[i]
-            if g.kind == kind { d.put4(at + n * 16, on(g.at, g.size))
-                d.put4(at + n * 16 + 4, vec4(sine(g.yaw), cosine(g.yaw), -1.0, hash1(i.to_i32(), 3u32)))
-                d.put4(at + n * 16 + 8, vec4(1.0))
-                d.put4(at + n * 16 + 12, vec4(0.0, 0.0, 0.0, 1.0))
-                n += 1 } }
-        s.stand_n[kind.to_usize()] = n - s.stand_at[kind.to_usize()] }
-    d.buffer(B_PROPS, at, n * 16)
+/// Tells the plants who walks among them: up to eight units near `focus`, in the knobs of the next draws.
+fn walkers(w: World, focus: vec3, mut d: Deck) {
+    let mut at = [vec2(999.0, 999.0); 8]
+    let mut n = 0usize
+    for i in 0usize..300usize { let u = w.units[i]
+        if n < 8usize && u.kind != K_NONE && u.kind != K_TOWER && u.kind != K_WELL && dist(u.pos, vec2(focus.x, focus.z)) < 15.0 { at[n] = u.pos
+            n += 1usize } }
+    knobs(mut d, vec4(at[0].x, at[0].y, at[1].x, at[1].y), vec4(at[2].x, at[2].y, at[3].x, at[3].y), vec4(at[4].x, at[4].y, at[5].x, at[5].y), vec4(at[6].x, at[6].y, at[7].x, at[7].y))
 }
 fn field_map(w: World, mut d: Deck, team: i32) {
     let at = d.room(LAND * LAND)
@@ -171,17 +150,19 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     load(mut s.fx, mut d)
     s.air.aim()
     s.air.send(mut d)
+    gather(mut s.yard, mut d, s.air.view, w.land)
+    walkers(w, s.air.lens.focus, mut d)
     // shadows
     d.pass(S_SHADE, 2, vec4(0.0))
     for m in 0..56 { d.draw(P_FIGURE_SHADE, m, B_FIGURES, first[m.to_usize()], count[m.to_usize()]) }
-    for i in 0..40 { d.draw(P_FIGURE_SHADE, mesh_prop(i), B_PROPS, s.stand_at[i.to_usize()], s.stand_n[i.to_usize()]) }
-    d.draw(P_FIGURE_SHADE, MESH_GROUND, B_FIGURES, still, 1)
+    for i in 0..40 { d.draw(P_PROP_SHADE, mesh_prop(i), B_PROPS, s.yard.prop_at[i.to_usize()], s.yard.prop_n[i.to_usize()]) }
+    for i in 0..40 { if casts(i) { d.draw(P_FLORA_SHADE, mesh_flora(i), B_FLORA, s.yard.flora_at[i.to_usize()], s.yard.flora_n[i.to_usize()]) } }
     // the scene
     d.pass(S_SCENE, 3, vec4(0.02, 0.02, 0.04, 1.0))
     for m in 0..56 { d.draw(P_FIGURE, m, B_FIGURES, first[m.to_usize()], count[m.to_usize()]) }
-    for i in 0..40 { d.draw(P_FIGURE, mesh_prop(i), B_PROPS, s.stand_at[i.to_usize()], s.stand_n[i.to_usize()]) }
+    for i in 0..40 { d.draw(P_PROP, mesh_prop(i), B_PROPS, s.yard.prop_at[i.to_usize()], s.yard.prop_n[i.to_usize()]) }
     d.draw(P_GROUND, MESH_GROUND, B_FIGURES, still, 1)
-    for i in 0..40 { d.draw(P_FLORA, mesh_flora(i), B_FLORA, s.sprig_at[i.to_usize()], s.sprig_n[i.to_usize()]) }
+    for i in 0..40 { d.draw(P_FLORA, mesh_flora(i), B_FLORA, s.yard.flora_at[i.to_usize()], s.yard.flora_n[i.to_usize()]) }
     d.bare(P_SKY, 3, -1, 0, 1)
     d.draw(P_WATER, MESH_WATER, B_FIGURES, still, 1)
     marks(s.fx, mut d)

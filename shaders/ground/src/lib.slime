@@ -9,6 +9,25 @@ pub fn lie(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @
     let at = p * a.w + a.xyz
     Skin { clip: f.view * vec4(at, 1.0), at: at, n: n.xyz, ink: ink, mat: mat, rest: p, tint: tint, fx: fx }
 }
+/// Stones, trunks and ruins. `a`: place and size. `b`: sine and cosine of the heading, kind (packages/land/src/plot.slime), phase.
+fn placed(p: vec3, a: vec4, b: vec4, time: f32) -> vec3 {
+    let q = vec3(p.x * b.y + p.z * b.x, p.y, p.z * b.y - p.x * b.x) * a.w + a.xyz
+    // shards that magic keeps up ride on a slow swell, each piece to its own time
+    if b.z > 19.5 && b.z < 20.5 { return q + vec3(0.0, sin(time * 0.7 + b.w * 6.3 + floor(p.x * 1.1 + 0.5) * 1.9) * 0.07, 0.0) }
+    q
+}
+@gpu(vertex)
+pub fn rise(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
+    @location(6) a: vec4, @location(7) b: vec4, @binding(0, 0) @uniform f: Frame) -> Skin {
+    let at = placed(p, a, b, f.eye.w)
+    Skin { clip: f.view * vec4(at, 1.0), at: at, n: vec3(n.x * b.y + n.z * b.x, n.y, n.z * b.y - n.x * b.x), ink: vec4(lin(ink.xyz), ink.w), mat: vec4(mat.xyz, mat.w * 255.0), rest: p, tint: vec4(0.0), fx: b }
+}
+@gpu(vertex)
+pub fn cast(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
+    @location(6) a: vec4, @location(7) b: vec4, @binding(0, 0) @uniform f: Frame) -> Screen {
+    let c = f.shade * vec4(placed(p, a, b, f.eye.w), 1.0)
+    Screen { clip: vec4(c.xyz * 2.0 - vec3(c.w), c.w), uv: vec2(0.0) }
+}
 fn sunlit(f: Frame, p: vec3, depth: depth_texture2d, tap: comparison_sampler) -> f32 {
     let c = (f.shade * vec4(p, 1.0)).xyz
     let e = f.key.w * 1.3
@@ -18,6 +37,14 @@ fn sunlit(f: Frame, p: vec3, depth: depth_texture2d, tap: comparison_sampler) ->
 }
 /// Three pigments laid over one another by `t`, dark to light, with an edge as soft as a wet brush.
 fn wash(t: f32, dark: vec3, mid: vec3, light: vec3) -> vec3 { mix3(mix3(dark, mid, ramp(0.16, 0.46, t)), light, ramp(0.52, 0.86, t)) }
+/// Grass and moss. `patch` is where its second plant grows, `leaf` where Dawn's stays green, `tip` light on the blades.
+fn growth(tone: f32, patch: f32, leaf: f32, tip: f32, dawn: f32, dusk: f32) -> vec3 {
+    let hush = mix3(wash(tone, vec3(0.070, 0.105, 0.088), vec3(0.128, 0.178, 0.124), vec3(0.235, 0.292, 0.185)), wash(tone, vec3(0.110, 0.128, 0.102), vec3(0.200, 0.226, 0.165), vec3(0.360, 0.390, 0.285)), patch)
+    let gold = mix3(wash(tone, vec3(0.165, 0.080, 0.058), vec3(0.440, 0.250, 0.068), vec3(0.860, 0.560, 0.180)), wash(tone, vec3(0.230, 0.052, 0.085), vec3(0.580, 0.170, 0.150), vec3(0.920, 0.420, 0.330)), patch)
+    let deep = mix3(wash(tone, vec3(0.010, 0.032, 0.085), vec3(0.018, 0.098, 0.165), vec3(0.040, 0.235, 0.290)), wash(tone, vec3(0.022, 0.018, 0.115), vec3(0.072, 0.058, 0.300), vec3(0.190, 0.150, 0.520)), patch)
+    let green = hush + (mix3(gold, wash(tone, vec3(0.085, 0.085, 0.040), vec3(0.215, 0.235, 0.060), vec3(0.480, 0.480, 0.130)), leaf) - hush) * dawn + (deep - hush) * dusk
+    green + (vec3(0.22, 0.27, 0.19) + (vec3(0.75, 0.45, 0.14) - vec3(0.22, 0.27, 0.19)) * dawn + (vec3(0.06, 0.30, 0.42) - vec3(0.22, 0.27, 0.19)) * dusk) * (tip * (0.20 + 0.15 * patch))
+}
 /// A slow swell that travels along the ley lines: `s` is the way along them, `t` time.
 fn swell(s: f32, t: f32) -> f32 { let a = 0.5 + 0.5 * sin(s * 0.42 - t * 1.5)
     let b = 0.5 + 0.5 * sin(s * 0.17 - t * 0.7 + 1.3)
@@ -51,13 +78,7 @@ pub fn soil(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: tex
     // ---- grass, moss and fallen leaves
     let tone = sat(grass.x * 0.62 + (cloud.z - 0.5) * 0.55 + (wisp.z - 0.5) * 0.35 + 0.16)
     let patch = ramp(0.50, 0.68, cloud.z * 0.55 + wisp.z * 0.45 + (grass.x - 0.5) * 0.12)
-    let hush = mix3(wash(tone, vec3(0.070, 0.105, 0.088), vec3(0.128, 0.178, 0.124), vec3(0.235, 0.292, 0.185)), wash(tone, vec3(0.110, 0.128, 0.102), vec3(0.200, 0.226, 0.165), vec3(0.360, 0.390, 0.285)), patch)
-    let gold = mix3(wash(tone, vec3(0.165, 0.080, 0.058), vec3(0.440, 0.250, 0.068), vec3(0.860, 0.560, 0.180)), wash(tone, vec3(0.230, 0.052, 0.085), vec3(0.580, 0.170, 0.150), vec3(0.920, 0.420, 0.330)), patch)
-    let leaf = ramp(0.55, 0.75, wisp.z) * (1.0 - patch) * 0.55
-    let deep = mix3(wash(tone, vec3(0.010, 0.032, 0.085), vec3(0.018, 0.098, 0.165), vec3(0.040, 0.235, 0.290)), wash(tone, vec3(0.022, 0.018, 0.115), vec3(0.072, 0.058, 0.300), vec3(0.190, 0.150, 0.520)), patch)
-    let mut green = hush + (mix3(gold, wash(tone, vec3(0.085, 0.085, 0.040), vec3(0.215, 0.235, 0.060), vec3(0.480, 0.480, 0.130)), leaf) - hush) * dawn + (deep - hush) * dusk
-    let tip = grass.y * (0.20 + 0.15 * patch)
-    green = green + (vec3(0.22, 0.27, 0.19) + (vec3(0.75, 0.45, 0.14) - vec3(0.22, 0.27, 0.19)) * dawn + (vec3(0.06, 0.30, 0.42) - vec3(0.22, 0.27, 0.19)) * dusk) * tip
+    let mut green = growth(tone, patch, ramp(0.55, 0.75, wisp.z) * (1.0 - patch) * 0.55, grass.y, dawn, dusk)
     let litter = ramp(0.08, 0.16, grass.w) * ramp(0.42, 0.55, wisp.z)
     green = mix3(green, (vec3(0.30, 0.21, 0.12) + (vec3(0.80, 0.20, 0.16) - vec3(0.30, 0.21, 0.12)) * dawn + (vec3(0.16, 0.22, 0.62) - vec3(0.30, 0.21, 0.12)) * dusk) * (0.35 + grass.w), litter * 0.8)
 
@@ -79,11 +100,13 @@ pub fn soil(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: tex
 
     // ---- solid ground: darker the deeper, stone where it is steep, a light lip along every edge
     let up = v.mat.z
-    let cliff = ramp(0.10, 0.34, 1.0 - v.n.y) * ramp(0.02, 0.3, up) * ramp(1.0, 0.80, up)
+    // turf hangs over the edge in tufts, dark earth and rock show below it
+    let steep = ramp(0.10, 0.30, 1.0 - v.n.y)
+    let cliff = steep * ramp(0.02, 0.2, up) * ramp(0.74, 0.60, up + (grass.x - 0.5) * 0.7 + (wisp.z - 0.5) * 0.5)
     let across = unit(vec3(v.n.z, 0.0, 0.0 - v.n.x))
     let block = paving.sample(soft, vec2(dot(v.at, across) * 0.13 + cloud.z * 0.3, v.at.y * 0.21 + wisp.z * 0.1))
     let band = block.z * (0.5 + 0.7 * block.w)
-    let rock = (vec3(0.060, 0.072, 0.105) + (vec3(0.180, 0.080, 0.085) - vec3(0.060, 0.072, 0.105)) * dawn + (vec3(0.022, 0.036, 0.125) - vec3(0.060, 0.072, 0.105)) * dusk) * (0.35 + 1.1 * band + 1.3 * up * up)
+    let rock = (vec3(0.062, 0.066, 0.066) + (vec3(0.170, 0.088, 0.066) - vec3(0.062, 0.066, 0.066)) * dawn + (vec3(0.020, 0.036, 0.085) - vec3(0.062, 0.066, 0.066)) * dusk) * (0.35 + 1.1 * band)
     let within = ramp(0.05, -0.35, room)
     c0 = c0 * (1.0 - within * (0.30 + 0.28 * v.mat.x))
     c0 = mix3(c0, rock, cliff)
@@ -140,6 +163,82 @@ pub fn soil(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: tex
     vec4(mix3(mist(f, c, v.at), f.air.xyz, ramp(58.0, 74.0, rim + (cloud.z - 0.5) * 8.0)), 1.0)
 }
 
+/// Stone, bark, metal and light of what stands on the land. Class of matter in `mat.w` (wire.M_*), how much moss a corner
+/// takes in `mat.z`; for stone and bark `mat.y` is how much of its own colour it keeps against the land's.
+@gpu(fragment)
+pub fn hewn(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler,
+    @binding(0, 4) shade_map: depth_texture2d, @binding(0, 14) tap: comparison_sampler,
+    @binding(0, 7) turf: texture2d<f32>, @binding(0, 9) paving: texture2d<f32>, @binding(0, 10) veil: texture2d<f32>) -> @location(0) vec4 {
+    let time = f.eye.w
+    let n0 = unit(v.n)
+    let view = unit(f.eye.xyz - v.at)
+    let kind = v.mat.w
+    // detail is laid on from above and from the side
+    let across = unit(vec3(n0.z + 0.001, 0.0, 0.0 - n0.x))
+    let wall = vec2(dot(v.at, across), v.at.y * 1.15)
+    let flat = ramp(0.45, 0.75, abs(n0.y))
+    let wisp = veil.sample(soft, v.at.xz * 0.0769 + vec2(0.31, 0.17))
+    let grass = turf.sample(soft, mix(wall * vec2(0.30, 0.0 - 0.30), v.at.xz * 0.27, flat))
+    let grit = turf.sample(soft, mix(wall.yx, v.at.xz, flat) * vec2(0.13, 0.31) + vec2(0.4, 0.7))
+    let slab = paving.sample(soft, mix(wall, v.at.xz, flat) * 0.29 + vec2(0.1, 0.3))
+    let ridge = turf.sample(soft, vec2(dot(v.at, across) * 0.55, v.at.y * 0.10 + wisp.z * 0.05)).z
+    let tear = vec3(wisp.z - 0.5, 0.0, 0.5 - wisp.z) * 2.4
+    let land = field.sample_level(soft, field_uv(f, v.at + tear), 0.0)
+    let hold = land.x - land.y + (grass.z - 0.45) * 0.24 * ramp(0.02, 0.22, abs(land.x - land.y)) - v.rest.y * 0.03 * (land.x - land.y)
+    let dawn = ramp(0.20, 0.34, hold)
+    let dusk = ramp(0.20, 0.34, 0.0 - hold)
+    let mut c0 = v.ink.xyz
+    let mut n = n0
+    let mut gloss = v.mat.x
+    let mut own = vec3(0.0)
+    if kind > 1.5 && kind < 2.5 || kind > 17.5 && kind < 18.5 {
+        let stone = kind < 10.0
+        let cast = vec3(0.94, 1.0, 0.95) + (vec3(1.42, 0.98, 0.72) - vec3(0.94, 1.0, 0.95)) * (dawn * (1.0 - v.mat.y)) + (vec3(0.46, 0.62, 1.22) - vec3(0.94, 1.0, 0.95)) * (dusk * (1.0 - v.mat.y))
+        c0 = c0 * cast * (0.72 + 0.56 * grit.x + 0.10 * slab.w)
+        if stone {
+            // hairline cracks and chipped courses
+            let crack = 1.0 - 0.55 * ramp(0.32, 0.05, slab.z)
+            c0 = c0 * crack
+            n = unit(n0 + (across * (slab.x - 0.5) + vec3(0.0, slab.y - 0.5, 0.0)) * (0.9 * (1.0 - flat)))
+        } else { c0 = c0 * (0.55 + 0.9 * ridge) }
+        // moss on what looks up, hanging over the edges in tufts
+        let moss = ramp(0.40, 0.56, v.mat.z + (grass.z - 0.42) * 0.42 + (wisp.z - 0.5) * 0.35)
+        let tone = sat(grass.x * 0.7 + v.ink.w * 0.32 + n0.y * 0.10 - 0.22 + (wisp.z - 0.5) * 0.3)
+        c0 = mix3(c0, growth(tone, ramp(0.50, 0.68, wisp.z * 0.7 + grit.x * 0.3), 0.3, grass.y, dawn, dusk), moss)
+        gloss = gloss * (1.0 - moss)
+    } else if kind > 25.5 && kind < 26.5 || kind > 21.5 && kind < 22.5 {
+        // signs cut into stone, filled with whatever holds the land; those of a home keep their own light
+        let held = vec3(0.28, 0.56, 0.44) * (1.0 - dawn) * (1.0 - dusk) + vec3(1.30, 0.55, 0.12) * dawn + vec3(0.22, 0.42, 1.40) * dusk
+        let light = mix3(held, c0 * 1.3, v.mat.z)
+        let pace = 0.62 + 0.38 * sin(time * 1.1 + v.fx.w * 6.3 - v.rest.y * 1.6)
+        own = light * (v.mat.y * 2.4 * (0.35 + 0.65 * max(max(dawn, dusk), v.mat.z)) * pace)
+        c0 = light * 0.5
+    } else if kind > 7.5 && kind < 8.5 {
+        let flick = 0.82 + 0.18 * sin(time * 9.0 + v.at.x * 13.0 + v.at.z * 17.0) * sin(time * 5.3 + v.at.x * 7.0)
+        own = c0 * (v.mat.y * 3.2 * flick)
+    } else if kind > 6.5 && kind < 7.5 {
+        let heat = ramp(0.35, 0.12, slab.z) * (0.6 + 0.4 * sin(time * 0.9 + v.at.x * 2.0 + v.at.z * 1.3))
+        own = vec3(1.7, 0.42, 0.06) * (heat * 0.9 + v.mat.y * 1.4)
+        c0 = c0 * (0.7 + 0.5 * grit.x)
+    } else if kind > 24.5 && kind < 25.5 {
+        // old gold: bright where the sky lies on it, brown in the hollows, a little verdigris
+        let r = view * (0.0 - 1.0) + n * (2.0 * dot(view, n))
+        let sky = ramp(-0.2, 0.9, r.y + (grit.x - 0.5) * 0.35)
+        c0 = mix3(c0 * vec3(0.36, 0.22, 0.20), c0 * 1.15, sky * (0.4 + 0.6 * v.ink.w))
+        own = vec3(0.95, 0.62, 0.24) * (sq(sq(sat(dot(r, f.key.xyz)))) * 0.55 + 0.10 * sky)
+        c0 = mix3(c0, vec3(0.16, 0.26, 0.20), ramp(0.58, 0.72, wisp.z + (1.0 - v.ink.w) * 0.3) * 0.55)
+    } else { c0 = c0 * (0.82 + 0.36 * grit.x)
+        own = c0 * (v.mat.y * 2.2) }
+    let lit = sunlit(f, v.at + n0 * 0.05, shade_map, tap)
+    let k = sat(dot(n, f.key.xyz) * 0.88 + 0.12)
+    let hollow = v.ink.w * (0.62 + 0.38 * ramp(-0.1, 1.2, v.rest.y))
+    let rim = sq(1.0 - sat(dot(n, view)))
+    let around = ambient(f, n, dawn, dusk)
+    let mut c = c0 * (around * hollow + f.key_ink.xyz * (k * (0.12 + 0.88 * lit) * (0.35 + 0.65 * v.ink.w)) + suns(f, n, 0.35) * hollow + lamps(f, v.at, n))
+    c = c + around * (rim * rim * 0.30 * v.ink.w) + f.key_ink.xyz * (sq(sq(sat(dot(unit(view + f.key.xyz), n)))) * gloss * 0.10 * lit) + own
+    vec4(mix3(mist(f, c, v.at), f.air.xyz, ramp(58.0, 74.0, max(abs(v.at.x), abs(v.at.z)))), 1.0)
+}
+
 /// Clear, shallow and a little magic. Cover comes from depth, so the bed shows near the banks.
 @gpu(fragment)
 pub fn water(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler,
@@ -163,7 +262,7 @@ pub fn water(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: te
     // foam: two broken lines that breathe along every bank and stone
     let edge = place.y + (w1.z - 0.5) * 0.05
     let breath = 0.010 * sin(time * 0.9 + w2.z * 9.0)
-    let foam = ramp(0.030, 0.004, abs(edge - 0.515 - breath)) * (0.45 + 0.55 * ramp(0.35, 0.6, w1.z)) + ramp(0.018, 0.002, abs(edge - 0.585 + breath * 1.6)) * ramp(0.48, 0.62, w2.z) * 0.45
+    let foam = ramp(0.030, 0.004, abs(edge - 0.515 - breath)) * (0.45 + 0.55 * ramp(0.35, 0.6, w1.z)) + ramp(0.018, 0.002, abs(edge - 0.585 + breath * 1.6)) * ramp(0.54, 0.68, w2.z) * 0.28
     let star = w1.w * w1.w * depth * (0.4 + 0.6 * sin(time * 1.3 + w2.z * 20.0))
     let cover = sat(0.26 + 0.42 * depth) * inside
     let glow = (vec3(0.55, 0.66, 0.70) + vec3(0.35, 0.02, -0.25) * land.x + vec3(-0.25, 0.02, 0.35) * land.y) * (foam * 0.50 * inside)
