@@ -1,0 +1,253 @@
+//! What the orchestra has to play: chords, melodies and patterns, and how a chord is laid out so that every voice has the
+//! shortest way to go. Everything is in D minor, so the scenes can follow each other in any order.
+use kit.{Dice, dice}
+
+/// One note given to the orchestra.
+@copy
+pub struct Note {
+    pub who: i32, pub key: f32, pub gain: f32,
+    pub up: f32, pub hold: f32, pub down: f32,      // seconds it swells, is held (-1 until everything is hushed) and dies
+    pub pan: f32, pub send: f32, pub open: f32,     // where it sits, how much of the hall, how bright 0..1
+    pub loose: f32,                                 // it may come up to this many milliseconds late
+}
+pub struct Score {
+    pub scene: i32, pub want: i32, pub heat: f32,
+    pub bar: i32, pub step: i32, pub left: f32, pub tempo: f32,
+    pub phrase: i32, pub rest: i32, pub since: i32,      // phrases played, bars of silence left, bars since the scene began
+    pub chords: i32, pub tune: i32, pub parts: i32,      // which progression, which melody, which parts play in this phrase
+    pub chord: i32, pub laid: [i32; 4], pub bass: i32,
+    pub d: Dice,
+}
+pub fn open_score(mut s: Score, seed: u32) {
+    s.d = dice(seed ^ 0x5a17u32)
+    s.tempo = 66.0
+    s.left = 0.4
+    s.laid = [50, 53, 57, 62]
+    s.bass = 38
+    s.chord = 2
+}
+
+// ---------------------------------------------------------------- chords
+// The root counted from C, plus a hundred for the kind, plus ten thousand times the bass (counted from 1) if it is another.
+// Kinds: 0 minor, 1 major, 2 major with the ninth, 3 diminished, 4 major seventh, 5 minor with the ninth, 6 open fifth,
+// 7 held fourth, 8 minor seventh.
+pub const C_HERO: i32 = 0
+pub const C_HERO_2: i32 = 1
+pub const C_PIPE: i32 = 2
+pub const C_CALM: i32 = 3
+pub const C_WARM: i32 = 4
+pub const C_MIST: i32 = 5
+pub const C_CHOOSE: i32 = 6
+pub const C_STIR: i32 = 7
+pub const C_STIR_2: i32 = 8
+pub const C_WAR: i32 = 9
+pub const C_WAR_2: i32 = 10
+pub const C_WYRM: i32 = 11
+pub const C_HOLLOW: i32 = 12
+pub const C_FALL: i32 = 13
+pub const C_DEAD: i32 = 14
+pub const C_WON: i32 = 15
+pub const C_WON_2: i32 = 16
+pub const C_LOST: i32 = 17
+pub const CHORDS: [i32; 144] = [
+    2, 110, 105, 100, 2, 7, 110, 109,
+    110, 100, 2, 2, 110, 7, 709, 109,
+    502, 410, 205, 200, 507, 2, 410, 809,
+    502, 30100, 410, 100205, 507, 410, 200, 602,
+    205, 50100, 502, 410, 205, 507, 110, 200,
+    602, 502, 410, 410, 507, 507, 709, 109,
+    602, 2, 30110, 30110, 30007, 30007, 709, 109,
+    2, 30110, 30100, 2, 7, 110, 609, 109,
+    2, 10002, 110, 7, 2, 105, 103, 109,
+    2, 2, 110, 100, 2, 105, 7, 109,
+    2, 100, 110, 109, 7, 110, 100, 109,
+    2, 30103, 2, 20109, 2, 103, 7, 109,
+    602, 10, 602, 10, 7, 103, 602, 602,
+    110, 100, 2, 60002, 110, 100, 105, 109,
+    602, 602, 410, 410, 507, 507, 609, 609,
+    102, 30107, 102, 110, 100, 102, 102, 102,
+    102, 202, 30107, 107, 11, 107, 709, 109,
+    2, 110007, 304, 109, 2, 110, 7, 602,
+]
+pub fn chord_of(progression: i32, bar: i32) -> i32 { CHORDS[(progression * 8 + bar % 8).to_usize()] }
+pub fn root_of(c: i32) -> i32 { c % 100 }
+pub fn bass_of(c: i32) -> i32 { if c >= 10000 { c / 10000 - 1 } else { c % 100 } }
+/// The notes of a chord above its root, four at most, and how many there are.
+pub fn tones(c: i32) -> [i32; 5] {
+    match c % 10000 / 100 {
+        0 => [3, 0, 3, 7, 0],
+        1 => [3, 0, 4, 7, 0],
+        2 => [4, 0, 2, 4, 7],
+        3 => [3, 0, 3, 6, 0],
+        4 => [4, 0, 4, 7, 11],
+        5 => [4, 0, 2, 3, 7],
+        6 => [2, 0, 7, 0, 0],
+        7 => [3, 0, 5, 7, 0],
+        _ => [4, 0, 3, 7, 10],
+    }
+}
+/// Lays a chord out for four voices, close together from `low` up, so that all of them together move as little as they can.
+pub fn lay(c: i32, before: [i32; 4], low: i32) -> [i32; 4] {
+    let t = tones(c)
+    let n = t[0]
+    let root = root_of(c)
+    let mut best = before
+    let mut least = 1000
+    for start in low..low + 12 {
+        for k in 0..n {
+            if (root + t[(k + 1).to_usize()] - start) % 12 != 0 { continue }
+            let mut v = [start; 4]
+            for i in 1..4 { let was = v[(i - 1).to_usize()]
+                let want = root + t[((k + i) % n + 1).to_usize()]
+                let gap = (want - was + 1200) % 12
+                v[i.to_usize()] = was + (if gap == 0 { 12 } else { gap }) }
+            let mut cost = 0
+            for i in 0usize..4usize { cost += abs(v[i] - before[i]) }
+            // Two voices a step apart at the bottom only make mud.
+            if v[1] - v[0] < 3 { cost += 5 }
+            if v[3] > low + 21 { cost += 6 }
+            if cost < least { least = cost
+                best = v }
+        }
+    }
+    best
+}
+/// The bass goes to the nearest place it can, between `low` and an octave over it.
+pub fn bass_key(c: i32, low: i32) -> i32 { low + (bass_of(c) - low + 1200) % 12 }
+
+// ---------------------------------------------------------------- melodies: note, sixteenths, note, sixteenths... 0 is a rest
+pub const T_NONE: i32 = -1
+pub const T_HERO: i32 = 0
+pub const T_HERO_2: i32 = 1
+pub const T_PIPE: i32 = 2
+pub const T_WAR: i32 = 3
+pub const T_WAR_2: i32 = 4
+pub const T_WYRM: i32 = 5
+pub const T_HOLLOW: i32 = 6
+pub const T_FALL: i32 = 7
+pub const T_DEAD: i32 = 8
+pub const T_WON: i32 = 9
+pub const T_LOST: i32 = 10
+pub const T_WARM: i32 = 11
+const HERO: [i32; 48] = [57, 4, 62, 6, 64, 2, 65, 4,  62, 8, 65, 4, 67, 4,  69, 10, 67, 2, 65, 4,  64, 12, 0, 4,
+    69, 4, 74, 6, 72, 2, 69, 4,  70, 8, 67, 4, 69, 4,  65, 6, 64, 2, 62, 8,  64, 8, 61, 8]
+const HERO_2: [i32; 40] = [74, 8, 72, 4, 70, 4,  72, 8, 67, 8,  69, 12, 65, 4,  62, 4, 64, 4, 65, 4, 69, 4,
+    70, 10, 69, 2, 65, 4,  67, 8, 70, 8,  69, 8, 62, 8,  64, 4, 61, 12]
+const PIPE: [i32; 34] = [69, 12, 72, 4,  69, 16,  67, 8, 65, 4, 60, 4,  62, 16,
+    70, 8, 69, 4, 67, 4,  65, 6, 64, 2, 62, 8,  65, 8, 69, 8,  67, 4, 64, 12]
+const WARM: [i32; 30] = [72, 6, 69, 2, 67, 8,  64, 12, 0, 4,  65, 8, 69, 8,  67, 4, 65, 12,
+    72, 12, 74, 4,  70, 16,  69, 4, 65, 12,  0, 16]
+const WAR: [i32; 44] = [62, 6, 65, 2, 69, 8,  67, 3, 65, 3, 62, 10,  65, 6, 67, 2, 70, 8,  67, 12, 64, 4,
+    69, 6, 67, 2, 65, 8,  69, 4, 72, 12,  70, 6, 69, 2, 67, 8,  69, 8, 73, 4, 76, 4]
+const WAR_2: [i32; 34] = [74, 12, 72, 4,  67, 8, 72, 8,  70, 12, 69, 4,  69, 16,
+    67, 4, 70, 4, 74, 8,  74, 6, 72, 2, 70, 8,  72, 8, 76, 8,  73, 12, 69, 4]
+const WYRM: [i32; 36] = [38, 10, 39, 2, 38, 4,  39, 12, 43, 4,  45, 8, 41, 4, 38, 4,  37, 16,
+    38, 10, 39, 2, 38, 4,  46, 12, 43, 4,  43, 8, 46, 8,  45, 12, 37, 4]
+const HOLLOW: [i32; 22] = [50, 12, 53, 4,  53, 16,  50, 8, 45, 8,  46, 16,  43, 8, 50, 8,  51, 16,  50, 24, 0, 8]
+const FALL: [i32; 34] = [62, 4, 65, 4, 70, 8,  72, 12, 70, 4,  69, 16,  65, 4, 69, 4, 74, 8,
+    77, 12, 74, 4,  76, 8, 72, 8,  72, 6, 70, 2, 69, 8,  73, 16]
+const DEAD: [i32; 14] = [0, 8, 69, 16, 67, 8,  65, 32,  62, 24, 65, 8,  64, 32]
+const WON: [i32; 32] = [57, 4, 62, 6, 64, 2, 66, 4,  67, 8, 71, 8,  74, 12, 73, 4,  74, 10, 72, 2, 70, 4,
+    72, 8, 76, 8,  78, 28, 0, 4,  0, 16]
+const LOST: [i32; 20] = [69, 8, 65, 8,  67, 12, 62, 4,  64, 16,  61, 16,  62, 16,  58, 16,  55, 16,  50, 16]
+/// The note that begins `at` sixteenths into melody `tune` and how many it lasts, or nothing.
+pub fn sung(tune: i32, at: i32) -> [i32; 2] {
+    match tune {
+        0 => find(HERO, at), 1 => find(HERO_2, at), 2 => find(PIPE, at), 3 => find(WAR, at), 4 => find(WAR_2, at), 5 => find(WYRM, at),
+        6 => find(HOLLOW, at), 7 => find(FALL, at), 8 => find(DEAD, at), 9 => find(WON, at), 10 => find(LOST, at), 11 => find(WARM, at), _ => [0, 0],
+    }
+}
+fn find(t: [i32], at: i32) -> [i32; 2] {
+    let mut now = 0
+    let mut i = 0usize
+    while i + 1usize < t.len() && now <= at { if now == at { return [t[i], t[i + 1usize]] }
+        now += t[i + 1usize]
+        i += 2usize }
+    [0, 0]
+}
+/// How long a melody is, in sixteenths: the tests hold every one to eight bars.
+fn whole(t: [i32]) -> i32 { let mut n = 0
+    for i in 0usize..t.len() / 2usize { n += t[i * 2usize + 1usize] }
+    n }
+
+// ---------------------------------------------------------------- patterns: sixteen steps, 0 nothing to 9 with all one's might
+pub const P_WAR: [i32; 16] = [9, 0, 0, 6, 0, 0, 8, 0, 5, 0, 8, 0, 6, 0, 7, 5]
+pub const P_WAR_DEEP: [i32; 16] = [9, 0, 0, 0, 0, 0, 6, 0, 0, 0, 7, 0, 0, 0, 0, 0]
+pub const P_WAR_TIGHT: [i32; 16] = [0, 0, 5, 0, 4, 0, 0, 4, 0, 4, 0, 5, 0, 4, 4, 6]
+pub const P_WAR_2: [i32; 16] = [9, 0, 6, 0, 0, 7, 0, 0, 8, 0, 0, 6, 0, 0, 7, 7]
+pub const P_WAR_2_DEEP: [i32; 16] = [9, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 5, 0]
+pub const P_WAR_2_TIGHT: [i32; 16] = [4, 0, 4, 5, 0, 0, 5, 4, 0, 4, 4, 0, 5, 4, 0, 4]
+pub const P_FILL: [i32; 16] = [7, 0, 5, 5, 7, 0, 5, 5, 8, 5, 6, 7, 8, 8, 9, 9]
+pub const P_STIR: [i32; 16] = [7, 0, 0, 0, 0, 0, 4, 0, 0, 0, 5, 0, 0, 0, 0, 3]
+pub const P_STIR_TIGHT: [i32; 16] = [0, 0, 3, 0, 0, 3, 0, 0, 2, 0, 0, 3, 0, 0, 2, 0]
+pub const P_WYRM: [i32; 16] = [0, 0, 0, 0, 5, 0, 5, 0, 0, 0, 0, 0, 6, 0, 6, 7]
+pub const P_WYRM_DEEP: [i32; 16] = [9, 0, 0, 0, 0, 0, 0, 5, 8, 0, 0, 0, 0, 0, 0, 0]
+pub const P_HOLLOW_DEEP: [i32; 16] = [7, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+pub const P_FALL: [i32; 16] = [0, 0, 0, 0, 0, 0, 4, 0, 6, 0, 0, 0, 0, 0, 5, 5]
+pub const P_FALL_DEEP: [i32; 16] = [8, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0]
+pub const P_CHOOSE_DEEP: [i32; 16] = [6, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+// For bitten strings: 1 the bass, 2 the third, 3 the fifth, 4 the octave.
+pub const B_WAR: [i32; 16] = [1, 1, 4, 1, 1, 3, 1, 1, 2, 1, 1, 3, 1, 1, 4, 3]
+pub const B_WAR_2: [i32; 16] = [1, 0, 1, 1, 3, 0, 1, 1, 4, 0, 1, 1, 3, 1, 2, 1]
+pub const B_STIR: [i32; 16] = [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 3, 0, 0, 1, 0]
+pub const B_CHOOSE: [i32; 16] = [1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0]
+pub const B_FALL: [i32; 16] = [1, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 3, 0, 4, 0]
+pub const B_WYRM: [i32; 16] = [1, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 2, 2]
+// For plucked strings: which voice of the chord, counted from 1, going on into the next octave after four.
+pub const A_FLOW: [i32; 16] = [1, 0, 3, 0, 4, 0, 5, 0, 6, 0, 5, 0, 4, 0, 3, 0]
+pub const A_SPARSE: [i32; 16] = [1, 0, 0, 0, 4, 0, 0, 0, 6, 0, 0, 0, 0, 0, 5, 0]
+pub const A_RISE: [i32; 16] = [1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 0, 0]
+pub const A_ONE: [i32; 16] = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0]
+
+test "every melody is eight bars long" {
+    assert(whole(HERO) == 128)
+    assert(whole(HERO_2) == 128)
+    assert(whole(PIPE) == 128)
+    assert(whole(WARM) == 128)
+    assert(whole(WAR) == 128)
+    assert(whole(WAR_2) == 128)
+    assert(whole(WYRM) == 128)
+    assert(whole(HOLLOW) == 128)
+    assert(whole(FALL) == 128)
+    assert(whole(DEAD) == 128)
+    assert(whole(WON) == 128)
+    assert(whole(LOST) == 128)
+}
+test "voices take short steps from chord to chord" {
+    for p in 0..18 {
+        let mut v = lay(chord_of(p, 0), [50, 53, 57, 62], 48)
+        for b in 1..9 { let w = lay(chord_of(p, b), v, 48)
+            let mut far = 0
+            for i in 0usize..4usize { far += abs(w[i] - v[i]) }
+            assert far <= 26, "a chord leaps"
+            v = w }
+    }
+}
+/// Every long or stressed note of a melody has to belong to the chord under it.
+fn clashes(p: i32, tune: i32) -> i32 {
+    let mut bad = 0
+    for at in 0..128 { let n = sung(tune, at)
+        if n[0] == 0 || n[1] < 8 { continue }
+        let c = chord_of(p, at / 16)
+        let t = tones(c)
+        let mut fits = false
+        for k in 1..t[0] + 1 { if (n[0] - root_of(c) - t[k.to_usize()] + 1200) % 12 == 0 { fits = true } }
+        // The ninth is at home over any chord here, the open fifth takes the third, and so does a held sixth.
+        let far = (n[0] - root_of(c) + 1200) % 12
+        if far == 2 || c % 10000 / 100 == 6 { fits = true }
+        if !fits { bad += 1 } }
+    bad
+}
+test "long notes belong to their chords" {
+    assert(clashes(C_HERO, T_HERO) == 0)
+    assert(clashes(C_HERO_2, T_HERO_2) <= 1)
+    assert(clashes(C_PIPE, T_PIPE) == 0)
+    assert(clashes(C_WARM, T_WARM) == 0)
+    assert(clashes(C_WAR, T_WAR) == 0)
+    assert(clashes(C_WAR_2, T_WAR_2) == 0)
+    assert(clashes(C_WYRM, T_WYRM) == 0)
+    assert(clashes(C_HOLLOW, T_HOLLOW) == 0)
+    assert(clashes(C_FALL, T_FALL) == 0)
+    assert(clashes(C_WON, T_WON) == 0)
+    assert(clashes(C_LOST, T_LOST) == 0)
+}

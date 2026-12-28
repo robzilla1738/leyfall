@@ -7,7 +7,7 @@ use crate.tape.*
 /// of the room that way. `told` answers how many words, how many moments, how many sides, how many samples of tape a
 /// moment stands for, and the moment it goes on from at its end (-1 when it is over). `GUARD` more moments follow the last.
 pub const GUARD: usize = 4
-pub fn pack(t: Tape, mut out: [u32], mut told: [i32]) {
+pub fn pack(t: Tape, mut out: [i32], mut told: [i32]) {
     let n = t.n
     let mut both = 0.0
     let mut apart = 0.0
@@ -23,7 +23,7 @@ pub fn pack(t: Tape, mut out: [u32], mut told: [i32]) {
         let h = high(mut b, high(mut a, m, set), set)
         bright += h * h
     }
-    let one = apart < both * 0.004
+    let one = apart < both * 0.02
     let half = bright < both * 0.002 && n > 4000usize
     let step = if half { 2usize } else { 1usize }
     let mut k = 0usize
@@ -36,8 +36,8 @@ pub fn pack(t: Tape, mut out: [u32], mut told: [i32]) {
         let there = i < n || back >= 0
         let l = if !there { 0.0 } else if half { between(t.l, j, n) } else { t.l[j] }
         let r = if !there { 0.0 } else if half { between(t.r, j, n) } else { t.r[j] }
-        if !one { out[k] = word(l) | (word(r) << 16u32)
-            k += 1usize } else if many % 2usize == 0usize { out[k] = word((l + r) * 0.5) } else { out[k] |= word((l + r) * 0.5) << 16u32
+        if !one { out[k] = word(l) | word(r).wrapping_shl(16u32)
+            k += 1usize } else if many % 2usize == 0usize { out[k] = word((l + r) * 0.5) } else { out[k] = out[k] | word((l + r) * 0.5).wrapping_shl(16u32)
             k += 1usize }
         many += 1usize
         i += step
@@ -49,7 +49,7 @@ pub fn pack(t: Tape, mut out: [u32], mut told: [i32]) {
     told[3usize] = step.to_i32()
     told[4usize] = if back < 0 { -1 } else { back / step.to_i32() }
 }
-fn word(x: f32) -> u32 { ((clamp(x, -1.0, 1.0) * 32700.0).trunc_i32() + 65536).to_u32() & 65535u32 }
+fn word(x: f32) -> i32 { (clamp(x, -1.0, 1.0) * 32700.0).trunc_i32() & 65535 }
 /// The value at `i` with what lies above half the rate taken out, so it does not fold down.
 fn between(v: Vec<f32>, i: usize, n: usize) -> f32 {
     if i < 3usize || i + 3usize >= n { return v[i] }

@@ -2,10 +2,14 @@
 //   node tools/listen.mjs bank                    makes every sound, prints how long, how big and what looks wrong
 //   node tools/listen.mjs table 64..95            numbers for some of them
 //   node tools/listen.mjs sheet NAME what...      shots/NAME.png with a spectrogram and the waveform of each
-//   node tools/listen.mjs wav what...             shots/WHAT.wav (and what the desk makes of it with `desk`)
+//   node tools/listen.mjs wav what...             shots/WHAT.wav
+//   node tools/listen.mjs music calm 60           a minute of the soundtrack in that mood: shots/music-calm.wav and .png
+//   node tools/listen.mjs story                   a match in four minutes, with fights and all: shots/story.wav and .png
+//   node tools/listen.mjs speed                   how much of a core the desk takes, quiet and at its busiest
 // `what` is a number, a range 64..69, a name from packages/audio/src/names.slime without N_, or champ:3
 import fs from 'node:fs'
-import {wav, measure, paint, Picture} from './ears.mjs'
+import crypto from 'node:crypto'
+import {wav, measure, loudness, paint, Picture} from './ears.mjs'
 
 const source = fs.readFileSync('packages/audio/src/names.slime', 'utf8'), number = {}, name = {}
 for (const [, k, v] of source.matchAll(/pub const N_([A-Z_0-9]+): i32 = (\d+)/g)) { number[k] = +v; if (+v >= 16) name[v] = k }
@@ -34,6 +38,7 @@ export async function speaker() {
   const list = slice(4096, Int32Array), out = slice(44100 * 12, Uint32Array), told = slice(8, Int32Array)
   const jobs = [...list.data.slice(0, x.jobs(list.ref))]
   return {x, slice, jobs,
+    raw(job) { x.bake(job, out.ref, told.ref); return {told:[...told.data], words:new Uint8Array(x.memory.buffer, out.at, told.data[0] * 4)} },
     /// Makes one sound and unpacks it to 44100 a second, two sides.
     bake(job) {
       const began = performance.now(); x.bake(job, out.ref, told.ref)
@@ -41,6 +46,55 @@ export async function speaker() {
       for (let i = 0; i < n * step; i++) { const u = i / step, k = Math.floor(u), t = u - k, j = k + 1 < n ? k + 1 : back < 0 ? k : back; l[i] = (pcm[k * sides] * (1 - t) + pcm[j * sides] * t) / 32700; r[i] = (pcm[k * sides + sides - 1] * (1 - t) + pcm[j * sides + sides - 1] * t) / 32700 }
       return {l, r, sides, step, back:back * step, bytes:words * 4, took}
     }}
+}
+/// The desk with the given sounds on its shelf. What was made is kept in build/ for as long as nothing that makes it changes.
+export async function desk(want = () => true, rate = 48000) {
+  const s = await speaker(), {x} = s, dir = 'packages/audio/src', sha = crypto.createHash('sha1')
+  for (const f of fs.readdirSync(dir).sort()) if (!/^(desk|hall|score|sheet|names|lib)\.slime$/.test(f)) sha.update(fs.readFileSync(`${dir}/${f}`))
+  const file = `build/bank-${sha.digest('hex').slice(0, 12)}`, known = {}
+  if (fs.existsSync(file)) { const b = fs.readFileSync(file), head = b.readUInt32LE(0); Object.assign(known, JSON.parse(b.subarray(4, 4 + head))); known.data = new Uint8Array(b.buffer, b.byteOffset + 4 + head + (-(4 + head) & 3)) }
+  const size = 1 << 19, room = 30 << 20, state = x.__slime_bump_alloc(size, 16), pcm = x.__slime_bump_alloc(room * 4, 16), told = s.slice(8, Int32Array), l = s.slice(128, Float32Array), r = s.slice(128, Float32Array), eight = s.slice(8, Float32Array)
+  const raw = []; let at = 0
+  x.open(state, rate, 7)
+  for (const job of s.jobs.filter(j => want(j >> 3))) {
+    let t, words
+    if (known[job]) { t = known[job].t; words = new Uint8Array(known.data.buffer, known.data.byteOffset + known[job].at, t[0] * 4) } else { const b = s.raw(job); t = b.told; words = b.words }
+    raw.push([job, t, Uint8Array.from(words)])
+    new Uint8Array(x.memory.buffer, pcm + at * 4, t[0] * 4).set(words); told.data.set(t); x.shelve(state, job, at, told.at, 8); at += t[0]
+  }
+  if (raw.some(([job]) => !known[job])) {
+    const all = new Map(Object.keys(known).filter(k => k !== 'data').map(k => [+k, [+k, known[k].t, new Uint8Array(known.data.buffer, known.data.byteOffset + known[k].at, known[k].t[0] * 4)]])); for (const e of raw) all.set(e[0], e)
+    const head = {}; let p = 0; for (const [job, t] of all.values()) { head[job] = {t, at:p}; p += t[0] * 4 }
+    const h = Buffer.from(JSON.stringify(head)), n = Buffer.alloc(4); n.writeUInt32LE(h.length)
+    for (const f of fs.readdirSync('build')) if (f.startsWith('bank-')) fs.rmSync('build/' + f)
+    fs.writeFileSync(file, Buffer.concat([n, h, Buffer.alloc(-(4 + h.length) & 3), ...[...all.values()].map(e => e[2])]))
+  }
+  return {rate, words:at,
+    ask(kind, gain = 1, pan = 0, pitch = 1, extra = 0) { x.ask(state, kind, gain, pan, pitch, extra) },
+    mood(m) { eight.data.set(m); x.mood(state, eight.at, 8) },
+    look() { x.look(state, eight.ref); const [scene, bars, voices, peak] = eight.data; return {scene, bars, voices, peak} },
+    /// `each` is called with the time ten times a second.
+    run(seconds, each) {
+      const blocks = Math.floor(seconds * rate / 128), a = new Float32Array(blocks * 128), b = new Float32Array(blocks * 128), every = Math.round(rate / 1280)
+      let took = 0
+      for (let i = 0; i < blocks; i++) {
+        if (each && i % every === 0) each(i * 128 / rate, this)
+        const began = performance.now(); x.render(state, pcm, at, l.ref, r.ref); took += performance.now() - began
+        a.set(l.data, i * 128); b.set(r.data, i * 128)
+      }
+      return {l:a, r:b, core:took / (seconds * 1000)}
+    }}
+}
+/// The mood of a match, as packages/view/src/ear.slime would send it.
+export const moods = {menu:[0, 0, 0, 0, 1, 0, 0, 0], choose:[1, 0, 0, 0, 1, 0, 0, 0], calm:[2, 0, 0, 0, 1, 0, 0, 0], stir:[2, 0, .45, 0, 1, 0, 0, 0], war:[2, 0, 1, 0, 1, 0, 0, 0], wyrm:[2, 0, .2, 0, 1, 0, 0, 1], hollow:[2, 0, .2, 0, 1, 0, 0, 2],
+  leyfall:[2, 0, 0, 1, 1, 0, 0, 0], 'leyfall-war':[2, 0, 1, 1, 1, 0, 0, 0], dead:[2, 0, .3, 0, 0, 1, 0, 0], won:[3, 0, 0, 0, 1, 0, 1, 0], lost:[3, 0, 0, 0, 1, 0, -1, 0]}
+/// A long stretch, a strip of twenty seconds a line, with its loudness.
+function strips(file, l, r, rate, marks = []) {
+  const per = 20, lines = Math.ceil(l.length / rate / per), w = 1200, h = 120, pic = new Picture(w + 16, lines * (h + 16) + 8)
+  for (let i = 0; i < lines; i++) { const a = i * per * rate, b = Math.min(l.length, a + per * rate), x = l.subarray(a, b), y = r.subarray(a, b)
+    pic.text(`${i * per}S ${loudness(x, y, rate, 3).most.toFixed(0)}LU ${marks.filter(([t]) => t >= i * per && t < (i + 1) * per).map(([t, s]) => `${s} ${t.toFixed(0)}`).join('  ')}`, 8, 6 + i * (h + 16))
+    paint(pic, 8, 16 + i * (h + 16), w, h, x, y, rate, {seconds:per, top:-24}) }
+  pic.save(file)
 }
 const say = (k, m, s) => `${String(k).padStart(3)} ${label(k).padEnd(20)} ${m.loud.toFixed(1).padStart(6)} LU ${m.peak.toFixed(1).padStart(6)} dB  laptop ${m.small.toFixed(0).padStart(3)}  crest ${m.crest.toFixed(0).padStart(2)}  attack ${String(m.attack).padStart(4)} ms  ${m.sounding.toFixed(2)}/${m.seconds.toFixed(2)} s  ${m.bright.toFixed(0).padStart(5)} Hz  low ${(m.low * 100).toFixed(0).padStart(3)}%  high ${(m.high * 100).toFixed(0).padStart(3)}%  wide ${m.wide.toFixed(2)}  ${s.sides === 2 ? 'st' : 'mo'}/${s.step} ${(s.bytes / 1024).toFixed(0).padStart(4)}k ${s.took.toFixed(0)} ms`
 /// A held sound has to go on where it ends as if nothing had happened.
@@ -58,7 +112,18 @@ function wrong(m, b) {
 }
 if (process.argv[1]?.endsWith('listen.mjs')) {
   const [verb, ...rest] = process.argv.slice(2), s = await speaker()
-  if (verb === 'bank') {
+  if (verb === 'music') {
+    const [which = 'menu', seconds = 40] = rest, d = await desk(k => k >= 400, 48000)
+    d.ask(number.MUSIC_LEVEL, 1)
+    for (const name of which === 'all' ? Object.keys(moods) : which.split(',')) {
+      const q = which === 'all' || which.includes(',') ? await desk(k => k >= 400, 48000) : d, marks = []; let was = -1, most = 0
+      q.ask(number.MUSIC_LEVEL, .6); q.mood(moods[name])
+      const {l, r, core} = q.run(+seconds, t => { const k = q.look(); most = Math.max(most, k.voices); if (k.scene !== was) marks.push([t, 'SCENE ' + (was = k.scene)]) })
+      const m = measure(l, r, 48000), loud = loudness(l, r, 48000, 3)
+      console.log(`${name.padEnd(12)} ${loud.whole.toFixed(1)} LU overall, ${loud.most.toFixed(1)} at most, peak ${m.peak.toFixed(1)} dB, crest ${m.crest.toFixed(0)}, ${m.bright.toFixed(0)} Hz, low ${(m.low * 100).toFixed(0)}%, wide ${m.wide.toFixed(2)}, ${most} voices, ${(core * 100).toFixed(1)}% of a core`)
+      wav(`shots/music-${name}.wav`, l, r, 48000); strips(`shots/music-${name}.png`, l, r, 48000, marks)
+    }
+  } else if (verb === 'bank') {
     let bytes = 0, took = 0, secs = 0; const bad = []
     for (const j of s.jobs) { const b = s.bake(j), m = measure(b.l, b.r, 44100); bytes += b.bytes; took += b.took; secs += m.seconds; const w = wrong(m, b); if (w.length) bad.push(`${j >> 3} ${label(j >> 3)} take ${j & 7}: ${w.join(', ')}`) }
     console.log(`${s.jobs.length} takes, ${secs.toFixed(0)} s of sound, made in ${(took / 1000).toFixed(1)} s, ${(bytes / 1048576).toFixed(1)} MB; memory ${(s.x.memory.buffer.byteLength / 1048576).toFixed(0)} MB`)

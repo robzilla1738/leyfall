@@ -1,16 +1,49 @@
-//! Built as its own small program. Run in a worker it makes the sounds; run in the browser's audio thread it plays them.
+//! Built as its own small program. In a browser worker it makes the sounds, in the browser's audio thread it plays them.
 use audio.*
 
-/// The work list, most wanted first: `kind * 8 + take`. Returns how many there are.
+/// All the desk keeps. The host sets aside zeroed memory for it.
+pub struct Speaker { desk: Desk }
+
+/// The work list, most wanted first, as `kind * 8 + take`: what a menu needs, then the orchestra, then the match.
 @export("jobs")
 pub fn jobs(mut list: [i32]) -> i32 {
     let mut n = 0usize
-    for kind in N_ORCHESTRA..SOUNDS { for take in 0..about(kind).takes { list[n] = kind * 8 + take
-        n += 1usize } }
-    for kind in 1..N_ORCHESTRA { for take in 0..about(kind).takes { list[n] = kind * 8 + take
-        n += 1usize } }
+    n = every(mut list, n, N_HOVER, N_GOLD)
+    n = every(mut list, n, N_ORCHESTRA, SOUNDS)
+    n = every(mut list, n, N_GOLD, 144)
+    n = every(mut list, n, N_CHAMPIONS, N_ORCHESTRA)
+    n = every(mut list, n, 168, N_CHAMPIONS)
+    n = every(mut list, n, 144, 168)
     n.to_i32()
+}
+fn every(mut list: [i32], from: usize, first: i32, end: i32) -> usize {
+    let mut n = from
+    for kind in first..end { for take in 0..about(kind).takes { list[n] = kind * 8 + take
+        n += 1usize } }
+    n
 }
 /// Makes one of them. See `pack` for what `told` says.
 @export("bake")
-pub fn bake(job: i32, mut out: [u32], mut told: [i32]) { pack(make(job / 8, job % 8), mut out, mut told) }
+pub fn bake(job: i32, mut out: [i32], mut told: [i32]) { pack(make(job / 8, job % 8), mut out, mut told) }
+
+@export("open")
+pub fn open_desk(mut s: Speaker, rate: f32, seed: i32) { open(mut s.desk, rate, seed.to_u32()) }
+/// Puts a finished sound, copied into the long stretch at `at` words, where the desk finds it.
+@export("shelve")
+pub fn shelve_take(mut s: Speaker, job: i32, at: i32, told: [i32]) { let c = about(job / 8)
+    shelve(mut s.desk, job, at, told[1usize], told[2usize], told[3usize], told[4usize], c.weight, c.loud) }
+@export("ask")
+pub fn ask_desk(mut s: Speaker, kind: i32, gain: f32, pan: f32, pitch: f32, extra: f32) { ask(mut s.desk, kind, gain, pan, pitch, extra) }
+@export("mood")
+pub fn set_mood(mut s: Speaker, m: [f32]) { for i in 0usize..min(m.len(), 8usize) { s.desk.mood[i] = m[i] } }
+@export("render")
+pub fn render_desk(mut s: Speaker, pcm: [i32], mut l: [f32], mut r: [f32]) { render(mut s.desk, pcm, mut l, mut r) }
+/// What the desk is doing: scene, bar, voices sounding, loudest peak since the last time it was asked.
+@export("look")
+pub fn look(mut s: Speaker, mut told: [f32]) { told[0usize] = s.desk.score.scene.to_f32()
+    told[1usize] = s.desk.score.since.to_f32()
+    let mut n = 0.0
+    for i in 0usize..VOICES { if s.desk.v[i].on { n += 1.0 } }
+    told[2usize] = n
+    told[3usize] = s.desk.peak
+    s.desk.peak = 0.0 }
