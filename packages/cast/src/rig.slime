@@ -68,6 +68,12 @@ impl Rig {
     pub fn face(self, mut p: Pose, j: i32, q: vec4) { let up = self.parent[j.to_usize()]
         let u = if up < 0 { no_turn() } else { self.stand(p, up).turn }
         p.turn[j.to_usize()] = qmul(qinv(u), q) }
+    /// Moves joint `j` to `goal` in model space, whatever its parents do: things that let go and fly.
+    pub fn put(self, mut p: Pose, j: i32, goal: vec3) { let up = self.parent[j.to_usize()]
+        if up < 0 { p.move[j.to_usize()] = goal - self.at[j.to_usize()]
+            return }
+        let s = self.stand(p, up)
+        p.move[j.to_usize()] = qrot(qinv(s.turn), goal - s.at) / s.grow - (self.at[j.to_usize()] - self.at[up.to_usize()]) }
     /// Bends two bones so that joint `end` lands on `goal` (model space): legs onto footprints, hands onto hilts. `upper` and `lower` are the joints
     /// at the top and the middle. The middle joint points toward `out`. A goal out of reach is met as far as the limb goes.
     pub fn reach(self, mut p: Pose, upper: i32, lower: i32, end: i32, goal: vec3, out: vec3) {
@@ -307,6 +313,68 @@ impl Puppet {
         a.hand_l = a.hand_l + vec3(0.0, 0.03 * beat, 0.0 - g.swing * twist) * k
         a.hand_r = a.hand_r + vec3(0.0, 0.03 * beat, g.swing * twist) * k
         a }
+}
+/// The strings of a creature on four legs. Feet: hind left, hind right, front left, front right, each as a step away from its place at rest,
+/// so a stance with all four at zero stands as it was sculpted. `steady` 1 plants them in the world, 0 carries them along with the body.
+@copy
+pub struct Beast {
+    pub body: vec3, pub body_turn: vec3,
+    pub neck: vec3, pub head: vec3, pub jaw: f32,
+    pub feet: [vec3; 4], pub soles: [vec3; 4],
+    pub steady: f32, pub open: f32,
+    pub more: vec4,
+}
+pub fn beast() -> Beast { Beast { body: vec3(0.0), body_turn: vec3(0.0), neck: vec3(0.0), head: vec3(0.0), jaw: 0.0, feet: [vec3(0.0); 4], soles: [vec3(0.0); 4], steady: 1.0, open: 0.0, more: vec4(0.0) } }
+impl Beast {
+    /// This beast, drawn toward `b` by the share `k`.
+    pub fn toward(self, b: Beast, k: f32) -> Beast {
+        if k <= 0.0 { return self }
+        if k >= 1.0 { return b }
+        let a = self
+        let mut feet = a.feet
+        let mut soles = a.soles
+        for i in 0usize..4usize { feet[i] = blend3(a.feet[i], b.feet[i], k)
+            soles[i] = blend3(a.soles[i], b.soles[i], k) }
+        Beast { body: blend3(a.body, b.body, k), body_turn: blend3(a.body_turn, b.body_turn, k), neck: blend3(a.neck, b.neck, k), head: blend3(a.head, b.head, k), jaw: blend(a.jaw, b.jaw, k),
+            feet: feet, soles: soles, steady: blend(a.steady, b.steady, k), open: blend(a.open, b.open, k), more: a.more + (b.more - a.more) * k } }
+    /// Wind-up, strike and settle from three poses, with the weights of `beats`.
+    pub fn play(self, wound: Beast, struck: Beast, w: vec3) -> Beast { self.toward(wound, w.x).toward(struck, w.y) }
+    /// Adds walking, as strong as `c.pace`. `when` says how far into its step each foot is: `AMBLE`, `TROT`, `GALLOP`. Every landing foot
+    /// pulls the body down for a moment (`g.bob`), so heavy ones look heavy.
+    pub fn walk(self, c: Cue, tall: f32, g: Gait, when: [f32; 4]) -> Beast {
+        let k = c.pace
+        if k <= 0.001 { return self }
+        let mut a = self
+        let phase = c.stride * tall / g.long
+        let mut dip = vec3(0.0)
+        for i in 0usize..4usize { let f = phase + when[i]
+            let t = tread(f, g.long, g.stay)
+            a.feet[i] = blend3(a.feet[i], vec3((if i % 2usize == 0usize { g.narrow } else { 0.0 - g.narrow }), t.up * g.high, t.ahead + g.under), k)
+            a.soles[i] = blend3(a.soles[i], vec3(t.tip, 0.0, 0.0), k)
+            let s = f - floor(f)
+            let hit = ramp(0.0, 0.05, s) * (1.0 - ease(s / 0.30))
+            let side = if i % 2usize == 0usize { 1.0 } else { -1.0 }
+            let end = if i < 2usize { -1.0 } else { 1.0 }
+            dip = dip + vec3(hit * end, hit, hit * side) }
+        let turn = phase * TAU
+        a.body = a.body + vec3(0.0, 0.0 - dip.y * g.bob - g.crouch, 0.0) * k
+        a.body_turn = a.body_turn + vec3(g.lean + dip.x * g.bob * 0.8, g.twist * sine(turn), 0.0 - dip.z * g.bob * 0.9) * k
+        a.neck = a.neck + vec3(dip.y * g.bob * 0.9 - g.lean, g.twist * -0.8 * sine(turn), 0.0) * k
+        a.head = a.head + vec3(dip.y * g.bob * 0.7, 0.0, dip.z * g.bob * 0.8) * k
+        a }
+    /// Bends the four legs so that the feet are where they should be. `hind` and `front` name the left joint of each pair: hip, knee, ankle.
+    pub fn plant(self, r: Rig, mut p: Pose, body: i32, hind: [i32; 3], front: [i32; 3], knees: vec3, elbows: vec3) {
+        for i in 0..4 { let side = i % 2
+            let j = if i < 2 { hind } else { front }
+            let o = if i < 2 { knees } else { elbows }
+            let x = 1.0 - 2.0 * side.to_f32()
+            let end = j[2usize] + side
+            let at = r.at[end.to_usize()] + self.feet[i.to_usize()]
+            let goal = blend3(r.carry(p, body, at), at, self.steady)
+            let s = self.soles[i.to_usize()]
+            r.reach(mut p, j[0usize] + side, j[1usize] + side, end, goal, vec3(o.x * x, o.y, o.z))
+            let q = qmul(euler(s.x, s.y, s.z), qmix(r.stand(p, body).turn, no_turn(), self.steady))
+            r.face(mut p, end, q) } }
 }
 /// A way of walking. Lengths in units, angles in radians.
 @copy
