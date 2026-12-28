@@ -1,9 +1,339 @@
-//! The baked ground map (X_GROUND) over -62..62: r worn path, g wet, b crease shade near walls, a lichen; and the minimap picture (X_CHART).
+//! Pictures of the land.
+//! X_GROUND covers -62..62 once: r worn path, g water (0.5 is its edge), b room to the nearest wall (0.5 is its foot,
+//! 0.25 a unit), a nearness to a ley crack (1 on it, 0 from 1.6 units on).
+//! X_TURF, X_PAVING and X_VEIL repeat over the ground and carry its painted detail. X_CHART is the minimap.
 use kit.*
 use wire.*
+use field.*
+use land.{ley, stones, stands, Stone, Stand}
+
+const WIDE: f32 = 124.0
+fn place(x: i32, y: i32, n: i32) -> vec2 { vec2((x.to_f32() + 0.5) / n.to_f32() * WIDE - 62.0, (y.to_f32() + 0.5) / n.to_f32() * WIDE - 62.0) }
+
 /// Format, width, height, levels (0 for a full chain), traits.
-pub fn about() -> [i32; 5] { [F_RGBA8, 64, 64, 0, T_LINEAR] }
-pub fn paint(mut words: [u32]) { let a = about()
-    for i in 0usize..(a[1] * a[2]).to_usize() { words[i] = 0xffffff00u32 } }
-pub fn chart_about() -> [i32; 5] { [F_RGBA8, 64, 64, 1, T_LINEAR] }
-pub fn chart(mut words: [u32]) { for i in 0usize..4096usize { words[i] = 0xff556655u32 } }
+pub fn about() -> [i32; 5] { [F_RGBA8, 1024, 1024, 0, T_LINEAR] }
+pub fn paint(mut words: [u32]) {
+    let mut rocks: Vec<Stone> = Vec.new()
+    stones(mut rocks)
+    for y in 0..1024 { for x in 0..1024 {
+        let p = place(x, y, 1024)
+        let room = open(p)
+        let r = river(p)
+        // the bank, with the round stones standing out of the water
+        let mut water = 0.0
+        if r < 8.0 { water = sat(0.5 + (4.3 + (noise2(p.x * 0.45, p.y * 0.45, 61u32) - 0.5) * 2.2 - r) * 0.22)
+            for i in 0usize..rocks.len() { let k = rocks[i]
+                let d = dist(p, k.at) - k.r
+                if d < 1.2 { water = min(water, 0.5 + d * 0.22) } } }
+        let way = if room > -1.5 { path(p) } else { 0.0 }
+        words[(y * 1024 + x).to_usize()] = pack4(way, water, sat(0.5 + room * 0.25), sat(1.0 - ley(p) / 1.6))
+    } }
+}
+/// Worn ground: the lanes, more softly the trails between the camps, and the floors of the camps.
+fn path(p: vec2) -> f32 {
+    let mut trail = 0.0
+    for i in 8..CUTS { let c = passage(i)
+        let a = vec2(c.ax, c.az)
+        let b = vec2(c.bx, c.bz)
+        let d = min(seg_dist(p, a, b), seg_dist(half_turn(p), a, b))
+        trail = max(trail, ramp(c.r * 0.85, c.r * 0.15, d)) }
+    max(lane_wear(p), trail * 0.38)
+}
+
+// ---------------------------------------------------------------- turf: brush marks of grass and moss, seen from the south
+const N: i32 = 1024
+const MASK: i32 = 1023
+pub fn turf_about() -> [i32; 5] { [F_RGBA8, N, N, 0, T_LINEAR + T_REPEAT + T_CRISP] }
+/// r tone of each stroke, g light on its tip, b height, a fallen leaves (0 none, else their tone).
+pub fn turf(mut words: [u32]) {
+    let mut d = dice(77u32)
+    // how far south of each point its stroke is rooted: near strokes lie over far ones, also across the seam
+    let mut root: Vec<f32> = Vec.new()
+    for i in 0usize..(N * N).to_usize() { words[i] = pack4(0.35, 0.0, 0.1, 0.0)
+        root.push(-1.0) }
+    let rows = 150
+    for j in 0..rows { for i in 0..88 {
+        let v = (j.to_f32() + d.unit()) / rows.to_f32()
+        let u = (i.to_f32() + d.unit()) / 88.0
+        let clump = tile_noise(u * 9.0, v * 9.0, 9, 3u32)
+        let big = tile_noise(u * 4.0, v * 4.0, 4, 4u32)
+        let lean = (tile_noise(u * 6.0, v * 6.0, 6, 5u32) - 0.5) * 2.6 + d.span(-0.45, 0.45)
+        let long = d.span(17.0, 34.0) * (0.75 + clump * 0.7)
+        stroke(mut words, mut root, u * 1024.0, v * 1024.0, lean, long, long * d.span(0.13, 0.2), sat(0.5 + (big - 0.5) * 0.5 + (clump - 0.5) * 0.55 + d.span(-0.17, 0.17)), clump)
+    } }
+    for i in 0..230 { let u = d.unit()
+        let v = d.unit()
+        if tile_noise(u * 5.0, v * 5.0, 5, 8u32) < 0.45 { continue }
+        leaf(mut words, u * 1024.0, v * 1024.0, d.span(0.0, TAU), d.span(7.0, 13.0), d.span(0.25, 1.0)) }
+}
+/// One blade-shaped stroke with its root at `(x, y)`, pointing up the picture and leaning by `lean`.
+fn stroke(mut words: [u32], mut root: Vec<f32>, x: f32, y: f32, lean: f32, long: f32, wide: f32, tone: f32, tall: f32) {
+    let dx = sine(lean)
+    let dy = 0.0 - cosine(lean)
+    let r = long + 3.0
+    let x0 = (min(x, x + dx * long) - wide - 2.0).trunc_i32()
+    let x1 = (max(x, x + dx * long) + wide + 2.0).trunc_i32()
+    let y0 = (min(y, y + dy * long) - wide - 2.0).trunc_i32()
+    let y1 = (max(y, y + dy * long) + wide + 2.0).trunc_i32()
+    for py in y0..y1 + 1 { for px in x0..x1 + 1 {
+        let ax = px.to_f32() - x
+        let ay = py.to_f32() - y
+        let t = (ax * dx + ay * dy) / long
+        if t < 0.0 || t > 1.0 { continue }
+        let across = ax * dy - ay * dx + sine(t * 2.6) * wide * 0.35
+        let w = wide * sqrt(sat(1.0 - t)) * (0.55 + 0.9 * t * (1.6 - t))
+        let e = abs(across) / max(w, 0.3)
+        if e > 1.0 { continue }
+        let i = (((py + 4096) & MASK) * N + ((px + 4096) & MASK)).to_usize()
+        if 0.0 - ay < root[i] { continue }
+        root[i] = 0.0 - ay
+        // lit along one side and at the tip, dark at the root
+        let light = sat((t - 0.45) * 1.9) * sat(0.75 - across / max(w, 0.3) * 0.7)
+        words[i] = pack4(sat(tone * (0.55 + 0.5 * t) + 0.12 * (0.5 - e * 0.5)), light * (0.45 + 0.55 * tone), sat(0.25 + 0.6 * t * tall + 0.2 * t), 0.0) } }
+}
+fn leaf(mut words: [u32], x: f32, y: f32, turned: f32, r: f32, tone: f32) {
+    let c = cosine(turned)
+    let s = sine(turned)
+    let n = r.trunc_i32() + 2
+    for j in 0 - n..n + 1 { for i in 0 - n..n + 1 {
+        let a = (i.to_f32() * c + j.to_f32() * s) / r
+        let b = (j.to_f32() * c - i.to_f32() * s) / r
+        let w = 0.52 * (1.0 - a * a) * (1.0 + 0.35 * a)
+        if abs(a) > 1.0 || abs(b) > w { continue }
+        let at = (((y.trunc_i32() + j + 4096) & MASK) * N + ((x.trunc_i32() + i + 4096) & MASK)).to_usize()
+        let rib = if abs(b) < 0.07 { 0.72 } else { 1.0 }
+        words[at] = pack4(0.6, 0.0, 0.8, sat(tone * rib * (0.8 + 0.35 * flag(b > 0.0)))) } }
+}
+
+// ---------------------------------------------------------------- paving: worn flagstones
+/// Stones along one side of the tile, which covers 10 units.
+const FLAGS: i32 = 8
+pub fn paving_about() -> [i32; 5] { [F_RGBA8, N, N, 0, T_LINEAR + T_REPEAT + T_CRISP] }
+/// r and g the slope of the stone, b its height (0 in the joints), a a number of its own.
+pub fn paving(mut words: [u32]) {
+    let mut high: Vec<f32> = Vec.new()
+    let mut own: Vec<f32> = Vec.new()
+    for y in 0..N { for x in 0..N {
+        let u = x.to_f32() / 1024.0
+        let v = y.to_f32() / 1024.0
+        let f = flagstone(u, v)
+        high.push(f.x)
+        own.push(f.y) } }
+    for y in 0..N { for x in 0..N { let i = (y * N + x).to_usize()
+        let id = own[i]
+        // each stone has settled at its own angle
+        let tx = (hash1((id * 4096.0).trunc_i32(), 5u32) - 0.5) * 0.36
+        let ty = (hash1((id * 4096.0).trunc_i32(), 6u32) - 0.5) * 0.36
+        let dx = high[(y * N + ((x + 1) & MASK)).to_usize()] - high[(y * N + ((x - 1) & MASK)).to_usize()]
+        let dy = high[(((y + 1) & MASK) * N + x).to_usize()] - high[(((y - 1) & MASK) * N + x).to_usize()]
+        words[i] = pack4(0.5 - dx * 2.4 + tx * 0.5, 0.5 - dy * 2.4 + ty * 0.5, high[i], id) } }
+}
+fn seed_of(i: i32, j: i32) -> vec2 { let a = wrap_i(i, FLAGS)
+    let b = wrap_i(j, FLAGS)
+    let shift = if (b & 1) == 1 { 0.5 } else { 0.0 }
+    vec2(i.to_f32() + 0.5 + shift + (hash2(a, b, 41u32) - 0.5) * 0.62, j.to_f32() + 0.5 + (hash2(a, b, 42u32) - 0.5) * 0.6) }
+/// Some neighbours were never cut apart: such a pair is one long slab. 0 for a stone alone, 1 for the west half, 2 for the east one.
+fn paired(i: i32, j: i32) -> i32 { let a = wrap_i(i, FLAGS)
+    let b = wrap_i(j, FLAGS)
+    if (a & 1) == 0 { if hash2(a, b, 46u32) < 0.46 { 1 } else { 0 } } else if hash2(a - 1, b, 46u32) < 0.46 { 2 } else { 0 } }
+/// Height 0..1 and the stone's own number.
+fn flagstone(u: f32, v: f32) -> vec2 {
+    let wob = vec2(tile_noise(u * 22.0, v * 22.0, 22, 51u32) + 0.6 * tile_noise(u * 61.0, v * 61.0, 61, 53u32) - 0.8, tile_noise(u * 22.0, v * 22.0, 22, 52u32) + 0.6 * tile_noise(u * 61.0, v * 61.0, 61, 54u32) - 0.8)
+    let p = vec2(u, v) * FLAGS.to_f32() + wob * 0.085
+    let ci = p.x.trunc_i32()
+    let cj = p.y.trunc_i32()
+    let mut best = 99.0
+    let mut bi = 0
+    let mut bj = 0
+    for j in cj - 2..cj + 3 { for i in ci - 2..ci + 3 { let d = dist_sq(p, seed_of(i, j))
+        if d < best { best = d
+            bi = i
+            bj = j } } }
+    let c = seed_of(bi, bj)
+    let pair = paired(bi, bj)
+    let mut edge = 9.0
+    for j in bj - 2..bj + 3 { for i in bi - 2..bi + 3 { if j == bj && (i == bi || pair == 1 && i == bi + 1 || pair == 2 && i == bi - 1) { continue }
+        let q = seed_of(i, j)
+        let away = dir2(q - c)
+        let e = dot2((q + c) * 0.5 - p, away)
+        // a soft smallest rounds the corners
+        let h = sat(0.5 + (edge - e) / 0.16)
+        edge = blend(edge, e, h) - 0.08 * h * (1.0 - h) } }
+    let a = wrap_i(if pair == 2 { bi - 1 } else { bi }, FLAGS)
+    let b = wrap_i(bj, FLAGS)
+    let mut id = hash2(a, b, 43u32)
+    // some are cracked right through
+    if hash2(a, b, 44u32) < 0.34 { let n = from_heading(hash2(a, b, 45u32) * TAU)
+        let off = dot2(p - c, n) + (tile_noise(u * 34.0, v * 34.0, 34, 55u32) - 0.5) * 0.2
+        edge = min(edge, abs(off) + 0.012)
+        if off > 0.0 { id = fract_of(id + 0.37) } }
+    let worn = tile_noise(u * 18.0, v * 18.0, 18, 56u32) * 0.6 + tile_noise(u * 47.0, v * 47.0, 47, 57u32) * 0.4
+    let chip = ramp(0.62, 0.8, tile_noise(u * 15.0, v * 15.0, 15, 58u32)) * 0.05
+    let up = ramp(0.010 + chip, 0.072 + chip, edge)
+    vec2(up * (0.8 + 0.2 * worn), sat(id))
+}
+fn fract_of(x: f32) -> f32 { x - floor(x) }
+
+// ---------------------------------------------------------------- veil: what moves and glows
+const M: i32 = 512
+pub fn veil_about() -> [i32; 5] { [F_RGBA8, M, M, 0, T_LINEAR + T_REPEAT + T_CRISP] }
+/// r a net of veins (1 on them), g a net of light as under water, b broad clouds, a sparks (1 in the middle of each).
+pub fn veil(mut words: [u32]) {
+    for y in 0..M { for x in 0..M {
+        let u = x.to_f32() / 512.0
+        let v = y.to_f32() / 512.0
+        let wu = u + (clouds(u, v, 5, 2, 71u32) - 0.5) * 0.16
+        let wv = v + (clouds(u, v, 5, 2, 72u32) - 0.5) * 0.16
+        let fade = ramp(0.40, 0.62, clouds(u, v, 6, 2, 73u32))
+        let vein = max(edge(wu * 4.0, wv * 4.0, 4, 83u32), edge(wu * 11.0, wv * 11.0, 11, 85u32) * 0.7 * fade)
+        words[(y * M + x).to_usize()] = pack4(sat(vein), net(wu, wv, 9), sat((clouds(u, v, 3, 4, 75u32) - 0.5) * 1.7 + 0.5), spark(u, v)) } }
+}
+fn clouds(u: f32, v: f32, period: i32, octaves: i32, seed: u32) -> f32 {
+    let mut sum = 0.0
+    let mut amp = 0.5
+    let mut total = 0.0
+    let mut n = period
+    for o in 0..octaves { sum += tile_noise(u * n.to_f32(), v * n.to_f32(), n, seed.wrapping_add(o.to_u32() * 19u32)) * amp
+        total += amp
+        amp *= 0.5
+        n *= 2 }
+    sum / total
+}
+/// 1 on the borders between `n` by `n` cells, falling to 0 a third of a cell away.
+fn edge(x: f32, y: f32, n: i32, seed: u32) -> f32 {
+    let ci = floor(x).trunc_i32()
+    let cj = floor(y).trunc_i32()
+    let mut a = 9.0
+    let mut b = 9.0
+    for j in cj - 1..cj + 2 { for i in ci - 1..ci + 2 {
+        let d = dist(vec2(x, y), vec2(i.to_f32() + 0.1 + 0.8 * hash2(wrap_i(i, n), wrap_i(j, n), seed), j.to_f32() + 0.1 + 0.8 * hash2(wrap_i(i, n), wrap_i(j, n), seed + 1u32)))
+        if d < a { b = a
+            a = d } else if d < b { b = d } } }
+    sat(1.0 - (b - a) * 3.0)
+}
+/// Bright lines between cells, as light gathers under ripples.
+fn net(u: f32, v: f32, n: i32) -> f32 {
+    let p = vec2(u, v) * n.to_f32()
+    let ci = floor(p.x).trunc_i32()
+    let cj = floor(p.y).trunc_i32()
+    let mut a = 9.0
+    let mut b = 9.0
+    for j in cj - 1..cj + 2 { for i in ci - 1..ci + 2 {
+        let q = vec2(i.to_f32() + 0.15 + 0.7 * hash2(wrap_i(i, n), wrap_i(j, n), 81u32), j.to_f32() + 0.15 + 0.7 * hash2(wrap_i(i, n), wrap_i(j, n), 82u32))
+        let d = dist(p, q)
+        if d < a { b = a
+            a = d } else if d < b { b = d } } }
+    let e = 1.0 - sat((b - a) * 2.2)
+    e * e * (0.35 + 0.65 * sat(a * 1.3))
+}
+fn spark(u: f32, v: f32) -> f32 {
+    let p = vec2(u, v) * 24.0
+    let i = floor(p.x).trunc_i32()
+    let j = floor(p.y).trunc_i32()
+    if hash2(i, j, 91u32) > 0.42 { return 0.0 }
+    let q = vec2(i.to_f32() + 0.3 + 0.4 * hash2(i, j, 92u32), j.to_f32() + 0.3 + 0.4 * hash2(i, j, 93u32))
+    let r = 0.1 + 0.2 * hash2(i, j, 94u32)
+    let d = sat(1.0 - dist(p, q) / r)
+    d * d
+}
+
+// ---------------------------------------------------------------- the minimap
+pub fn chart_about() -> [i32; 5] { [F_RGBA8, 512, 512, 0, T_LINEAR] }
+/// The land from above, north up, -62..62, painted like a map in a book: pale roads, the river, crowns and ruins on dark
+/// forest, warm at Dawn's corner and cool at Dusk's. The same places as in `field` and `land`, no drawing by hand.
+pub fn chart(mut words: [u32]) {
+    let mut ink: Vec<vec3> = Vec.new()
+    let mut height: Vec<f32> = Vec.new()
+    for y in 0..512 { for x in 0..512 {
+        let p = place(x, y, 512)
+        ink.push(chart_ground(p))
+        height.push(open(p)) } }
+    // crowns, stones and columns where they really stand, from north to south so the nearer lie on top
+    let mut all: Vec<Stand> = Vec.new()
+    stands(mut all)
+    for row in 0..128 { for i in 0usize..all.len() { let g = all[i]
+        if ((g.at.z + 74.0) * 0.86).trunc_i32() != row { continue }
+        let p = vec2(g.at.x, g.at.z)
+        let warm = homely(p)
+        if g.kind >= 26 && g.kind < 29 {
+            let own = hash1(i.to_i32(), 71u32)
+            let leaf = blend3(blend3(hex(0x5d7d4eu32), hex(0x7d9a58u32), own), if warm > 0.0 { hex(0xe08a5cu32) } else { hex(0x4f56b8u32) }, abs(warm) * 0.9)
+            dab(mut ink, p, 1.75 * g.size, leaf, 1.0) }
+        else if g.kind == 5 { dab(mut ink, p, 0.8 * g.size, hex(0xa9c4bcu32), 0.9) }
+        else if max(abs(p.x), abs(p.y)) < 50.5 && g.kind >= 6 && g.kind < 26 && g.kind != 10 && g.kind != 11 && g.kind != 12 { dab(mut ink, p, 0.62 * g.size, blend3(hex(0xb9bda6u32), if warm > 0.0 { hex(0xf0cf8au32) } else { hex(0x93a4e0u32) }, abs(warm)), 0.95) }
+        else if g.kind == 21 || g.kind == 32 { dab(mut ink, p, 0.9 * g.size, hex(0xb7a184u32), 0.9) } } }
+    for y in 0..512 { for x in 0..512 { let i = (y * 512 + x).to_usize()
+        let p = place(x, y, 512)
+        // an ink line along every wall, thick on the shaded side
+        let o = height[i]
+        let line = ramp(0.55, 0.10, abs(o + 0.12)) * 0.55
+        let gleam = ramp(0.45, 0.0, abs(o + 0.95)) * 0.14
+        let mut c = ink[i]
+        c = blend3(c, hex(0x1d2430u32), line) + vec3(0.9, 0.85, 0.7) * (gleam * 0.35)
+        // paper grain and the dark round the edge
+        let grain = 0.93 + 0.14 * noise2(x.to_f32() * 0.42, y.to_f32() * 0.42, 73u32) * noise2(x.to_f32() * 0.9, y.to_f32() * 0.9, 74u32) * 2.0
+        let far = max(abs(p.x), abs(p.y))
+        c = blend3(c * grain, hex(0x141a2au32), ramp(56.0, 62.0, far + (noise2(p.x * 0.4, p.y * 0.4, 75u32) - 0.5) * 3.0) * 0.92)
+        words[i] = rgb(c) } }
+}
+/// 1 at Dawn's home, -1 at Dusk's, 0 between.
+fn homely(p: vec2) -> f32 { ramp(24.0, 13.0, dist(p, HEART)) - ramp(24.0, 13.0, dist(half_turn(p), HEART)) }
+fn chart_ground(p: vec2) -> vec3 {
+    let o = open(p)
+    let soft = layers(p.x * 0.13 + 5.0, p.y * 0.13 + 9.0, 3, 76u32)
+    let fine = noise2(p.x * 1.1, p.y * 1.1, 77u32)
+    let warm = homely(p)
+    let home = if warm > 0.0 { hex(0xc79a4cu32) } else { hex(0x2f5a8cu32) }
+    if o < 0.0 { let c = blend3(hex(0x2a3d38u32), hex(0x3d5242u32), sat(soft * 1.3 - 0.25 + fine * 0.2))
+        return blend3(c, home * 0.42, abs(warm) * 0.75) }
+    let mut c = blend3(hex(0x66805bu32), hex(0x8b9f70u32), sat(soft * 1.4 - 0.35 + fine * 0.25))
+    c = blend3(c, home, abs(warm) * 0.62)
+    if reeds(p) > 0 { c = blend3(hex(0x9da55eu32), hex(0xc9c481u32), 0.5 + 0.5 * sine(p.x * 7.0 + fine * 5.0)) }
+    // roads
+    let way = path(p)
+    let slab = 0.86 + 0.28 * hash2(floor(p.x * 1.1 + p.y * 0.3).trunc_i32(), floor(p.y * 1.4 - p.x * 0.2).trunc_i32(), 78u32)
+    let road = blend3(hex(0xb7ae90u32), if warm > 0.0 { hex(0xe9cf98u32) } else { hex(0x8a90d0u32) }, abs(warm)) * slab
+    c = blend3(c, road, ramp(0.22, 0.55, way + (fine - 0.5) * 0.35) * 0.9)
+    // the courts
+    let r = min(dist(p, HEART), dist(half_turn(p), HEART))
+    c = blend3(c, road * 1.08, ramp(9.4, 8.6, r))
+    c = blend3(c, if warm > 0.0 { hex(0xffd777u32) } else { hex(0x8fdcffu32) }, max(ramp(0.55, 0.15, abs(r - 8.8)), ramp(0.5, 0.15, abs(r - 4.7))) * 0.85)
+    // clearings where something lives
+    for i in 0..CAMPS { let d = dist(p, camp(i))
+        c = c * (1.0 - 0.20 * ramp(3.4, 2.4, d)) + hex(0xe8dca8u32) * (0.16 * ramp(0.5, 0.1, abs(d - 2.9))) }
+    // the river: a pale rim, light shallows, deep middle
+    let w = river(p) + (noise2(p.x * 0.45, p.y * 0.45, 61u32) - 0.5) * -2.2
+    if w < 5.0 { let deep = blend3(hex(0x5c9fa8u32), hex(0x3a719eu32), ramp(4.0, 1.2, w))
+        c = blend3(c, deep * (0.92 + 0.2 * soft), ramp(4.45, 4.15, w))
+        c = blend3(c, hex(0xc4dcd6u32), ramp(0.42, 0.1, abs(w - 4.25)) * 0.75) }
+    // the ley under the roads
+    let glow = ramp(0.75, 0.1, ley(p))
+    blend3(c, if warm > 0.3 { hex(0xffe9a8u32) } else if warm < -0.3 { hex(0xc7d4ffu32) } else { hex(0xcdeedcu32) }, glow * 0.62 * ramp(0.0, 0.4, o))
+}
+/// A round dab of paint with light from the north-west and a shadow to the south-east.
+fn dab(mut ink: Vec<vec3>, at: vec2, r: f32, c: vec3, cover: f32) {
+    let k = 512.0 / WIDE
+    let cx = (at.x + 62.0) * k
+    let cy = (at.y + 62.0) * k
+    let n = (r * k * 1.5).trunc_i32() + 2
+    let x0 = cx.trunc_i32()
+    let y0 = cy.trunc_i32()
+    for j in 0 - n..n + 1 { for i in 0 - n..n + 1 {
+        let x = x0 + i
+        let y = y0 + j
+        if x < 0 || y < 0 || x > 511 || y > 511 { continue }
+        let q = vec2(x.to_f32() + 0.5 - cx, y.to_f32() + 0.5 - cy) * (1.0 / (r * k))
+        let i = (y * 512 + x).to_usize()
+        let a = atan2(q.x, q.y)
+        let edge = 1.0 + 0.10 * sine(a * 6.0 + at.x)
+        let s = q - vec2(0.28, 0.34)
+        ink[i] = ink[i] * (1.0 - 0.42 * ramp(edge + 0.1, edge - 0.35, len2(s)) * cover)
+        let t = ramp(edge + 0.08, edge - 0.12, len2(q)) * cover
+        let light = 0.72 + 0.55 * sat(0.5 - dot2(q, vec2(0.45, 0.55)))
+        ink[i] = blend3(ink[i], c * light, t) } }
+}
+/// Linear light as a picture's bytes.
+fn rgb(c: vec3) -> u32 { pack4(painted(c.x), painted(c.y), painted(c.z), 1.0) }
+fn painted(x: f32) -> f32 { let a = sqrt(max(x, 0.0))
+    let b = sqrt(a)
+    sat(0.585122 * a + 0.783140 * b - 0.368263 * sqrt(b)) }

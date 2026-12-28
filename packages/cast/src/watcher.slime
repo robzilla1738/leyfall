@@ -1,0 +1,33 @@
+//! The Watcher: a small stone hand with an eye in it, planted to see. One joint.
+use kit.*
+use wire.*
+use sculpt.*
+
+pub const WATCHER_TALL: f32 = 1.05
+/// One finger of the hand, from the root in the ground to the tip over the eye.
+fn finger(mut s: Shape, turn: f32, high: f32, seed: i32) {
+    let out = vec3(sine(turn), 0.0, cosine(turn))
+    let side = vec3(cosine(turn), 0.0, 0.0 - sine(turn))
+    let rows = 7
+    let round = 7
+    let first = s.count()
+    for i in 0..rows { let u = i.to_f32() / (rows - 1).to_f32()
+        // out from the root, round the eye, in at the tip
+        let bow = 0.10 + 0.27 * sine(min(u * 1.12, 1.0) * PI * 0.80) + 0.03 * (hash1(seed * 8 + i, 3u32) - 0.5)
+        let mid = out * bow + vec3(0.0, -0.10 + high * (u * 1.06 - 0.10 * u * u), 0.0) + side * (0.10 * sine(u * 3.0 + seed.to_f32()))
+        let r = 0.150 * (1.0 - 0.80 * u * u) * (1.0 + 0.18 * (hash1(seed * 8 + i, 7u32) - 0.5))
+        let g = glaze(blend_ink(0x6d7480u32, 0xbdb8a8u32, u), M_STONE, 0)
+        for k in 0..round { let a = k.to_f32() / round.to_f32() * TAU
+            let n = dir3(out * cosine(a) + side * sine(a) + vec3(0.0, 0.25, 0.0))
+            s.corner(mid + (out * (cosine(a) * 0.8) + side * sine(a)) * r, n, g, 0.55 + 0.45 * u, 0.0) } }
+    for i in 0..rows - 1 { for k in 0..round { let a = first + i * round + k
+        let b = first + i * round + (k + 1) % round
+        s.quad(a, a + round, b + round, b) } }
+}
+fn blend_ink(a: u32, b: u32, t: f32) -> u32 { let c = blend3(hex(a), hex(b), t) * 255.0
+    c.x.to_u32() * 65536u32 + c.y.to_u32() * 256u32 + c.z.to_u32() }
+pub fn watcher_body(mut s: Shape) {
+    for i in 0..4 { finger(mut s, i.to_f32() * TAU / 4.0 + 0.5, if i % 2 == 0 { 0.98 } else { 0.80 }, i) }
+    ball(mut s, vec3(0.0, 0.02, 0.0), vec3(0.30, 0.15, 0.28), glaze(0x5d7a4eu32, M_MOSS, 0), 12, 6)
+    ball(mut s, vec3(0.0, 0.56, 0.0), vec3(0.19, 0.19, 0.19), glaze(0xffffffu32, M_CORE, 0), 16, 10)
+}

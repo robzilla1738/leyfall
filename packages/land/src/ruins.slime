@@ -1,0 +1,324 @@
+//! What the wizard-kings left: walls, columns, arches, and pieces of their colossal statues.
+use kit.*
+use wire.*
+use sculpt.*
+use crate.carve.*
+use crate.rocks.*
+
+/// How ink of carved signs differs by quarry.
+
+// ---------------------------------------------------------------- a piece of wall, courses of blocks with a broken top
+@copy
+struct Wall { from: i32, seed: u32, half: f32, rows: i32, moss: f32 }
+const ROW: f32 = 0.44
+const BLOCK: f32 = 0.86
+impl Wall {
+    fn stands(self, i: i32, j: i32) -> bool { if j < 0 { return true }
+        let x = i.to_f32() * BLOCK
+        if abs(x) > self.half { return false }
+        j.to_f32() + 0.2 < self.rows.to_f32() * (0.35 + 0.8 * noise2(x * 0.62 + 5.0, 2.0, self.seed)) }
+}
+impl Form for Wall {
+    fn far(self, p: vec3) -> f32 {
+        let j0 = floor(p.y / ROW).trunc_i32()
+        let mut d = 1.0
+        for j in j0 - 1..j0 + 2 { let shift = if wrap_i(j, 2) == 1 { 0.5 } else { 0.0 }
+            let i0 = floor(p.x / BLOCK + shift).trunc_i32()
+            for i in i0 - 1..i0 + 2 { if !self.stands(i, j) { continue }
+                let c = vec3((i.to_f32() + 0.5 - shift) * BLOCK, (j.to_f32() + 0.5) * ROW, (hash2(i, j, self.seed) - 0.5) * 0.10)
+                let q = about_y(p - c, (hash2(i, j, self.seed + 1u32) - 0.5) * 0.12)
+                d = min(d, block(q, vec3(BLOCK * 0.5 - 0.012, ROW * 0.5 - 0.010, 0.33 + 0.05 * hash2(i, j, self.seed + 2u32)), 0.075)) } }
+        d + (noise3(p * 2.7, self.seed) - 0.5) * 0.07
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze { stonework(p, n, free, edge, self.from, self.moss, self.seed) }
+}
+/// Faces +z, 2.7 long. `from` is the quarry.
+pub fn wall(from: i32, mut s: Shape) {
+    let w = Wall { from: from, seed: 60u32 + from.to_u32(), half: 1.25, rows: 3, moss: if from == WILD { 0.95 } else { 0.72 } }
+    carve(mut s, w, vec3(-1.75, -0.1, -0.62), vec3(1.75, 1.75, 0.62), 0.135, 1.0, true)
+    if from != WILD { inscribe(mut s, w, vec3(-0.42, 0.44, 0.0), 0.30, 0.34, from * 3 + 1, sign_ink(from))
+        inscribe(mut s, w, vec3(0.42, 0.44, 0.0), 0.30, 0.34, from * 3 + 2, sign_ink(from)) }
+}
+
+// ---------------------------------------------------------------- columns
+@copy
+struct Column { from: i32, seed: u32, high: f32, r: f32, broken: bool, moss: f32, coil: f32 }
+impl Form for Column {
+    fn far(self, p: vec3) -> f32 {
+        let a = atan2(p.x, p.z)
+        let r = len2(vec2(p.x, p.z))
+        let t = p.y / self.high
+        let mut wide = self.r * (1.0 - 0.13 * t)
+        // drums that have slipped a little on one another
+        let j = floor(p.y / 0.92)
+        let slip = vec3((hash1(j.trunc_i32(), self.seed) - 0.5) * 0.09, 0.0, (hash1(j.trunc_i32(), self.seed + 1u32) - 0.5) * 0.09)
+        let q = p - slip
+        let joint = abs(p.y / 0.92 - j - 0.5) * 2.0
+        wide -= 0.055 * ramp(0.86, 1.0, joint)
+        if self.coil > 0.0 { // a serpent winds up the shaft
+            let w = a / TAU + p.y * 0.42
+            let d = abs(w - floor(w) - 0.5)
+            wide += self.coil * ramp(0.26, 0.10, d) } else { wide -= 0.045 * (0.5 - 0.5 * cosine(a * 10.0)) * ramp(0.95, 0.8, joint) }
+        let mut d = (len2(vec2(q.x, q.z)) - wide) * 0.92
+        d = worn_max(d, p.y - self.high, 0.05)
+        if self.broken { d = worn_max(d, (p.y - self.high * 0.86) * 0.85 + p.x * 0.42 - p.z * 0.18 + (noise3(p * 2.2, self.seed) - 0.5) * 0.5, 0.05) }
+        d = min(d, block(p - vec3(0.0, 0.12, 0.0), vec3(self.r * 1.45, 0.20, self.r * 1.45), 0.07))
+        d = min(d, puck(p - vec3(0.0, 0.42, 0.0), self.r * 1.22, 0.12, 0.10))
+        if !self.broken { d = min(d, puck(p - vec3(0.0, self.high - 0.12, 0.0), self.r * 1.25, 0.13, 0.10))
+            d = min(d, block(p - vec3(0.0, self.high + 0.12, 0.0), vec3(self.r * 1.42, 0.15, self.r * 1.42), 0.06)) }
+        d + (noise3(p * 3.1, self.seed + 3u32) - 0.5) * 0.045
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        if self.from == SUNLIT && !self.broken && (p.y > self.high - 0.27 && p.y < self.high + 0.0 || p.y > 0.31 && p.y < 0.53) { return coat(tint(0x9a6428u32, 0xffd98au32, sat(free * 0.7 + edge * 0.6)), M_GOLD, 0.7, 0.0) }
+        stonework(p, n, free, edge, self.from, self.moss, self.seed) }
+}
+/// 0 wild and broken, 1 wild and whole, 2 Dawn's with gold rings, 3 Dusk's broken, 4 the Wyrm's, with a serpent winding round it.
+pub fn column(kind: i32, mut s: Shape) {
+    let from = match kind { 2 => SUNLIT, 3 => SLATE, 4 => TEAL, _ => WILD }
+    let c = Column { from: from, seed: 70u32 + kind.to_u32(), high: match kind { 0 => 2.4, 1 => 3.1, 2 => 2.9, 3 => 2.7, _ => 2.5 }, r: 0.44, broken: kind == 0 || kind >= 3, moss: match kind { 0 => 1.0, 2 => 0.35, _ => 0.7 }, coil: if kind == 4 { 0.12 } else { 0.0 } }
+    carve(mut s, c, vec3(-0.75, -0.1, -0.75), vec3(0.75, c.high + 0.4, 0.75), 0.125, 1.0, true)
+    if kind != 4 { for i in 0..2 { inscribe(mut s, c, vec3(0.0, 1.0 + i.to_f32() * 0.55, 0.0), 0.26, 0.38, kind * 7 + i + 3, sign_ink(from)) } }
+}
+/// Drums of a column lying where they fell.
+@copy
+struct Fallen { seed: u32 }
+impl Form for Fallen {
+    fn far(self, p: vec3) -> f32 {
+        let a = about_z(about_y(p - vec3(-0.45, 0.32, 0.0), 0.35), 1.5708)
+        let b = about_z(about_y(p - vec3(0.85, 0.26, 0.18), -0.75), 1.42)
+        let fa = 0.04 * (0.5 - 0.5 * cosine(atan2(a.x, a.z) * 10.0))
+        let fb = 0.04 * (0.5 - 0.5 * cosine(atan2(b.x, b.z) * 10.0))
+        let d = min(puck(a, 0.46 - fa, 0.52, 0.06), puck(b, 0.44 - fb, 0.34, 0.06))
+        d + (noise3(p * 2.7, self.seed) - 0.5) * 0.07
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze { stonework(p, n, free, edge, WILD, 1.0, self.seed) }
+}
+pub fn fallen(mut s: Shape) { carve(mut s, Fallen { seed: 81u32 }, vec3(-1.3, -0.1, -0.85), vec3(1.5, 1.0, 0.85), 0.11, 1.0, true) }
+
+// ---------------------------------------------------------------- the broken arch, its missing middle still held up by magic
+@copy
+struct Arch { from: i32, seed: u32, span: f32, spring: f32 }
+impl Form for Arch {
+    fn far(self, p: vec3) -> f32 {
+        // piers of three blocks each
+        let sidex = if p.x < 0.0 { -1.0 } else { 1.0 }
+        let q = vec3(p.x - sidex * self.span, p.y, p.z)
+        let j = clamp(floor(p.y / 0.72), 0.0, 9.0)
+        let mut d = 9.0
+        for k in 0..2 { let y = j + k.to_f32() - 0.0
+            let c = (y + 0.5) * 0.72 - if k == 1 { 1.44 } else { 0.0 }
+            if c > self.spring || c < 0.0 - 0.1 { continue }
+            let turn_by = (hash1((y * 3.0 + sidex).trunc_i32() + k * 7, self.seed) - 0.5) * 0.14
+            d = min(d, block(about_y(q - vec3(0.0, c, 0.0), turn_by), vec3(0.44, 0.35, 0.44), 0.08)) }
+        d = min(d, block(q - vec3(0.0, 0.08, 0.0), vec3(0.62, 0.16, 0.60), 0.06))
+        d = min(d, block(q - vec3(0.0, self.spring + 0.06, 0.0), vec3(0.56, 0.12, 0.55), 0.05))
+        // the ring of wedge stones
+        let r = len2(vec2(p.x, p.y - self.spring - 0.15))
+        let a = atan2(p.x, p.y - self.spring - 0.15)
+        let step = 0.305
+        let w = floor(a / step + 0.5)
+        let gap = w.trunc_i32()
+        if gap >= -5 && gap <= 5 && p.y > self.spring - 0.3 {
+            let mut lift = 0.0
+            let mut off = 0.0
+            if gap == 1 { lift = 0.22
+                off = 0.10 }
+            if gap == 0 { lift = 0.42
+                off = -0.13 }
+            if gap != -1 && !(gap == 2) {
+                let u = (a - w * step) * r
+                let v = vec3(u + off * (r - self.span), r - self.span - lift, p.z)
+                let ring = block(about_z(v, off * 1.6), vec3(step * self.span * 0.5 - 0.02 + (r - self.span) * 0.13, 0.36, 0.40), 0.07)
+                d = min(d, ring) } }
+        d + (noise3(p * 2.6, self.seed) - 0.5) * 0.06
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze { stonework(p, n, free, edge, self.from, 0.85, self.seed) }
+}
+pub fn arch(mut s: Shape) {
+    let a = Arch { from: WILD, seed: 90u32, span: 1.55, spring: 1.95 }
+    carve(mut s, a, vec3(-2.3, -0.1, -0.75), vec3(2.3, 4.6, 0.75), 0.13, 1.0, true)
+    inscribe(mut s, a, vec3(-1.55, 1.08, 0.0), 0.30, 0.42, 4, sign_ink(WILD))
+    inscribe(mut s, a, vec3(1.55, 1.08, 0.0), 0.30, 0.42, 9, sign_ink(WILD))
+}
+/// Pieces of masonry that never came down, with light where they were torn off.
+@copy
+struct Adrift { part: [vec4; 6], seed: u32, from: i32 }
+impl Form for Adrift {
+    fn far(self, p: vec3) -> f32 {
+        let mut d = 9.0
+        for i in 0..6 { let c = self.part[i.to_usize()]
+            let q = about_x(about_y(p - c.xyz, i.to_f32() * 1.3), 0.35 + i.to_f32() * 0.5)
+            let e = block(q, vec3(c.w, c.w * 0.62, c.w * 0.7), 0.05)
+            d = min(d, worn_max(e, q.x * 0.6 - q.y * 0.55 + q.z * 0.5 - c.w * 0.5, 0.04)) }
+        d + (noise3(p * 3.0, self.seed) - 0.5) * 0.08
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        if n.y < -0.45 { return Glaze { ink: sign_ink(self.from), gloss: 0.2, glow: 0.32, thin: keeps(self.from), mat: M_RUNE, bone: 0 } }
+        stonework(p, n, free, edge, self.from, 0.75, self.seed) }
+}
+pub fn adrift(mut s: Shape) {
+    let a = Adrift { part: [vec4(0.0, 1.5, 0.0, 0.62), vec4(0.95, 2.25, -0.2, 0.40), vec4(-0.9, 2.15, 0.15, 0.36), vec4(0.35, 2.95, 0.1, 0.30), vec4(-0.5, 0.75, 0.3, 0.24), vec4(0.85, 1.1, 0.35, 0.20)], seed: 97u32, from: WILD }
+    carve(mut s, a, vec3(-1.5, 0.3, -0.95), vec3(1.6, 3.5, 1.0), 0.105, 1.0, false)
+}
+
+// ---------------------------------------------------------------- the colossal king, in pieces
+@copy
+struct Head { seed: u32 }
+impl Head { fn within(self, p: vec3) -> vec3 { about_x(about_z(about_y(p - vec3(0.0, 0.50, -0.05), -0.30), 0.30), 0.0 - TIP) } }
+/// How far the head has tipped onto its back.
+const TIP: f32 = 0.80
+impl Form for Head {
+    fn far(self, p: vec3) -> f32 {
+        let q = self.within(p)
+        let m = vec3(abs(q.x), q.y, q.z)
+        let mut d = egg(q - vec3(0.0, 0.25, -0.1), vec3(0.95, 1.22, 1.02))
+        d = melt(d, block(q - vec3(0.0, -0.25, 0.28), vec3(0.62, 0.75, 0.62), 0.3), 0.25)
+        // brow, nose, closed eyes, cheeks
+        d = melt(d, limb(m, vec3(0.0, 0.50, 0.98), vec3(0.72, 0.58, 0.62), 0.15, 0.17), 0.12)
+        d = melt(d, limb(q, vec3(0.0, 0.46, 1.00), vec3(0.0, -0.18, 1.30), 0.11, 0.20), 0.10)
+        d = melt(d, egg(m - vec3(0.40, 0.26, 0.86), vec3(0.25, 0.15, 0.16)), 0.05)
+        d = melt(d, egg(m - vec3(0.52, -0.12, 0.72), vec3(0.28, 0.26, 0.26)), 0.16)
+        // moustache and a plaited beard
+        d = melt(d, limb(m, vec3(0.05, -0.36, 1.10), vec3(0.62, -0.72, 0.80), 0.15, 0.09), 0.06)
+        let strand = vec3(m.x - 0.0, q.y + 1.0, q.z - 0.78)
+        let groove = 0.05 * sine(q.x * 17.0 + sine(q.y * 7.0) * 0.6)
+        d = melt(d, egg(strand, vec3(0.60, 0.85, 0.42)) - groove, 0.10)
+        // the crown: a band and tall points, two of them gone
+        let r = len2(vec2(q.x, q.z + 0.1))
+        let band = max(abs(r - 1.02) - 0.10, abs(q.y - 0.88) - 0.20)
+        d = min(d, band)
+        let a = atan2(q.x, q.z + 0.1)
+        let step = TAU / 9.0
+        let w = floor(a / step + 0.5)
+        let i = wrap_i(w.trunc_i32(), 9)
+        let tall = match i { 2 => 0.05, 5 => 0.30, _ => 0.78 }
+        let along = (a - w * step) * 1.02
+        let up = (q.y - 1.05) / tall
+        let point = max(max(abs(r - 1.03) - 0.09, abs(along) - 0.27 * (1.0 - sat(up)) - 0.02), max(q.y - 1.05 - tall, 0.9 - q.y))
+        d = min(d, point * 0.8)
+        d + (noise3(p * 2.1, self.seed) - 0.5) * 0.06
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        let q = self.within(p)
+        let r = len2(vec2(q.x, q.z + 0.1))
+        if q.y > 0.70 && r > 0.90 { let old = noise3(p * 2.8, 5u32)
+            if n.y * 0.6 + old > 1.0 { return stonework(p, n, free, edge, WILD, 1.3, self.seed) }
+            return coat(tint(tint(0x5f4a2au32, 0x4f7a68u32, ramp(0.45, 0.7, old)), 0xe8c06cu32, sat(free * 0.55 + edge * 0.8 - 0.15)), M_GOLD, 0.6, 0.0) }
+        stonework(p, n, free, edge, WILD, 0.72, self.seed)
+    }
+}
+pub fn king(mut s: Shape) { carve(mut s, Head { seed: 101u32 }, vec3(-1.9, -0.15, -2.0), vec3(1.9, 2.4, 2.1), 0.10, 0.5, true) }
+
+@copy
+struct Hand { seed: u32 }
+impl Form for Hand {
+    fn far(self, p: vec3) -> f32 {
+        let q = about_z(p, -0.12)
+        let mut d = limb(q, vec3(0.0, -0.6, -0.1), vec3(0.0, 0.55, 0.0), 0.42, 0.36)
+        d = min(d, puck(q - vec3(0.0, 0.10, -0.06), 0.62, 0.16, 0.07))
+        d = melt(d, block(about_x(q - vec3(0.0, 1.22, 0.02), -0.10), vec3(0.70, 0.70, 0.23), 0.20), 0.20)
+        for i in 0..4 { let x = -0.56 + i.to_f32() * 0.37
+            let long = match i { 0 => 1.00, 1 => 1.25, 2 => 1.35, _ => 1.18 }
+            let r = 0.165 - 0.012 * abs(i.to_f32() - 1.5)
+            let spread = (i.to_f32() - 1.5) * 0.17
+            let a = vec3(x, 1.80, 0.04)
+            let b = a + vec3(spread * 0.7, 0.50 * long, 0.12)
+            let c = b + vec3(spread * 0.5, 0.34 * long, 0.36 * long)
+            let e = c + vec3(0.0, 0.02, 0.36 * long)
+            d = melt(d, limb(q, a, b, r, r * 0.96), 0.10)
+            d = melt(d, limb(q, b, c, r * 0.95, r * 0.88), 0.03)
+            if i != 1 { d = melt(d, limb(q, c, e, r * 0.88, r * 0.72), 0.03) } }
+        let t0 = vec3(0.62, 0.95, 0.10)
+        let t1 = vec3(1.12, 1.36, 0.36)
+        let t2 = vec3(1.18, 1.72, 0.72)
+        d = melt(d, limb(q, t0, t1, 0.27, 0.22), 0.14)
+        d = melt(d, limb(q, t1, t2, 0.21, 0.16), 0.03)
+        d + (noise3(p * 2.3, self.seed) - 0.5) * 0.06
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        let q = about_z(p, -0.12)
+        if abs(q.y - 0.10) < 0.17 && len2(vec2(q.x, q.z + 0.06)) > 0.5 { return coat(tint(tint(0x5f4a2au32, 0x4f7a68u32, ramp(0.45, 0.7, noise3(p * 2.8, 5u32))), 0xe8c06cu32, sat(free * 0.5 + edge * 0.8 - 0.1)), M_GOLD, 0.6, 0.0) }
+        stonework(p, n, free, edge, WILD, 0.80, self.seed) }
+}
+pub fn hand(mut s: Shape) { carve(mut s, Hand { seed: 111u32 }, vec3(-1.15, -0.1, -0.75), vec3(1.65, 3.9, 1.6), 0.10, 1.0, true) }
+
+@copy
+struct Sword { seed: u32 }
+impl Form for Sword {
+    fn far(self, p: vec3) -> f32 {
+        let q = about_x(about_z(p, 0.26), 0.10)
+        // blade with a fuller down the middle; the point is deep in the earth
+        let half = 0.34 + 0.012 * q.y
+        let thick = 0.15 * (1.0 - sat(abs(q.x) / half) * 0.75) - 0.05 * ramp(0.12, 0.06, abs(q.x))
+        let notch = 0.10 * ramp(0.62, 0.72, noise2(q.y * 1.6, if q.x > 0.0 { 1.0 } else { 7.0 }, self.seed))
+        let mut d = max(max(abs(q.x) - half + notch, (abs(q.z) - thick) * 0.9), q.y - 3.05)
+        let arm = vec3(abs(q.x), q.y - 3.12 + 0.10 * abs(q.x) * abs(q.x), q.z)
+        d = min(d, melt(block(arm, vec3(0.92, 0.10, 0.14), 0.05), orb(arm - vec3(0.92, 0.0, 0.0), 0.17), 0.05))
+        d = min(d, puck(q - vec3(0.0, 3.60, 0.0), 0.10 + 0.015 * sine(q.y * 26.0), 0.42, 0.03))
+        d = min(d, orb(q - vec3(0.0, 4.12, 0.0), 0.20))
+        d = min(d, boulder_far(boulder(vec3(0.0, -0.05, 0.0), vec3(1.0, 0.42, 0.75), self.seed, WILD, 1.0), p))
+        d
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        let q = about_x(about_z(p, 0.26), 0.10)
+        let old = noise3(p * 2.4, self.seed)
+        if q.y > 2.98 { return coat(tint(tint(0x5f4a2au32, 0x4f7a68u32, ramp(0.5, 0.75, old)), 0xe8c06cu32, sat(free * 0.5 + edge * 0.8 - 0.1)), M_GOLD, 0.6, 0.0) }
+        if abs(q.z) < 0.22 && abs(q.x) < 0.52 && q.y > 0.42 { if n.y > 0.5 { return stonework(p, n, free, edge, WILD, 1.3, self.seed) }
+            return coat(tint(tint(0x39455eu32, 0x5d8a80u32, ramp(0.55, 0.8, old)), 0xb9c9d8u32, sat(edge * 1.1 + free * 0.3 - 0.1)), M_STEEL, 0.6, 0.0) }
+        stonework(p, n, free, edge, WILD, 1.0, self.seed) }
+}
+pub fn sword(mut s: Shape) {
+    let w = Sword { seed: 121u32 }
+    carve(mut s, w, vec3(-2.0, -0.1, -0.95), vec3(1.3, 4.3, 0.95), 0.085, 1.0, true)
+    for i in 0..4 { let y = 0.90 + i.to_f32() * 0.52
+        inscribe(mut s, w, vec3(0.0 - y * 0.266, y, 0.0), 0.17, 0.30, 20 + i, 0xb8ffd8u32) }
+}
+
+// ---------------------------------------------------------------- the two homes
+/// Dawn: a tall slab of sunlit stone that carries a golden sun.
+@copy
+struct SunGate { seed: u32 }
+impl Form for SunGate {
+    fn far(self, p: vec3) -> f32 {
+        let t = sat(p.y / 2.6)
+        let mut d = block(p - vec3(0.0, 1.1, 0.0), vec3(0.52 - 0.14 * t, 1.5, 0.36 - 0.08 * t), 0.08)
+        d = min(d, block(p - vec3(0.0, 0.14, 0.0), vec3(0.80, 0.22, 0.62), 0.07))
+        let q = p - vec3(0.0, 3.05, 0.0)
+        let r = len2(vec2(q.x, q.y))
+        let a = atan2(q.x, q.y)
+        // a ring with rays, and a small disc in its middle
+        let ray = 0.5 + 0.5 * cosine(a * 12.0)
+        let sun = max(max(r - 0.62 - 0.26 * ray * ray, 0.40 - r), abs(q.z) - 0.10)
+        d = min(d, min(sun * 0.75, max(r - 0.23, abs(q.z) - 0.13)))
+        d + (noise3(p * 2.8, self.seed) - 0.5) * 0.035
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        if p.y > 2.52 { return coat(tint(0xb0742cu32, 0xffe2a0u32, sat(free * 0.5 + edge * 0.7)), M_GOLD, 0.8, if len2(vec2(p.x, p.y - 3.05)) < 0.3 { 0.5 } else { 0.0 }) }
+        stonework(p, n, free, edge, SUNLIT, 0.45, self.seed) }
+}
+pub fn sun_gate(mut s: Shape) { let g = SunGate { seed: 131u32 }
+    carve(mut s, g, vec3(-1.05, -0.1, -0.72), vec3(1.05, 4.05, 0.72), 0.095, 1.0, true)
+    for i in 0..3 { inscribe(mut s, g, vec3(0.0, 0.75 + i.to_f32() * 0.58, 0.0), 0.32, 0.42, 31 + i, 0xffc85au32) } }
+/// Dusk: a hooked claw of slate that holds a piece of the moon.
+@copy
+struct MoonClaw { seed: u32 }
+impl Form for MoonClaw {
+    fn far(self, p: vec3) -> f32 {
+        let mut d = block(p - vec3(0.0, 0.14, 0.0), vec3(0.78, 0.22, 0.62), 0.07)
+        let mut a = vec3(-0.05, 0.0, 0.0)
+        for i in 0..6 { let t = (i.to_f32() + 1.0) / 6.0
+            let b = vec3(-0.05 - 0.62 * sine(t * 2.6), 3.1 * sine(t * 1.57), 0.0) + vec3(0.95 * t * t * t, 0.0, 0.0)
+            d = melt(d, limb(vec3(p.x, p.y, p.z * 1.25), a, b, 0.44 - 0.058 * i.to_f32(), 0.44 - 0.058 * (i.to_f32() + 1.0)), 0.06)
+            a = b }
+        let k = abs(p.z) - 0.02
+        d = worn_max(d, 0.0 - (len2(vec2(p.x + 0.30, p.y - 1.55)) - 0.30), 0.05) + min(k, 0.0)
+        d = min(d, block(about_z(about_y(p - vec3(0.36, 2.35, 0.0), 0.6), 0.6), vec3(0.17), 0.02))
+        d + (noise3(p * 2.8, self.seed) - 0.5) * 0.05
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        if len3(p - vec3(0.36, 2.35, 0.0)) < 0.36 { return Glaze { ink: 0xaef0ffu32, gloss: 0.8, glow: 0.8, thin: 1.0, mat: M_CRYSTAL, bone: 0 } }
+        stonework(p, n, free, edge, SLATE, 0.5, self.seed) }
+}
+pub fn moon_claw(mut s: Shape) { let g = MoonClaw { seed: 141u32 }
+    carve(mut s, g, vec3(-1.15, -0.1, -0.72), vec3(1.05, 3.6, 0.72), 0.1, 1.0, true)
+    inscribe(mut s, g, vec3(-0.34, 0.85, 0.0), 0.28, 0.40, 41, 0x7fd8ffu32) }

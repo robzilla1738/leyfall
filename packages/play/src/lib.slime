@@ -49,17 +49,19 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
     if g.scene == 9 { portrait(mut g.stage, mut g.deck, g.model, w.trunc_i32(), h.trunc_i32())
         return }
     let mut orders: Vec<Order> = Vec.new()
+    let mut hand = hands()
+    hand.point = vec2(keys[KEY_X] / w * 2.0 - 1.0, keys[KEY_Y] / h * 2.0 - 1.0) * keys[KEY_INSIDE]
     for i in 0..keys[KEY_COUNT].trunc_i32() { let at = KEY_EVENTS + (i * 4).to_usize()
         if keys[at] == 3.0 && keys[at + 1usize] == 2.0 { let p = g.stage.air.under(keys[at + 2usize], keys[at + 3usize])
-            orders.push(Order { seat: g.seat, kind: O_MOVE, a: 0, target: -1, at: p }) } }
+            orders.push(Order { seat: g.seat, kind: O_MOVE, a: 0, target: -1, at: p }) }
+        if keys[at] == 5.0 { hand.wheel += keys[at + 1usize] } }
     g.debt = min(g.debt + keys[KEY_DT], 0.25)
     while g.debt >= DT { step(mut g.world, orders)
         notice(mut g.stage, g.world, g.seat, mut g.deck)
         orders = Vec.new()
         g.debt -= DT }
-    let me = g.world.units[g.seat.to_usize()]
-    let p = me.old + (me.pos - me.old) * (g.debt / DT)
-    g.stage.air.lens.focus = vec3(p.x, 0.0, p.y)
+    g.stage.hover = if keys[KEY_INSIDE] > 0.5 { pick(g.stage, g.world, keys[KEY_X], keys[KEY_Y]) + 1 } else { 0 }
+    look(mut g.stage, g.world, g.seat, hand, keys[KEY_DT], g.debt / DT)
     draw(mut g.stage, g.world, mut g.deck, keys[KEY_DT], g.debt / DT, g.seat, w.trunc_i32(), h.trunc_i32())
     g.pen.begin(w, h)
     match_glass(mut g.desk, g.world, g.stage, g.seat, mut g.pen)
@@ -83,6 +85,7 @@ pub fn sit(mut g: Game, mesh: i32, act: i32, t: f32, n: i32, time: f32, yaw: f32
     g.model.whirl = whirl
     g.stage.air.lens = Lens { focus: vec3(0.0, high, 0.0), yaw: 0.0, pitch: pitch, away: away, fov: 0.44 }
 }
-/// The free numbers a kit keeps (see cast.Cue `charge`), for the model on show.
+/// The free numbers a kit keeps (see cast.Cue `charge`), for the model on show. From 4 on: white flash, dissolved, power, opacity,
+/// magic lying on it (see view.Sitter).
 @export("charge")
-pub fn charge(mut g: Game, i: i32, v: f32) { g.model.charge[i.to_usize()] = v }
+pub fn charge(mut g: Game, i: i32, v: f32) { match i { 4 => { g.model.flash = v }, 5 => { g.model.gone = v }, 6 => { g.model.power = v }, 7 => { g.model.clear = v }, 8 => { g.model.coat = v }, _ => { g.model.charge[(i % 4).to_usize()] = v } } }

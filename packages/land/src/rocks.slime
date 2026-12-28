@@ -1,0 +1,191 @@
+//! Boulders, ledges, standing stones and the paint of old stone.
+use kit.*
+use wire.*
+use sculpt.*
+use crate.carve.*
+
+// ---------------------------------------------------------------- paint
+/// Which quarry a stone comes from.
+pub const WILD: i32 = 0     // grey, green with age
+pub const SUNLIT: i32 = 1   // Dawn's: honey and cream
+pub const SLATE: i32 = 2    // Dusk's: blue and violet
+pub const TEAL: i32 = 3     // long under water
+/// Old stone: blue in the hollows, pale on worn ridges, moss on what faces up.
+pub fn stonework(p: vec3, n: vec3, free: f32, edge: f32, from: i32, moss: f32, seed: u32) -> Glaze {
+    let blot = noise3(p * 1.7, seed) * 0.6 + noise3(p * 4.3, seed + 5u32) * 0.4
+    let deep = match from { 1 => 0x8a5a4eu32, 2 => 0x232b5au32, 3 => 0x24474fu32, _ => 0x3e475cu32 }
+    let mid = match from { 1 => 0xc79a66u32, 2 => 0x4a5788u32, 3 => 0x55807eu32, _ => 0x737d80u32 }
+    let high = match from { 1 => 0xf0d6a0u32, 2 => 0x8a94c8u32, 3 => 0x9cc4b2u32, _ => 0x949b8eu32 }
+    let mut ink = tint(deep, mid, ramp(0.15, 0.65, free * 0.7 + blot * 0.5 + n.y * 0.12))
+    ink = tint(ink, high, ramp(0.45, 0.85, blot * 0.5 + n.y * 0.42 + free * 0.12))
+    ink = tint(ink, match from { 1 => 0xfff0ccu32, 2 => 0xb4c4f0u32, 3 => 0xc8e6d2u32, _ => 0xc2c6b2u32 }, ramp(0.22, 0.6, edge) * 0.75 * free)
+    // lichen in pale rounds
+    let round = noise3(p * 2.6 + vec3(9.0, 3.0, 5.0), seed + 11u32)
+    if from == WILD || from == TEAL { ink = tint(ink, 0xb4bd9cu32, ramp(0.66, 0.76, round) * 0.6 * free) }
+    let green = n.y * 0.9 + (noise3(p * 1.3, seed + 17u32) - 0.5) * 0.5 + (1.0 - free) * 0.25 + (moss - 1.0) * 0.8
+    // the shader lays the moss on, in the colours of whoever holds the land; see `hewn` in shaders/ground
+    Glaze { ink: ink, gloss: 0.22 + 0.2 * edge, glow: if from == WILD { 0.0 } else { 0.7 }, thin: sat(green * 0.62 + 0.08), mat: M_STONE, bone: 0 }
+}
+
+/// The light in a sign cut into this stone.
+pub fn sign_ink(from: i32) -> u32 { match from { 1 => 0xffc85au32, 2 => 0x7fd8ffu32, _ => 0xb8ffd8u32 } }
+/// 1 for signs that shine in their own colour, 0 for those that take the land's.
+pub fn keeps(from: i32) -> f32 { if from == WILD { 0.0 } else { 1.0 } }
+
+// ---------------------------------------------------------------- boulders: a block with many cut faces
+@copy
+pub struct Boulder { pub cut: [vec4; 16], pub mid: vec3, pub from: i32, pub moss: f32, pub seed: u32, pub soft: f32 }
+/// Cut to about `r`, standing on the ground at `at`.
+pub fn boulder(at: vec3, r: vec3, seed: u32, from: i32, moss: f32) -> Boulder {
+    let mut b = Boulder { cut: [vec4(0.0); 16], mid: at, from: from, moss: moss, seed: seed, soft: 0.035 }
+    let mut d = dice(seed.wrapping_mul(7u32).wrapping_add(3u32))
+    for i in 0..16 { let y = 1.0 - (i.to_f32() + 0.5) / 8.0
+        let a = i.to_f32() * 2.399963 + d.span(-0.5, 0.5)
+        let w = sqrt(max(1.0 - y * y, 0.0))
+        let n = dir3(vec3(w * sine(a), y * 0.9 + d.span(-0.15, 0.15), w * cosine(a)))
+        let reach = len3(vec3(n.x * r.x, n.y * r.y, n.z * r.z)) * d.span(0.74, 0.98)
+        b.cut[i.to_usize()] = vec4(n.x, n.y, n.z, reach) }
+    b
+}
+pub fn boulder_far(b: Boulder, p: vec3) -> f32 {
+    let q = p - b.mid
+    let mut d = -9.0
+    for i in 0usize..16usize { let c = b.cut[i]
+        let e = q.x * c.x + q.y * c.y + q.z * c.z - c.w
+        if e > d - b.soft { d = worn_max(d, e, b.soft) } }
+    d
+}
+/// A few boulders lying together, with bedding lines all the way through.
+@copy
+pub struct Heap { pub part: [Boulder; 4], pub n: i32, pub bed: f32, pub from: i32, pub moss: f32, pub seed: u32 }
+impl Form for Heap {
+    fn far(self, p: vec3) -> f32 {
+        let mut d = boulder_far(self.part[0], p)
+        for i in 1..self.n { d = melt(d, boulder_far(self.part[i.to_usize()], p), 0.05) }
+        if self.bed > 0.0 && d < 0.4 { let y = p.y * 3.4 + noise3(p * 0.9, self.seed) * 2.2
+            let line = abs(y - floor(y) - 0.5) * 2.0
+            d += self.bed * ramp(0.70, 1.0, line) }
+        d + (noise3(p * 2.4, self.seed + 1u32) - 0.5) * 0.035
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze { stonework(p, n, free, edge, self.from, self.moss, self.seed) }
+}
+fn heap(seed: u32, from: i32, moss: f32, bed: f32) -> Heap { let b = boulder(vec3(0.0), vec3(1.0), seed, from, moss)
+    Heap { part: [b; 4], n: 1, bed: bed, from: from, moss: moss, seed: seed } }
+
+/// The stones that edge every path. They face +z, stand about a unit high and are two wide.
+pub fn edging(kind: i32, mut s: Shape) {
+    match kind {
+        0 => { let mut h = heap(3u32, WILD, 1.0, 0.0)
+            h.part[0] = boulder(vec3(-0.35, 0.35, 0.0), vec3(0.85, 0.72, 0.68), 3u32, WILD, 1.0)
+            h.part[1] = boulder(vec3(0.62, 0.22, 0.12), vec3(0.55, 0.50, 0.50), 4u32, WILD, 1.0)
+            h.n = 2
+            carve(mut s, h, vec3(-1.4, -0.12, -0.9), vec3(1.35, 1.25, 0.95), 0.125, 1.0, true) }
+        1 => { let mut h = heap(8u32, WILD, 0.9, 0.07)
+            h.part[0] = boulder(vec3(0.0, 0.30, -0.1), vec3(1.30, 0.55, 0.62), 8u32, WILD, 1.0)
+            h.part[1] = boulder(vec3(0.45, 0.80, -0.22), vec3(0.75, 0.40, 0.46), 9u32, WILD, 1.0)
+            h.n = 2
+            carve(mut s, h, vec3(-1.5, -0.12, -0.9), vec3(1.5, 1.35, 0.8), 0.125, 1.0, true) }
+        2 => { let mut h = heap(15u32, WILD, 0.7, 0.0)
+            h.part[0] = boulder(vec3(-0.62, 0.45, -0.1), vec3(0.48, 0.95, 0.46), 15u32, WILD, 1.0)
+            h.part[1] = boulder(vec3(0.12, 0.30, 0.05), vec3(0.50, 0.62, 0.48), 16u32, WILD, 1.0)
+            h.part[2] = boulder(vec3(0.82, 0.18, 0.10), vec3(0.42, 0.40, 0.40), 17u32, WILD, 1.0)
+            h.n = 3
+            carve(mut s, h, vec3(-1.3, -0.12, -0.8), vec3(1.4, 1.6, 0.8), 0.12, 1.0, true) }
+        _ => { let mut h = heap(22u32, WILD, 1.15, 0.05)
+            h.part[0] = boulder(vec3(-0.5, 0.18, 0.1), vec3(0.62, 0.40, 0.50), 22u32, WILD, 1.0)
+            h.part[1] = boulder(vec3(0.55, 0.12, 0.0), vec3(0.70, 0.36, 0.55), 23u32, WILD, 1.0)
+            h.n = 2
+            carve(mut s, h, vec3(-1.35, -0.12, -0.8), vec3(1.45, 0.75, 0.8), 0.12, 1.0, true) }
+    }
+}
+/// A crag for the middle of solid ground, about 3 wide and 2.6 high.
+pub fn crag(mut s: Shape) {
+    let mut h = heap(31u32, WILD, 0.85, 0.10)
+    h.part[0] = boulder(vec3(-0.2, 0.7, -0.2), vec3(1.15, 1.75, 0.95), 31u32, WILD, 1.0)
+    h.part[1] = boulder(vec3(0.95, 0.4, 0.0), vec3(0.85, 1.15, 0.80), 33u32, WILD, 1.0)
+    h.part[2] = boulder(vec3(-1.15, 0.2, 0.25), vec3(0.75, 0.75, 0.70), 34u32, WILD, 1.0)
+    h.n = 3
+    carve(mut s, h, vec3(-2.0, -0.2, -1.3), vec3(1.95, 2.7, 1.2), 0.17, 1.0, true)
+}
+/// Smooth stones of the river. They stand in shallow water.
+pub fn river_stone(mut s: Shape) {
+    let mut h = heap(41u32, TEAL, 0.55, 0.0)
+    h.part[0] = boulder(vec3(0.0, -0.05, 0.0), vec3(1.0, 0.62, 0.92), 41u32, TEAL, 0.5)
+    h.part[0].soft = 0.5
+    carve(mut s, h, vec3(-1.15, -0.5, -1.1), vec3(1.15, 0.75, 1.1), 0.17, 1.0, false)
+}
+
+// ---------------------------------------------------------------- standing stones
+@copy
+struct Menhir { body: Boulder, high: f32, wide: f32, lean: f32, broken: f32, from: i32, moss: f32, seed: u32 }
+impl Form for Menhir {
+    fn far(self, p: vec3) -> f32 {
+        let q = about_z(p, self.lean + p.y * 0.03)
+        let t = q.y / self.high
+        let bend = q.z + 0.10 * sine(q.y * 1.4)
+        let mut d = block(vec3(q.x, q.y - self.high * 0.5 + 0.4, bend), vec3(self.wide * (1.0 - 0.26 * t), self.high * 0.5 + 0.4, 0.30 - 0.06 * t), 0.09)
+        // hewn, not sawn
+        let hew = floor(noise3(vec3(q.x * 1.6, q.y * 1.1, q.z * 1.6), self.seed) * 7.0) / 7.0 * 0.6 + noise3(vec3(q.x * 1.6, q.y * 1.1, q.z * 1.6), self.seed) * 0.4
+        d += (hew - 0.5) * 0.16
+        let top = q.y - self.high + 0.32 * abs(q.x + 0.12) + (noise2(q.x * 3.0, 1.0, self.seed) - 0.5) * 0.3
+        d = worn_max(d, top, 0.10)
+        if self.broken > 0.0 { d = worn_max(d, (q.y - self.broken) * 0.8 + q.x * 0.55 + (hew - 0.5) * 0.3, 0.05) }
+        melt(d, boulder_far(self.body, p), 0.10)
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze { stonework(p, n, free, edge, self.from, self.moss, self.seed) }
+}
+pub fn menhir(kind: i32, mut s: Shape) {
+    let from = match kind { 2 => SUNLIT, 3 => SLATE, _ => WILD }
+    let seed = 50u32 + kind.to_u32()
+    let high = if kind == 1 { 2.1 } else { 2.9 }
+    let m = Menhir { body: boulder(vec3(0.25, 0.0, 0.05), vec3(0.85, 0.36, 0.62), seed, from, 1.0), high: high, wide: 0.62, lean: if kind == 1 { 0.24 } else { -0.07 },
+        broken: if kind == 1 { 1.55 } else { 0.0 }, from: from, moss: 0.62, seed: seed }
+    carve(mut s, m, vec3(-1.25, -0.15, -0.8), vec3(1.25, high + 0.35, 0.85), 0.12, 1.0, true)
+    let ink = match kind { 2 => 0xffc85au32, 3 => 0x7fd8ffu32, _ => 0xb8ffd8u32 }
+    let n = if kind == 1 { 2 } else { 3 }
+    for i in 0..n { let y = high * 0.70 - i.to_f32() * 0.62
+        inscribe(mut s, m, vec3(0.0 - y * sine(m.lean), y, 0.0), 0.42, 0.50, kind * 5 + i, ink) }
+}
+
+// ---------------------------------------------------------------- carved signs
+/// Cuts sign `which` into the side of `f` that faces +z, `wide` by `tall` round `mid`: ribbons of light laid on the stone.
+pub fn inscribe<F: Form>(mut s: Shape, f: F, mid: vec3, wide: f32, tall: f32, which: i32, ink: u32) {
+    let mut d = dice(which.wrapping_to_u32().wrapping_mul(13u32).wrapping_add(99u32))
+    // a stem, then two or three strokes between points of a small lattice, in the manner of letters cut with a chisel
+    let stem = if d.luck(0.5) { -0.5 } else { 0.0 }
+    score(mut s, f, mid, vec2(stem * wide, -0.5 * tall), vec2(stem * wide, 0.5 * tall), ink)
+    let other = if stem < -0.1 { 0.5 } else if d.luck(0.5) { 0.5 } else { -0.5 }
+    let y0 = d.span(0.1, 0.5)
+    let y1 = y0 - d.span(0.25, 0.5)
+    score(mut s, f, mid, vec2(stem * wide, y0 * tall), vec2(other * wide, y1 * tall), ink)
+    if d.luck(0.7) { score(mut s, f, mid, vec2(other * wide, y1 * tall), vec2(stem * wide, (y1 - d.span(0.2, 0.45)) * tall), ink) }
+    if d.luck(0.55) { score(mut s, f, mid, vec2(other * wide, 0.5 * tall), vec2(other * wide, y1 * tall), ink) }
+}
+/// The point of `f` one meets coming from +z. z is far below where there is none.
+fn onto<F: Form>(f: F, x: f32, y: f32, z: f32) -> vec3 {
+    let mut p = vec3(x, y, z + 1.6)
+    let mut d = 9.0
+    for i in 0..18 { d = f.far(p)
+        p = p - vec3(0.0, 0.0, max(d, 0.0) * 0.8) }
+    if d > 0.08 { return vec3(x, y, -99.0) }
+    p + vec3(0.0, 0.0, 0.022)
+}
+fn score<F: Form>(mut s: Shape, f: F, mid: vec3, a: vec2, b: vec2, ink: u32) {
+    let along = dir2(b - a)
+    let wide = side(along) * 0.030
+    let g = Glaze { ink: ink, gloss: 0.2, glow: 0.6, thin: if ink == sign_ink(WILD) { 0.0 } else { 1.0 }, mat: M_RUNE, bone: 0 }
+    let n = 5
+    let mut last = 0
+    let mut whole = false
+    for i in 0..n + 1 { let t = i.to_f32() / n.to_f32()
+        let c = a + (b - a) * t
+        let w = wide * (0.45 + 0.9 * sine(PI * (0.12 + 0.76 * t)))
+        let p = onto(f, mid.x + c.x - w.x, mid.y + c.y - w.y, mid.z)
+        let q = onto(f, mid.x + c.x + w.x, mid.y + c.y + w.y, mid.z)
+        let k = s.corner(p, vec3(0.0, 0.3, 0.95), g, 1.0, 0.0)
+        s.corner(q, vec3(0.0, 0.3, 0.95), g, 1.0, 0.0)
+        if i > 0 && whole && p.z > -50.0 && q.z > -50.0 { s.quad(last, k, k + 1, last + 1)
+            s.quad(last + 1, k + 1, k, last) }
+        whole = p.z > -50.0 && q.z > -50.0
+        last = k }
+}

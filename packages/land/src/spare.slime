@@ -1,0 +1,133 @@
+//! Fewer triangles for the same shape: corners in flat, evenly painted places are pulled into a neighbour.
+use kit.*
+use sculpt.*
+
+pub fn where_is(s: Shape, i: i32) -> vec3 { let k = (i * 8).to_usize()
+    vec3(f32.from_bits(s.corners[k]), f32.from_bits(s.corners[k + 1usize]), f32.from_bits(s.corners[k + 2usize])) }
+fn signed(w: u32) -> f32 { let b = (w & 255u32).to_i32()
+    (if b > 127 { b - 256 } else { b }).to_f32() / 127.0 }
+pub fn normal_of(s: Shape, i: i32) -> vec3 { let w = s.corners[(i * 8 + 3).to_usize()]
+    vec3(signed(w), signed(w >> 8u32), signed(w >> 16u32)) }
+/// How far up a wall, or how mossy: the byte the shader reads as `thin`.
+fn moss_of(s: Shape, i: i32) -> f32 { ((s.corners[(i * 8 + 5).to_usize()] >> 16u32) & 255u32).to_f32() / 255.0 }
+fn shade_of(s: Shape, i: i32) -> f32 { (s.corners[(i * 8 + 4).to_usize()] >> 24u32).to_f32() / 255.0 }
+
+/// Thins out the triangles from index `from` on, whose corners start at `first`. `class` holds each corner's material,
+/// `off` is how far the surface may move.
+pub fn spare(mut s: Shape, first: i32, from: usize, class: Vec<i32>, off: f32) {
+    let n = (s.count() - first).to_usize()
+    for pass in 0..7 {
+        // the triangles round each corner, one list after another
+        let mut start: Vec<i32> = Vec.new()
+        for i in 0usize..n + 1usize { start.push(0) }
+        let total = s.indices.len()
+        for k in from..total { start[(s.indices[k].to_i32() - first).to_usize() + 1usize] += 1 }
+        for i in 0usize..n { start[i + 1usize] += start[i] }
+        let mut fill = start.clone()
+        let mut round: Vec<i32> = Vec.new()
+        for k in from..total { round.push(0) }
+        for k in from..total { let v = (s.indices[k].to_i32() - first).to_usize()
+            round[fill[v].to_usize()] = (k / 3usize).to_i32()
+            fill[v] += 1 }
+        let mut still: Vec<bool> = Vec.new()
+        for i in 0usize..n { still.push(false) }
+        let mut pulled = 0
+        for v in 0usize..n {
+            let faces = start[v + 1usize] - start[v]
+            if still[v] || faces < 3 || faces > 12 { continue }
+            // the ring of neighbours, in order: b[i] to c[i] is the far side of triangle i
+            let mut b = [0; 12]
+            let mut c = [0; 12]
+            let id = v.to_i32() + first
+            let mut free = true
+            for i in 0..faces { let t = round[(start[v] + i).to_usize()].to_usize() * 3usize
+                let x = s.indices[t].to_i32()
+                let y = s.indices[t + 1usize].to_i32()
+                let z = s.indices[t + 2usize].to_i32()
+                let e = i.to_usize()
+                if x == id { b[e] = y
+                    c[e] = z } else if y == id { b[e] = z
+                    c[e] = x } else { b[e] = x
+                    c[e] = y }
+                let w = (b[e] - first).to_usize()
+                if still[w] || class[w] != class[v] { free = false } }
+            if !free || !closed(b, c, faces) { continue }
+            let p = where_is(s, id)
+            let pn = normal_of(s, id)
+            let mut best = off
+            let mut into = -1
+            for i in 0..faces { let u = b[i.to_usize()]
+                let up = where_is(s, u)
+                if dot3(normal_of(s, u), pn) < 0.955 || abs(shade_of(s, u) - shade_of(s, id)) > 0.12 || abs(moss_of(s, u) - moss_of(s, id)) > 0.2 { continue }
+                let mut worst = 0.0
+                for k in 0..faces { let q = b[k.to_usize()]
+                    let r = c[k.to_usize()]
+                    if q == u || r == u { continue }
+                    let qp = where_is(s, q)
+                    let rp = where_is(s, r)
+                    let was = cross3(qp - p, rp - p)
+                    let now = cross3(qp - up, rp - up)
+                    let l = sqrt(dot3(now, now))
+                    let long = max(dist_sq3(qp, up), max(dist_sq3(rp, up), dist_sq3(qp, rp)))
+                    if l < long * 0.12 || dot3(was, now) < 0.93 * l * sqrt(dot3(was, was)) { worst = 9.0
+                        break }
+                    worst = max(worst, abs(dot3(p - up, now)) / l) }
+                if worst < best && shared(s, first, start, round, b, faces, u) == 2 { best = worst
+                    into = u } }
+            if into < 0 { continue }
+            for i in 0..faces { let t = round[(start[v] + i).to_usize()].to_usize() * 3usize
+                for e in 0usize..3usize { if s.indices[t + e].to_i32() == id { s.indices[t + e] = into.to_u32() } }
+                still[(b[i.to_usize()] - first).to_usize()] = true }
+            still[v] = true
+            pulled += 1 }
+        // what fell flat goes
+        let mut w = from
+        let mut k = from
+        while k < total { let x = s.indices[k]
+            let y = s.indices[k + 1usize]
+            let z = s.indices[k + 2usize]
+            if x != y && y != z && z != x { s.indices[w] = x
+                s.indices[w + 1usize] = y
+                s.indices[w + 2usize] = z
+                w += 3usize }
+            k += 3usize }
+        while s.indices.len() > w { s.indices.pop() }
+        if pulled * 40 < n.to_i32() { break } }
+}
+fn dist_sq3(a: vec3, b: vec3) -> f32 { let d = a - b
+    dot3(d, d) }
+/// Does the ring of `n` neighbours close?
+fn closed(b: [i32; 12], c: [i32; 12], n: i32) -> bool {
+    for i in 0..n { let mut once = 0
+        for k in 0..n { if c[k.to_usize()] == b[i.to_usize()] { once += 1 } }
+        if once != 1 { return false } }
+    true
+}
+/// How many of the ring `b` are also neighbours of `u`: two, or pulling one into the other would tear the surface.
+fn shared(s: Shape, first: i32, start: Vec<i32>, round: Vec<i32>, b: [i32; 12], n: i32, u: i32) -> i32 {
+    let mut many = 0
+    let v = (u - first).to_usize()
+    for i in 0..n { let q = b[i.to_usize()]
+        if q == u { continue }
+        let mut found = false
+        for k in start[v]..start[v + 1usize] { let t = round[k.to_usize()].to_usize() * 3usize
+            for e in 0usize..3usize { if s.indices[t + e].to_i32() == q { found = true } } }
+        if found { many += 1 } }
+    many
+}
+/// Drops the corners from `first` on that no triangle from index `from` on uses.
+pub fn compact(mut s: Shape, first: i32, from: usize) {
+    let n = (s.count() - first).to_usize()
+    let mut to: Vec<i32> = Vec.new()
+    for i in 0usize..n { to.push(-1) }
+    for k in from..s.indices.len() { to[(s.indices[k].to_i32() - first).to_usize()] = 0 }
+    let mut w = first
+    for i in 0usize..n { if to[i] < 0 { continue }
+        let a = (w * 8).to_usize()
+        let b = (first.to_usize() + i) * 8usize
+        for e in 0usize..8usize { s.corners[a + e] = s.corners[b + e] }
+        to[i] = w
+        w += 1 }
+    while s.corners.len() > (w * 8).to_usize() { s.corners.pop() }
+    for k in from..s.indices.len() { s.indices[k] = to[(s.indices[k].to_i32() - first).to_usize()].to_u32() }
+}
