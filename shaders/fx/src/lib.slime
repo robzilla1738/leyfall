@@ -257,10 +257,10 @@ pub fn energy(v: Glow, @builtin(front_facing) front: bool, @binding(0, 0) @unifo
         m = ramp(0.10, 0.34, q) * ramp(0.0, 0.05, head - u) * ramp(0.0, 0.06, min(u, 1.0 - u)) * ramp(1.0, 0.975, h)
         c = mix3(ink * (0.5 + hair), core, sat(ramp(0.62, 0.98, h) + ramp(0.25, 0.0, tail) * 0.6)) }
     else if kind == 7.0 {
-        let a = weave(sheet, soft, vec2(u * 2.0 + seed + t * 0.03, h * 0.12 - t * 0.35))
-        let b = weave(sheet, soft, vec2(u * 6.0 + seed, h * 0.10 - t * 0.6))
+        let a = weave(sheet, soft, vec2(u * 1.0 + seed + t * 0.03, h * 0.12 - t * 0.35))
+        let b = weave(sheet, soft, vec2(u * 2.0 + seed, h * 0.10 - t * 0.6))
         let ray = ramp(0.35, 0.95, a.z * 0.7 + b.z * 0.4)
-        m = (0.10 + ray * 0.9) * sq(1.0 - h) * (0.35 + 0.65 * rim) * (1.0 - wear)
+        m = (0.18 + ray * 0.8) * sq(1.0 - h) * (0.40 + 0.60 * rim) * (1.0 - wear)
         c = mix3(ink, core, ray * ray * (1.0 - h)) }
     else if kind == 8.0 {
         let beat = floor(t * 18.0)
@@ -447,6 +447,8 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
             way = q.y
             end = long }
         if d > px { discard() }
+        // a friend's warning is weak (`much` below 0.6): light only, without strokes
+        let foe = step(0.6, v.tint.w)
         let on = inside(d, px)
         let border = line(d + 0.045, 0.045, px)
         let hair = line(d + 0.17, 0.012, px)
@@ -456,13 +458,13 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
         let slope = weave(sheet, soft, spun(q, 0.7) * vec2(0.42, 0.05) + vec2(seed, t * 0.03))
         let brush = ramp(0.35, 0.75, slope.z)
         let near_edge = ramp(-0.9, 0.0, d)
-        let mut wash = 0.10 + 0.16 * near_edge * near_edge + full * (0.16 + 0.22 * brush)
+        let mut wash = 0.10 + 0.16 * near_edge * near_edge + full * (0.16 + 0.22 * brush * foe)
         // a lane also says which way
         if kind > 0.5 && kind < 1.5 { let k = fract((q.y - abs(q.x) * 0.7) * 0.55 - t * 1.6)
             wash = wash + ramp(0.80, 0.95, k) * ramp(1.0, 0.97, k) * 0.20 * inside(abs(q.x) - far * 0.55, 0.1) }
         let hurry = ramp(0.82, 1.0, grow)
         c = ink * ((wash * (0.75 + hurry * 0.7)) + border * 1.1 + hair * 0.5) + core * (border * (0.35 + hurry * 0.9) + lead * 0.8 + hurry * full * 0.12)
-        cover = wash * 0.95 + border * 0.7 + lead * 0.4
+        cover = wash * (0.15 + 0.80 * foe) + border * 0.7 + lead * 0.4
         c = c * on
         cover = cover * on }
     else if kind < 3.5 {
@@ -576,9 +578,10 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
         else {
             // slime: thick, lit from above, with bubbles
             let s = shards(q * 1.3 + vec2(t * 0.05, seed * 9.0))
-            let shine = ramp(0.80, 0.88, h.x * 0.6 + g.x * 0.5)
+            let gloss = weave(sheet, soft, q * 0.42 + vec2(seed))
+            let shine = ramp(0.80, 0.88, gloss.x * 0.8 + g.x * 0.3)
             let bubble = ramp(0.03, 0.0, abs(s.x - 0.55)) * step(0.6, s.y)
-            c = ink * (0.38 + h.x * 0.35 + rim * 0.45) + core * (shine * 0.65 + bubble * 0.4 + lip * 0.25)
+            c = ink * (0.38 + h.x * 0.35 + rim * 0.45) + core * (shine * 0.40 + bubble * 0.4 + lip * 0.25)
             cover = 0.82 }
         c = c * (on * stays)
         cover = cover * on * stays }
@@ -590,11 +593,11 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
         let g = weave(sheet, soft, vec2(a * 9.0 + seed, n * 0.16 + 0.4))
         let blot = weave(sheet, soft, q * 0.16 + vec2(seed))
         let hair = h.z * 0.40 + g.z * 0.60
-        let m = ramp(0.0, 0.34, 0.52 + (blot.x - 0.5) * 0.9 + hair * 0.34 - n * 1.10) * keep(sat(blot.x * 0.6 + (1.0 - n) * 0.4), wear)
+        let m = ramp(0.0, 0.34, 0.60 + (blot.x - 0.5) * 0.45 + hair * 0.34 - n * 1.05) * keep(sat(blot.x * 0.6 + (1.0 - n) * 0.4), wear)
         let spots = weave(sheet, soft, q * 0.45 + vec2(seed))
         let glow = ramp(0.60, 0.85, spots.y) * ramp(0.75, 0.2, n) * sat(1.0 - wear * 2.2) * grow
         c = (ink * (0.6 + hair * 0.5) + core * glow) * m
-        cover = m * 0.72 }
+        cover = m * 0.60 }
     else if kind < 8.5 {
         // canes in loops, thrown over each other, set with thorns
         let n = r / far
