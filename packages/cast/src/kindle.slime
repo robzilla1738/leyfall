@@ -1,19 +1,243 @@
-//! Placeholder: a small marker body until the real one is sculpted.
+//! 4 · Kindle, the Ember Fox. Cracked charcoal on long legs, a mask and socks of white ash, great ears that burn at the tips, a broken
+//! collar, and three tails of living flame as big as the rest of her. Six more tails sleep as embers until Ninefold.
 use kit.*
 use wire.*
 use sculpt.*
 use crate.rig.*
+
+// singles
+const BODY: i32 = 0      // the small of the back; hops and leaps go here
+const PELVIS: i32 = 1
+const CHEST: i32 = 2
+const NECK: i32 = 3
+const HEAD: i32 = 4
+const JAW: i32 = 5
+const CHAIN: i32 = 6     // two
+const TAIL: i32 = 8      // four: the middle tail
+// pairs, left first
+const SIDE: i32 = 12     // four: the tails left and right
+const MORE: i32 = 20     // three pairs of one: the six of Ninefold
+const EAR: i32 = 26
+const THIGH: i32 = 28
+const SHIN: i32 = 30
+const HOCK: i32 = 32     // the ankle, high off the ground; the paw hangs on it
+const ARM: i32 = 34
+const FORE: i32 = 36
+const PAW: i32 = 38
+
+const ROOT_AT: vec3 = vec3(0.0, 1.13, -0.55)     // where all the tails begin
+const LEAN: f32 = 0.74       // how far the side tails lean out, in radians
+/// How far out each of the six leans, how long it is, how far back it stands.
+const SIX: [vec3; 3] = [vec3(0.36, 1.06, 0.14), vec3(1.10, 0.95, 0.06), vec3(1.46, 0.84, 0.0)]
+
 pub fn rig() -> Rig { let mut r = rig_new()
-    let root = r.joint(-1, 0.0, 0.0, 0.0)
-    r.joint(root, 0.0, 0.9, 0.0)
+    r.joint(-1, 0.0, 1.10, -0.10)
+    r.joint(BODY, 0.0, 1.10, -0.30)
+    r.joint(BODY, 0.0, 1.10, 0.10)
+    r.joint(CHEST, 0.0, 1.16, 0.36)
+    r.joint(NECK, 0.0, 1.50, 0.56)
+    r.joint(HEAD, 0.0, 1.475, 0.76)
+    r.string(NECK, [vec4(0.135, 1.24, 0.62, 0.0), vec4(0.17, 1.06, 0.70, 0.0), vec4(0.18, 0.80, 0.72, 0.0)], 2)
+    r.string(PELVIS, plume(0.0, 1.0, 0.0), 4)
+    r.strings(PELVIS, plume(LEAN, 0.96, 0.0), 4)
+    for i in 0..3 { let q = plume(SIX[i.to_usize()].x, 1.0, 0.0)
+        r.pair(PELVIS, max(q[0usize].x, 0.01), q[0usize].y, q[0usize].z) }
+    r.pair(HEAD, 0.130, 1.645, 0.555)
+    r.pair(PELVIS, 0.14, 1.03, -0.40)
+    r.pair(THIGH, 0.20, 0.71, -0.16)
+    r.pair(SHIN, 0.205, 0.39, -0.62)
+    r.pair(CHEST, 0.145, 1.06, 0.33)
+    r.pair(ARM, 0.185, 0.73, 0.18)
+    r.pair(FORE, 0.185, 0.13, 0.33)
     r }
-pub fn body(mut s: Shape) { ball(mut s, vec3(0.0, 0.6, 0.0), vec3(0.45, 0.6, 0.45), glaze(0xd8c8a8u32, M_BONE, 0), 20, 12)
-    ball(mut s, vec3(0.0, 1.35, 0.1), vec3(0.28, 0.28, 0.3), glaze(0xffffffu32, M_CORE, 1), 16, 10) }
-/// Its two other shapes, if it has any (see wire.extra).
-pub fn other(k: i32, mut s: Shape) { ball(mut s, vec3(0.0, 0.3, 0.0), vec3(0.3, 0.3, 0.3), glaze(0xffffffu32, M_CORE, 0), 12, 8) }
-pub fn pose(c: Cue, mut p: Pose) { p.bend(1, 0.1 * sine(c.time * 2.0), 0.0, 0.0)
-    p.slide(0, vec3(0.0, 0.08 * abs(sine(c.stride * PI)) * c.pace, 0.0)) }
+/// The line of a tail, leaning out by `a` radians: thin where it leaves her, full in the upper half, its tip curling over and away.
+fn plume(a: f32, size: f32, back: f32) -> [vec4; 6] {
+    let at = |y: f32, z: f32, r: f32, more: f32| { let b = a * (1.0 + more)
+        vec4(ROOT_AT.x + (0.03 + y) * sine(b) * size, ROOT_AT.y + (y + 0.03) * cosine(b) * size - 0.03, ROOT_AT.z + (z - back * y) * size, r * size) }
+    [at(0.0, 0.0, 0.050, 0.0), at(0.10, -0.32, 0.085, -0.2), at(0.42, -0.64, 0.180, -0.12), at(0.95, -0.74, 0.235, 0.0), at(1.42, -0.56, 0.145, 0.08), at(1.72, -0.26, 0.0, 0.26)]
+}
+
+const COAL: u32 = 0x2b2333u32      // charcoal with violet in it
+const SOOT: u32 = 0x1a1420u32
+const ASH: u32 = 0xe4dcd8u32
+const IRON: u32 = 0x767c8au32
+/// The run of flame from root to tip.
+fn blaze(u: f32) -> vec3 {
+    let a = blend3(ink3(0xfff2b4u32), ink3(0xffb52eu32), ramp(0.02, 0.24, u))
+    let b = blend3(a, ink3(0xff6a12u32), ramp(0.22, 0.50, u))
+    let c = blend3(b, ink3(0xd81a34u32), ramp(0.54, 0.84, u))
+    blend3(c, ink3(0x7c2ad6u32), ramp(0.92, 1.12, u))
+}
+
+pub fn body(mut s: Shape) {
+    let coal = glaze(COAL, M_EMBER, CHEST).lit(0.22)
+    let ash = glaze(ASH, M_FUR, HEAD).glossy(0.2)
+    let mut c = clay(0.019, SIDE)
+    // ---- a deep narrow keel of a chest, a waist like a wasp's
+    c.add(egg(vec3(0.0, 1.04, 0.25), vec3(0.165, 0.315, 0.32)).turned(-0.25, 0.0, 0.0).hewn(0.24, 0.022, 3u32).melt(0.04).grip(0.16), coal)
+    c.add(egg(vec3(0.0, 1.03, 0.45), vec3(0.095, 0.17, 0.12)).turned(-0.3, 0.0, 0.0).melt(0.06), coal)
+    c.add(egg(vec3(0.0, 1.27, 0.24), vec3(0.075, 0.09, 0.20)).hewn(0.20, 0.018, 4u32).melt(0.05), coal)
+    c.add(limb(vec3(0.0, 1.15, 0.10), vec3(0.0, 1.13, -0.34), 0.115, 0.090).hewn(0.20, 0.016, 5u32).melt(0.06).grip(0.22), coal.on(BODY))
+    c.add(egg(vec3(0.0, 1.09, -0.41), vec3(0.120, 0.135, 0.19)).melt(0.06).grip(0.14), coal.on(PELVIS))
+    c.add(tube([vec4(0.0, 1.12, 0.30, 0.165), vec4(0.0, 1.32, 0.44, 0.140), vec4(0.0, 1.50, 0.56, 0.125)]).melt(0.05).grip(0.14), coal.on(NECK))
+    c.twin = true
+    // ---- hind legs: a big spring of a thigh, then almost nothing
+    c.add(egg(vec3(0.115, 0.96, -0.36), vec3(0.095, 0.235, 0.185)).turned(-0.55, 0.0, 0.06).hewn(0.22, 0.020, 6u32).melt(0.03).grip(0.12), coal.on(THIGH))
+    c.add(limb(vec3(0.145, 0.95, -0.34), vec3(0.20, 0.71, -0.17), 0.100, 0.058).melt(0.04).grip(0.09), coal.on(THIGH))
+    c.add(limb(vec3(0.20, 0.71, -0.165), vec3(0.205, 0.40, -0.61), 0.060, 0.032).melt(0.025).grip(0.07), coal.on(SHIN))
+    c.add(limb(vec3(0.205, 0.395, -0.62), vec3(0.205, 0.08, -0.555), 0.036, 0.034).melt(0.015).grip(0.05), coal.on(HOCK))
+    c.add(egg(vec3(0.205, 0.058, -0.505), vec3(0.074, 0.058, 0.115)).melt(0.02), coal.on(HOCK))
+    // ---- forelegs
+    c.add(egg(vec3(0.125, 1.02, 0.31), vec3(0.078, 0.225, 0.145)).turned(0.25, 0.0, 0.06).hewn(0.22, 0.020, 7u32).melt(0.03).grip(0.12), coal.on(ARM))
+    c.add(limb(vec3(0.150, 1.00, 0.30), vec3(0.185, 0.73, 0.18), 0.080, 0.052).melt(0.04).grip(0.09), coal.on(ARM))
+    c.add(limb(vec3(0.185, 0.73, 0.18), vec3(0.185, 0.13, 0.32), 0.053, 0.032).melt(0.025).grip(0.07), coal.on(FORE))
+    c.add(egg(vec3(0.185, 0.062, 0.365), vec3(0.080, 0.062, 0.128)).melt(0.02), coal.on(PAW))
+    // the fire inside shows where the charcoal has split
+    let split = glaze(0xff7a1au32, M_EMBER, CHEST).lit(1.0)
+    c.wear(egg(vec3(0.0, 1.16, -0.05), vec3(0.30, 0.34, 0.75)).cracked(0.30, 0.020, 0.13, 11u32).melt(0.05), split, 1.0)
+    // socks of ash, torn at the top
+    c.paint(brick(vec3(0.185, 0.16, 0.30), vec3(0.16, 0.27, 0.30), 0.0).lumpy(0.10, 0.07, 3u32), ash.on(PAW), 1.0)
+    c.paint(brick(vec3(0.205, 0.10, -0.56), vec3(0.16, 0.26, 0.24), 0.0).lumpy(0.10, 0.07, 4u32), ash.on(HOCK), 1.0)
+    c.twin = false
+    c.shadow(egg(vec3(0.0, 1.30, 0.62), vec3(0.16, 0.16, 0.05)))
+    c.fire(mut s, 3900)
+
+    head(mut s, coal, ash)
+    let all = s.mark()
+    pelt(mut s, c, coal, ash)
+    s.hush(all, c)
+    collar(mut s)
+
+    // ---- the tails
+    tail(mut s, plume(0.0, 1.0, 0.0), TAIL, 4, 1, 10, 12, 26, 5u32)
+    let half = s.mark()
+    tail(mut s, plume(LEAN, 0.96, 0.0), SIDE, 4, 2, 10, 12, 24, 9u32)
+    for i in 0..3 { let q = SIX[i.to_usize()]
+        tail(mut s, plume(q.x, q.y, q.z), MORE + i * 2, 1, 2, 8, 8, 11, 13u32 + i.to_u32()) }
+    s.mirror(half, SIDE)
+}
+/// The head: a wedge of white ash under a brow of charcoal, and ears too big for it.
+fn head(mut s: Shape, coal: Glaze, ash: Glaze) {
+    let mut h = clay(0.0135, SIDE)
+    let k = coal.on(HEAD)
+    h.add(egg(vec3(0.0, 1.565, 0.620), vec3(0.178, 0.140, 0.200)).hewn(0.18, 0.012, 21u32).fine(1.3), k)
+    h.add(limb(vec3(0.0, 1.42, 0.52), vec3(0.0, 1.54, 0.59), 0.125, 0.125).melt(0.03), k.on(NECK))
+    h.add(tube([vec4(0.0, 1.548, 0.75, 0.112), vec4(0.0, 1.508, 0.96, 0.064), vec4(0.0, 1.468, 1.15, 0.036), vec4(0.0, 1.460, 1.215, 0.025)]).oval(0.86, 0.90, vec3(0.0, 1.0, 0.0)).melt(0.04).fine(1.6), ash)
+    h.twin = true
+    h.add(egg(vec3(0.120, 1.505, 0.70), vec3(0.092, 0.074, 0.130)).melt(0.03).fine(1.3), ash)
+    // brows that run back to the ears in one stroke
+    h.add(tube([vec4(0.026, 1.612, 0.865, 0.024), vec4(0.105, 1.650, 0.775, 0.036), vec4(0.175, 1.668, 0.63, 0.016)]).melt(0.025).fine(1.6), k)
+    h.carve(egg(vec3(0.112, 1.590, 0.812), vec3(0.066, 0.036, 0.050)).turned(0.0, 0.70, 0.48).melt(0.010).fine(2.4), glaze(SOOT, M_PLAIN, HEAD))
+    // ears: tall sails, broad where they stand, hollow in front with embers inside
+    h.add(plate(vec3(0.140, 1.640, 0.545), vec3(0.42, 0.10, 1.0), vec3(0.30, 1.0, -0.14), 0.050, [vec2(-0.150, -0.03), vec2(0.150, -0.03), vec2(0.168, 0.16), vec2(0.120, 0.40), vec2(0.030, 0.68), vec2(-0.085, 0.40), vec2(-0.150, 0.16)]).bowed(2.6, 0.25).beveled(0.02).melt(0.02), k.on(EAR))
+    h.paint(plate(vec3(0.150, 1.660, 0.610), vec3(0.42, 0.10, 1.0), vec3(0.30, 1.0, -0.14), 0.090, [vec2(-0.090, 0.02), vec2(0.090, 0.02), vec2(0.108, 0.17), vec2(0.070, 0.38), vec2(0.018, 0.55), vec2(-0.045, 0.38), vec2(-0.092, 0.17)]).bowed(2.6, 0.25), glaze(0x8a2030u32, M_EMBER, EAR).lit(0.7), 1.0)
+    h.twin = false
+    // a blaze of charcoal runs down the bridge of the nose
+    h.paint(plate(vec3(0.0, 1.62, 0.95), vec3(0.0, 1.0, 0.2), vec3(0.0, -0.2, 1.0), 0.20, [vec2(-0.13, -0.24), vec2(0.13, -0.24), vec2(0.060, -0.05), vec2(0.0, 0.17), vec2(-0.060, -0.05)]), k, 1.0)
+    h.add(egg(vec3(0.0, 1.478, 1.232), vec3(0.034, 0.026, 0.026)).melt(0.005).fine(2.0), glaze(0x120d18u32, M_PLAIN, HEAD).glossy(0.8))
+    h.add(tube([vec4(0.0, 1.462, 0.76, 0.066), vec4(0.0, 1.428, 0.96, 0.038), vec4(0.0, 1.418, 1.13, 0.018)]).oval(0.95, 0.70, vec3(0.0, 1.0, 0.0)).melt(0.0).fine(1.6), ash.on(JAW))
+    h.fire(mut s, 2700)
+    let half = s.mark()
+    // the eyes: two slanted coals
+    ball(mut s, vec3(0.0), vec3(0.050, 0.024, 0.026), glaze(0xffd257u32, M_FLAME, HEAD).lit(1.0), 10, 7)
+    s.place(half, vec3(0.106, 1.588, 0.800), euler(0.0, 0.66, 0.46), 1.0)
+    // cheeks of ash fur, swept back to points
+    for i in 0..5 { let u = i.to_f32() / 4.0
+        s.vane(V_LEAF, vec3(0.150, 1.555 - 0.115 * u, 0.690 - 0.02 * u), vec3(0.95 - 0.35 * u, 0.22 - 0.90 * u, -0.62), vec3(0.55, 0.25, 0.8), 0.31 - 0.05 * u + 0.05 * hash1(i, 3u32), 0.135, 0.10, ash.fade(0xfffaf2u32, 0.3, 1.0), 3) }
+    // the tips of the ears burn
+    let tip = s.mark()
+    for i in 0..6 { let a = i.to_f32() * 2.4
+        let o = vec3(sine(a), 0.0, cosine(a))
+        let up = hash1(i, 8u32)
+        s.vane(V_TONGUE, vec3(0.300, 2.130 + 0.11 * up, 0.470) + o * 0.032, vec3(0.30, 1.0, -0.30) + o * 0.30, o + vec3(0.0, 0.2, 0.0), 0.26 + 0.14 * up, 0.125, 0.16, glaze(0xffffffu32, M_FLAME, EAR).swaying(0.8), 3) }
+    s.brush(tip, |c| Dab { look: Look { ink: blaze(0.05 + (c.at.y - 2.12) * 1.75), glow: 0.35, gloss: 0.0, ..c.look }, ..c })
+    s.mirror(half, SIDE)
+}
+/// Splinters of charcoal and locks of ash that stand out from her.
+fn pelt(mut s: Shape, c: Clay, coal: Glaze, ash: Glaze) {
+    // a bib of ash from throat to breast
+    for row in 0..4 { let n = 5 - row % 2
+        for i in 0..n { let x = (i.to_f32() - (n - 1).to_f32() * 0.5) * 0.062
+            let t = c.touch(vec3(x, 1.40 - 0.125 * row.to_f32(), 1.2), vec3(0.0, 0.0, -1.0))
+            if !t.hit { continue }
+            let h = hash1(i + row * 7, 5u32)
+            s.vane(V_LEAF, t.at - t.n * 0.02, vec3(x * 3.2, -1.0, 0.42), t.n + vec3(0.0, 0.3, 0.0), 0.27 + 0.08 * h - 0.6 * abs(x), 0.125, -0.06, ash.on(if row < 2 { NECK } else { CHEST }).fade(0xfffaf2u32, 0.3, 1.0), 3) } }
+    // a mane of splinters from the ears to the withers, still hot at the points
+    let hot = coal.lit(0.5).fade(0xe0481cu32, 0.62, 1.0)
+    for row in 0..6 { let u = row.to_f32() / 5.0
+        for i in 0..3 { let x = (i.to_f32() - 1.0) * (0.075 - 0.02 * u)
+            let t = c.touch(vec3(x, 1.60 - 0.30 * u + 0.4, 0.42 - 0.40 * u - 0.32), vec3(0.0, -0.78, 0.62))
+            if !t.hit { continue }
+            s.vane(V_LEAF, t.at - t.n * 0.025, vec3(x * 5.0, 0.62 - 0.35 * u, -1.0), t.n, (if i == 1 { 0.36 } else { 0.28 }) - 0.06 * u + 0.05 * hash1(row * 3 + i, 6u32), 0.115, -0.05, hot.on(if u < 0.55 { NECK } else { CHEST }), 3) } }
+    // the socket the tails burst from
+    for i in 0..9 { let a = i.to_f32() / 9.0 * TAU
+        let o = vec3(sine(a), cosine(a), 0.0)
+        s.vane(V_LEAF, ROOT_AT + vec3(o.x * 0.075, o.y * 0.075 - 0.02, 0.05), vec3(o.x * 0.75, o.y * 0.75 + 0.25, -1.0), o, 0.22 + 0.10 * hash1(i, 9u32), 0.105, -0.12, coal.on(PELVIS), 3) }
+    let half = s.mark()
+    // elbows and hocks
+    for i in 0..4 { let u = i.to_f32() / 3.0
+        s.vane(V_LEAF, vec3(0.175, 0.92 - 0.20 * u, 0.215 - 0.03 * u), vec3(0.15, -0.75, -0.80), vec3(0.8, 0.2, -0.3), 0.20 - 0.03 * u, 0.085, 0.05, coal.on(ARM), 3)
+        s.vane(V_LEAF, vec3(0.150 + 0.03 * u, 1.00 - 0.26 * u, -0.500 + 0.06 * u), vec3(0.20, -0.85, -0.65), vec3(0.8, 0.3, -0.4), 0.25 - 0.04 * u, 0.100, 0.05, coal.on(THIGH), 3) }
+    s.mirror(half, SIDE)
+}
+/// An iron collar, broken open at the throat, and what is left of the chain.
+fn collar(mut s: Shape) {
+    let mid = vec3(0.0, 1.300, 0.435)
+    let up = dir3(vec3(0.0, 0.83, 0.55))
+    let z = vec3(0.0, 0.0 - up.z, up.y)
+    let on = |a: f32, r: f32| { let p = mid + vec3(1.0, 0.0, 0.0) * (sine(a) * r) + z * (cosine(a) * r)
+        vec4(p.x, p.y, p.z, 1.0) }
+    let iron = glaze(IRON, M_STEEL, NECK).glossy(0.6)
+    let mut ring: Vec<vec4> = Vec.new()
+    for i in 0..13 { ring.push(on(0.62 + i.to_f32() / 12.0 * 5.25, 0.190 + (if i == 0 { 0.045 } else { 0.0 }))) }
+    s.sweep(ring, up, [vec2(-0.018, -0.045), vec2(0.018, -0.045), vec2(0.026, 0.0), vec2(0.018, 0.045), vec2(-0.018, 0.045)], true, 0.0, iron, 26)
+    // rivets that glow for her side
+    for i in 0..5 { let a = 1.35 + i.to_f32() * 0.90
+        let p = on(a, 0.214)
+        s.stud(p.xyz, p.xyz - mid, 0.030, 0.026, glaze(0xffffffu32, M_CORE, NECK).lit(0.9), 6) }
+    s.chain([vec4(0.135, 1.245, 0.625, 0.045), vec4(0.165, 1.10, 0.695, 0.045), vec4(0.175, 0.93, 0.715, 0.045), vec4(0.170, 0.78, 0.715, 0.045)], 7, iron.on(CHAIN).chained(2, 1))
+}
+/// A tail: a twisted body of flame, and tongues that break out of it. Its colour runs from root to tip and from the heart outward.
+fn tail(mut s: Shape, nodes: [vec4], bone: i32, n: i32, step: i32, sides: i32, steps: i32, licks: i32, seed: u32) {
+    let from = s.mark()
+    let g = glaze(0xffffffu32, M_FLAME, bone)
+    let mut star: Vec<vec2> = Vec.new()
+    for i in 0..sides { let a = i.to_f32() / sides.to_f32() * TAU
+        let r = if i % 2 == 0 { 1.0 } else { 0.66 }
+        star.push(vec2(cosine(a) * r, sine(a) * r)) }
+    s.sweep(nodes, vec3(0.0, 0.0, -1.0), star, true, 1.8, g.chained(n, step).swaying(0.4), steps)
+    let mut line: Vec<vec4> = Vec.new()
+    evenly(nodes, 33, mut line)
+    let mut d = dice(seed)
+    for i in 0..licks { let u = 0.20 + 0.70 * (i.to_f32() + 0.5) / licks.to_f32()
+        let k = (u * 32.0).trunc_i32()
+        let q = line[k.to_usize()]
+        let t = dir3(line[(k + 1).to_usize()].xyz - line[(k - 1).to_usize()].xyz)
+        let x = dir3(cross3(t, vec3(1.0, 0.15, 0.2)))
+        let y = cross3(t, x)
+        let a = i.to_f32() * 2.39996
+        let o = x * cosine(a) + y * sine(a)
+        let j = min((u * n.to_f32()).trunc_i32(), n - 1)
+        let long = (0.24 + 1.05 * q.w) * d.span(0.75, 1.25)
+        s.vane(V_TONGUE, q.xyz + o * (q.w * 0.62) - t * 0.05, t + o * d.span(0.40, 0.75), o - t * 0.3, long, long * 0.36, 0.30, g.on(bone + j * step).chained(if j < n - 1 { 2 } else { 1 }, step).swaying(1.0), 3) }
+    s.brush(from, |c| { let mut near_d = 9.0
+        let mut near_i = 0
+        for i in 0..33 { let e = c.at - line[i.to_usize()].xyz
+            let l = dot3(e, e)
+            if l < near_d { near_d = l
+                near_i = i } }
+        let u = near_i.to_f32() / 32.0 + 1.0 * max(sqrt(near_d) - 0.16, 0.0)
+        Dab { look: Look { ink: blaze(u), glow: 0.55 * (1.0 - sat(u)), gloss: 0.25 * sat(u), ..c.look }, ..c } })
+}
+pub fn other(k: i32, mut s: Shape) {}
+
+pub fn pose(c: Cue, mut p: Pose) { let r = rig()
+    for i in 0..6 { p.swell(MORE + i, vec3(max(c.charge[1], 0.001))) }
+    for i in 0..3 { let j = if i == 0 { TAIL } else { SIDE + i - 1 }
+        r.trail(mut p, c, j, 4, if i == 0 { 1 } else { 2 }, 0.9)
+        r.wave(mut p, c.time, j, 4, if i == 0 { 1 } else { 2 }, 0.12, 0.10, 0.45, 0.6) }
+}
 /// How tall it stands, for the health bar, and how wide a shadow it needs.
-pub const TALL: f32 = 1.8
+pub const TALL: f32 = 2.1
 /// For the portrait: how high the middle of the face is and half the height of the picture, both as shares of TALL, and how far it turns away.
-pub const FACE_AT: vec3 = vec3(0.78, 0.34, 0.45)
+pub const FACE_AT: vec3 = vec3(0.5, 0.5, 0.5)
