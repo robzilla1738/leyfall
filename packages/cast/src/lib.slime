@@ -33,3 +33,82 @@ pub fn pose(mesh: i32, c: Cue, mut p: Pose) {
 pub fn tall(mesh: i32) -> f32 {
     match mesh { 0 => kessa.TALL, 1 => mossgar.TALL, 2 => ysmere.TALL, 3 => veyra.TALL, 4 => kindle.TALL, 5 => thimble.TALL, 6 => azhur.TALL, 7 => tock.TALL, 8 => halvard.TALL, 9 => oolo.TALL, _ => crowd.tall(mesh) }
 }
+
+// ---------------------------------------------------------------- checks
+/// Every mesh number of a creature, so new ones are checked without being listed.
+fn creatures() -> Vec<i32> { let mut v = Vec.new()
+    for m in 0..10 { v.push(m) }
+    for m in 30..52 { v.push(m) }
+    v }
+/// Triangles a creature may have, and how many bones.
+fn budget(mesh: i32) -> [i32; 2] { if mesh < 10 { [14000, 40] } else if mesh < 30 { [2500, 40] } else if mesh < 34 { [1800, 12] } else if mesh < 38 { [3200, 20] } else if mesh < 46 { [9000, 40] } else { [7000, 40] } }
+fn check(mesh: i32) { let mut s = shape()
+    model(mesh, mut s)
+    let r = skeleton(if mesh >= 10 && mesh < 30 { 50 } else { mesh })
+    let found = inspect(s, r.n)
+    let most = budget(mesh)
+    println("  mesh {mesh}: {found.faces} triangles, {found.corners} corners, {r.n} bones, inward {found.inward}, thin {found.thin}, loose {found.loose}, y {found.lo.y} to {found.hi.y}")
+    assert found.sound()
+    assert found.faces <= most[0] && r.n <= most[1] }
+// one test each, so that one can be run alone: slime test packages/cast --backend jit --filter "champion 3"
+test "champion 0 is sound and within budget" { check(0) }
+test "champion 1 is sound and within budget" { check(1) }
+test "champion 2 is sound and within budget" { check(2) }
+test "champion 3 is sound and within budget" { check(3) }
+test "champion 4 is sound and within budget" { check(4) }
+test "champion 5 is sound and within budget" { check(5) }
+test "champion 6 is sound and within budget" { check(6) }
+test "champion 7 is sound and within budget" { check(7) }
+test "champion 8 is sound and within budget" { check(8) }
+test "champion 9 is sound and within budget" { check(9) }
+test "their extra shapes are sound and within budget" { for m in 10..30 { let mut s = shape()
+        model(m, mut s)
+        if s.count() > 0 { check(m) } } }
+test "minions, beasts and towers are sound and within budget" { for m in 30..52 { check(m) } }
+/// The furthest any joint is from where it is in `b`.
+fn apart(r: Rig, a: Pose, b: Pose) -> f32 { let mut most = 0.0
+    for j in 0..r.n { let d = r.stand(a, j).at - r.stand(b, j).at
+        let l = sqrt(dot3(d, d))
+        if !(l < 1000.0) { return 1000.0 }
+        most = max(most, l) }
+    most }
+test "every act leaves from the idle stance, and attacks and abilities come back to it" {
+    for m in creatures() { let r = skeleton(m)
+        let mut c = cue()
+        c.time = 3.0
+        let mut idle = at_rest()
+        pose(m, c, mut idle)
+        for act in 2..11 { c.act = act
+            for n in 0..2 { c.n = n
+                c.t = 0.0
+                let mut p = at_rest()
+                pose(m, c, mut p)
+                let from = apart(r, p, idle)
+                if from > 0.05 { println("  mesh {m} act {act} starts {from} away from idle") }
+                assert from <= 0.05
+                if act > 6 { continue }
+                c.t = 1.0
+                let mut q = at_rest()
+                pose(m, c, mut q)
+                let to = apart(r, q, idle)
+                if to > 0.05 { println("  mesh {m} act {act} ends {to} away from idle") }
+                assert to <= 0.05 } } }
+}
+test "no joint ever jumps within an act" {
+    for m in creatures() { let r = skeleton(m)
+        for act in 0..13 { let mut c = cue()
+            c.act = act
+            c.pace = flag(act == 1)
+            let mut last = at_rest()
+            for i in 0..121 { let u = i.to_f32() / 120.0
+                c.t = if act < 2 { 0.0 } else { u }
+                c.time = 3.0 + u
+                c.since = u
+                c.stride = u * 1.5
+                let mut p = at_rest()
+                pose(m, c, mut p)
+                if i > 0 { let d = apart(r, p, last)
+                    if d > 0.45 * max(tall(m), 1.0) { println("  mesh {m} act {act} jumps {d} at {u}") }
+                    assert d <= 0.45 * max(tall(m), 1.0) }
+                last = p } } }
+}

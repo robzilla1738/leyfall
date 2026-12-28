@@ -125,7 +125,7 @@ fn scrap(c: Cue, mut p: Pose) { let r = scrapper_rig()
     feet[1usize - me] = feet[1usize - me] + vec3(0.0, 0.0, 0.10) * blow
     let mut spread = 0.0
     let mut sink = 0.0
-    if c.act == 7 { lean = lean + vec3(0.1 * sine(c.time * 6.0), 0.0, 0.16 * cosine(c.time * 6.0)) }
+    if c.act == 7 { lean = lean + vec3(0.1 * sine(c.time * 6.0), 0.0, 0.16 * cosine(c.time * 6.0)) * ramp(0.0, 0.12, c.since) }
     if c.act == 11 { // climbs out of the ground
         let up = ease_over(c.t * 1.2)
         at.y -= 0.62 * (1.0 - up)
@@ -137,8 +137,8 @@ fn scrap(c: Cue, mut p: Pose) { let r = scrapper_rig()
         let y = 0.22 * sine(sat(f / 0.30) * PI)
         at = at + vec3(0.0, y - 0.235 * ease_in(fall), -0.05 * spread)
         lean = lean + vec3(-1.25 * ease(f / 0.42), 0.25 * spread, 0.35 * spread)
-        fists[0usize] = vec3(0.07 * spread, 0.26 * sine(sat(f / 0.40) * PI) - 0.115 * ease_in(sat(f / 0.42)), -0.03 * spread)
-        fists[1usize] = vec3(-0.09 * spread, 0.32 * sine(sat(f / 0.46) * PI) - 0.115 * ease_in(sat(f / 0.48)), -0.06 * spread)
+        fists[0usize] = fists[0usize] * (1.0 - spread) + vec3(0.07 * spread, 0.26 * sine(sat(f / 0.40) * PI) - 0.115 * ease_in(sat(f / 0.42)), -0.03 * spread)
+        fists[1usize] = fists[1usize] * (1.0 - spread) + vec3(-0.09 * spread, 0.32 * sine(sat(f / 0.46) * PI) - 0.115 * ease_in(sat(f / 0.48)), -0.06 * spread)
         feet[0usize] = vec3(0.10, 0.0, 0.08) * spread
         feet[1usize] = vec3(-0.08, 0.0, -0.06) * spread
         sink = 0.42 * ramp(0.72, 1.0, f)
@@ -153,7 +153,7 @@ fn scrap(c: Cue, mut p: Pose) { let r = scrapper_rig()
         p.slide(LEG + i, feet[j])
         p.bend(LEG + i, tips[j], 0.0, 0.0)
         let rest = r.at[(FIST + i).to_usize()] + fists[j]
-        let goal = if c.act == 8 { rest - vec3(0.0, sink, 0.0) } else { r.carry(p, BODY, rest) }
+        let goal = blend3(r.carry(p, BODY, rest), rest - vec3(0.0, sink, 0.0), spread)
         r.put(mut p, FIST + i, goal)
         // the arm points at its fist; stones need no elbow
         let q = arc(dir3(r.at[(FIST + i).to_usize()] - r.at[(ARM + i).to_usize()]), dir3(goal - r.stand(p, ARM + i).at))
@@ -239,8 +239,9 @@ fn spark(c: Cue, mut p: Pose) { let r = sparker_rig()
     let mut right = vec3(0.0, 0.03 * sine(f + 2.4), 0.0) + vec3(0.02, 0.30, -0.12) * wind + vec3(0.15, 0.10, 0.30) * blow + vec3(-0.02, 0.05, -0.02) * k
     let mut tilt = vec3(-0.65 * wind + 1.25 * blow + 0.25 * k, 0.0, 0.0)
     let mut loose = 0.0
-    if c.act == 7 { lean = lean + vec3(0.0, 0.5 * sine(c.time * 5.0), 0.22 * cosine(c.time * 5.0))
-        at.y -= 0.06 }
+    if c.act == 7 { let dizzy = ramp(0.0, 0.12, c.since)
+        lean = lean + vec3(0.0, 0.5 * sine(c.time * 5.0), 0.22 * cosine(c.time * 5.0)) * dizzy
+        at.y -= 0.06 * dizzy }
     if c.act == 11 { let up = ease_over(c.t * 1.2)
         at.y -= 0.75 * (1.0 - up)
         lean.y += 5.0 * (1.0 - ease_out(c.t))
@@ -249,10 +250,10 @@ fn spark(c: Cue, mut p: Pose) { let r = sparker_rig()
         let t = c.t
         loose = ease_in(sat((t - 0.10) / 0.32))
         at.y += 0.10 * sine(sat(t / 0.28) * PI) - 0.375 * loose
-        lean = vec3(-0.35 * ease(t / 0.2) + 1.55 * loose, 0.4 * loose, 0.30 * loose)
+        lean = lean * (1.0 - loose) + vec3(-0.35 * ease(t / 0.2) + 1.55 * loose, 0.4 * loose, 0.30 * loose)
         let drop = ease_in(sat((t - 0.05) / 0.35))
-        left = vec3(0.14 * drop, -0.37 * drop, 0.06)
-        right = vec3(-0.16 * drop, -0.37 * drop, 0.10)
+        left = left * (1.0 - drop) + vec3(0.14, -0.37, 0.06) * drop
+        right = right * (1.0 - drop) + vec3(-0.16, -0.37, 0.10) * drop
         tilt = vec3(1.4 * drop, 0.0, 0.7 * drop)
         let sink = 0.45 * ramp(0.72, 1.0, t)
         left.y -= sink
