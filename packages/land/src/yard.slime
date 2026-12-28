@@ -18,8 +18,9 @@ pub struct Yard {
 }
 /// Fills a yard that starts out as zeros.
 pub fn open_yard(mut y: Yard) {
+    let lie = survey()
     let mut all: Vec<Stand> = Vec.new()
-    stands(mut all)
+    settle(lie, mut all)
     y.stand_n = 0
     for kind in 0..PROPS { y.prop_at[kind.to_usize()] = y.stand_n
         for i in 0usize..all.len() { let g = all[i]
@@ -29,7 +30,7 @@ pub fn open_yard(mut y: Yard) {
         y.stand[k + 1usize] = vec4(sine(g.yaw), cosine(g.yaw), kind.to_f32(), hash1(i.to_i32(), 3u32))
         y.stand_n += 1 } }
     let mut small: Vec<Sprig> = Vec.new()
-    grow(all, mut small)
+    grow(lie, all, mut small)
     y.sprig_n = 0
     for kind in 0..FLORAS { y.flora_at[kind.to_usize()] = y.sprig_n
         for i in 0usize..small.len() { let g = small[i]
@@ -44,6 +45,8 @@ pub fn open_yard(mut y: Yard) {
 fn girth(kind: i32) -> f32 { if kind < CRAG || kind >= CANDLES { 2.4 } else if kind == RIVER_STONE { 1.2 } else { 5.0 } }
 /// Does plant `kind` throw a shadow worth drawing? The small ones do not.
 pub fn casts(kind: i32) -> bool { kind >= CROWN && kind != FRINGE && kind != PADS }
+/// The same for props: what lies low is grounded by the shade the ground paints at a wall's foot.
+pub fn prop_casts(kind: i32) -> bool { kind >= CRAG && kind != RIVER_STONE && kind != CANDLES && kind != NEST && kind != FALLEN }
 /// Picks what the camera sees through `view` (world to clip) and sends it. `land` is the match's field, -1 Dusk to +1 Dawn:
 /// plants of a side that does not hold their place are left out.
 pub fn gather(mut y: Yard, mut d: Deck, view: [f32; 16], land: [f32; 9216]) {
