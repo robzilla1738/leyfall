@@ -1,35 +1,118 @@
-//! Small plants. They rise where a side's magic holds the ground and sink where it is lost.
+//! What grows on the land: small plants, reeds, bushes, the crowns of trees, raw crystal.
+//! A plant of one side springs up where that side's magic holds the ground and curls away where it is lost. Crowns,
+//! reeds and crystal are always there and take the colour of whoever holds the land, creeping over them as it changes.
+//! Models: packages/land/src/plants.slime. Places: packages/land/src/meadow.slime.
 use common.*
 @copy
-struct Grown { at: vec3, n: vec3 }
-/// `a`: place xz, size, heading. `b`: which side it belongs to (0 untouched, 1 Dawn, 2 Dusk), hue shift, phase, height of the ground.
-fn grown(p: vec3, n: vec4, a: vec4, b: vec4, f: Frame, field: texture2d<f32>) -> Grown {
-    let uv = a.xy * (0.5 / f.world.x) + vec2(0.5)
-    let land = field.load(vec2i((uv.x * 96.0).trunc_i32(), (uv.y * 96.0).trunc_i32()), 0)
-    let held = if b.x < 0.5 { 1.0 - max(land.x, land.y) } else if b.x < 1.5 { land.x } else { land.y }
-    let size = a.z * ramp(0.12 + 0.35 * b.z, 0.45 + 0.35 * b.z, held)
+pub struct Shape { @builtin(position) pub clip: vec4, @location(0) pub uv: vec3, @location(1) pub tint: vec2 }
+@copy
+struct Grown { at: vec3, n: vec3, dawn: f32, dusk: f32, up: f32 }
+fn spin(p: vec3, s: f32, c: f32) -> vec3 { vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s) }
+/// `a`: place xz, size, heading. `b`: side (see land.Sprig), hue, phase, height of its foot. Slot 1 holds eight walkers, x z each.
+fn grown(p: vec3, n: vec4, a: vec4, b: vec4, f: Frame, k: Knobs, field: texture2d<f32>, soft: sampler) -> Grown {
     let s = sin(a.w)
     let c = cos(a.w)
-    let q = vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s)
-    let sway = sin(f.eye.w * 1.7 + a.x * 0.6 + a.y * 0.5 + b.z * 6.0) * f.wind.z * n.w
-    Grown { at: q * size + vec3(a.x + sway * f.wind.x, b.w, a.y + sway * f.wind.y), n: vec3(n.x * c + n.z * s, n.y, n.z * c - n.x * s) }
+    let mut q = spin(p, s, c)
+    let always = b.x > 2.5
+    // the colour creeps over big things; small ones go by the ground at their foot
+    let at = if always { vec2(a.x, a.y) + q.xz * a.z } else { a.xy }
+    let land = field.sample_level(soft, at * (0.5 / f.world.x) + vec2(0.5), 0.0)
+    let mut dawn = land.x
+    let mut dusk = land.y
+    if b.x > 3.5 { dawn = if b.x < 4.5 { 1.0 } else { 0.0 }
+        dusk = 1.0 - dawn }
+    let held = if always { 1.0 } else if b.x < 0.5 { 1.0 - max(land.x, land.y) * 1.6 } else if b.x < 1.5 { land.x } else { land.y }
+    let t = if always { 1.0 } else { sat((held - 0.10 - 0.28 * b.z) * 3.4) }
+    let x = t - 1.0
+    // past its height and back
+    let up = if t <= 0.0 { 0.0 } else { 1.0 + x * x * (2.9 * x + 1.9) }
+    let time = f.eye.w
+    let blow = sin(time * 1.5 + a.x * 0.55 + a.y * 0.42 + b.z * 2.0) * 0.6 + sin(time * 3.1 + a.x * 1.7 - a.y * 1.1 + q.y * 2.0 + b.z * 6.0) * 0.25 + 0.45
+    let shiver = land.z * sin(time * 17.0 + b.z * 30.0) * 0.5
+    let mut lean = f.wind.xy * (blow * (f.wind.z + 0.05) + shiver * 0.08) * n.w
+    // curling away
+    lean = lean + vec2(s, c) * ((1.0 - t) * 0.35 * n.w)
+    let mut press = 0.0
+    if !always || n.w > 0.6 && a.z < 2.0 && p.y < 2.0 {
+        for i in 0..4 { let w = if i == 0 { k.a } else if i == 1 { k.b } else if i == 2 { k.c } else { k.d }
+            let d1 = a.xy + q.xz * a.z - w.xy
+            let d2 = a.xy + q.xz * a.z - w.zw
+            let l1 = sqrt(dot(d1, d1)) + 0.001
+            let l2 = sqrt(dot(d2, d2)) + 0.001
+            let f1 = ramp(1.05, 0.25, l1)
+            let f2 = ramp(1.05, 0.25, l2)
+            lean = lean + (d1 * (f1 / l1) + d2 * (f2 / l2)) * (0.75 * n.w)
+            press = max(press, max(f1, f2)) } }
+    q = vec3(q.x + lean.x, q.y * (1.0 - 0.45 * press * n.w) * (0.55 + 0.45 * t), q.z + lean.y)
+    Grown { at: q * (a.z * up) + vec3(a.x, b.w, a.y), n: spin(n.xyz, s, c), dawn: ramp(0.12, 0.42, dawn), dusk: ramp(0.12, 0.42, dusk), up: up }
 }
 @gpu(vertex)
 pub fn grow(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
-    @location(6) a: vec4, @location(7) b: vec4, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>) -> Skin {
-    let g = grown(p, n, a, b, f, field)
-    Skin { clip: f.view * vec4(g.at, 1.0), at: g.at, n: g.n, ink: vec4(lin(ink.xyz), ink.w), mat: mat, rest: p, tint: vec4(b.y), fx: vec4(0.0) }
+    @location(6) a: vec4, @location(7) b: vec4, @binding(0, 0) @uniform f: Frame, @binding(0, 1) @uniform k: Knobs, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler) -> Skin {
+    let g = grown(p, n, a, b, f, k, field, soft)
+    Skin { clip: f.view * vec4(g.at, 1.0), at: g.at, n: g.n, ink: if b.x > 2.5 { ink } else { vec4(lin(ink.xyz), ink.w) }, mat: vec4(mat.xyz, mat.w * 255.0), rest: p, tint: vec4(g.dawn, g.dusk, b.y, b.x), fx: vec4(b.z, w.z, w.xy) }
 }
 @gpu(vertex)
 pub fn cast(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
-    @location(6) a: vec4, @location(7) b: vec4, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>) -> Screen {
-    let g = grown(p, n, a, b, f, field)
+    @location(6) a: vec4, @location(7) b: vec4, @binding(0, 0) @uniform f: Frame, @binding(0, 1) @uniform k: Knobs, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler) -> Shape {
+    let g = grown(p, n, a, b, f, k, field, soft)
     let c = f.shade * vec4(g.at, 1.0)
-    Screen { clip: vec4(c.xyz * 2.0 - vec3(c.w), c.w), uv: vec2(0.0) }
+    Shape { clip: vec4(c.xyz * 2.0 - vec3(c.w), c.w), uv: w.xyz, tint: vec2(g.dawn, g.dusk) }
 }
 @gpu(fragment)
-pub fn leaf(v: Skin, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 {
-    let n = unit(v.n)
-    let k = 0.5 + 0.5 * dot(n, f.key.xyz)
-    vec4(mist(f, v.ink.xyz * (ambient(f, n, 0.3, 0.3) * v.ink.w + f.key_ink.xyz * (k * k * 0.8)) + v.ink.xyz * (v.mat.y * 3.0), v.at), 1.0)
+pub fn shape(v: Shape, @binding(0, 7) spray: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let s = spray.sample(soft, page(v.uv.xy, v.tint.x, v.tint.y))
+    if v.uv.z > 0.5 && s.w < 0.4 { discard() }
+    vec4(1.0)
 }
+/// Which of the four sprays the land shows: round leaves, Dawn's with blossoms, Dusk's narrow ones with berries.
+fn page(uv: vec2, dawn: f32, dusk: f32) -> vec2 { let at = uv * 0.484 + vec2(0.008)
+    if dawn > 0.5 { at + vec2(0.5, 0.0) } else if dusk > 0.5 { at + vec2(0.0, 0.5) } else { at } }
+fn wash(t: f32, dark: vec3, mid: vec3, light: vec3) -> vec3 { mix3(mix3(dark, mid, ramp(0.10, 0.45, t)), light, ramp(0.50, 0.95, t)) }
+/// The land's own pigments: `t` from dark to light, `bloom` from leaf to blossom.
+fn pigment(t: f32, bloom: f32, dawn: f32, dusk: f32) -> vec3 {
+    let hush = mix3(wash(t, vec3(0.022, 0.045, 0.045), vec3(0.070, 0.118, 0.075), vec3(0.225, 0.290, 0.140)), wash(t, vec3(0.035, 0.050, 0.045), vec3(0.120, 0.150, 0.095), vec3(0.330, 0.360, 0.215)), bloom)
+    let gold = mix3(wash(t, vec3(0.110, 0.035, 0.040), vec3(0.470, 0.215, 0.050), vec3(0.900, 0.580, 0.160)), wash(t, vec3(0.170, 0.022, 0.070), vec3(0.700, 0.150, 0.170), vec3(1.000, 0.500, 0.420)), bloom)
+    let deep = mix3(wash(t, vec3(0.006, 0.016, 0.060), vec3(0.012, 0.085, 0.165), vec3(0.055, 0.320, 0.400)), wash(t, vec3(0.018, 0.010, 0.095), vec3(0.110, 0.070, 0.380), vec3(0.420, 0.300, 0.860)), bloom)
+    hush + (gold - hush) * dawn + (deep - hush) * dusk
+}
+@gpu(fragment)
+pub fn leaf(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 4) shade_map: depth_texture2d, @binding(0, 14) tap: comparison_sampler,
+    @binding(0, 7) spray: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let time = f.eye.w
+    let dawn = v.tint.x
+    let dusk = v.tint.y
+    let s = spray.sample(soft, page(v.fx.zw, dawn, dusk))
+    let card = v.fx.y > 0.5
+    if card && s.w < 0.4 { discard() }
+    let n = unit(v.n)
+    let view = unit(f.eye.xyz - v.at)
+    let turning = v.tint.w > 2.5
+    let c = (f.shade * vec4(v.at + f.key.xyz * 0.12, 1.0)).xyz
+    let lit = depth_lit(shade_map, tap, c, f.key.w, f.key_ink.w)
+    let mut ink = v.ink.xyz * (vec3(1.0) + vec3(0.16, 0.0, -0.14) * (v.tint.z - 0.5))
+    let mut glow = v.mat.y
+    if turning { let t = v.ink.x + (v.tint.z - 0.5) * 0.10
+        let bloom = v.ink.y + (v.tint.z - 0.5) * 0.5
+        if card { ink = pigment(sat(t + (s.x - 0.5) * 0.75), sat(bloom * 0.45 + s.y), dawn, dusk)
+            glow = glow + s.z * 0.30 * max(dawn * 0.4, dusk) }
+        else { ink = pigment(sat(t), sat(bloom), dawn, dusk) } }
+    if v.mat.w > 21.5 && v.mat.w < 22.5 {
+        // raw crystal: a hard face, light that gathers in the thick of it, a pale edge
+        let own = vec3(0.34, 0.62, 0.54) + (vec3(1.00, 0.46, 0.09) - vec3(0.34, 0.62, 0.54)) * dawn + (vec3(0.16, 0.36, 1.00) - vec3(0.34, 0.62, 0.54)) * dusk
+        let edge = sq(1.0 - sat(dot(n, view)))
+        let beat = 0.75 + 0.25 * sin(time * 1.2 + v.fx.x * 20.0 + v.rest.y * 1.5)
+        let flat = sat(dot(n, f.key.xyz) * 0.55 + 0.45)
+        let body = own * (0.10 + 0.55 * flat * (0.4 + 0.6 * lit)) + own * (sq(v.ink.x) * 0.95 * beat) + mix3(own, vec3(1.0), 0.6) * (edge * 0.45 + v.ink.y * 0.55)
+        return veil(f, body, v.at)
+    }
+    let k = sat(dot(n, f.key.xyz) * 0.62 + 0.38)
+    let through = v.mat.z * sq(sat(0.5 - 0.5 * dot(view, f.key.xyz))) * 0.35
+    let body = ambient(f, n, dawn, dusk) * (0.35 + 0.65 * v.ink.w) + f.key_ink.xyz * ((k * k * 0.95 + through) * (0.22 + 0.78 * lit) * (0.5 + 0.5 * v.ink.w)) + suns(f, n, 0.5) * v.ink.w + lamps(f, v.at, n)
+    let beat = 0.7 + 0.3 * sin(time * 1.6 + v.fx.x * 25.0)
+    veil(f, ink * body + ink * (glow * 2.6 * beat), v.at)
+}
+fn depth_lit(depth: depth_texture2d, tap: comparison_sampler, c: vec3, e: f32, bias: f32) -> f32 {
+    (depth.compare(tap, c.xy + vec2(e, e) * 0.7, c.z - bias) + depth.compare(tap, c.xy - vec2(e, e) * 0.7, c.z - bias)) * 0.5 }
+/// Mist, and the rim of the world sinking away.
+fn veil(f: Frame, c: vec3, p: vec3) -> vec4 { vec4(mix3(mist(f, c, p), f.air.xyz, ramp(58.0, 74.0, max(abs(p.x), abs(p.z)))), 1.0) }

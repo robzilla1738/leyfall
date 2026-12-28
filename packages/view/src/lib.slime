@@ -4,6 +4,7 @@ use kit.*
 use wire.*
 use field.*
 use sim.*
+use land.{Yard, open_yard, gather as reap, casts}
 use cast.{pose as move_body, skeleton, rows, at_rest, tall, Cue}
 pub mod frame
 pub use frame.*
@@ -15,8 +16,6 @@ pub mod ear
 pub use ear.*
 pub mod bodies
 pub use bodies.*
-pub mod scenery
-use scenery.*
 pub mod camera
 pub use camera.*
 
@@ -26,7 +25,7 @@ const LEYFALL: f32 = 840.0
 pub const FACE: i32 = 256
 
 pub struct Stage {
-    pub air: Air, pub fx: Fx, pub ear: Ear, pub camera: Camera, pub troupe: Troupe, pub scenery: Scenery,
+    pub air: Air, pub fx: Fx, pub ear: Ear, pub camera: Camera, pub troupe: Troupe, pub yard: Yard,
     pub w: i32, pub h: i32, pub made: bool,
     pub hover: i32,         // the unit to outline, plus one; 0 for none
     pub crackle: f32, pub next_bolt: f32, pub blow: f32,
@@ -53,7 +52,7 @@ fn tables(mut s: Stage, mut d: Deck, w: i32, h: i32) {
         d.tap(3, X_BONES)
         d.tap(4, X_SHADE)
         d.tap(7, X_PIGMENT)
-        plant(mut s.scenery)
+        open_yard(mut s.yard)
         faces(mut s, mut d)
     }
     if s.w != w || s.h != h { d.canvas(w, h)
@@ -71,6 +70,15 @@ fn easel(mut s: Stage, mut d: Deck, w: i32, h: i32) {
     for i in 0..GLOWS { let k = 1 << (i + 1).to_u32()
         d.texture(X_GLOW0 + i, F_R11G11B10F, max(w / k, 1), max(h / k, 1), 1, T_LINEAR)
         d.target(S_GLOW0 + i, max(w / k, 1), max(h / k, 1), X_GLOW0 + i, -1, -1, 1) }
+}
+/// Tells the plants who walks among them: up to eight creatures near the middle of the picture, in the knobs of the next draws.
+fn walkers(t: Troupe, focus: vec3, mut d: Deck) {
+    let mut at = [vec2(999.0, 999.0); 8]
+    let mut n = 0usize
+    for i in 0usize..300usize { let b = t.body[i]
+        if n < 8usize && b.kind != K_NONE && b.kind != K_TOWER && b.kind != K_WELL && b.show > 0.5 && dist(vec2(b.at.x, b.at.z), vec2(focus.x, focus.z)) < 15.0 { at[n] = vec2(b.at.x, b.at.z)
+            n += 1usize } }
+    knobs(mut d, vec4(at[0].x, at[0].y, at[1].x, at[1].y), vec4(at[2].x, at[2].y, at[3].x, at[3].y), vec4(at[4].x, at[4].y, at[5].x, at[5].y), vec4(at[6].x, at[6].y, at[7].x, at[7].y))
 }
 fn field_map(w: World, mut d: Deck, team: i32) {
     let at = d.room(LAND * LAND)
@@ -148,26 +156,26 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     // one plain place for things that stand at the origin
     put_thing(mut d, at + still * 16, vec4(0.0, 0.0, 0.0, 1.0), vec4(0.0, 1.0, -1.0, 0.0), vec4(1.0), vec4(0.0, 0.0, 0.0, 1.0))
     d.buffer(B_FIGURES, at, (still + 1) * 16)
-    survey(mut s.scenery, s.air, mut d)
+    reap(mut s.yard, mut d, s.air.view, w.land)
     drift(mut s.fx, w, mut s.air, dt, k, seat)
     score(mut s.ear, w, seat, dt, mut d)
     load(mut s.fx, mut d)
     s.air.send(mut d)
+    walkers(s.troupe, s.air.lens.focus, mut d)
     // shadows
     d.pass(S_SHADE, 2, vec4(0.0))
     for m in 0usize..56usize { let i = m.to_i32()
         d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.first[m], s.troupe.count[m])
         d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.ghost_first[m], s.troupe.ghost_count[m]) }
-    for i in 0usize..40usize { d.draw(P_FIGURE_SHADE, mesh_prop(i.to_i32()), B_PROPS, s.scenery.stand_first[i], s.scenery.stand_n[i]) }
-    d.draw(P_FIGURE_SHADE, MESH_GROUND, B_FIGURES, still, 1)
-    for i in 0usize..40usize { d.draw(P_FLORA_SHADE, mesh_flora(i.to_i32()), B_FLORA, s.scenery.sprig_first[i], s.scenery.sprig_n[i]) }
+    for i in 0usize..40usize { d.draw(P_PROP_SHADE, mesh_prop(i.to_i32()), B_PROPS, s.yard.prop_at[i], s.yard.prop_n[i]) }
+    for i in 0usize..40usize { if casts(i.to_i32()) { d.draw(P_FLORA_SHADE, mesh_flora(i.to_i32()), B_FLORA, s.yard.flora_at[i], s.yard.flora_n[i]) } }
     // the scene
     d.pass(S_SCENE, 3, vec4(0.02, 0.02, 0.04, 1.0))
     for m in 0usize..56usize { d.draw(P_FIGURE, m.to_i32(), B_FIGURES, s.troupe.first[m], s.troupe.count[m]) }
     if s.troupe.edge_mesh >= 0 { d.draw(P_EDGE, s.troupe.edge_mesh, B_FIGURES, s.troupe.edge, 1) }
-    for i in 0usize..40usize { d.draw(P_FIGURE, mesh_prop(i.to_i32()), B_PROPS, s.scenery.stand_first[i], s.scenery.stand_n[i]) }
+    for i in 0usize..40usize { d.draw(P_PROP, mesh_prop(i.to_i32()), B_PROPS, s.yard.prop_at[i], s.yard.prop_n[i]) }
     d.draw(P_GROUND, MESH_GROUND, B_FIGURES, still, 1)
-    for i in 0usize..40usize { d.draw(P_FLORA, mesh_flora(i.to_i32()), B_FLORA, s.scenery.sprig_first[i], s.scenery.sprig_n[i]) }
+    for i in 0usize..40usize { d.draw(P_FLORA, mesh_flora(i.to_i32()), B_FLORA, s.yard.flora_at[i], s.yard.flora_n[i]) }
     d.bare(P_SKY, 3, -1, 0, 1)
     d.draw(P_WATER, MESH_WATER, B_FIGURES, still, 1)
     d.draw(P_FOOT, MESH_DISC, B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)

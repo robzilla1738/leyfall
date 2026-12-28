@@ -4,47 +4,49 @@ use kit.*
 use wire.*
 use field.*
 use sculpt.*
+pub mod spare
+pub mod carve
+pub mod rocks
+use rocks.*
+pub mod ruins
+use ruins.*
+pub mod woods
+use woods.*
+pub mod floor
+pub use floor.{rise, WATERLINE}
+use floor.{ground, water}
+pub mod ley
+pub use ley.{ley}
+pub mod shore
+pub use shore.{stones, Stone}
+pub mod plot
+pub use plot.{stands, Stand, PROPS}
+pub mod meadow
+pub use meadow.{sprigs, Sprig, FLORAS}
+pub mod plants
+use plants.{flora}
+pub mod yard
+pub use yard.{Yard, open_yard, gather, casts}
 
-/// How many kinds of each there are.
-pub const PROPS: i32 = 1
-pub const FLORAS: i32 = 3
-/// Meshes from MESH_GROUND on. Placeholders for now.
+/// What each kind of stand is.
+fn prop(kind: i32, mut s: Shape) {
+    match kind {
+        0 => edging(0, mut s), 1 => edging(1, mut s), 2 => edging(2, mut s), 3 => edging(3, mut s),
+        4 => crag(mut s), 5 => river_stone(mut s),
+        6 => menhir(0, mut s), 7 => menhir(1, mut s), 8 => menhir(2, mut s), 9 => menhir(3, mut s),
+        10 => wall(WILD, mut s), 11 => wall(SUNLIT, mut s), 12 => wall(SLATE, mut s),
+        13 => column(0, mut s), 14 => column(1, mut s), 15 => column(2, mut s), 16 => column(3, mut s), 17 => column(4, mut s),
+        18 => fallen(mut s), 19 => arch(mut s), 20 => adrift(mut s),
+        21 => king(mut s), 22 => hand(mut s), 23 => sword(mut s), 24 => sun_gate(mut s), 25 => moon_claw(mut s),
+        26 => trunk(0, mut s), 27 => trunk(1, mut s), 28 => trunk(2, mut s), 29 => root(0, mut s), 30 => root(1, mut s),
+        31 => dead_tree(mut s), 32 => mushrooms(0, mut s), 33 => mushrooms(1, mut s),
+        34 => candles(mut s), 35 => antlers(mut s), 36 => scorch(mut s), 37 => cairn(mut s), 38 => basin(mut s), _ => nest(mut s),
+    }
+}
+/// Meshes from MESH_GROUND on.
 pub fn model(mesh: i32, mut s: Shape) {
     if mesh == MESH_GROUND { ground(mut s) }
-    else if mesh == MESH_WATER { grid(mut s, vec2(60.0, 60.0), 60, 60, glaze(0x3b6f8fu32, M_PLAIN, 0)) }
-    else if mesh >= 110 { let g = glaze(0x7fae8cu32, M_PETAL, 0)
-        let a = s.corner(vec3(-0.05, 0.0, 0.0), vec3(0.0, 0.7, 0.7), g, 0.5, 0.0)
-        let b = s.corner(vec3(0.05, 0.0, 0.0), vec3(0.0, 0.7, 0.7), g, 0.5, 0.0)
-        let c = s.corner(vec3(0.0, 0.5, 0.1), vec3(0.0, 0.7, 0.7), g, 1.0, 1.0)
-        s.face(a, b, c) }
-    else if mesh >= 70 { ball(mut s, vec3(0.0, 0.3, 0.0), vec3(1.0, 0.8, 1.0), glaze(0x6b7280u32, M_STONE, 0), 12, 8) }
-}
-fn ground(mut s: Shape) {
-    let n = 248
-    let first = s.count()
-    for j in 0..n + 1 { for i in 0..n + 1 {
-        let p = vec2(i.to_f32() * 0.5 - 62.0, j.to_f32() * 0.5 - 62.0)
-        let y = rise(p)
-        let normal = dir3(vec3(rise(p - vec2(0.3, 0.0)) - rise(p + vec2(0.3, 0.0)), 0.6, rise(p - vec2(0.0, 0.3)) - rise(p + vec2(0.0, 0.3))))
-        let ink = if open(p) < 0.0 { 0x3d4657u32 } else if lane_wear(p) > 0.5 { 0xa59a86u32 } else { 0x7d8a80u32 }
-        s.corner(vec3(p.x, y, p.y), normal, glaze(ink, M_PLAIN, 0), 1.0, 0.0) } }
-    for j in 0..n { for i in 0..n { let a = first + j * (n + 1) + i
-        s.quad(a, a + n + 1, a + n + 2, a + 1) } }
-}
-/// Height of the drawn ground, banks and all.
-pub fn rise(p: vec2) -> f32 { let o = open(p)
-    height(p) + if o < 0.0 { 2.2 * ramp(0.0, -1.6, o) } else { 0.0 } }
-
-/// Something standing on the land.
-@copy
-pub struct Stand { pub kind: i32, pub at: vec3, pub yaw: f32, pub size: f32 }
-/// All stones, roots and shells. The view draws them grouped by kind.
-pub fn stands(mut out: Vec<Stand>) { out.push(Stand { kind: 0, at: vec3(-30.0, 0.0, 30.0), yaw: 0.0, size: 1.0 }) }
-/// A small plant. `side`: 0 grows on untouched land, 1 for Dawn, 2 for Dusk.
-@copy
-pub struct Sprig { pub kind: i32, pub at: vec3, pub yaw: f32, pub size: f32, pub side: f32, pub hue: f32, pub phase: f32 }
-pub fn sprigs(mut out: Vec<Sprig>) {
-    let mut d = dice(3u32)
-    for i in 0..6000 { let p = vec2(d.span(-58.0, 58.0), d.span(-58.0, 58.0))
-        if open(p) > 0.3 && wet(p) < 0.2 { out.push(Sprig { kind: i % 3, at: vec3(p.x, height(p), p.y), yaw: d.span(0.0, TAU), size: d.span(0.6, 1.3), side: (i % 3).to_f32(), hue: d.unit(), phase: d.unit() }) } }
+    else if mesh == MESH_WATER { water(mut s) }
+    else if mesh >= 110 { flora(mesh - 110, mut s) }
+    else if mesh >= 70 { prop(mesh - 70, mut s) }
 }
