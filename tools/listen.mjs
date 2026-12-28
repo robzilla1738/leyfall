@@ -40,11 +40,11 @@ export async function speaker() {
       return {l, r, sides, step, bytes:words * 4, took}
     }}
 }
-const say = (k, m, s) => `${String(k).padStart(3)} ${label(k).padEnd(20)} ${m.loud.toFixed(1).padStart(6)} LU ${m.peak.toFixed(1).padStart(6)} dB  crest ${m.crest.toFixed(0).padStart(2)}  attack ${String(m.attack).padStart(4)} ms  ${m.sounding.toFixed(2)}/${m.seconds.toFixed(2)} s  ${m.bright.toFixed(0).padStart(5)} Hz  low ${(m.low * 100).toFixed(0).padStart(3)}%  high ${(m.high * 100).toFixed(0).padStart(3)}%  wide ${m.wide.toFixed(2)}  ${s.sides === 2 ? 'st' : 'mo'}/${s.step} ${(s.bytes / 1024).toFixed(0).padStart(4)}k ${s.took.toFixed(0)} ms`
+const say = (k, m, s) => `${String(k).padStart(3)} ${label(k).padEnd(20)} ${m.loud.toFixed(1).padStart(6)} LU ${m.peak.toFixed(1).padStart(6)} dB  laptop ${m.small.toFixed(0).padStart(3)}  crest ${m.crest.toFixed(0).padStart(2)}  attack ${String(m.attack).padStart(4)} ms  ${m.sounding.toFixed(2)}/${m.seconds.toFixed(2)} s  ${m.bright.toFixed(0).padStart(5)} Hz  low ${(m.low * 100).toFixed(0).padStart(3)}%  high ${(m.high * 100).toFixed(0).padStart(3)}%  wide ${m.wide.toFixed(2)}  ${s.sides === 2 ? 'st' : 'mo'}/${s.step} ${(s.bytes / 1024).toFixed(0).padStart(4)}k ${s.took.toFixed(0)} ms`
 function wrong(m) {
   const w = []
   if (m.start > .004) w.push('clicks at the start'); if (m.end > .004) w.push('is cut off'); if (m.dc > .002) w.push('dc'); if (m.peak > -.05) w.push('clips')
-  if (!Number.isFinite(m.loud) || m.loud < -60) w.push('silent'); if (m.seconds - m.sounding > .5) w.push('long quiet end')
+  if (!Number.isFinite(m.loud) || m.loud < -60) w.push('silent'); if (m.seconds - m.sounding > .8) w.push('long quiet end'); if (m.small < -9) w.push('gone on a laptop')
   return w
 }
 if (process.argv[1]?.endsWith('listen.mjs')) {

@@ -44,6 +44,12 @@ export function fft(re, im) {
         const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t } }
   }
 }
+/// What is left of it on a laptop: nothing below 180 Hz.
+function thin(x, rate) {
+  const out = Float32Array.from(x), g = Math.tan(Math.PI * 180 / rate), k = 1.414, a = 1 / (1 + g * (g + k))
+  for (let pass = 0; pass < 2; pass++) { let s1 = 0, s2 = 0; for (let i = 0; i < out.length; i++) { const v3 = out[i] - s2, v1 = a * s1 + g * a * v3, v2 = s2 + g * v1; s1 = 2 * v1 - s1; s2 = 2 * v2 - s2; out[i] = out[i] - k * v1 - v2 } }
+  return out
+}
 const windows = {}
 const hann = n => windows[n] ??= Float32Array.from({length:n}, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / n))
 /// Power by frequency around sample `at`.
@@ -69,9 +75,9 @@ export function measure(l, r, rate) {
   for (let i = 0; i < n + size / 2; i += size / 2) { const p = spectrum(m, i, size); for (let k = 0; k < bins.length; k++) bins[k] += p[k] }
   let all = 1e-20, low = 0, high = 0, mean = 0
   for (let k = 1; k < bins.length; k++) { const f = k * rate / size; all += bins[k]; if (f < 120) low += bins[k]; if (f > 4000) high += bins[k]; mean += bins[k] * Math.log2(f) }
-  const loud = loudness(l, r, rate)
+  const loud = loudness(l, r, rate), small = loudness(thin(l, rate), thin(r, rate), rate)
   let rms = Math.sqrt((mid + side) / n)
-  return {peak:dB(peak), loud:loud.most, whole:loud.whole, crest:dB(peak) - dB(rms), dc:Math.abs(dc / n), attack:(t90 - t10) * 2, first:t10 * 2, seconds:n / rate, sounding:(last + 1) * .002,
+  return {peak:dB(peak), loud:loud.most, whole:loud.whole, small:small.most - loud.most, crest:dB(peak) - dB(rms), dc:Math.abs(dc / n), attack:(t90 - t10) * 2, first:t10 * 2, seconds:n / rate, sounding:(last + 1) * .002,
     bright:2 ** (mean / all), low:low / all, high:high / all, wide:Math.sqrt(side / (mid + 1e-20)), start:Math.max(Math.abs(l[0]), Math.abs(r[0])), end:Math.max(Math.abs(l[n - 1]), Math.abs(r[n - 1]))}
 }
 
@@ -96,24 +102,25 @@ function heat(v) { v = Math.max(0, Math.min(1, v)); for (let i = 1; i < heatmap.
 export function paint(pic, x0, y0, w, h, l, r, rate, {seconds = l.length / rate, floor = 84, top = -14} = {}) {
   const strip = Math.min(34, h >> 2), hs = h - strip - 2, m = Float32Array.from(l, (v, i) => (v + r[i]) / 2)
   const lo = Math.log2(30), hi = Math.log2(18000)
+  let most = 1e-6; for (let i = 0; i < l.length; i++) most = Math.max(most, Math.abs(l[i]), Math.abs(r[i]))
   for (let x = 0; x < w; x++) {
     const at = Math.round((x + .5) / w * seconds * rate)
     if (at > l.length + 600) continue
     // long windows for the lows, short ones for the highs
-    const a = spectrum(m, at, 4096), b = spectrum(m, at, 512)
+    const deep = seconds < .7 ? 2048 : 4096, a = spectrum(m, at, deep), b = spectrum(m, at, 1024), c = spectrum(m, at, 512)
     for (let y = 0; y < hs; y++) {
-      const f0 = 2 ** (hi - (y + 1) / hs * (hi - lo)), f1 = 2 ** (hi - y / hs * (hi - lo)), [p, n] = f0 > 900 ? [b, 512] : [a, 4096]
+      const f0 = 2 ** (hi - (y + 1) / hs * (hi - lo)), f1 = 2 ** (hi - y / hs * (hi - lo)), [p, n] = f0 > 1600 ? [c, 512] : f0 > 260 ? [b, 1024] : [a, deep]
       let s = 0, k0 = f0 * n / rate, k1 = f1 * n / rate
       if (k1 - k0 < 1) { const k = (k0 + k1) / 2, i = Math.floor(k); s = (p[i] ?? 0) * (1 - k + i) + (p[i + 1] ?? 0) * (k - i) } else for (let k = Math.floor(k0); k < k1; k++) s = Math.max(s, p[k] ?? 0)
       // equal power per octave looks level
       const v = 10 * Math.log10(s * (f0 / 200) * (n / 4096) + 1e-12)
       pic.dot(x0 + x, y0 + y, ...heat((v - top + floor) / floor))
     }
-    let max = 0, i0 = Math.floor(x / w * seconds * rate), i1 = Math.floor((x + 1) / w * seconds * rate), lt = 0, rt = 0
+    let i0 = Math.floor(x / w * seconds * rate), i1 = Math.floor((x + 1) / w * seconds * rate), lt = 0, rt = 0
     for (let i = i0; i < Math.min(i1, l.length); i++) { lt = Math.max(lt, Math.abs(l[i])); rt = Math.max(rt, Math.abs(r[i])) }
-    const c = y0 + hs + 2 + (strip >> 1)
-    for (let k = 0; k <= lt * (strip >> 1); k++) pic.dot(x0 + x, c - k, 255, 190, 110)
-    for (let k = 0; k <= rt * (strip >> 1); k++) pic.dot(x0 + x, c + k, 110, 210, 230)
+    const line = y0 + hs + 2 + (strip >> 1)
+    for (let k = 0; k <= lt / most * (strip >> 1); k++) pic.dot(x0 + x, line - k, 255, 190, 110)
+    for (let k = 0; k <= rt / most * (strip >> 1); k++) pic.dot(x0 + x, line + k, 110, 210, 230)
   }
   for (const f of [100, 1000, 10000]) { const y = Math.round((hi - Math.log2(f)) / (hi - lo) * hs); for (let x = 0; x < w; x += 6) pic.dot(x0 + x, y0 + y, 90, 90, 110) }
 }
