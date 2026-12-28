@@ -7,7 +7,7 @@ use crate.names.*
 use crate.tone.*
 use crate.hall.*
 use crate.sheet.*
-use crate.orchestra.{range_of, DEEP}
+use crate.orchestra.{range_of, SHORT, PLUCK, DEEP}
 
 pub const VOICES: usize = 112
 pub const BLOCK: usize = 128
@@ -35,6 +35,7 @@ pub struct Desk {
     pub rate: f32, pub shelf: [Take; 5120], pub slots: [Slot; 640], pub v: [Voice; VOICES], pub d: Dice,
     fl: [f32; BLOCK], fr: [f32; BLOCK], fsl: [f32; BLOCK], fsr: [f32; BLOCK],
     ml: [f32; BLOCK], mr: [f32; BLOCK], msl: [f32; BLOCK], msr: [f32; BLOCK],
+    tl: [f32; BLOCK], tr: [f32; BLOCK],      // scrap paper for one voice
     ground: Hall, stage: Hall,
     // Levels: what is asked for and what it is now.
     pub music: f32, pub effects: f32, pub all: f32,
@@ -157,7 +158,10 @@ fn let_go_of(mut s: Desk, i: usize, t: f32) { s.v[i].hold = 0
 @no_alloc
 pub fn sound_note(mut s: Desk, n: Note) {
     let r = range_of(n.who)
-    let z = clamp(((n.key - r.low.to_f32()) / r.step.to_f32() + 0.5).trunc_i32(), 0, r.many - 1)
+    let u = (n.key - r.low.to_f32()) / r.step.to_f32()
+    let mut z = clamp((u + 0.5).trunc_i32(), 0, r.many - 1)
+    // The same short note twice must not be the same recording twice: now and then the neighbour bends to it.
+    if (n.who == SHORT || n.who == PLUCK) && s.d.luck(0.42) { z = clamp(if u > z.to_f32() { z + 1 } else { z - 1 }, 0, r.many - 1) }
     let kind = n.who + z
     let job = take_of(mut s, kind)
     if job < 0 { return }
@@ -188,7 +192,7 @@ pub fn sound_note(mut s: Desk, n: Note) {
 @no_alloc
 pub fn hush_notes(mut s: Desk, t: f32) { for i in 0usize..VOICES { if s.v[i].on && s.v[i].music && s.v[i].hold != 0 { let_go_of(mut s, i, t) } } }
 
-/// One voice, one block. The four words around the reading point make a smooth curve through them.
+/// One voice, one block.
 @no_alloc
 fn speak(mut s: Desk, k: usize, pcm: [i32], n: usize) {
     if s.v[k].wait > 0 { s.v[k].wait -= 1
@@ -199,66 +203,108 @@ fn speak(mut s: Desk, k: usize, pcm: [i32], n: usize) {
     let from = v.now
     if v.hold == 0 { v.now = max(v.now - v.down * (0.25 + v.now), 0.0) } else { if v.now < 1.0 { v.now = min(v.now + v.up, 1.0) }
         if v.hold > 0 { v.hold -= 1 } }
-    let step = 1.0 / n.to_f32()
-    let shape0 = from * from * (3.0 - 2.0 * from)
-    let shape1 = v.now * v.now * (3.0 - 2.0 * v.now)
-    let mut g = shape0
-    let dg = (shape1 - shape0) * step
-    let plain = v.dull >= 1.0
-    let base = t.at.to_usize()
     let two = t.sides == 2
-    let end = t.n
-    let gl = v.gl
-    let gr = v.gr
-    let sl = gl * v.send
-    let sr = gr * v.send
-    let music = v.music
-    let mut over_ = false
-    for j in 0usize..n {
-        if v.i >= end { if t.back < 0 { over_ = true
-                break }
-            v.i -= end - t.back }
-        let i = v.i.to_usize()
-        let x = v.frac
-        let mut l = 0.0
-        let mut r = 0.0
-        if two {
-            let p0 = pcm[base + (if i == 0usize { 0usize } else { i - 1usize })]
-            let p1 = pcm[base + i]
-            let p2 = pcm[base + i + 1usize]
-            let p3 = pcm[base + i + 2usize]
-            l = curve(left(p0), left(p1), left(p2), left(p3), x)
-            r = curve(right(p0), right(p1), right(p2), right(p3), x)
-        } else {
-            l = curve(one(pcm, base, if i == 0usize { 0usize } else { i - 1usize }), one(pcm, base, i), one(pcm, base, i + 1usize), one(pcm, base, i + 2usize), x)
-            r = l
-        }
-        if !plain {
-            v.a += (l - v.a) * v.dull
-            v.b += (v.a - v.b) * v.dull
-            l = v.b
-            v.c += (r - v.c) * v.dull
-            v.d += (v.c - v.d) * v.dull
-            r = v.d
-        }
-        g += dg
-        l *= g
-        r *= g
-        if music { s.ml[j] += l * gl
-            s.mr[j] += r * gr
-            s.msl[j] += l * sl
-            s.msr[j] += r * sr } else { s.fl[j] += l * gl
-            s.fr[j] += r * gr
-            s.fsl[j] += l * sl
-            s.fsr[j] += r * sr }
-        v.frac += v.speed
-        let w = v.frac.trunc_i32()
-        v.i += w
-        v.frac -= w.to_f32()
-    }
+    let many = if two { read_two(mut s, mut v, t, pcm, n) } else { read_one(mut s, mut v, t, pcm, n) }
+    let shape0 = from * from * (3.0 - 2.0 * from)
+    let step = (v.now * v.now * (3.0 - 2.0 * v.now) - shape0) / n.to_f32()
+    if !two { for j in 0usize..many { s.tr[j] = s.tl[j] } }
+    for j in 0usize..many { let g = shape0 + step * j.to_f32()
+        s.tl[j] = s.tl[j] * g * v.gl
+        s.tr[j] = s.tr[j] * g * v.gr }
+    if v.music { for j in 0usize..many { s.ml[j] += s.tl[j] }
+        for j in 0usize..many { s.mr[j] += s.tr[j] }
+        for j in 0usize..many { s.msl[j] += s.tl[j] * v.send }
+        for j in 0usize..many { s.msr[j] += s.tr[j] * v.send } } else { for j in 0usize..many { s.fl[j] += s.tl[j] }
+        for j in 0usize..many { s.fr[j] += s.tr[j] }
+        for j in 0usize..many { s.fsl[j] += s.tl[j] * v.send }
+        for j in 0usize..many { s.fsr[j] += s.tr[j] * v.send } }
     v.age += 1
-    if over_ || (v.hold == 0 && v.now <= 0.0) { v.on = false }
+    if many < n || (v.hold == 0 && v.now <= 0.0) { v.on = false }
     s.v[k] = v
+}
+/// Reads a voice into the scrap paper: a smooth curve through the four samples around the reading point, of which only the
+/// new ones are fetched. Returns how many samples there were before it ended.
+@no_alloc
+fn read_one(mut s: Desk, mut v: Voice, t: Take, pcm: [i32], n: usize) -> usize {
+    let base = t.at.to_usize()
+    let speed = v.speed
+    let mut i = v.i
+    let mut x = v.frac
+    let mut p0 = one(pcm, base, max(i - 1, 0))
+    let mut p1 = one(pcm, base, i)
+    let mut p2 = one(pcm, base, i + 1)
+    let mut p3 = one(pcm, base, i + 2)
+    let mut many = n
+    for j in 0usize..n {
+        s.tl[j] = curve(p0, p1, p2, p3, x)
+        x += speed
+        while x >= 1.0 { x -= 1.0
+            i += 1
+            p0 = p1
+            p1 = p2
+            p2 = p3
+            if i >= t.n { if t.back < 0 { many = j
+                    break }
+                i -= t.n - t.back }
+            p3 = one(pcm, base, i + 2) }
+        if many < n { break }
+    }
+    v.i = i
+    v.frac = x
+    if v.dull < 1.0 { let k = v.dull
+        let mut a = v.a
+        let mut b = v.b
+        for j in 0usize..many { a += (s.tl[j] - a) * k
+            b += (a - b) * k
+            s.tl[j] = b }
+        v.a = a
+        v.b = b }
+    many
+}
+@no_alloc
+fn read_two(mut s: Desk, mut v: Voice, t: Take, pcm: [i32], n: usize) -> usize {
+    let base = t.at.to_usize()
+    let speed = v.speed
+    let mut i = v.i
+    let mut x = v.frac
+    let mut w0 = pcm[base + max(i - 1, 0).to_usize()]
+    let mut w1 = pcm[base + i.to_usize()]
+    let mut w2 = pcm[base + (i + 1).to_usize()]
+    let mut w3 = pcm[base + (i + 2).to_usize()]
+    let mut many = n
+    for j in 0usize..n {
+        s.tl[j] = curve(left(w0), left(w1), left(w2), left(w3), x)
+        s.tr[j] = curve(right(w0), right(w1), right(w2), right(w3), x)
+        x += speed
+        while x >= 1.0 { x -= 1.0
+            i += 1
+            w0 = w1
+            w1 = w2
+            w2 = w3
+            if i >= t.n { if t.back < 0 { many = j
+                    break }
+                i -= t.n - t.back }
+            w3 = pcm[base + (i + 2).to_usize()] }
+        if many < n { break }
+    }
+    v.i = i
+    v.frac = x
+    if v.dull < 1.0 { let k = v.dull
+        let mut a = v.a
+        let mut b = v.b
+        let mut c = v.c
+        let mut d = v.d
+        for j in 0usize..many { a += (s.tl[j] - a) * k
+            b += (a - b) * k
+            c += (s.tr[j] - c) * k
+            d += (c - d) * k
+            s.tl[j] = b
+            s.tr[j] = d }
+        v.a = a
+        v.b = b
+        v.c = c
+        v.d = d }
+    many
 }
 @no_alloc
 @inline
@@ -268,8 +314,8 @@ fn left(w: i32) -> f32 { (w.wrapping_shl(16u32) >> 16).to_f32() * 0.000030581 }
 fn right(w: i32) -> f32 { (w >> 16).to_f32() * 0.000030581 }
 @no_alloc
 @inline
-fn one(pcm: [i32], base: usize, i: usize) -> f32 { let w = pcm[base + i / 2usize]
-    if i % 2usize == 0usize { left(w) } else { right(w) } }
+fn one(pcm: [i32], base: usize, i: i32) -> f32 { let w = pcm[base + (i >> 1).to_usize()]
+    if i & 1 == 0 { left(w) } else { right(w) } }
 @no_alloc
 @inline
 fn curve(a: f32, b: f32, c: f32, d: f32, x: f32) -> f32 {

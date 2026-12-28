@@ -45,9 +45,9 @@ const player = `registerProcessor('desk', class extends AudioWorkletProcessor {
 })`
 export async function sound(bundle) {
   if (!bundle.speaker || bundle.harness) return null
-  const program = bytes('speaker'), page = code => URL.createObjectURL(new Blob([code], {type:'text/javascript'}))
+  const program = bytes('speaker')
   // What the makers send waits in the channel until there is somebody to hear it.
-  const url = page(maker), crew = navigator.hardwareConcurrency > 6 ? 2 : 1, shelves = []
+  const url = URL.createObjectURL(new Blob([maker], {type:'text/javascript'})), crew = navigator.hardwareConcurrency > 6 ? 2 : 1, shelves = []
   for (let turn = 0; turn < crew; turn++) {
     const {port1, port2} = new MessageChannel(), w = new Worker(url)
     w.onerror = e => console.warn('No sound was made:', e.message)
@@ -58,7 +58,8 @@ export async function sound(bundle) {
   const levels = new Map()
   async function start() {
     box = new AudioContext({latencyHint:'interactive'})
-    await box.audioWorklet.addModule(page(player))
+    // Not a blob: a page opened from a folder may not load one here.
+    await box.audioWorklet.addModule('data:text/javascript,' + encodeURIComponent(player))
     const desk = new AudioWorkletNode(box, 'desk', {numberOfInputs:0, outputChannelCount:[2], processorOptions:{program, seed:Math.random() * 2 ** 31 | 0}})
     desk.onprocessorerror = e => { console.warn('The sound stopped:', e.message ?? e); port = null }
     gate = new GainNode(box, {gain:hidden ? 0 : 1})
@@ -92,7 +93,5 @@ export async function sound(bundle) {
       gate.gain.setTargetAtTime(away ? 0 : 1, box.currentTime, .06)
       if (away) setTimeout(() => { if (hidden) box.suspend().catch(() => {}) }, 400)
     },
-    /// For checks: the context and what is going into it.
-    get inside() { return {box, gate} },
   }
 }

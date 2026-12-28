@@ -5,12 +5,15 @@
 //   node tools/listen.mjs wav what...             shots/WHAT.wav
 //   node tools/listen.mjs music calm 60           a minute of the soundtrack in that mood: shots/music-calm.wav and .png
 //   node tools/listen.mjs story                   a match in four minutes, with fights and all: shots/story.wav and .png
+//   node tools/listen.mjs match 4 300 60 [seed]   what champion 4 hears from minute 5 on, for a minute, in a match of bots
+//   node tools/listen.mjs page                    opens dist/index.html in a browser, touches it, and measures what comes out
 //   node tools/listen.mjs tune                    is the orchestra in tune, in hundredths of a half tone
-//   node tools/listen.mjs speed                   how much of a core the desk takes, quiet and at its busiest
+//   node tools/listen.mjs speed                   how much of a core the desk takes, quiet, busy, and with five minutes of nonsense
 // `what` is a number, a range 64..69, a name from packages/audio/src/names.slime without N_, or champ:3
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import {execFileSync} from 'node:child_process'
+import {createRequire} from 'node:module'
 import {wav, measure, loudness, spectrum, paint, Picture} from './ears.mjs'
 
 const source = fs.readFileSync('packages/audio/src/names.slime', 'utf8'), number = {}, name = {}
@@ -76,9 +79,9 @@ export async function desk(want = () => true, rate = 48000) {
     ask(kind, gain = 1, pan = 0, pitch = 1, extra = 0) { x.ask(state, kind, gain, pan, pitch, extra) },
     mood(m) { eight.data.set(m); x.mood(state, eight.at, 8) },
     look() { x.look(state, eight.ref); const [scene, bars, voices, peak] = eight.data; return {scene, bars, voices, peak} },
-    /// `each` is called with the time ten times a second.
-    run(seconds, each) {
-      const blocks = Math.floor(seconds * rate / 128), a = new Float32Array(blocks * 128), b = new Float32Array(blocks * 128), every = Math.round(rate / 1280)
+    /// `each` is called with the time, `often` times a second.
+    run(seconds, each, often = 10) {
+      const blocks = Math.floor(seconds * rate / 128), a = new Float32Array(blocks * 128), b = new Float32Array(blocks * 128), every = Math.round(rate / 128 / often)
       let took = 0
       for (let i = 0; i < blocks; i++) {
         if (each && i % every === 0) each(i * 128 / rate, this)
@@ -123,7 +126,7 @@ if (process.argv[1]?.endsWith('listen.mjs')) {
       q.ask(number.MUSIC_LEVEL, .6); q.mood(moods[name])
       const {l, r, core} = q.run(+seconds, t => { const k = q.look(); most = Math.max(most, k.voices); if (k.scene !== was) marks.push([t, 'SCENE ' + (was = k.scene)]) })
       const m = measure(l, r, 48000), loud = loudness(l, r, 48000, 3)
-      console.log(`${name.padEnd(12)} ${loud.whole.toFixed(1)} LU overall, ${loud.most.toFixed(1)} at most, peak ${m.peak.toFixed(1)} dB, crest ${m.crest.toFixed(0)}, ${m.bright.toFixed(0)} Hz, low ${(m.low * 100).toFixed(0)}%, wide ${m.wide.toFixed(2)}, ${most} voices, ${(core * 100).toFixed(1)}% of a core`)
+      console.log(`${name.padEnd(12)} ${loud.whole.toFixed(1)} LU overall, ${loud.most.toFixed(1)} at most, peak ${m.peak.toFixed(1)} dB, crest ${m.crest.toFixed(0)}, ${m.bright.toFixed(0)} Hz, low ${(m.low * 100).toFixed(0)}%, small ${m.small.toFixed(1)}, wide ${m.wide.toFixed(2)}, ${most} voices, ${(core * 100).toFixed(1)}% of a core`)
       wav(`shots/music-${name}.wav`, l, r, 48000); strips(`shots/music-${name}.png`, l, r, 48000, marks)
     }
   } else if (verb === 'story') {
@@ -147,6 +150,47 @@ if (process.argv[1]?.endsWith('listen.mjs')) {
       out.push({l, r}); if (part === 'both') { wav('shots/story.wav', l, r, 48000); strips('shots/story.png', l, r, 48000, marks) }
     }
     let t = 0; for (const [name, long] of acts) { console.log(name.padEnd(12), ...out.map(({l, r}, i) => ['music', 'effects', 'both'][i] + ' ' + loudness(l.subarray(t * 48000, (t + long) * 48000), r.subarray(t * 48000, (t + long) * 48000), 48000).whole.toFixed(1).padStart(6))); t += long }
+  } else if (verb === 'match') {
+    const [champ = 4, from = 300, long = 60, seed = 3] = rest.map(Number), slime = process.env.SLIME ?? 'slime'
+    execFileSync(slime, ['build', 'tools/rehearse', '--offline', '--lib', '--target', 'web', '--release', '--opt', 'speed', '--host-allocator', '--out', 'build'], {stdio:'ignore'})
+    const size = JSON.parse(execFileSync(slime, ['inspect', 'layout', 'tools/rehearse', '--type', 'Stand', '--target', 'web', '--json'])), wire = fs.readFileSync('packages/wire/src/lib.slime', 'utf8'), wide = n => +wire.match(new RegExp(`pub const ${n}: usize = (\\d+)`))[1]
+    // A megabyte more: rows of bytes take four times what the compiler says (see tools/bundle.mjs).
+    const {instance:{exports:x}} = await WebAssembly.instantiate(fs.readFileSync('build/rehearse.wasm')), stand = x.__slime_bump_alloc(size.cpu_size_bytes + (1 << 20), 16), tape = stand + wide('POOL') * 4, end = tape + wide('TAPE') * 4
+    x.open(stand, seed, 0, champ)
+    for (let t = 0; t < from * 30; t++) x.tick(stand, t > from * 30 - 60 ? 1 : 0)
+    const d = await desk(), marks = [], count = {}, loudest = {}; let was = -1, most = 0, orders = 0, ticks = 0, feel = []
+    d.ask(number.MUSIC_LEVEL, .6); d.ask(number.EFFECTS_LEVEL, .8)
+    const {l, r, core} = d.run(long, t => {
+      while (ticks < t * 30) { ticks++; x.tick(stand, 1)
+        const n = new Int32Array(x.memory.buffer, end, 2)[1], w = new Int32Array(x.memory.buffer, tape, n), f = new Float32Array(x.memory.buffer, tape, n)
+        for (let i = 0; i < n;) if (w[i] === 20) { const k = w[i + 1]; d.ask(k, f[i + 2], f[i + 3], f[i + 4], f[i + 5]); if (k > 6) { orders++; count[k] = (count[k] ?? 0) + 1; loudest[k] = Math.max(loudest[k] ?? 0, f[i + 2]) } i += 6 } else if (w[i] === 21) { d.mood(feel = [...f.subarray(i + 1, i + 9)]); i += 9 } else throw Error('Order ' + w[i] + ' in a match without pictures') }
+      const k = d.look(); most = Math.max(most, k.voices); if (k.scene !== was) marks.push([t, `SCENE ${was = k.scene} ${feel[2]?.toFixed(1)}`])
+    }, 40)
+    const m = measure(l, r, 48000), loud = loudness(l, r, 48000, 3)
+    console.log(Object.keys(count).sort((a, b) => count[b] - count[a]).map(k => `${label(+k)} ${count[k]} (${loudest[k].toFixed(2)})`).join(', '))
+    console.log(`${(orders / long).toFixed(1)} sounds a second; ${loud.whole.toFixed(1)} LU overall, ${loud.most.toFixed(1)} at most, peak ${m.peak.toFixed(1)} dB, ${most} voices, ${(core * 100).toFixed(1)}% of a core; ${marks.map(([t, s]) => t.toFixed(0) + ' ' + s).join(', ')}`)
+    wav(`shots/match-${champ}-${from}.wav`, l, r, 48000); strips(`shots/match-${champ}-${from}.png`, l, r, 48000, marks)
+  } else if (verb === 'page') {
+    const {chromium} = createRequire(import.meta.url)('playwright'), browser = await chromium.launch({args:['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']})
+    try {
+      const page = await browser.newPage({viewport:{width:640, height:360}}); page.on('console', m => /error|warn/.test(m.type()) && !/GPU stall/.test(m.text()) && console.log('  page:', m.text().slice(0, 200))); page.on('pageerror', e => console.log('  page:', e.message))
+      // Listens in on whatever goes to the speakers.
+      await page.addInitScript(() => { const old = AudioNode.prototype.connect; AudioNode.prototype.connect = function (to, ...rest) { if (to instanceof AudioDestinationNode) { const a = new AnalyserNode(to.context, {fftSize:32768}); old.call(this, a); globalThis.tap = {a, box:to.context, peak() { const v = new Float32Array(a.fftSize); a.getFloatTimeDomainData(v); return v.reduce((m, x) => Math.max(m, Math.abs(x)), 0) }} } return old.call(this, to, ...rest) } })
+      await page.goto('file://' + process.cwd() + '/dist/index.html'); await page.waitForFunction(() => globalThis.leyfall?.frame || leyfall.error, null, {timeout:60000})
+      console.log('error', await page.evaluate(() => leyfall.error), 'before a touch', await page.evaluate(() => !globalThis.tap))
+      await page.mouse.click(320, 100)
+      for (let i = 0; i < +(rest[0] ?? 8); i++) { await page.waitForTimeout(1000); console.log(await page.evaluate(() => globalThis.tap && {state:tap.box.state, rate:tap.box.sampleRate, time:+tap.box.currentTime.toFixed(1), late:+(tap.box.outputLatency * 1000).toFixed(0), peak:+tap.peak().toFixed(3)})) }
+    } finally { await browser.close() }
+  } else if (verb === 'speed') {
+    const luck = () => Math.random(), busy = d => { for (let i = 0; i < 3; i++) d.ask(200 + luck() * 160 | 0, 1, luck() * 2 - 1, 1, luck()) }
+    for (const [name, seconds, mood, each] of [['silence', 20, [2, 0, 0, 0, 1, 0, 0, 0]], ['a fight', 30, moods.war, (t, d) => busy(d)], ['nonsense', 300, moods.menu, (t, d) => {
+      for (let i = 0; i < 4; i++) d.ask(luck() * 660 - 10 | 0, luck() * 3 - .5, luck() * 4 - 2, luck() * 6 - 1, luck() * 3 - 1)
+      if (luck() < .02) d.mood(Array.from({length:8}, () => luck() * 5 - 1.5)) }]]) {
+      const d = await desk(), q = []; d.ask(number.MUSIC_LEVEL, name === 'silence' ? 0 : .6); d.mood(mood); let most = 0
+      const {l, r, core} = d.run(seconds, t => { each?.(t, d); const k = d.look(); most = Math.max(most, k.voices); q.push(k.peak) })
+      const ok = l.every(Number.isFinite) && r.every(Number.isFinite)
+      console.log(`${name.padEnd(9)} ${(core * 100).toFixed(2)}% of a core at 48000, up to ${most} voices, peak ${Math.max(...q).toFixed(2)}, ${ok ? 'every sample a number' : 'NOT A NUMBER in it'}`)
+    }
   } else if (verb === 'tune') {
     const ranges = [...fs.readFileSync('packages/audio/src/orchestra.slime', 'utf8').matchAll(/who == ([A-Z_]+) \{ return Range \{ low: (\d+), step: (\d+), many: (\d+)/g)]
     for (const [, who, low, step, many] of ranges) {

@@ -1,11 +1,376 @@
-//! Turns what happens into sound orders.
+//! Turns what happens in a match into sounds, and tells the soundtrack how things stand.
+//!
+//! The rules write down events (`E_*`); most sounds follow from one. What a kit only keeps in its numbers (`Unit.own`), such
+//! as a tail held or a shell opened, is heard by comparing it with the tick before. Sounds have numbers: see `audio.names`.
+//! Only the numbers and the cards of the sounds are used here, never what makes them.
 use kit.*
 use wire.*
+use field.{HEART, SPRING, river, wet, camp}
 use sim.*
+use audio.{about}
+use audio.names.*
 use crate.frame.*
-pub struct Ear { pub since: f32 }
-pub fn open_ear(mut e: Ear) { e.since = 0.0 }
+
+/// Something that will be heard a moment from now: a blow is wound up before it lands.
+@copy
+struct Later { t: f32, kind: i32, at: vec2, gain: f32, who: i32 }
+const WAITING: usize = 40usize
+const KINDS: usize = 400usize
+
+pub struct Ear {
+    clock: f32,
+    later: [Later; WAITING],
+    next: [f32; KINDS],             // by sound: when it may be heard again
+    own: [[f32; 4]; 10],            // the kits' numbers a tick ago
+    cool: [f32; 4],                 // the listener's abilities a tick ago
+    foot: [f32; 10],                // how far each champion has walked since its last step
+    landed: [[f32; 4]; 10],         // when an ability was last heard arriving
+    burst_n: i32, burst_t: f32,     // Shatterstar bursts further out each time
+    act_t: [f32; 6],                // the big monsters: how long they have been at it, to notice the beginning
+    warned: f32,
+    moment: i32, moment_n: i32, moment_t: f32,
+    heat: f32, far: f32, land_t: f32, mood_t: f32,
+}
+pub fn open_ear(mut e: Ear) { e.clock = 10.0
+    e.land_t = 0.0
+    e.moment_n = 0
+    e.heat = 0.0
+    e.far = 0.0
+    for i in 0usize..KINDS { e.next[i] = 0.0 }
+    for i in 0usize..WAITING { e.later[i].kind = 0 }
+    for i in 0usize..10usize { e.foot[i] = 0.0 }
+}
+/// For what is not a match. `scene`: 0 the menu, 1 choosing a champion or loading. Call it once a picture.
+pub fn score_menu(mut e: Ear, scene: i32, dt: f32, mut d: Deck) {
+    e.mood_t -= dt
+    if e.mood_t > 0.0 { return }
+    e.mood_t = 0.25
+    d.mood([scene.to_f32(), 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+}
+/// A sound of the interface, always the same and in the middle: `N_HOVER`, `N_CLICK`, `N_REFUSE`, `N_BUY`...
+pub fn tap(mut d: Deck, kind: i32) { d.sound(kind, 1.0, 0.0, 1.0, 0.0) }
+/// The listener leaves a match: everything dies away.
+pub fn hush(mut d: Deck) { d.sound(N_HUSH, 1.0, 0.0, 1.0, 0.0) }
+/// Loudness as the settings have it, each 0..1.
+pub fn volume(mut d: Deck, all: f32, music: f32, effects: f32) { d.sound(N_ALL_LEVEL, all, 0.0, 1.0, 0.0)
+    d.sound(N_MUSIC_LEVEL, music, 0.0, 1.0, 0.0)
+    d.sound(N_EFFECTS_LEVEL, effects, 0.0, 1.0, 0.0) }
+
+// ---------------------------------------------------------------- from a place to an ear
+/// Something sounds at a place on the land. `gap`: seconds until the same sound may be heard again.
+fn from(mut e: Ear, air: Air, kind: i32, at: vec2, gain: f32, gap: f32, mut d: Deck) {
+    if kind <= 0 || e.clock < e.next[kind] { return }
+    let f = air.lens.focus
+    let way = vec2(at.x - f.x, at.y - f.z)
+    // What is within the picture is as good as here; beyond it a sound carries as far as its card says.
+    let off = max(len2(way) - 5.0, 0.0)
+    let r = off / about(kind).reach
+    let g = gain / (1.0 + r * r)
+    if g < 0.06 || off > 64.0 { return }
+    e.next[kind] = e.clock + gap
+    let pan = clamp((way.x * air.right.x + way.y * air.right.z) / 15.0, -1.0, 1.0) * 0.85
+    d.sound(kind, g, pan, 1.0, sat((off - 6.0) / 36.0))
+}
+/// The same, a little later.
+fn soon(mut e: Ear, t: f32, kind: i32, at: vec2, gain: f32, who: i32) {
+    for i in 0usize..WAITING { if e.later[i].kind == 0 { e.later[i] = Later { t: t, kind: kind, at: at, gain: gain, who: who }
+            return } }
+}
+/// A great moment. Only the greatest of a tick is heard.
+fn great(mut e: Ear, kind: i32, weight: i32) { if weight > e.moment_n { e.moment = kind
+        e.moment_n = weight } }
+
+// ---------------------------------------------------------------- once per tick
 /// Once per tick of the rules.
-pub fn hear(mut e: Ear, w: World, air: Air, seat: i32, mut d: Deck) {}
-/// Once per picture: what the music should know (`Deck.mood`).
-pub fn score(mut e: Ear, w: World, seat: i32, dt: f32, mut d: Deck) {}
+pub fn hear(mut e: Ear, w: World, air: Air, seat: i32, mut d: Deck) {
+    e.clock += DT
+    e.warned -= DT
+    e.heat = max(e.heat - DT * (0.05 + 0.22 * e.heat), 0.0)
+    e.far = max(e.far - DT * 0.12, 0.0)
+    let team = side_of(seat)
+    e.moment_n = 0
+    for i in 0usize..WAITING { let l = e.later[i]
+        if l.kind == 0 { continue }
+        e.later[i].t -= DT
+        if e.later[i].t <= 0.0 { e.later[i].kind = 0
+            // Whoever fell while striking never strikes.
+            if l.who < 0 || live(w, l.who) { let at = if l.who >= 0 { w.units[l.who].pos } else { l.at }
+                from(mut e, air, l.kind, at, l.gain, 0.05, mut d) } } }
+    for i in 0..w.event_n { event_heard(mut e, w, air, seat, team, w.events[i], mut d) }
+    kits_heard(mut e, w, air, seat, team, mut d)
+    beasts_heard(mut e, w, air, team, mut d)
+    feet_heard(mut e, w, air, seat, team, mut d)
+    hand_heard(mut e, w, seat, mut d)
+    e.moment_t -= DT
+    if e.moment_n > 0 && (e.moment_t <= 0.0 || e.moment_n >= 6) { e.moment_t = 1.6
+        d.sound(e.moment, 1.0, 0.0, 1.0, 0.0) }
+    e.land_t -= DT
+    if e.land_t <= 0.0 { e.land_t = 0.4
+        land_heard(e, w, air, mut d) }
+}
+/// Whether the listener's side can know of something there.
+fn known(w: World, i: i32, team: i32) -> bool { i >= 0 && (w.units[i].team == team || w.units[i].seen[team]) }
+/// Another's deeds are a little quieter than one's own.
+fn share_of(who: i32, seat: i32) -> f32 { if who == seat { 1.0 } else { 0.72 } }
+
+fn event_heard(mut e: Ear, w: World, air: Air, seat: i32, team: i32, v: Event, mut d: Deck) {
+    let near = lit(w, v.at, team) || known(w, v.who, team) || known(w, v.target, team)
+    let g = share_of(v.who, seat)
+    match v.kind {
+        E_ATTACK => { if near { attack_heard(mut e, w, air, seat, v, g, mut d) } },
+        E_HIT => { if near { hit_heard(mut e, w, air, seat, v, g, mut d) } },
+        E_HEAL => { if near && v.amount > 24.0 && v.target >= 0 && v.target < SEATS { from(mut e, air, N_HEAL, v.at, if v.target == seat { 0.9 } else { 0.5 }, 0.7, mut d) } },
+        E_CAST => { if near { cast_heard(mut e, w, air, seat, v, g, mut d) } },
+        E_FIRE => { if near { zone_heard(mut e, w, air, v, g, mut d) } },
+        E_DEATH => { if near { death_heard(mut e, w, air, v, mut d) } },
+        E_LAST => { if v.who == seat { let big = v.amount >= 60.0
+                d.sound(if big { N_GOLD_BIG } else { N_GOLD }, 1.0, 0.0, 1.0, 0.0) } },
+        E_PRIME => { if near && (v.who == seat || v.target == seat || is_champ(w, v.target)) { from(mut e, air, N_PRIME + clamp(v.a, 0, 5), v.at, g, 0.25, mut d) } },
+        E_SURGE => { if near { from(mut e, air, N_SURGE + clamp(v.a, 0, 5), v.at, if v.who == seat || v.target == seat { 1.0 } else { 0.85 }, 0.12, mut d)
+                if v.target == seat { e.heat += 0.25 } } },
+        E_LEVEL => { if v.who == seat { d.sound(N_LEVEL_UP, 1.0, 0.0, 1.0, 0.0) } },
+        E_TAKEDOWN => takedown_heard(mut e, w, seat, team, v),
+        E_TOWER => { from(mut e, air, N_SPIRE_FALL, v.at, 1.0, 0.0, mut d)
+            great(mut e, if v.a == team { N_SPIRE_OURS } else { N_SPIRE_THEIRS }, 5) },
+        E_BEAST => { if v.b >= 4 { great(mut e, if v.a == team { N_GREAT_OURS } else { N_GREAT_THEIRS }, 6) } else if near && (v.b == 0 || v.b == 1) { from(mut e, air, N_RUNE, v.at, g, 0.0, mut d) } },
+        E_BUY => { if v.who == seat { tap(mut d, N_BUY) } },
+        E_RELIC => { if near { from(mut e, air, N_RELIC, v.at, g * 0.8, 0.5, mut d) } },
+        E_USE => { if near { from(mut e, air, N_RELIC, v.at, g, 0.2, mut d) } },
+        E_BLINK => { if near || lit(w, v.dir, team) { from(mut e, air, blink_of(w, v.who), v.at, g, 0.05, mut d) } },
+        E_HOME => { if v.who == seat { d.sound(if v.a == 0 { N_HOME } else if v.a == 1 { N_HOME_THERE } else { N_HOME_LOST }, 1.0, 0.0, 1.0, 0.0) } },
+        E_SPAWN => { if v.who == seat && w.clock > 5.0 { d.sound(N_RETURN, 1.0, 0.0, 1.0, 0.0) } else if near && v.who >= SEATS && w.units[v.who].kind == K_CHILD && w.units[v.who].form == CHILD_SENTRY { from(mut e, air, n_champ(7, V_MORE + 1), v.at, g, 0.1, mut d) } },
+        E_PING => { if side_of(v.who) == team { from(mut e, air, if v.a == 1 { N_PING_DANGER } else if v.a == 2 { N_PING_GO } else { N_PING }, v.at, 1.0, 0.1, mut d) } },
+        E_SAY => say_heard(mut e, v),
+        E_END => { from(mut e, air, N_WELL_BREAKS, v.at, 1.0, 0.0, mut d)
+            great(mut e, if v.a == team { N_WON } else { N_LOST }, 9) },
+        E_BLOCK => { if near { let to = v.who
+                if to >= 0 && to < SEATS && w.seats[to].champ == 8 && w.units[to].own[1] > 0.5 { from(mut e, air, n_champ(8, V_MORE + 1), v.at, 1.0, 0.1, mut d) } else if to >= 0 && to < SEATS && w.seats[to].champ == 1 && w.units[to].own[0] > 0.5 { from(mut e, air, n_champ(1, V_MORE + 1), v.at, 1.0, 0.16, mut d) } else { from(mut e, air, N_BLOCK, v.at, 0.9, 0.12, mut d) } } },
+        E_WAKE => { if v.a >= 4 || near { from(mut e, air, n_beast(v.a, BEAST_WAKES), v.at, 1.0, 0.5, mut d) } },
+        E_SIGIL => { if v.who == seat { tap(mut d, N_SIGIL) } },
+        E_KIT => { if near { from(mut e, air, told(w, v.who, v.a), v.at, g, 0.1, mut d) } },
+        E_EYE => { if near { from(mut e, air, N_WATCHER, v.at, g, 0.1, mut d) } },
+        _ => {},
+    }
+}
+fn champ_of(w: World, i: i32) -> i32 { let s = seat_of(w, i)
+    if s >= 0 && s < SEATS { w.seats[s].champ } else { -1 } }
+
+/// Somebody winds up. What leaves the hand is heard when it leaves.
+fn attack_heard(mut e: Ear, w: World, air: Air, seat: i32, v: Event, g: f32, mut d: Deck) {
+    let u = w.units[v.who]
+    // In a great fight nobody listens to runelings.
+    let small = 1.0 - 0.6 * sat(e.heat)
+    match u.kind {
+        K_CHAMP => { let c = w.seats[v.who].champ
+            // Halvard's third blow and Kessa's charged arrow are not like the others.
+            let what = if c == 8 && u.own[0] > 0.95 { V_MORE } else if c == 0 && u.own[1] > 0.5 { V_MORE + 2 } else { V_SWING }
+            soon(mut e, max(v.amount - 0.07, 0.0), n_champ(c, what), v.at, g, v.who) },
+        K_MINION => { let kind = match u.form { 0 => N_SCRAPPER, 1 => N_SPARKER, 2 => N_LOBBER, _ => N_BRUTE }
+            from(mut e, air, kind, v.at, small * (if kind == N_LOBBER || kind == N_BRUTE { 0.9 } else { 0.75 }), 0.13, mut d) },
+        K_BEAST => { soon(mut e, 0.15, n_beast(u.form, BEAST_STRIKE), v.at, 0.9, v.who) },
+        K_TOWER => { from(mut e, air, N_SPIRE_CHARGE, v.at, 1.0, 0.1, mut d)
+            soon(mut e, v.amount, N_SPIRE_FIRE, v.at, 1.0, v.who)
+            if v.target == seat { e.heat += 0.2
+                if e.warned <= 0.0 { d.sound(N_SPIRE_WARN, 1.0, 0.0, 1.0, 0.0) }
+                e.warned = 3.0 } },
+        K_CHILD => { if u.form == CHILD_SENTRY { from(mut e, air, n_champ(7, V_MORE), v.at, g * 0.9, 0.08, mut d) } },
+        _ => {},
+    }
+}
+fn hit_heard(mut e: Ear, w: World, air: Air, seat: i32, v: Event, g0: f32, mut d: Deck) {
+    let to = w.units[v.target]
+    let mine = v.who == seat || v.target == seat
+    let g = if mine { 1.0 } else { g0 }
+    let by_champ = v.who >= 0 && v.who < SEATS
+    let grand = to.kind == K_CHAMP || to.kind == K_BEAST && to.form >= 4
+    // How much of a fight this is, for the soundtrack.
+    let part = v.amount / max(to.hp_max, 1.0)
+    if to.kind == K_CHAMP && by_champ { let shared = dist(v.at, vec2(air.lens.focus.x, air.lens.focus.z)) < 17.0
+        if mine { e.heat = min(e.heat + 0.05 + part * 1.3, 1.25) } else if shared { e.heat = min(e.heat + 0.025 + part * 0.7, 1.1) } else { e.far = min(e.far + 0.10, 1.0) } } else if v.target == seat { e.heat = min(e.heat + 0.01 + part * 0.5, 0.7) } else if mine && to.kind == K_BEAST && to.form >= 4 { e.heat = min(e.heat + 0.01, 0.45) }
+    if v.b & 8 != 0 { if mine { from(mut e, air, N_BURN, v.at, 1.0, 0.42, mut d) }
+        return }
+    if to.kind == K_WELL { from(mut e, air, N_WELL_STRUCK, v.at, 1.0, 0.35, mut d)
+        return }
+    if v.b & 1 != 0 && (mine || grand) { from(mut e, air, N_CRIT, v.at, g, 0.06, mut d) }
+    if v.a >= 0 && v.a < 4 && by_champ { // an ability strikes home
+        let c = w.seats[v.who].champ
+        let when = e.landed[v.who][v.a]
+        // What flies or cuts is heard arriving by whom it meets; what falls on a place has been heard already.
+        if e.clock - when > 0.16 { e.landed[v.who][v.a] = e.clock
+            let what = if c == 8 && v.a == 3 { V_LAND + 3 } else { V_LAND + v.a }
+            from(mut e, air, n_champ(c, what), v.at, g, 0.10, mut d) }
+        if (mine || grand) && v.b & 16 == 0 { from(mut e, air, N_HIT_OF + clamp(magic_of(c, v.a), 0, 5), v.at, g * (if grand { 0.8 } else { 0.5 }), 0.14, mut d) }
+        return }
+    if v.who < 0 || v.b & 16 != 0 { return }
+    let by = w.units[v.who]
+    if by.kind == K_CHAMP && v.a == -1 { let c = w.seats[v.who].champ
+        // From behind Veyra cuts deeper.
+        let what = if c == 3 && by.own[0] > 0.5 && grand { V_MORE } else { V_STRIKE }
+        from(mut e, air, n_champ(c, what), v.at, g, 0.05, mut d)
+        if stone(w, v.target) { from(mut e, air, N_HIT_STONE, v.at, g, 0.10, mut d) }
+        return }
+    if by.kind == K_TOWER { from(mut e, air, N_SPIRE_HIT, v.at, if v.target == seat { 1.0 } else { 0.75 }, 0.10, mut d)
+        return }
+    if by.kind == K_MINION && by.form == 2 { from(mut e, air, N_LOBBER_LANDS, v.at, 0.8, 0.12, mut d)
+        return }
+    if v.target == seat { from(mut e, air, if v.b & 2 != 0 { N_HIT_MAGIC } else if v.b & 4 != 0 { N_HIT_TRUE } else { N_HIT_BODY }, v.at, 0.7, 0.16, mut d) }
+}
+fn cast_heard(mut e: Ear, w: World, air: Air, seat: i32, v: Event, g: f32, mut d: Deck) {
+    let from_ = if v.who >= 0 { w.units[v.who].pos } else { v.at }
+    if v.a < 4 { from(mut e, air, n_champ(w.seats[v.who].champ, V_CAST + v.a), from_, g, 0.05, mut d)
+        // A great spell cast close by puts everybody on edge.
+        if v.a == 3 && dist(from_, vec2(air.lens.focus.x, air.lens.focus.z)) < 16.0 { e.heat = min(e.heat + 0.3, 1.2) }
+        return }
+    if v.a == SPELL_SLOT { from(mut e, air, match w.seats[v.who].spell { 0 => N_MEND, 1 => N_RUSH, 2 => N_BARRIER, _ => N_SNARE }, from_, g, 0.05, mut d) }
+}
+/// Blink has a sound of its own; when a kit steps through the air it is the kit's.
+fn blink_of(w: World, who: i32) -> i32 {
+    if who < 0 || who >= SEATS { return N_BLINK }
+    let c = w.seats[who].champ
+    if w.seats[who].cool_max[BLINK_SLOT] - w.seats[who].cool[BLINK_SLOT] < 0.1 && w.seats[who].cool[BLINK_SLOT] > 0.0 { return N_BLINK }
+    match c { 4 => n_champ(4, V_MORE + 1), _ => 0 }
+}
+/// A place goes off. The numbers are in the head of each kit in packages/sim/src/kits.
+fn zone_heard(mut e: Ear, w: World, air: Air, v: Event, g: f32, mut d: Deck) {
+    if v.a >= 100 { let u = if v.who >= 0 { w.units[v.who].form } else { 0 }
+        let kind = match v.a { L_LOBBER => N_LOBBER_LANDS, L_BEAST => n_beast(u, BEAST_STRIKE), L_WYRM => n_beast(4, BEAST_STRIKE), L_HOLLOWHORN => n_beast(5, BEAST_STRIKE), L_RAIN => N_MEND, _ => 0 }
+        from(mut e, air, kind, v.at, 1.0, 0.12, mut d)
+        return }
+    let c = v.a / 10
+    let what = match v.a {
+        // silent: what only shows something that is heard elsewhere
+        10 | 12 | 14 | 16 | 42 | 44 | 63 | 73 | 75 | 84 | 92 => -1,
+        4 | 13 | 22 | 41 | 72 => V_LAND + 1,
+        5 | 23 | 32 | 52 | 65 | 74 | 82 | 91 => V_LAND + 2,
+        7 | 15 | 24 | 53 | 66 | 83 => V_LAND + 3,
+        11 | 40 | 61 | 80 => V_LAND,
+        21 => { // three bursts, each further out and wider
+            e.burst_n = if e.clock - e.burst_t > 0.4 { 0 } else { min(e.burst_n + 1, 2) }
+            e.burst_t = e.clock
+            match e.burst_n { 0 => V_LAND, 1 => V_MORE + 1, _ => V_MORE + 2 } },
+        25 => V_MORE, 31 | 64 => V_MORE + 1, 33 | 43 | 81 => V_MORE + 2,
+        _ => if v.b >= 0 && v.b < 4 { V_LAND + v.b } else { -1 },
+    }
+    if v.who >= 0 && v.who < SEATS && v.b >= 0 && v.b < 4 { e.landed[v.who][v.b] = e.clock }
+    if what >= 0 { from(mut e, air, n_champ(c, what), v.at, g, 0.07, mut d) }
+}
+/// What kits say in so many words (E_KIT).
+fn told(w: World, who: i32, n: i32) -> i32 {
+    match champ_of(w, who) {
+        0 => n_champ(0, if n == 0 { V_MORE + 3 } else { V_MORE + 1 }),
+        1 => n_champ(1, match n { 0 => V_MORE, 1 => V_LAND + 2, _ => V_MORE + 2 }),
+        _ => 0,
+    }
+}
+fn death_heard(mut e: Ear, w: World, air: Air, v: Event, mut d: Deck) {
+    let u = w.units[v.who]
+    match v.a {
+        K_CHAMP => from(mut e, air, n_champ(w.seats[v.who].champ, V_FALL), v.at, 1.0, 0.1, mut d),
+        K_MINION => { let g = 0.8 - 0.35 * sat(e.heat)
+            from(mut e, air, N_RUNELING_DIES + clamp(u.team, 0, 1), v.at, g, 0.10, mut d) },
+        K_BEAST => from(mut e, air, n_beast(v.b, BEAST_DIES), v.at, 1.0, 0.15, mut d),
+        K_CHILD => { if v.b == CHILD_EYE { from(mut e, air, N_WATCHER_GONE, v.at, 0.9, 0.1, mut d) } else if v.b == CHILD_SLIMELING { from(mut e, air, n_champ(9, V_MORE), v.at, 1.0, 0.1, mut d) } },
+        _ => {},
+    }
+}
+fn takedown_heard(mut e: Ear, w: World, seat: i32, team: i32, v: Event) {
+    if v.target == seat { great(mut e, N_YOU_FELL, 8)
+        return }
+    if v.who == seat { great(mut e, if v.a >= 2 { N_MANY + clamp(v.a - 2, 0, 3) } else { N_YOU_FELLED }, 4 + clamp(v.a - 1, 0, 3))
+        return }
+    great(mut e, if side_of(v.target) == team { N_LOST_ONE } else if v.a >= 2 { N_MANY + clamp(v.a - 2, 0, 3) } else { N_FELLED }, if v.a >= 3 { 5 } else { 2 })
+}
+fn say_heard(mut e: Ear, v: Event) {
+    match v.a {
+        SAY_WELCOME => great(mut e, N_BEGIN, 6), SAY_WAVES => great(mut e, N_WAVE, 4), SAY_FIRST => great(mut e, N_FIRST, 5),
+        SAY_STREAK => great(mut e, N_STREAK, 3), SAY_LEYFALL => great(mut e, N_LEYFALL, 9), SAY_ALL_DOWN => great(mut e, N_MANY + 3, 5),
+        SAY_WAVES_SOON | SAY_STREAK_ENDS | SAY_WYRM_SOON | SAY_LEYFALL_SOON | SAY_HEART => great(mut e, N_NEWS, 1),
+        _ => {},
+    }
+}
+
+// ---------------------------------------------------------------- what is not told but shows
+fn kits_heard(mut e: Ear, w: World, air: Air, seat: i32, team: i32, mut d: Deck) {
+    for i in 0..SEATS { let u = w.units[i]
+        let was = e.own[i]
+        let now = [u.own[0], u.own[1], u.own[2], u.own[3]]
+        e.own[i] = now
+        if u.kind != K_CHAMP || !live(w, i) || !known(w, i, team) { continue }
+        let g = share_of(i, seat)
+        let more = match w.seats[i].champ {
+            4 => if (now[0] * 3.0 + 0.5).trunc_i32() > (was[0] * 3.0 + 0.5).trunc_i32() { 0 } else if was[1] > 0.0 && now[1] <= 0.0 { 3 } else { -1 },
+            5 => if was[0] > 0.9 && now[0] < 0.3 { 0 } else { -1 },
+            9 => if was[1] < 0.5 && now[1] > 0.5 { 1 } else if was[1] > 0.5 && now[1] < 0.5 { 2 } else if was[2] > 0.5 && now[2] < 0.5 { 3 } else { -1 },
+            _ => -1,
+        }
+        if more >= 0 { from(mut e, air, n_champ(w.seats[i].champ, V_MORE + more), u.pos, g, 0.1, mut d) }
+    }
+}
+/// The great ones draw breath before they strike the ground; that is the warning.
+fn beasts_heard(mut e: Ear, w: World, air: Air, team: i32, mut d: Deck) {
+    let mut was = e.act_t
+    e.act_t = [9.0; 6]
+    for i in SEATS..UNITS { let u = w.units[i]
+        if u.kind != K_BEAST || u.act < A_Q || u.act > A_R || u.hp <= 0.0 { continue }
+        if u.act_t < was[u.form] && u.act_t < 0.2 && known(w, i, team) { if u.form == 4 { soon(mut e, 0.18, n_beast(4, BEAST_POWER), u.pos, 1.0, i) } else { from(mut e, air, n_beast(u.form, BEAST_POWER), u.pos, 1.0, 0.4, mut d) } }
+        e.act_t[u.form] = u.act_t }
+}
+/// The heavy ones are heard walking, and everybody is in the water.
+fn feet_heard(mut e: Ear, w: World, air: Air, seat: i32, team: i32, mut d: Deck) {
+    for i in 0..SEATS { let u = w.units[i]
+        if u.act != A_RUN || u.lift > 0.05 || !live(w, i) || !known(w, i, team) || u.state[S_UNSEEN] > 0.0 && u.team != team { continue }
+        let c = w.seats[i].champ
+        let deep = wet(u.pos) > 0.45
+        let long = match c { 1 => 2.1, 8 => 1.75, 9 => 1.9, 7 => 1.0, 5 => 1.15, 4 => 1.7, 0 => 1.6, _ => 1.5 } * u.grow
+        e.foot[i] += dist(u.pos, u.old)
+        if e.foot[i] < long { continue }
+        e.foot[i] = 0.0
+        let step = if deep { if c == 1 || c == 8 || c == 9 { N_STEP_WATER_DEEP } else if c == 2 || c == 3 || c == 6 { 0 } else { N_STEP_WATER } } else { match c { 1 => N_STEP_HILL, 8 => N_STEP_ARMOUR, 9 => N_STEP_SLIME, 7 => N_STEP_CLOCK, 5 => N_STEP_BOOT, 4 => N_STEP_PAW, 0 => N_STEP_CLAW, _ => 0 } }
+        let g = 0.72 * (1.0 - 0.5 * sat(e.heat))
+        from(mut e, air, step, u.pos, g, 0.08, mut d)
+    }
+}
+/// The listener's own hand: an ability is back.
+fn hand_heard(mut e: Ear, w: World, seat: i32, mut d: Deck) {
+    let up = live(w, seat)
+    for k in 0..4 { let c = w.seats[seat].cool[k]
+        let was = e.cool[k]
+        e.cool[k] = c
+        // Short rests come back so often that hearing them would only tire.
+        if up && was > 0.0 && c <= 0.0 && w.seats[seat].rank[k] > 0 && w.seats[seat].cool_max[k] > 3.5 && e.clock >= e.next[N_READY] { e.next[N_READY] = e.clock + 0.3
+            d.sound(N_READY, if k == 3 { 1.0 } else { 0.55 }, 0.0, if k == 3 { 0.8 } else { 1.0 }, 0.0) } }
+}
+/// The air of the place in the middle of the picture.
+fn land_heard(e: Ear, w: World, air: Air, mut d: Deck) {
+    let p = vec2(air.lens.focus.x, air.lens.focus.z)
+    let water = ramp(20.0, 3.0, river(p))
+    let dawn = ramp(30.0, 8.0, min(dist(p, HEART), dist(p, SPRING)))
+    let dusk = ramp(30.0, 8.0, min(dist(p, vec2(0.0 - HEART.x, 0.0 - HEART.y)), dist(p, vec2(0.0 - SPRING.x, 0.0 - SPRING.y))))
+    let hollow = max(ramp(17.0, 5.0, dist(p, camp(12))), ramp(19.0, 5.0, dist(p, camp(13))))
+    let wood = sat(1.0 - max(max(dawn, dusk), hollow * 0.8)) * (0.55 + 0.45 * (1.0 - water))
+    d.sound(N_PLACE, water, wood, dawn, dusk)
+    d.sound(N_WEATHER, hollow, if w.clock >= LEYFALL { 1.0 } else { 0.0 }, 0.30 + 0.25 * max(abs(p.x), abs(p.y)) / 60.0, sat(e.far))
+}
+
+// ---------------------------------------------------------------- the soundtrack
+/// Once per picture: how things stand (`Deck.mood`; the numbers are explained in packages/audio/src/score.slime).
+pub fn score(mut e: Ear, w: World, seat: i32, dt: f32, mut d: Deck) {
+    e.mood_t -= dt
+    if e.mood_t > 0.0 { return }
+    e.mood_t = 0.2
+    let team = side_of(seat)
+    let me = w.units[seat]
+    let alive = live(w, seat)
+    // Foes close enough to strike make one careful, long before the first blow.
+    let mut watch = 0.0
+    let mut beast = 0.0
+    if alive { for i in 0..UNITS { let u = w.units[i]
+            if u.hp <= 0.0 { continue }
+            if u.kind == K_CHAMP && u.team != team && u.seen[team] { watch += ramp(17.0, 8.0, dist(u.pos, me.pos)) }
+            if u.kind == K_BEAST && u.form >= 4 && u.act != A_IDLE && dist(u.pos, me.pos) < 15.0 { beast = (u.form - 3).to_f32() } } }
+    let danger = sat(e.heat + min(watch * 0.07, 0.26))
+    let share = clamp((w.share[team] - w.share[1 - team]) * 2.0, -1.0, 1.0)
+    let over = if w.winner < 0 { 0.0 } else if w.winner == team { 1.0 } else { -1.0 }
+    d.mood([if w.winner < 0 { 2.0 } else { 3.0 }, share, danger, if w.clock >= LEYFALL { 1.0 } else { 0.0 },
+        if alive { me.hp / max(me.hp_max, 1.0) } else { 0.0 }, if alive { 0.0 } else { 1.0 }, over, beast])
+}

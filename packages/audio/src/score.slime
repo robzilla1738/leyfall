@@ -65,9 +65,16 @@ fn wanted(s: Desk) -> i32 {
 fn tempo_of(scene: i32) -> f32 {
     match scene { 1 => 64.0, 2 => 72.0, 3 => 66.0, 4 => 84.0, 5 => 98.0, 6 => 80.0, 7 => 62.0, 8 => 86.0, 9 => 98.0, 10 => 58.0, 11 => 88.0, 12 => 60.0, _ => 66.0 }
 }
+/// How loud a scene is as a whole. Under play the orchestra stays below the effects.
+@no_alloc
+fn level_of(scene: i32) -> f32 {
+    match scene { 1 => 1.65, 2 => 1.45, 3 => 1.45, 4 => 1.25, 5 => 0.88, 6 => 0.95, 7 => 1.30, 8 => 1.0, 9 => 0.82, 10 => 1.30, 11 => 1.15, 12 => 1.25, _ => 1.0 }
+}
 /// Called once a block. Counts time and plays whatever is due.
 @no_alloc
 pub fn lead(mut s: Desk, dt: f32) {
+    // Nobody lifts a bow before the first four groups have sat down (see `jobs` in packages/speaker).
+    if s.score.scene == S_SILENT && (s.shelf[(WIND + 7) * 8].n < 2 || s.shelf[(LONG + 14) * 8].n < 2) { return }
     let danger = sat(s.mood[2])
     s.score.heat += (danger - s.score.heat) * min(dt * (if danger > s.score.heat { 1.6 } else { 0.16 }), 1.0)
     // The tempo leans towards the scene's, as people would do it.
@@ -175,13 +182,14 @@ fn next_phrase(mut s: Desk) {
 // ---------------------------------------------------------------- the players' manners
 @no_alloc
 fn say(mut s: Desk, who: i32, key: i32, gain: f32, up: f32, hold: f32, down: f32, pan: f32, open: f32) {
-    sound_note(mut s, Note { who: who, key: key.to_f32(), gain: gain, up: up, hold: hold, down: down, pan: pan, send: 0.42, open: open, loose: 14.0 })
+    let g = gain * level_of(s.score.scene)
+    sound_note(mut s, Note { who: who, key: key.to_f32(), gain: g, up: up, hold: hold, down: down, pan: pan, send: 0.42, open: open, loose: 14.0 })
 }
 @no_alloc
 fn drum(mut s: Desk, who: i32, gain: f32, send: f32) {
     let bend = s.score.d.span(0.97, 1.03)
     let pan = s.score.d.span(-0.2, 0.2)
-    let hard = gain * s.score.d.span(0.9, 1.0)
+    let hard = gain * s.score.d.span(0.9, 1.0) * level_of(s.score.scene)
     sound_note(mut s, Note { who: who, key: bend, gain: hard, up: 0.0, hold: -1.0, down: 0.3, pan: pan, send: send, open: 1.0, loose: 6.0 })
 }
 @no_alloc
@@ -206,7 +214,8 @@ fn play(mut s: Desk) {
     let u = (bar.to_f32() + step.to_f32() / 16.0) / 8.0
     let breath = 0.72 + 0.28 * smooth(1.0 - abs(u - 0.68) / 0.68)
     let force = match scene { 1 => 0.62, 2 => 0.50, 3 => 0.36, 4 => 0.52, 5 => 0.84, 6 => 0.78, 7 => 0.60, 8 => 0.74, 9 => 0.92, 10 => 0.42, 11 => 0.95, 12 => 0.70, _ => 0.4 }
-    let f = force * breath
+    // A fight that is dying down is played more softly before it is left.
+    let f = force * breath * (if scene == S_WAR || scene == S_FALL_WAR { 0.72 + 0.28 * sat(heat * 1.6) } else { 1.0 })
     let fresh = step == 0 && (bar == 0 || chord_of(s.score.chords, bar) != chord_of(s.score.chords, bar + 7))
     // A chord that stays is held, not played again.
     let mut same = 1

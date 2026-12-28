@@ -1,5 +1,6 @@
 //! Built as its own small program. In a browser worker it makes the sounds, in the browser's audio thread it plays them.
 use audio.*
+use audio.orchestra.{LONG, SHORT, WIND, DEEP}
 
 /// All the desk keeps. The host sets aside zeroed memory for it.
 pub struct Speaker { desk: Desk }
@@ -10,16 +11,22 @@ pub fn needs(mut told: [i32]) { told[0usize] = 409600
     told[1usize] = 27262976
     told[2usize] = 524288 }
 
-/// The work list, most wanted first, as `kind * 8 + take`: what a menu needs, then the orchestra, then the match.
+/// The work list, most wanted first, as `kind * 8 + take`: the interface, the four groups that begin the music, what a match
+/// needs from its first minute, the rest.
 @export("jobs")
 pub fn jobs(mut list: [i32]) -> i32 {
     let mut n = 0usize
     n = every(mut list, n, N_HOVER, N_GOLD)
-    n = every(mut list, n, N_ORCHESTRA, SOUNDS)
-    n = every(mut list, n, N_GOLD, 144)
+    n = every(mut list, n, LONG, SHORT)
+    n = every(mut list, n, WIND, DEEP)
+    n = every(mut list, n, SHORT, WIND)
+    n = every(mut list, n, DEEP, SOUNDS)
+    n = every(mut list, n, N_BEGIN, N_WON)
+    n = every(mut list, n, N_AIR, N_CHAMPIONS)
+    n = every(mut list, n, N_GOLD, N_FIRST)
     n = every(mut list, n, N_CHAMPIONS, N_ORCHESTRA)
-    n = every(mut list, n, 168, N_CHAMPIONS)
-    n = every(mut list, n, 144, 168)
+    n = every(mut list, n, N_FIRST, N_BEGIN)
+    n = every(mut list, n, N_WON, N_AIR)
     n.to_i32()
 }
 fn every(mut list: [i32], from: usize, first: i32, end: i32) -> usize {
