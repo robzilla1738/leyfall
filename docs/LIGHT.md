@@ -142,7 +142,7 @@ apart from the feet up in flakes of its own magic; bones are written only for wh
 ## Pictures of heads
 
 `portrait` paints one creature on a round of ground. `faces` paints all ten heads into `X_FACES` once at the start, 256x256 each, four to a row, champion `i` in column `i % 4`, row `i / 4`.
-Where each head is and how close to go stands in `head_look(champ)` in `packages/view/src/atelier.slime`: how high the middle of the face is and half the height of the
+Where each head is and how close to go stands in `FACE_AT` in the champion's file in `packages/cast`: how high the middle of the face is and half the height of the
 picture, both as shares of `tall`, and how far it turns away. Look at the result with `node tools/atelier.mjs faces`.
 
 ## A new material

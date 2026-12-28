@@ -7,7 +7,7 @@ use kit.*
 use wire.*
 use field.{HEART, SPRING, river, wet, camp}
 use sim.*
-use audio.{about}
+use audio.{about, zone_voice, told_voice}
 use audio.names.*
 use crate.frame.*
 
@@ -253,30 +253,18 @@ fn zone_heard(mut e: Ear, w: World, air: Air, v: Event, g: f32, mut d: Deck) {
         from(mut e, air, kind, v.at, 1.0, 0.12, mut d)
         return }
     let c = v.a / 10
-    let what = match v.a {
-        // silent: what only shows something that is heard elsewhere
-        10 | 12 | 14 | 16 | 42 | 44 | 63 | 73 | 75 | 84 | 92 => -1,
-        4 | 13 | 22 | 41 | 72 => V_LAND + 1,
-        5 | 23 | 32 | 52 | 65 | 74 | 82 | 91 => V_LAND + 2,
-        7 | 15 | 24 | 53 | 66 | 83 => V_LAND + 3,
-        11 | 40 | 61 | 80 => V_LAND,
-        21 => { // three bursts, each further out and wider
-            e.burst_n = if e.clock - e.burst_t > 0.4 { 0 } else { min(e.burst_n + 1, 2) }
-            e.burst_t = e.clock
-            match e.burst_n { 0 => V_LAND, 1 => V_MORE + 1, _ => V_MORE + 2 } },
-        25 => V_MORE, 31 | 64 => V_MORE + 1, 33 | 43 | 81 => V_MORE + 2,
-        _ => if v.b >= 0 && v.b < 4 { V_LAND + v.b } else { -1 },
-    }
+    let voice = zone_voice(c, v.a % 10)
+    let what = if v.a == 21 { // three bursts, each further out and wider
+        e.burst_n = if e.clock - e.burst_t > 0.4 { 0 } else { min(e.burst_n + 1, 2) }
+        e.burst_t = e.clock
+        match e.burst_n { 0 => V_LAND, 1 => V_MORE + 1, _ => V_MORE + 2 } } else if voice != BY_SLOT { voice } else if v.b >= 0 && v.b < 4 { V_LAND + v.b } else { -1 }
     if v.who >= 0 && v.who < SEATS && v.b >= 0 && v.b < 4 { e.landed[v.who][v.b] = e.clock }
     if what >= 0 { from(mut e, air, n_champ(c, what), v.at, g, 0.07, mut d) }
 }
 /// What kits say in so many words (E_KIT).
-fn told(w: World, who: i32, n: i32) -> i32 {
-    match champ_of(w, who) {
-        0 => n_champ(0, if n == 0 { V_MORE + 3 } else { V_MORE + 1 }),
-        1 => n_champ(1, match n { 0 => V_MORE, 1 => V_LAND + 2, _ => V_MORE + 2 }),
-        _ => 0,
-    }
+fn told(w: World, who: i32, n: i32) -> i32 { let c = champ_of(w, who)
+    let voice = if c >= 0 { told_voice(c, n) } else { -1 }
+    if voice >= 0 { n_champ(c, voice) } else { 0 }
 }
 fn death_heard(mut e: Ear, w: World, air: Air, v: Event, mut d: Deck) {
     let u = w.units[v.who]

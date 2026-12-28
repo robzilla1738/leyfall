@@ -17,6 +17,7 @@ use crate.bloom.*
 use crate.verbs.*
 use crate.growth.*
 use crate.shop.*
+use crate.kits.{urge}
 use crate.deeds.reach_to
 use crate.spires.TOWER_REACH
 use crate.folk.tower_of
@@ -303,7 +304,7 @@ fn cast_at(mut w: World, i: i32, j: i32, all: bool, mut out: Vec<Order>) -> bool
     let far = w.units[i].reach > 3.0
     let p = w.units[i].pos
     for q in 0..4 { let slot = turn[q]
-        if !can_cast(w, i, slot) || w.seats[i].armed[slot] > 0.0 { continue }
+        if !can_cast(w, i, slot) || w.seats[i].armed[slot] > 0.0 || urge(w, i, slot, j).go < 0 { continue }
         let a = ability_of(w, i, slot)
         if slot == 3 && (!all || whole(w, j) > 0.72 && champs_near(w, 1 - team, w.units[j].pos, 5.0).n < 2) { continue }
         if !a.aim.harm && a.aim.heal { continue }
@@ -347,9 +348,20 @@ fn help(w: World, i: i32, mut out: Vec<Order>) -> bool {
         return true }
     false
 }
+/// What the champion's own file has to say about its abilities comes first.
+fn own_ideas(mut w: World, i: i32, foe: i32, mut out: Vec<Order>) -> bool {
+    if w.clock < w.seats[i].mind[11] { return false }
+    for slot in 0..4 { if !can_cast(w, i, slot) && w.seats[i].armed[slot] <= 0.0 { continue }
+        let u = urge(w, i, slot, foe)
+        if u.go <= 0 { continue }
+        out.push(order(i, O_CAST, slot, u.to, u.at))
+        w.seats[i].mind[11] = w.clock + (match w.seats[i].bot { 1 => 1.2, 2 => 0.7, 3 => 0.25, _ => 0.1 })
+        return true }
+    false
+}
 /// Second presses that are worth it.
 fn follow_up(w: World, i: i32, foe: i32, mut out: Vec<Order>) -> bool {
-    for slot in 0..4 { if w.seats[i].armed[slot] <= 0.0 || slot == 3 { continue }
+    for slot in 0..4 { if w.seats[i].armed[slot] <= 0.0 || slot == 3 || urge(w, i, slot, foe).go < 0 { continue }
         let left = w.seats[i].armed[slot]
         // a double left behind is a way out, or a surprise at the last moment
         if whole(w, i) < 0.4 && w.units[i].struck < 1.0 || left < 0.6 && foe >= 0 && whole(w, i) < 0.8 { out.push(order(i, O_CAST, slot, foe, w.units[i].pos))
@@ -385,10 +397,10 @@ fn act(mut w: World, i: i32, mut out: Vec<Order>) {
         if w.units[t].hp > 0.0 && w.units[t].target == i && dist(w.units[t].pos, p) < TOWER_REACH + 1.5 { shot_at = t } }
     if shot_at >= 0 && (h < 0.55 || w.units[shot_at].blow_n >= 1 || cover(w, team, shot_at) < 1) && !(foe >= 0 && whole(w, foe) < 0.15 && h > 0.4) { flee(mut w, i, foe, mut out)
         return }
-    if w.clock < w.seats[i].mind[0] { if help(w, i, mut out) || follow_up(w, i, foe, mut out) { return }
+    if w.clock < w.seats[i].mind[0] { if own_ideas(mut w, i, foe, mut out) || help(w, i, mut out) || follow_up(w, i, foe, mut out) { return }
         flee(mut w, i, foe, mut out)
         return }
-    if help(w, i, mut out) || follow_up(w, i, foe, mut out) { return }
+    if own_ideas(mut w, i, foe, mut out) || help(w, i, mut out) || follow_up(w, i, foe, mut out) { return }
     // ---- home
     if close > 13.0 && wants_home(w, i, h) { if w.units[i].struck > 2.5 && tower_over(w, team, p, 2.0) < 0 { if w.seats[i].going_home <= 0.0 { out.push(order(i, O_HOME, 0, -1, none())) }
             return }

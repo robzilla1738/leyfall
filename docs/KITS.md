@@ -17,7 +17,7 @@ build/native/arena 1 14                     # 14 matches between bots, and how e
 
 1. **First lines**: name, type, magics. Then the *looks*: numbers for bolts and zones, `champion * 10 + n`, so Kessa has 0-9 and Oolo 90-99. Then what `own` 0-3 mean, and the numbers you `tell`. Whoever draws and sounds the champion works from these lines alone.
 2. **Constants** that set the feel.
-3. **The sixteen functions** below. All must be there; an empty body is fine.
+3. **The seventeen functions** below. All must be there; an empty body is fine.
 
 `me` is always the champion's unit and its seat (0-9). `foe` is any unit.
 
@@ -46,6 +46,10 @@ build/native/arena 1 14                     # 14 matches between bots, and how e
 | `hurt(mut w, me, by, amount, slot)` | Somebody hurt me. `by` can be -1 |
 | `takedown(mut w, me, foe)` | I took a champion down, or helped |
 | `fall(mut w, me) -> bool` | I am about to die. Give yourself health and return `true` to live on |
+
+### Advice to bots
+
+`urge(w, me, slot, foe) -> Urge` is asked for every ability that is ready or armed; `foe` is the champion the bot fights, or -1. `as_usual()` leaves it to the common sense of `bots.slime` (cast at the foe when it is within reach), `not_now()` holds it back, `now_at(place, unit)` uses it at once. Combinations, second presses, helping friends and what one does without a foe belong here.
 
 `Cast` holds `slot`, `rank`, `at` (the place, already within range), `dir` (length 1), `to` (the chosen unit or -1), `a` (the ability as it is right now) and `harm` (`a.base` with the caster's shares added). Use `c.harm` and `c.a`, not `ability()`, so relics and sigils count.
 
@@ -243,3 +247,14 @@ pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {}
 pub fn takedown(mut w: World, me: i32, foe: i32) { hasten(mut w, me, E, 1.0) }
 pub fn fall(mut w: World, me: i32) -> bool { false }
 ```
+
+## The rest of a champion
+
+Everything else about a champion has a file of its own too, so nobody has to touch what others share:
+
+| File | What is in it |
+| --- | --- |
+| `packages/cast/src/NAME.slime` | body, two extra shapes, movement, `TALL`, `FACE_AT` for the portrait. See [SCULPTING.md](SCULPTING.md) |
+| `packages/view/src/fx/NAME.slime` | effects. See [EFFECTS.md](EFFECTS.md) |
+| `packages/audio/src/NAME.slime` | sounds; `zone_voice` and `told_voice` say which one a zone's look and an E_KIT number make. See [SOUND.md](SOUND.md) |
+| `packages/lore/src/kits/NAME.slime` | `line` (choosing screen) and `text` (tooltips, with numbers read from the ability) |
