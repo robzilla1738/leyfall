@@ -32,12 +32,12 @@ const LID: i32 = 34
 const STAR: i32 = 35
 
 const BASE: f32 = 0.93                                 // where brim and crown of the hat meet
-const BAND: f32 = 0.385                                // and how wide it is there
 const GRIP: vec3 = vec3(0.46, 0.52, 0.34)              // the left hand; the right one holds the staff
-const HOOK: vec3 = vec3(-1.02, 2.02, 0.80)             // where the lantern hangs
-const FLAME: vec3 = vec3(-1.02, 1.58, 0.80)            // the star in it
+const HOOK: vec3 = vec3(-1.05, 2.06, 0.82)             // where the lantern hangs
+const FLAME: vec3 = vec3(-1.05, 1.54, 0.82)            // the star in it
+const FLIES: [vec3; 3] = [vec3(0.95, 0.95, 0.55), vec3(-0.75, 0.45, -0.95), vec3(0.45, 2.05, 0.35)]
 /// The middle of the crown of the hat, from the band to the tip, and how wide it is.
-const POINT: [vec4; 9] = [vec4(0.0, 0.93, 0.0, 0.385), vec4(-0.015, 1.12, -0.005, 0.375), vec4(0.01, 1.34, -0.05, 0.295), vec4(0.08, 1.55, -0.14, 0.225), vec4(0.23, 1.71, -0.27, 0.175), vec4(0.43, 1.71, -0.39, 0.135), vec4(0.59, 1.55, -0.45, 0.092), vec4(0.67, 1.34, -0.43, 0.050), vec4(0.71, 1.20, -0.37, 0.016)]
+const POINT: [vec4; 10] = [vec4(0.0, 0.93, 0.0, 0.400), vec4(-0.03, 1.10, 0.0, 0.420), vec4(-0.045, 1.30, -0.03, 0.365), vec4(0.03, 1.50, -0.12, 0.290), vec4(0.19, 1.66, -0.25, 0.230), vec4(0.42, 1.72, -0.37, 0.185), vec4(0.64, 1.61, -0.46, 0.145), vec4(0.78, 1.39, -0.49, 0.100), vec4(0.80, 1.17, -0.45, 0.062), vec4(0.73, 1.01, -0.38, 0.014)]
 
 pub fn rig() -> Rig { let mut r = rig_new()
     r.joint(-1, 0.0, 0.0, 0.0)
@@ -47,34 +47,33 @@ pub fn rig() -> Rig { let mut r = rig_new()
     r.joint(HIPS, 0.0, 0.40, -0.02)
     r.joint(HEAD, 0.0, 0.88, 0.0)
     r.string(HAT, POINT, 5)
-    r.string(TIP + 4, [vec4(0.71, 1.20, -0.37, 0.0), vec4(0.73, 1.08, -0.33, 0.0), vec4(0.74, 0.94, -0.31, 0.0)], 2)
+    r.string(TIP + 4, [vec4(0.73, 1.01, -0.38, 0.0), vec4(0.70, 0.92, -0.35, 0.0), vec4(0.70, 0.80, -0.34, 0.0)], 2)
     r.joint(HAT, 0.0, BASE, 0.30)
     r.joint(HAT, 0.0, BASE, -0.34)
-    r.joint(ROOT, 0.80, 1.20, 0.50)
-    r.joint(ROOT, -0.70, 0.60, -0.70)
-    r.joint(ROOT, 0.30, 1.90, 0.60)
+    for i in 0..3 { let q = FLIES[i.to_usize()]
+        r.joint(ROOT, q.x, q.y, q.z) }
     r.pair(HEAD, 0.085, 0.62, 0.20)
     r.pair(HAT, 0.34, BASE, 0.0)
     r.pair(ROOT, 0.135, 0.06, -0.02)
     r.pair(BOOT, 0.145, 0.06, 0.24)
     r.pair(CHEST, 0.19, 0.62, 0.03)
-    r.pair(ARM, 0.35, 0.50, 0.13)
+    r.pair(ARM, 0.38, 0.46, 0.10)
     r.pair(FORE, GRIP.x, GRIP.y, GRIP.z)
     let staff = r.joint(HAND + 1, -GRIP.x, GRIP.y, GRIP.z)
     let lamp = r.joint(staff, HOOK.x, HOOK.y, HOOK.z)
-    r.joint(lamp, HOOK.x, 1.80, HOOK.z)
+    r.joint(lamp, HOOK.x, 1.84, HOOK.z)
     r.joint(lamp, FLAME.x, FLAME.y, FLAME.z)
     r }
 
-const NIGHT: u32 = 0x4a34a0u32     // velvet
-const PLUM: u32 = 0x8a47a8u32      // where it folds and at its tip
-const GOLD: u32 = 0xf0b848u32
+const NIGHT: u32 = 0x33297cu32     // velvet
+const PLUM: u32 = 0x7d3c8eu32      // where it folds and at its tip
+const GOLD: u32 = 0xf4bc4cu32
 const CREAM: u32 = 0xf3e2bcu32     // gills, mittens
-const MOSS: u32 = 0x5d8a34u32
+const MOSS: u32 = 0x56802fu32
 const LIME: u32 = 0xa8cc55u32
-const RUST: u32 = 0x9a4a2au32      // boots
+const RUST: u32 = 0xa04a28u32      // boots
 const ROOTS: u32 = 0x6e4c34u32
-const LIGHT: u32 = 0xffe08au32
+const LIGHT: u32 = 0xffdf80u32     // the star, his eyes, the fireflies
 
 // ---------------------------------------------------------------- the hat
 /// The crown of the hat, laid out once: places along its middle and how each is turned.
@@ -96,11 +95,11 @@ fn crown() -> Crown {
 /// It is folded up in front, so one can see his eyes, hangs long behind, and makes way for the staff.
 fn edge(a: f32) -> vec2 {
     let f = cosine(a)
-    let front = ramp(0.30, 0.96, f)
+    let front = ramp(0.34, 0.97, f)
     let back = ramp(0.0, 1.0, 0.0 - f)
-    let staff = ramp(0.55, 0.0, abs(wrap_angle(a + 0.98)))
-    vec2(0.94 - 0.38 * front + 0.17 * back - 0.13 * staff + 0.030 * sine(a * 3.0 + 0.8) + 0.018 * sine(a * 7.0 + 2.0),
-        -0.17 + 0.40 * front - 0.10 * back + 0.08 * staff + 0.040 * sine(a * 2.0 + 1.0) + 0.022 * sine(a * 5.0))
+    let staff = ramp(0.60, 0.0, abs(wrap_angle(a + 0.98)))
+    vec2(1.00 - 0.43 * front + 0.18 * back - 0.17 * staff + 0.035 * sine(a * 3.0 + 0.8) + 0.020 * sine(a * 7.0 + 2.0),
+        -0.27 + 0.54 * front - 0.10 * back + 0.13 * staff + 0.045 * sine(a * 2.0 + 1.0) + 0.028 * sine(a * 5.0))
 }
 impl Crown {
     /// A place on the velvet and how open it is to light. `v` runs from 0 at the edge of the brim over 1 at the band to 2 at the tip.
@@ -108,8 +107,8 @@ impl Crown {
         if v <= 1.0 { let s = 1.0 - v
             let e = edge(a)
             // the cap swells before it falls away
-            let y = BASE + 0.050 * sine(s * PI) + e.y * s * s - 0.02 * s
-            let r = blend(BAND, e.x, s)
+            let y = BASE + 0.075 * sine(s * PI) + e.y * s * s * (0.62 + 0.38 * s)
+            let r = blend(POINT[0].w, e.x, s - 0.07 * s * s * s)
             return vec4(sine(a) * r, y, cosine(a) * r, 0.50 + 0.50 * ramp(0.0, 0.22, s)) }
         let t = v - 1.0
         let x = min(t, 1.0) * RINGS.to_f32()
@@ -120,8 +119,8 @@ impl Crown {
         let turn = qmix(self.turn[i.to_usize()], self.turn[(i + 1).to_usize()], k)
         // velvet that has slumped into folds, deeper where it bends
         let slack = ramp(0.10, 0.30, t) * ramp(1.0, 0.80, t)
-        let fold = sine(t * 40.0 + 1.5 * sine(a + 0.4) + 0.7 * sine(a * 2.0))
-        let r = blend(p.w, q.w, k) * (1.0 + 0.085 * fold * slack + 0.030 * sine(a * 8.0) * ramp(0.30, 0.0, t))
+        let fold = sine(t * 33.0 + 1.6 * sine(a + 0.4) + 0.8 * sine(a * 2.0))
+        let r = blend(p.w, q.w, k) * (1.0 + 0.105 * fold * slack + 0.030 * sine(a * 8.0) * ramp(0.30, 0.0, t))
         let c = blend3(p.xyz, q.xyz, k) + qrot(turn, vec3(sine(a), 0.0, cosine(a)) * r)
         vec4(c.x, c.y, c.z, (0.55 + 0.45 * ramp(0.0, 0.06, t)) * (1.0 - 0.50 * slack * sat(0.0 - fold)))
     }
@@ -141,13 +140,12 @@ fn hung(a: f32, v: f32) -> Carry {
     let side = x * x
     Carry { bones: vec4(HAT.to_f32(), (if f > 0.0 { PEAK } else { TRAIN }).to_f32(), (if x > 0.0 { BRIM } else { BRIM + 1 }).to_f32(), 0.0), shares: vec4(1.0 - w, w * (1.0 - side), w * side, 0.0) }
 }
+/// Eight panels, sewn together from what there was: one a little bluer, one closer to wine.
 fn velvet(a: f32, v: f32) -> vec3 {
-    // eight panels, no two quite alike
     let panel = floor(a / TAU * 8.0 + 8.0).trunc_i32() % 8
-    let tint = 0.88 + 0.26 * hash1(panel, 3u32)
-    let deep = blend3(ink3(NIGHT), ink3(PLUM), ramp(1.25, 1.95, v))
-    blend3(deep, ink3(0x5a48c4u32), 0.55 * ramp(0.35, 0.0, v)) * tint
-}
+    let k = hash1(panel, 3u32)
+    let own = blend3(blend3(ink3(NIGHT), ink3(0x2a3a8cu32), sat(1.0 - k * 2.2)), ink3(0x4d2a78u32), sat(k * 2.2 - 1.2))
+    blend3(blend3(own, ink3(PLUM), 0.85 * ramp(1.30, 1.95, v)), ink3(0x4a3ea8u32), 0.45 * ramp(0.30, 0.0, v)) }
 /// The whole hat without its garden. `fine` 1 for him, less for the one that spins alone.
 fn hat(mut s: Shape, h: Crown, around: i32, brim: i32, rise: i32) {
     let rows = brim + rise
@@ -182,7 +180,7 @@ fn hat(mut s: Shape, h: Crown, around: i32, brim: i32, rise: i32) {
     let one = vec4(1.0, 0.0, 0.0, 0.0)
     s.stand(vec3(0.0, BASE + 0.10, 0.0), vec3(0.0, -1.0, 0.0), black, 0.4, 0.0, vec4(HAT.to_f32(), 0.0, 0.0, 0.0), one)
     for i in 0..w { let a = i.to_f32() / around.to_f32() * TAU
-        s.stand(vec3(sine(a) * BAND * 1.10, BASE - 0.004, cosine(a) * BAND * 1.10), vec3(0.0, -1.0, 0.0), black, 0.4, 0.0, vec4(HAT.to_f32(), 0.0, 0.0, 0.0), one) }
+        s.stand(vec3(sine(a) * 0.42, BASE - 0.004, cosine(a) * 0.42), vec3(0.0, -1.0, 0.0), black, 0.4, 0.0, vec4(HAT.to_f32(), 0.0, 0.0, 0.0), one) }
     for i in 0..around { s.face(roof, roof + 2 + i, roof + 1 + i) }
 }
 /// Pale gills under the brim that hold a little light.
@@ -221,32 +219,61 @@ fn cord(mut s: Shape, h: Crown, v: f32, r: f32, around: i32, sides: i32, twist: 
         let b = first + i * sides + (k + 1) % sides
         s.quad(a, a + sides, b + sides, b) } }
 }
-/// A small piece of gold leaf laid on the velvet: `form` gives its outline (in units) at `u` 0..1 round it, `high` is its raised middle.
-fn leaf_star(mut s: Shape, h: Crown, a: f32, v: f32, size: f32, rays: i32, slim: f32, roll: f32, g: Glaze) {
+/// A flat patch of the velvet around (`a`, `v`), so that small shapes can be drawn on it in units: `x` round the hat, `y` toward its tip.
+@copy
+struct Patch { a: f32, v: f32, x: f32, y: f32 }
+impl Crown {
+    fn patch(self, a: f32, v: f32) -> Patch {
+        let p = self.at(a, v).xyz
+        let x = self.at(a + 0.05, v).xyz - p
+        let y = self.at(a, v + 0.03).xyz - p
+        Patch { a: a, v: v, x: 0.05 / sqrt(dot3(x, x)), y: 0.03 / sqrt(dot3(y, y)) } }
+    fn on(self, q: Patch, x: f32, y: f32, up: f32) -> vec3 { let a = q.a + x * q.x
+        let v = q.v + y * q.y
+        self.at(a, v).xyz + self.out(a, v) * up }
+}
+/// Gold leaf: a star of `rays` points with a raised heart. With more than four, every other one is shorter.
+fn gild(mut s: Shape, h: Crown, a: f32, v: f32, size: f32, rays: i32, slim: f32, roll: f32, g: Glaze) {
     let look = look_of(g)
-    let p = h.at(a, v).xyz
-    let ga = h.at(a + 0.05, v).xyz - p
-    let gv = h.at(a, v + 0.03).xyz - p
-    let la = sqrt(dot3(ga, ga)) / 0.05
-    let lv = sqrt(dot3(gv, gv)) / 0.03
-    let put = |x: f32, y: f32, up: f32| { let b = a + x / la
-        let w = v + y / lv
-        h.at(b, w).xyz + h.out(b, w) * up }
+    let q = h.patch(a, v)
     let c = hung(a, v)
     let n = rays * 2
-    for i in 0..n { let t0 = i.to_f32() / n.to_f32() * TAU + roll
-        let t1 = (i + 1).to_f32() / n.to_f32() * TAU + roll
-        let far = |k: i32| if k % 2 == 1 { slim } else if rays > 4 && k % 4 == 2 { 0.62 } else { 1.0 }
-        let r0 = size * far(i)
-        let r1 = size * far((i + 1) % n)
-        let m = put(0.0, 0.0, 0.012 + size * 0.16)
-        let q0 = put(sine(t0) * r0, cosine(t0) * r0, 0.004)
-        let q1 = put(sine(t1) * r1, cosine(t1) * r1, 0.004)
-        let way = dir3(cross3(q1 - m, q0 - m))
+    let m = h.on(q, 0.0, 0.0, 0.010 + size * 0.14)
+    let tip = |k: i32| { let b = k.to_f32() / n.to_f32() * TAU + roll
+        let r = size * (if k % 2 == 1 { slim } else if rays > 4 && k % 4 == 2 { 0.60 } else { 1.0 })
+        h.on(q, sine(b) * r, cosine(b) * r, 0.005) }
+    for i in 0..n { let o = tip(i)
+        let e = tip((i + 1) % n)
+        let way = dir3(cross3(o - m, e - m)) * -1.0
         let k = s.stand(m, way, look, 1.0, 0.0, c.bones, c.shares)
-        s.stand(q1, way, look, 0.85, 0.0, c.bones, c.shares)
-        s.stand(q0, way, look, 0.85, 0.0, c.bones, c.shares)
+        s.stand(e, way, look, 0.8, 0.0, c.bones, c.shares)
+        s.stand(o, way, look, 0.8, 0.0, c.bones, c.shares)
         s.face(k, k + 1, k + 2) }
+}
+/// A gilded crescent, its back toward `roll`.
+fn moon(mut s: Shape, h: Crown, a: f32, v: f32, size: f32, roll: f32, g: Glaze) {
+    let look = look_of(g)
+    let q = h.patch(a, v)
+    let c = hung(a, v)
+    let first = s.count()
+    for i in 0..13 { let b = (i.to_f32() / 12.0 - 0.5) * 4.3
+        let fat = cosine(b * 0.73)
+        for k in 0..3 { let r = size * (1.0 - 0.27 * k.to_f32() * max(fat, 0.02))
+            let x = sine(b + roll) * r - sine(roll) * size * 0.10 * k.to_f32() * fat
+            let y = cosine(b + roll) * r - cosine(roll) * size * 0.10 * k.to_f32() * fat
+            let p = h.on(q, x, y, if k == 1 { 0.008 + 0.028 * fat } else { 0.004 })
+            let o = h.out(q.a + x * q.x, q.v + y * q.y)
+            let lean = dir3(h.on(q, x + sine(b + roll) * 0.02, y + cosine(b + roll) * 0.02, 0.0) - h.on(q, x, y, 0.0))
+            s.stand(p, dir3(o + lean * (0.9 * (1.0 - k.to_f32()))), look, if k == 1 { 1.0 } else { 0.8 }, 0.0, c.bones, c.shares) } }
+    for i in 0..12 { for k in 0..2 { let e = first + i * 3 + k
+        s.quad(e, e + 1, e + 4, e + 3) } }
+}
+/// Hangs everything since `from` on the velvet at (`a`, `v`).
+fn pin(mut s: Shape, from: Mark, a: f32, v: f32) {
+    let c = hung(a, v)
+    for i in from.corner..s.count() { let k = (i * 8 + 6).to_usize()
+        s.corners[k] = pack4(c.bones.x / 255.0, c.bones.y / 255.0, c.bones.z / 255.0, 0.0)
+        s.corners[k + 1usize] = pack_shares(c.shares) }
 }
 /// A thread of gold from one place on the velvet to another.
 fn thread(mut s: Shape, h: Crown, from: vec2, to: vec2, wide: f32, g: Glaze) {
@@ -269,58 +296,223 @@ fn thread(mut s: Shape, h: Crown, from: vec2, to: vec2, wide: f32, g: Glaze) {
 
 pub fn body(mut s: Shape) {
     let h = crown()
-    hat(mut s, h, 48, 8, 26)
-    gills(mut s, h, 44)
-    let gold = glaze(GOLD, M_GOLD, HAT).glossy(0.8).lit(0.12)
-    cord(mut s, h, 0.0, 0.021, 64, 5, 0.0, gold)
-    cord(mut s, h, 1.012, 0.030, 48, 6, 9.0, gold)
+    let gold = glaze(GOLD, M_GOLD, HAT).glossy(0.8).lit(0.14)
+    hat(mut s, h, 48, 9, 27)
+    gills(mut s, h, 40)
+    cord(mut s, h, 0.0, 0.020, 60, 5, 0.0, gold)
+    cord(mut s, h, 1.010, 0.028, 48, 6, 9.0, gold)
+    heavens(mut s, h, gold)
+    garden(mut s, h)
     bundle(mut s)
     staff(mut s)
     lantern(mut s)
+    fireflies(mut s)
 }
+/// What is sewn on the velvet: a great star and a crescent, a constellation, seams, a patch in the colour of his side.
+fn heavens(mut s: Shape, h: Crown, gold: Glaze) {
+    gild(mut s, h, -0.30, 1.21, 0.175, 8, 0.24, 0.10, gold)
+    moon(mut s, h, 3.05, 1.24, 0.150, -0.7, gold)
+    gild(mut s, h, 2.72, 1.27, 0.055, 4, 0.30, 0.2, gold)
+    gild(mut s, h, 1.55, 1.20, 0.090, 4, 0.26, 0.3, gold)
+    gild(mut s, h, -1.75, 1.22, 0.110, 4, 0.26, -0.2, gold)
+    for i in 0..9 { let k = hash1(i, 21u32)
+        gild(mut s, h, i.to_f32() * 2.399 + 0.5, 1.30 + 0.062 * i.to_f32(), 0.050 + 0.022 * k - 0.0025 * i.to_f32(), 4, 0.28, k * 1.5, gold) }
+    // the Lantern: seven stars joined by thread, across the brim behind his right shoulder
+    let chart = [vec3(-1.38, 0.30, 0.070), vec3(-1.72, 0.56, 0.060), vec3(-2.12, 0.33, 0.115), vec3(-2.44, 0.62, 0.062), vec3(-2.84, 0.40, 0.085), vec3(-3.22, 0.66, 0.060), vec3(-2.60, 0.16, 0.062)]
+    for i in 0usize..7usize { let q = chart[i]
+        gild(mut s, h, q.x, q.y, q.z, if i == 2usize { 8 } else { 4 }, 0.27, hash1(i.to_i32(), 8u32) * 0.8, gold) }
+    let way = [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 4, 6, 6, 2]
+    for i in 0usize..7usize { let a = chart[way[i * 2usize].to_usize()]
+        let b = chart[way[i * 2usize + 1usize].to_usize()]
+        thread(mut s, h, vec2(blend(a.x, b.x, 0.16), blend(a.y, b.y, 0.16)), vec2(blend(a.x, b.x, 0.84), blend(a.y, b.y, 0.84)), 0.0065, gold) }
+    for q in [vec3(0.62, 0.42, 0.055), vec3(0.95, 0.20, 0.045), vec3(2.55, 0.17, 0.060), vec3(-0.72, 0.45, 0.050), vec3(-1.02, 0.66, 0.035), vec3(-1.95, 0.80, 0.036), vec3(-3.02, 0.17, 0.040), vec3(2.95, 0.80, 0.040)] { gild(mut s, h, q.x, q.y, q.z, 4, 0.28, q.x * 3.0, gold) }
+    // stitches along four of the seams, and round the patch
+    let yarn = glaze(0xd9b2e0u32, M_CLOTH, HAT)
+    for k in 0..4 { let a = (k.to_f32() * 2.0 + 1.0) / 8.0 * TAU
+        for i in 0..7 { stitch(mut s, h, a, 0.10 + 0.125 * i.to_f32(), 0.030, 0.35 - 0.7 * (i % 2).to_f32(), yarn) } }
+    let q = h.patch(2.66, 0.50)
+    let first = s.count()
+    let cloth = Look { ink: vec3(0.80), gloss: 0.2, glow: 0.05, thin: 0.0, mat: M_TEAM }
+    let c = hung(2.66, 0.50)
+    let corner = [vec2(-0.155, -0.120), vec2(0.165, -0.145), vec2(0.140, 0.125), vec2(-0.170, 0.150)]
+    for j in 0..5 { for i in 0..5 { let u = i.to_f32() / 4.0
+        let v = j.to_f32() / 4.0
+        let p = blend2(blend2(corner[0], corner[1], u), blend2(corner[3], corner[2], u), v)
+        let rim = i == 0 || i == 4 || j == 0 || j == 4
+        s.stand(h.on(q, p.x, p.y, if rim { 0.002 } else { 0.016 + 0.006 * sine(p.x * 40.0 + p.y * 25.0) }), h.out(q.a + p.x * q.x, q.v + p.y * q.y), cloth, if rim { 0.55 } else { 1.0 }, 0.0, c.bones, c.shares) } }
+    for j in 0..4 { for i in 0..4 { let e = first + j * 5 + i
+        s.quad(e, e + 1, e + 6, e + 5) } }
+    for e in 0..4 { let a = corner[e.to_usize()]
+        let b = corner[((e + 1) % 4).to_usize()]
+        for i in 0..4 { let p = blend2(a, b, (i.to_f32() + 0.5) / 4.0)
+            stitch(mut s, h, q.a + p.x * q.x, q.v + p.y * q.y, 0.030, if e % 2 == 0 { 0.15 } else { 1.45 }, yarn) } }
+}
+fn blend2(a: vec2, b: vec2, k: f32) -> vec2 { a + (b - a) * k }
+/// One stitch of yarn, `roll` away from pointing at the tip.
+fn stitch(mut s: Shape, h: Crown, a: f32, v: f32, long: f32, roll: f32, g: Glaze) {
+    let look = look_of(g)
+    let q = h.patch(a, v)
+    let c = hung(a, v)
+    let t = vec2(sine(roll), cosine(roll)) * long
+    let x = vec2(t.y, 0.0 - t.x) * 0.30
+    let n = h.out(a, v)
+    let p = [h.on(q, 0.0 - t.x, 0.0 - t.y, 0.0), h.on(q, x.x, x.y, 0.004), h.on(q, t.x, t.y, 0.0), h.on(q, 0.0 - x.x, 0.0 - x.y, 0.004)]
+    let m = h.on(q, 0.0, 0.0, 0.017)
+    for i in 0usize..4usize { let e = p[i]
+        let o = p[(i + 1usize) % 4usize]
+        let way = dir3(cross3(e - m, o - m)) * -1.0
+        let k = s.stand(m, dir3(way + n * 0.4), look, 1.0, 0.0, c.bones, c.shares)
+        s.stand(o, way, look, 0.7, 0.0, c.bones, c.shares)
+        s.stand(e, way, look, 0.7, 0.0, c.bones, c.shares)
+        s.face(k, k + 1, k + 2) }
+}
+/// Things that settled on the brim over the years: a crescent of moss on its left, with mushrooms and ferns in it.
+fn garden(mut s: Shape, h: Crown) {
+    let look = Look { ink: vec3(0.0), gloss: 0.1, glow: 0.0, thin: 0.0, mat: M_MOSS }
+    let first = s.count()
+    for i in 0..23 { let u = i.to_f32() / 22.0
+        let a = 0.62 + 1.62 * u
+        let fat = pow(sine(u * PI), 0.7)
+        for j in 0..6 { let k = j.to_f32() / 5.0
+            let v = 0.985 - (0.62 + 0.09 * sine(u * 17.0) + 0.05 * sine(u * 41.0)) * fat * k
+            let up = (0.055 + 0.028 * sine(u * 23.0 + k * 5.0) + 0.016 * sine(u * 47.0 + k * 9.0)) * sqrt(max(fat * (1.0 - k * k), 0.0)) + 0.002
+            let n = h.out(a, v)
+            let c = hung(a, v)
+            s.stand(h.at(a, v).xyz + n * up, dir3(n + vec3(0.0, 0.3, 0.0)), Look { ink: blend3(ink3(LIME), ink3(MOSS), sat(k * 0.9 + 0.3 * sine(u * 31.0))), ..look }, 0.55 + 0.45 * sat(up * 22.0), 0.0, c.bones, c.shares) } }
+    for i in 0..22 { for j in 0..5 { let e = first + i * 6 + j
+        s.quad(e, e + 1, e + 7, e + 6) } }
+    for q in [vec4(1.32, 0.66, 0.105, 0.21), vec4(1.05, 0.80, 0.070, 0.14), vec4(1.60, 0.82, 0.060, 0.19), vec4(1.78, 0.62, 0.050, 0.10), vec4(0.90, 0.68, 0.040, 0.08)] {
+        let n = h.out(q.x, q.y)
+        let m = s.mark()
+        mushroom(mut s, h.at(q.x, q.y).xyz + n * 0.03, dir3(n + vec3(0.14 * sine(q.x * 9.0), 0.35, 0.14)), q.z, q.w, HAT)
+        pin(mut s, m, q.x, q.y) }
+    for i in 0..7 { let a = 0.78 + 0.205 * i.to_f32()
+        let v = 0.90 - 0.42 * sine(i.to_f32() / 6.0 * PI) * (0.8 + 0.4 * hash1(i, 6u32))
+        let n = h.out(a, v)
+        let out = dir3(h.at(a, v - 0.08).xyz - h.at(a, v).xyz)
+        let m = s.mark()
+        for k in 0..2 { let x = k.to_f32() - 0.5
+            s.vane(V_LEAF, h.at(a, v).xyz + n * 0.02, out * 0.7 + n * (0.55 + 0.5 * hash1(i, 9u32)) + cross3(n, out) * x, n - out * 0.6, 0.15 + 0.05 * hash1(i + k, 5u32), 0.055, 0.45, glaze(0x3f7a34u32, M_PETAL, HAT).fade(LIME, 0.3, 1.0).sheer(0.5), 3) }
+        pin(mut s, m, a, v) }
+}
+/// A small mushroom with a pale foot, a wine-red cap and white specks.
+fn mushroom(mut s: Shape, at: vec3, up: vec3, r: f32, high: f32, bone: i32) {
+    let top = at + up * high
+    s.rod([on4(at, r * 0.30), on4(at + up * (high * 0.5), r * 0.22), on4(top, r * 0.26)], glaze(CREAM, M_PLAIN, bone), 5, 2)
+    s.turned(top - up * (r * 0.22), up, [vec2(r * 0.25, 0.10 * r), vec2(r, 0.0), vec2(r * 1.02, r * 0.18), vec2(r * 0.80, r * 0.58), vec2(r * 0.42, r * 0.82), vec2(0.0, r * 0.90)], 9, glaze(0xc23a4au32, M_PLAIN, bone).glossy(0.5).lit(0.10).fade(0xe8705cu32, 0.4, 1.0))
+    let q = arc(vec3(0.0, 1.0, 0.0), up)
+    for i in 0..4 { let a = i.to_f32() * 1.7 + r * 60.0
+        let n = qrot(q, dir3(vec3(sine(a) * 0.8, 0.75, cosine(a) * 0.8)))
+        s.stud(top - up * (r * 0.05) + n * (r * 0.74), n, r * 0.13, r * 0.08, glaze(0xfff2dcu32, M_PLAIN, bone).lit(0.1), 5) }
+}
+fn on4(p: vec3, r: f32) -> vec4 { vec4(p.x, p.y, p.z, r) }
+
 /// Everything under the hat: a mossy cloak with a dark hollow in it, boots and mittens.
 fn bundle(mut s: Shape) {
     let mut c = clay(0.014, EYE)
     let moss = glaze(MOSS, M_MOSS, CHEST)
     let boot = glaze(RUST, M_PLAIN, BOOT).glossy(0.45)
     let wool = glaze(CREAM, M_FUR, HAND)
-    c.add(lathe(vec3(0.0), [vec2(0.10, 0.17), vec2(0.35, 0.19), vec2(0.355, 0.25), vec2(0.30, 0.42), vec2(0.265, 0.58), vec2(0.285, 0.74), vec2(0.26, 0.88), vec2(0.0, 0.94)]).folded(0.20, 0.035, 5u32), moss.on(HIPS))
-    // the hollow he looks out of, with a thick hem of moss round it
-    c.add(tube([vec4(0.0, 0.845, 0.200, 0.045), vec4(0.17, 0.79, 0.185, 0.050), vec4(0.215, 0.62, 0.190, 0.055), vec4(0.13, 0.46, 0.235, 0.055), vec4(0.0, 0.43, 0.260, 0.055), vec4(-0.13, 0.46, 0.235, 0.055), vec4(-0.215, 0.62, 0.190, 0.055), vec4(-0.17, 0.79, 0.185, 0.050), vec4(0.0, 0.845, 0.200, 0.045)]).lumpy(0.08, 0.018, 4u32).melt(0.03), moss.on(HEAD).inked(LIME))
-    c.carve(egg(vec3(0.0, 0.635, 0.265), vec3(0.165, 0.165, 0.165)).melt(0.02), glaze(0x150c20u32, M_SHADOW, HEAD))
+    c.add(lathe(vec3(0.0), [vec2(0.10, 0.17), vec2(0.36, 0.19), vec2(0.36, 0.25), vec2(0.30, 0.42), vec2(0.265, 0.56), vec2(0.295, 0.72), vec2(0.28, 0.88), vec2(0.16, 0.99), vec2(0.0, 1.01)]).folded(0.20, 0.035, 5u32), moss.on(HIPS).inked(0x3f6428u32).fade(MOSS, 0.1, 0.6))
+    // the hollow he looks out of, with a soft hem round it
+    c.add(tube([vec4(0.0, 0.875, 0.185, 0.045), vec4(0.17, 0.82, 0.180, 0.050), vec4(0.235, 0.63, 0.170, 0.050), vec4(0.15, 0.44, 0.225, 0.050), vec4(0.0, 0.40, 0.255, 0.052), vec4(-0.15, 0.44, 0.225, 0.050), vec4(-0.235, 0.63, 0.170, 0.050), vec4(-0.17, 0.82, 0.180, 0.050), vec4(0.0, 0.875, 0.185, 0.045)]).lumpy(0.07, 0.014, 4u32).melt(0.035), moss.on(HEAD).inked(0x74a03cu32))
+    c.carve(egg(vec3(0.0, 0.635, 0.275), vec3(0.190, 0.190, 0.185)).melt(0.02), glaze(0x150c20u32, M_SHADOW, HEAD))
     c.twin = true
     // boots much too large, their toes curled up and back
-    c.add(tube([vec4(0.135, 0.085, -0.085, 0.080), vec4(0.138, 0.082, 0.04, 0.086), vec4(0.146, 0.085, 0.20, 0.098), vec4(0.152, 0.095, 0.33, 0.076), vec4(0.156, 0.155, 0.425, 0.048), vec4(0.157, 0.235, 0.425, 0.030), vec4(0.156, 0.262, 0.355, 0.016)]).oval(1.12, 1.0, vec3(0.0, 1.0, 0.0)), boot.fade(0x6a2c20u32, 0.55, 1.0).chained(2, 2))
-    c.add(cone(vec3(0.135, 0.06, -0.055), vec3(0.128, 0.29, -0.045), 0.078, 0.098, 0.02).melt(0.03), boot)
-    c.add(hoop(vec3(0.128, 0.285, -0.045), 0.092, 0.030, 0.034), wool.on(BOOT))
+    c.add(tube([vec4(0.135, 0.090, -0.085, 0.085), vec4(0.138, 0.088, 0.04, 0.092), vec4(0.150, 0.092, 0.20, 0.106), vec4(0.160, 0.105, 0.34, 0.082), vec4(0.168, 0.175, 0.445, 0.050), vec4(0.170, 0.265, 0.435, 0.031), vec4(0.168, 0.285, 0.355, 0.017)]).oval(1.15, 1.0, vec3(0.0, 1.0, 0.0)), boot.fade(0x6a2620u32, 0.50, 1.0).chained(2, 2))
+    c.add(cone(vec3(0.135, 0.06, -0.055), vec3(0.128, 0.29, -0.045), 0.082, 0.102, 0.02).melt(0.03), boot)
+    c.add(hoop(vec3(0.128, 0.285, -0.045), 0.096, 0.032, 0.036), wool.on(BOOT))
     // sleeves and mittens
-    c.add(limb(vec3(0.19, 0.62, 0.03), vec3(0.35, 0.50, 0.13), 0.085, 0.085).melt(0.05).lumpy(0.08, 0.015, 9u32), moss.on(ARM))
-    c.add(limb(vec3(0.35, 0.50, 0.13), vec3(0.435, 0.52, 0.28), 0.082, 0.092).melt(0.04).lumpy(0.08, 0.015, 9u32), moss.on(FORE))
-    c.add(hoop(vec3(0.0), 0.062, 0.030, 0.026).along(vec3(0.085, 0.02, 0.16)), wool.on(HAND))
-    c.add(egg(GRIP, vec3(0.088, 0.092, 0.098)).melt(0.02), wool)
-    c.add(egg(vec3(0.385, 0.565, 0.375), vec3(0.036, 0.040, 0.055)).turned(0.2, -0.5, 0.0).melt(0.02), wool)
+    c.add(limb(vec3(0.19, 0.62, 0.03), vec3(0.38, 0.46, 0.10), 0.085, 0.090).melt(0.05).lumpy(0.08, 0.015, 9u32), moss.on(ARM))
+    c.add(limb(vec3(0.38, 0.46, 0.10), vec3(0.435, 0.505, 0.27), 0.088, 0.098).melt(0.04).lumpy(0.08, 0.015, 9u32), moss.on(FORE))
+    c.add(egg(GRIP, vec3(0.094, 0.098, 0.105)).melt(0.02), wool)
+    c.add(egg(vec3(0.380, 0.570, 0.375), vec3(0.038, 0.042, 0.058)).turned(0.2, -0.5, 0.0).melt(0.02), wool)
     c.twin = false
     c.shadow(egg(vec3(0.0, 0.99, 0.0), vec3(0.60, 0.08, 0.60)))
-    c.fire(mut s, 4200)
-    let eyes = s.mark()
-    ball(mut s, vec3(0.085, 0.625, 0.185), vec3(0.058, 0.068, 0.034), glaze(LIGHT, M_RUNE, EYE).lit(1.0), 12, 8)
-    s.mirror(eyes, EYE)
+    c.fire(mut s, 3400)
+    let gold = glaze(GOLD, M_GOLD, CHEST).glossy(0.8)
+    let half = s.mark()
+    ball(mut s, vec3(0.092, 0.635, 0.190), vec3(0.066, 0.078, 0.036), glaze(LIGHT, M_RUNE, EYE).lit(1.0), 12, 8)
+    // cuffs, and leaves that hang from the hem
+    s.turned(vec3(0.428, 0.500, 0.245), vec3(0.085, 0.045, 0.24), [vec2(0.098, -0.02), vec2(0.122, 0.0), vec2(0.122, 0.028), vec2(0.098, 0.048)], 10, glaze(0xd8a24cu32, M_CLOTH, HAND))
+    for i in 0..6 { let a = 0.62 + 0.46 * i.to_f32()
+        let d = vec3(sine(a), 0.0, cosine(a))
+        s.vane(V_LEAF, d * 0.325 + vec3(0.0, 0.30, 0.0), d * 0.42 + vec3(0.0, -1.0, 0.0), d + vec3(0.0, 0.35, 0.0), 0.19 + 0.05 * hash1(i, 31u32), 0.115, -0.22, glaze(0x4a7a2eu32, M_PETAL, HEM).fade(LIME, 0.35, 1.0).sheer(0.4), 3) }
+    s.mirror(half, EYE)
+    // an acorn holds the cloak shut
+    s.turned(vec3(0.0, 0.375, 0.325), vec3(0.0, -0.35, 1.0), [vec2(0.050, -0.01), vec2(0.056, 0.022), vec2(0.040, 0.050), vec2(0.014, 0.068), vec2(0.0, 0.080)], 8, gold)
+    // under the hat, where nobody looks, he is not bald
+    mushroom(mut s, vec3(0.02, 0.99, 0.02), dir3(vec3(0.12, 1.0, 0.1)), 0.075, 0.10, HEAD)
 }
 /// A root as tall as two of him, crooked all the way, that curls over at the top.
 fn staff(mut s: Shape) {
     let wood = glaze(ROOTS, M_WOOD, STAFF)
-    s.rod([vec4(-0.31, 0.0, 0.25, 0.030), vec4(-0.38, 0.22, 0.31, 0.038), vec4(-0.46, 0.52, 0.34, 0.034), vec4(-0.60, 0.86, 0.36, 0.040), vec4(-0.66, 1.18, 0.44, 0.036), vec4(-0.80, 1.52, 0.42, 0.042), vec4(-0.80, 1.88, 0.46, 0.040), vec4(-0.92, 2.18, 0.52, 0.042), vec4(-1.08, 2.32, 0.66, 0.036), vec4(-1.12, 2.28, 0.84, 0.028), vec4(-1.05, 2.14, 0.86, 0.020), vec4(-1.01, 2.10, 0.78, 0.010)], wood.fade(0xa07a50u32, 0.5, 1.0), 7, 34)
+    let line = [vec4(-0.29, 0.03, 0.25, 0.036), vec4(-0.37, 0.24, 0.32, 0.044), vec4(-0.46, 0.52, 0.34, 0.036), vec4(-0.61, 0.86, 0.36, 0.047), vec4(-0.66, 1.18, 0.45, 0.041), vec4(-0.82, 1.52, 0.42, 0.049), vec4(-0.81, 1.90, 0.46, 0.046), vec4(-0.93, 2.24, 0.51, 0.050), vec4(-1.11, 2.43, 0.66, 0.043), vec4(-1.21, 2.40, 0.85, 0.033), vec4(-1.14, 2.22, 0.93, 0.024), vec4(-1.03, 2.17, 0.84, 0.016), vec4(-1.08, 2.25, 0.77, 0.006)]
+    s.rod(line, wood.fade(0xb08a58u32, 0.45, 1.0), 7, 38)
+    // rootlets below, stumps of twigs above
+    for i in 0..3 { let a = i.to_f32() * 2.1 + 0.4
+        s.rod([vec4(-0.31, 0.10, 0.27, 0.030), vec4(-0.30 + 0.09 * sine(a), 0.05, 0.26 + 0.09 * cosine(a), 0.022), vec4(-0.30 + 0.19 * sine(a), 0.012, 0.26 + 0.19 * cosine(a), 0.004)], wood, 5, 4) }
+    for q in [vec4(0.36, 1.2, 0.16, 0.0), vec4(0.52, -1.3, 0.21, 0.0), vec4(0.66, 2.6, 0.17, 0.0), vec4(0.76, -0.4, 0.13, 0.0)] { let p = curve(line, q.x)
+        let d = vec3(sine(q.y), 0.75, cosine(q.y))
+        s.rod([on4(p.xyz, 0.026), on4(p.xyz + d * (q.z * 0.5) + vec3(0.0, -0.02, 0.0), 0.017), on4(p.xyz + d * q.z, 0.004)], wood.inked(0x8a6844u32), 5, 3)
+        s.vane(V_LEAF, p.xyz + d * (q.z * 0.8), d + vec3(0.3, 0.2, 0.0), vec3(0.2, 1.0, 0.4), 0.15, 0.08, 0.35, glaze(0x5fa038u32, M_PETAL, STAFF).fade(0xd2ee80u32, 0.4, 1.0).sheer(0.6), 3) }
+    // a vine winds up it
+    let vine = glaze(0x4c7a30u32, M_PETAL, STAFF).fade(LIME, 0.5, 1.0)
+    let mut coil: Vec<vec4> = Vec.new()
+    for i in 0..15 { let u = 0.27 + 0.036 * i.to_f32()
+        let p = curve(line, u)
+        let a = i.to_f32() * 1.35
+        coil.push(vec4(p.x + sine(a) * (p.w + 0.006), p.y, p.z + cosine(a) * (p.w + 0.006), 0.011)) }
+    s.rod(coil, vine, 4, 30)
+    for i in 0..6 { let q = coil[(i * 2 + 2).to_usize()]
+        let a = (i * 2 + 2).to_f32() * 1.35
+        s.vane(V_LEAF, q.xyz, vec3(sine(a), 0.5, cosine(a)), vec3(0.0, 1.0, 0.0), 0.095, 0.065, 0.3, glaze(0x5fa038u32, M_PETAL, STAFF).fade(LIME, 0.3, 1.0).sheer(0.6), 3) }
+}
+/// A star of light with a heart: two flat ones across each other, so it is a star from everywhere.
+fn wish(mut s: Shape, at: vec3, size: f32, g: Glaze) {
+    let look = look_of(g)
+    let one = vec4(1.0, 0.0, 0.0, 0.0)
+    let bone = vec4(g.bone.to_f32(), 0.0, 0.0, 0.0)
+    for f in 0..2 { let x = if f == 0 { vec3(1.0, 0.0, 0.0) } else { vec3(0.0, 0.0, 1.0) }
+        let z = cross3(x, vec3(0.0, 1.0, 0.0))
+        for e in 0..2 { let o = 1.0 - 2.0 * e.to_f32()
+            for i in 0..8 { let r = |k: i32| { let a = k.to_f32() / 8.0 * TAU
+                    let l = size * (if k % 2 == 1 { 0.34 } else if k % 4 == 0 { 1.0 } else { 0.78 })
+                    at + x * (sine(a) * l) + vec3(0.0, cosine(a) * l, 0.0) }
+                let m = at + z * (size * 0.26 * o)
+                let p = r(i)
+                let q = r((i + 1) % 8)
+                let n = dir3(cross3(q - m, p - m)) * o
+                let b = s.stand(m, z * o, look, 1.0, 0.0, bone, one)
+                s.stand(p, n, look, 1.0, 0.0, bone, one)
+                s.stand(q, n, look, 1.0, 0.0, bone, one)
+                if e == 0 { s.face(b, b + 2, b + 1) } else { s.face(b, b + 1, b + 2) } } } }
 }
 /// Glass and brass with a star shut in it.
 fn lantern(mut s: Shape) {
-    let brass = glaze(0xe0a040u32, M_BRASS, LAMP)
-    let at = vec3(HOOK.x, 0.0, HOOK.z)
+    let brass = glaze(0xe8a63cu32, M_BRASS, LAMP)
     let up = vec3(0.0, 1.0, 0.0)
-    s.turned(at, up, [vec2(0.0, 1.33), vec2(0.07, 1.34), vec2(0.13, 1.375), vec2(0.135, 1.41), vec2(0.115, 1.43)], 10, brass)
-    s.turned(at, up, [vec2(0.175, 1.755), vec2(0.18, 1.78), vec2(0.13, 1.82), vec2(0.06, 1.90), vec2(0.03, 1.94), vec2(0.0, 1.95)], 10, brass.on(LID))
-    s.turned(at, up, [vec2(0.115, 1.42), vec2(0.165, 1.50), vec2(0.175, 1.62), vec2(0.15, 1.76)], 12, glaze(0xffd890u32, M_GLASS, LAMP).sheer(0.8).lit(0.3))
-    let star = glaze(LIGHT, M_RUNE, STAR).lit(1.0)
-    s.gem(FLAME - up * 0.12, FLAME + up * 0.12, 0.05, 4, -0.5, star, 1u32)
+    let at = HOOK - up * 0.80
+    // ring and chain
+    s.chain([on4(HOOK + up * 0.075, 0.034), on4(HOOK - up * 0.07, 0.034)], 3, brass)
+    // the foot
+    s.turned(at, up, [vec2(0.0, -0.09), vec2(0.028, -0.06), vec2(0.018, -0.03), vec2(0.085, 0.0), vec2(0.160, 0.035), vec2(0.172, 0.075), vec2(0.140, 0.100)], 10, brass)
+    // the roof, which opens
+    s.turned(at, up, [vec2(0.150, 0.445), vec2(0.245, 0.440), vec2(0.250, 0.468), vec2(0.165, 0.520), vec2(0.120, 0.590), vec2(0.060, 0.625), vec2(0.055, 0.665), vec2(0.028, 0.700), vec2(0.0, 0.705)], 10, brass.on(LID))
+    for i in 0..5 { let a = i.to_f32() / 5.0 * TAU + 0.3
+        let d = vec3(sine(a), 0.0, cosine(a))
+        s.rod([on4(at + d * 0.150 + up * 0.09, 0.014), on4(at + d * 0.232 + up * 0.24, 0.013), on4(at + d * 0.225 + up * 0.36, 0.013), on4(at + d * 0.175 + up * 0.455, 0.014)], brass, 5, 6)
+        s.rod([on4(at + d * 0.235 + up * 0.455, 0.018), on4(at + d * 0.285 + up * 0.450, 0.013), on4(at + d * 0.300 + up * 0.490, 0.003)], brass.on(LID), 4, 3) }
+    s.turned(at, up, [vec2(0.130, 0.095), vec2(0.205, 0.190), vec2(0.222, 0.300), vec2(0.195, 0.400), vec2(0.155, 0.450)], 10, glaze(0xffd27au32, M_GLASS, LAMP).sheer(0.9).lit(0.18))
+    wish(mut s, FLAME, 0.175, glaze(LIGHT, M_RUNE, STAR).lit(1.0))
+}
+/// Three of them, that never go far.
+fn fireflies(mut s: Shape) {
+    for i in 0..3 { let q = FLIES[i.to_usize()]
+        ball(mut s, q, vec3(0.028, 0.026, 0.034), glaze(if i == 1 { LIGHT } else { 0xc8f060u32 }, M_RUNE, FLY + i).lit(1.0), 7, 5)
+        ball(mut s, q + vec3(0.0, 0.006, 0.040), vec3(0.015, 0.015, 0.015), glaze(0x3a2a3au32, M_PLAIN, FLY + i), 6, 4)
+        for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+            s.vane(V_PETAL, q + vec3(0.0, 0.020, 0.015), vec3(x, 0.75, -0.35), vec3(0.0, 0.6, 1.0), 0.085, 0.045, 0.1, glaze(0xe8f4d0u32, M_PETAL, FLY + i).sheer(0.9).lit(0.2), 2) } }
 }
 /// 0: the hat alone, open side up. 1: the star, set free.
 pub fn other(k: i32, mut s: Shape) {
