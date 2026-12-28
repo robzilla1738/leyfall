@@ -68,9 +68,18 @@ impl Clay {
             g.list.push(g.near.len().to_i32())
             for n in 0usize..some.len() { g.near.push(some[n]) }
             g.end.push(g.near.len().to_i32())
+            // every second point first, the ones between only where the surface may pass
+            for z in 0..5 { for y in 0..5 { for x in 0..5 {
+                let c = g.corner(i * 8 + x * 2, j * 8 + y * 2, k * 8 + z * 2)
+                if g.far[c] == FAR { g.far[c] = self.gauge(lo + vec3((i * 8 + x * 2).to_f32(), (j * 8 + y * 2).to_f32(), (k * 8 + z * 2).to_f32()) * cell, some, 0usize, some.len(), false) } } } }
             for z in 0..9 { for y in 0..9 { for x in 0..9 {
+                if (x | y | z) & 1 == 0 { continue }
                 let c = g.corner(i * 8 + x, j * 8 + y, k * 8 + z)
-                if g.far[c] == FAR { g.far[c] = self.gauge(lo + vec3((i * 8 + x).to_f32(), (j * 8 + y).to_f32(), (k * 8 + z).to_f32()) * cell, some, 0usize, some.len(), false) } } } } } } }
+                if g.far[c] != FAR { continue }
+                let mut least = FAR
+                for q in 0..8 { let e = g.far[g.corner(i * 8 + x + (if q & 1 == 0 { 0 - (x & 1) } else { x & 1 }), j * 8 + y + (if q & 2 == 0 { 0 - (y & 1) } else { y & 1 }), k * 8 + z + (if q & 4 == 0 { 0 - (z & 1) } else { z & 1 }))]
+                    if abs(e) < abs(least) { least = e } }
+                g.far[c] = if abs(least) > cell * 2.6 { least } else { self.gauge(lo + vec3((i * 8 + x).to_f32(), (j * 8 + y).to_f32(), (k * 8 + z).to_f32()) * cell, some, 0usize, some.len(), false) } } } } } } }
         // ---- where the surface crosses the grid
         let mut cuts: Vec<Cut> = Vec.new()
         let mut where_: Vec<vec3> = Vec.new()           // middle of the cell

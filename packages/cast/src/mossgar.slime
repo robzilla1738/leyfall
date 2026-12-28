@@ -315,7 +315,7 @@ pub fn other(k: i32, mut s: Shape) {
         for i in 0..3 { let y = 0.72 + 0.46 * i.to_f32()
             let t = c.touch(vec3(-0.06 * (y - 0.95), y, 0.8 * f), vec3(0.0, 0.0, 0.0 - f))
             rune(mut s, i, t.at + vec3(0.0, 0.0, 0.012 * f), vec3(0.0, 0.03 * f, f), vec3(0.0, 1.0, 0.0), 0.19, glaze(0xffffffu32, M_CORE, 0).lit(1.0)) } }
-    for i in 0..6 { let x = (i.to_f32() - 2.5) * 0.11
+    for i in 0..6 { let x = (i.to_f32() - 2.5) * 0.085
         s.vane(V_TONGUE, vec3(x, 2.06, 0.15), vec3(0.2 * x, -1.0, 0.18), vec3(0.0, 0.2, 1.0), 0.26 + 0.16 * hash1(i, 5u32), 0.11, -0.04, glaze(MOSS, M_MOSS, 0).fade(LIME, 0.3, 1.0).swaying(0.4), 3) }
 }
 
@@ -564,10 +564,11 @@ fn settle(r: Rig, c: Cue, a: Beast, roll: f32, gone: f32, mut p: Pose) {
     let bloom = (1.0 - ramp(0.30, 0.38, c.hp)) * (1.0 - ramp(0.2, 0.6, gone))
     p.swell(TREE + 1, vec3(1.0 + 0.30 * bloom) * (1.0 - 0.45 * a.more.z * (1.0 - ramp(0.0, 0.1, gone))))
     p.bend(TAIL, 0.05 * sine(c.time * 1.1), 0.16 * sine(c.time * 0.9) + 0.14 * sine(step) * c.pace, 0.0)
-    birds(r, c, a.more.y, gone, mut p)
+    birds(r, c, a.more.y, gone, if c.act == A_HELD { vec4(0.0, 2.05, 0.95, 0.60) } else { vec4(0.0, 2.80, 0.10, 0.95) }, mut p)
 }
-/// Three birds: they hop about on him, scatter when he strikes, and leave for good when he falls.
-fn birds(r: Rig, c: Cue, up: f32, gone: f32, mut p: Pose) {
+/// Three birds: they hop about on him, scatter when he strikes, and leave for good when he falls. On the wing they circle round `ring`
+/// (its middle, and how wide).
+fn birds(r: Rig, c: Cue, up: f32, gone: f32, ring: vec4, mut p: Pose) {
     for i in 0..3 { let b = BIRD + i * 3
         let f = i.to_f32()
         let home = r.stand(p, r.parent[b.to_usize()])
@@ -582,8 +583,8 @@ fn birds(r: Rig, c: Cue, up: f32, gone: f32, mut p: Pose) {
         // on the wing: a loose ring over his head, wider and higher when he is gone
         let k = ease(up * 1.15 - 0.075 * f)
         let a = c.time * 3.1 + f * 2.15
-        let wide = 0.95 + 0.12 * f + 3.4 * gone * gone
-        let sky = vec3(sine(a) * wide, 2.75 + 0.16 * sine(a * 2.0 + f) + 0.14 * f + 3.2 * gone * gone, 0.10 + cosine(a) * wide)
+        let wide = ring.w + 0.12 * f + 3.4 * gone * gone
+        let sky = ring.xyz + vec3(sine(a) * wide, 0.12 * sine(a * 2.0 + f) + 0.12 * f + 3.2 * gone * gone, cosine(a) * wide)
         let at = blend3(perch, sky, k) + vec3(0.0, 0.10 * hop + 0.35 * sine(k * PI), 0.0)
         r.put(mut p, b, at)
         let way = qmix(qmul(home.turn, euler(0.0, look, 0.0)), euler(-0.15, a + 1.5708, 0.35), k)
