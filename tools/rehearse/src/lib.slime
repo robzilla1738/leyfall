@@ -1,0 +1,35 @@
+//! A match without pictures, for `tools/listen.mjs match`: bots play, one of them listens.
+use kit.*
+use wire.*
+use sim.*
+use view.{Ear, open_ear, hear, score, Air, air_new}
+
+pub struct Stand { deck: Deck, world: World, ear: Ear, air: Air, seat: i32 }   // the deck first: the tool reads it there
+
+@export("open")
+pub fn open(mut s: Stand, seed: i32, seat: i32, champ: i32) {
+    let mut o = setup()
+    o.seed = seed.to_u32()
+    for i in 0..10 { o.bots[i] = 4
+        o.spells[i] = i % 4
+        if o.champs[i] == champ { o.champs[i] = o.champs[seat]
+            o.champs[seat] = champ } }
+    open_match(mut s.world, o)
+    open_ear(mut s.ear)
+    s.air = air_new()
+    s.air.w = 1600.0
+    s.air.h = 900.0
+    s.seat = seat
+}
+/// One tick. `loud` false only plays on. Returns the clock.
+@export("tick")
+pub fn tick(mut s: Stand, loud: i32) -> f32 {
+    s.deck.clear()
+    step(mut s.world, Vec.new())
+    let p = s.world.units[s.seat].pos
+    if live(s.world, s.seat) { s.air.lens.focus = vec3(p.x, 0.0, p.y)
+        s.air.aim() }
+    if loud > 0 { hear(mut s.ear, s.world, s.air, s.seat, mut s.deck)
+        score(mut s.ear, s.world, s.seat, DT, mut s.deck) }
+    s.world.clock
+}

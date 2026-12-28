@@ -1,0 +1,149 @@
+//! Plain things: what stone, metal, wood, cloth, flesh, water and slime sound like when something happens to them.
+//! `size` 1 is about man-sized; bigger is deeper and longer.
+use crate.tone.*
+use crate.tape.*
+
+/// Something fast going by. `f` is the middle of its sound.
+pub fn whoosh(mut t: Tape, at: f32, long: f32, f: f32, gain: f32) {
+    t.air(at, bell(long, 0.62, 2.2), over(f * 0.45, f * 1.35, f * 0.55, 0.64), 1.3, MID, gain)
+    t.air(at, bell(long, 0.66, 3.0), over(f * 1.6, f * 4.2, f * 2.0, 0.66), 1.0, MID, gain * 0.38)
+}
+/// A soft heavy blow, felt more than heard.
+pub fn thump(mut t: Tape, at: f32, size: f32, gain: f32) {
+    t.boom(at, 170.0 / size, 52.0 / size, 0.018 * size, 0.19 * size, 0.35, gain)
+    t.air(at, env(0.001, 0.0, 0.10 * size), slide(1400.0 / size, 180.0 / size), 0.8, LOW, gain * 0.55)
+}
+/// Knuckle, claw or blade meeting a body.
+pub fn flesh(mut t: Tape, at: f32, size: f32, gain: f32) {
+    t.boom(at, 210.0 / size, 78.0 / size, 0.012, 0.11 * size, 0.5, gain * 0.7)
+    t.air(at, env(0.0012, 0.004, 0.075 * size), slide(1900.0 / size, 320.0 / size), 0.9, LOW, gain * 0.8)
+    t.air(at + 0.004, env(0.003, 0.0, 0.05), slide(2600.0, 1300.0), 1.2, MID, gain * 0.28)
+}
+/// The very first thousandths of a blow: hard and without a pitch.
+pub fn tick(mut t: Tape, at: f32, f: f32, gain: f32) {
+    t.air(at, env(0.0003, 0.0004, 0.007), flat(f), 0.7, HIGH, gain)
+}
+pub fn stone(mut t: Tape, at: f32, size: f32, gain: f32) {
+    tick(mut t, at, 2400.0, gain * 0.7)
+    let f = 330.0 / size * t.d.span(0.9, 1.12)
+    t.strike(at, STONE, f, 1.1 * size, 0.75, gain * 1.3)
+    t.air(at, env(0.0008, 0.0, 0.05 * size), slide(3200.0 / size, 420.0 / size), 0.7, LOW, gain * 0.7)
+    t.boom(at, 190.0 / size, 70.0 / size, 0.012, 0.12 * size, 0.5, gain * 0.75)
+}
+/// Bits of stone coming down.
+pub fn rubble(mut t: Tape, at: f32, long: f32, size: f32, gain: f32) {
+    let many = (long * 46.0).trunc_i32() + 5
+    t.crumble(at, long, many, 1.7, STONE, 260.0 / size, 1900.0 / size, 0.9, gain)
+    t.air(at, env(0.02, long * 0.15, long * 0.8), slide(1300.0, 420.0), 0.7, LOW, gain * 0.22)
+    t.air(at, env(0.03, 0.0, long * 0.7), slide(5200.0, 2600.0), 0.8, MID, gain * 0.055)
+}
+pub fn blade(mut t: Tape, at: f32, f: f32, slow: f32, gain: f32) {
+    t.air(at, env(0.0005, 0.002, 0.022), slide(6200.0, 3400.0), 0.7, MID, gain * 0.7)
+    t.strike(at, BLADE, f, slow, 1.0, gain * 0.7)
+    t.strike(at + 0.0013, BLADE, f * 1.137, slow * 0.8, 1.0, gain * 0.45)
+}
+/// An edge drawn along another: it sings upward.
+pub fn draw_steel(mut t: Tape, at: f32, long: f32, gain: f32) {
+    let mut x = tape(long + 0.25, t.d.bits())
+    x.brush(0.0, 0.5)
+    x.shaky(0.7, 70.0)
+    x.air(0.0, bell(long, 0.7, 1.4), slide(2600.0, 5200.0), 2.4, MID, 0.5)
+    x.body(BLADE, 760.0, 0.5)
+    t.add(at, x, gain)
+}
+pub fn iron(mut t: Tape, at: f32, f: f32, slow: f32, gain: f32) {
+    tick(mut t, at, 3000.0, gain * 0.6)
+    t.strike(at, IRON, f, slow, 0.92, gain)
+    t.strike(at + 0.0009, IRON, f * 1.21, slow * 0.7, 0.9, gain * 0.6)
+    t.air(at, env(0.0006, 0.0, 0.04), slide(2600.0, 700.0), 0.8, LOW, gain * 0.7)
+    t.boom(at, 180.0, 85.0, 0.01, 0.09, 0.4, gain * 0.5)
+}
+/// Loose metal settling.
+pub fn rattle(mut t: Tape, at: f32, long: f32, f: f32, gain: f32) {
+    let many = (long * 60.0).trunc_i32() + 3
+    t.crumble(at, long, many, 1.4, IRON, f, f * 3.2, 0.25, gain)
+}
+pub fn wood(mut t: Tape, at: f32, size: f32, gain: f32) {
+    tick(mut t, at, 1900.0, gain * 0.35)
+    let f = 240.0 / size * t.d.span(0.93, 1.08)
+    t.strike(at, WOOD, f, 1.0, 0.6, gain)
+    t.air(at, env(0.0008, 0.0, 0.03), slide(2100.0, 500.0), 0.8, LOW, gain * 0.5)
+}
+/// A cape, a wing or a sail caught by the air.
+pub fn cloth(mut t: Tape, at: f32, long: f32, gain: f32) {
+    let rough = t.rough
+    let speed = t.rough_hz
+    t.shaky(1.1, 34.0)
+    t.air(at, bell(long, 0.3, 1.5), over(520.0, 1100.0, 480.0, 0.3), 0.9, MID, gain)
+    t.air(at, bell(long, 0.25, 1.8), slide(3800.0, 2200.0), 0.8, MID, gain * 0.32)
+    t.shaky(rough, speed)
+}
+pub fn splash(mut t: Tape, at: f32, size: f32, gain: f32) {
+    t.air(at, env(0.004, 0.01, 0.22 * size), slide(3000.0 / size, 900.0), 0.6, MID, gain * 0.6)
+    t.air(at + 0.02 * size, env(0.03 * size, 0.0, 0.30 * size), slide(4200.0, 6500.0), 0.8, MID, gain * 0.22)
+    t.boom(at, 160.0 / size, 75.0 / size, 0.02, 0.10 * size, 0.2, gain * 0.5)
+    let many = (12.0 * size).trunc_i32() + 3
+    for _ in 0..many {
+        let when = at + 0.015 + t.d.unit() * 0.40 * size
+        let f = t.d.span(480.0, 1900.0) / size
+        let g = gain * t.d.span(0.04, 0.24)
+        let last = t.d.span(0.02, 0.06)
+        t.bubble(when, f, 0.7, last, g)
+    }
+}
+/// Thick and wet: something let go of, or grabbed.
+pub fn squelch(mut t: Tape, at: f32, long: f32, size: f32, gain: f32) {
+    let mut x = tape(long + 0.1, t.d.bits())
+    x.brush(0.0, 0.35)
+    x.shaky(1.0, 26.0)
+    x.air(0.0, bell(long, 0.35, 1.3), over(280.0 / size, 900.0 / size, 340.0 / size, 0.4), 3.2, MID, 0.7)
+    x.air(0.0, bell(long, 0.45, 1.6), over(900.0 / size, 2300.0 / size, 1100.0 / size, 0.5), 3.5, MID, 0.4)
+    let many = (long * 38.0).trunc_i32() + 3
+    for _ in 0..many {
+        let when = x.d.unit() * long * 0.9
+        let f = x.d.span(130.0, 620.0) / size
+        let g = x.d.span(0.10, 0.50)
+        let last = x.d.span(0.03, 0.10)
+        x.bubble(when, f, 0.9, last, g)
+    }
+    t.add(at, x, gain)
+}
+/// A flat wet slap.
+pub fn slap(mut t: Tape, at: f32, size: f32, gain: f32) {
+    t.air(at, env(0.0006, 0.003, 0.035), slide(4800.0, 1800.0), 0.7, MID, gain * 0.8)
+    t.air(at, env(0.001, 0.004, 0.09 * size), slide(1300.0 / size, 260.0 / size), 0.9, LOW, gain * 0.9)
+    t.boom(at, 230.0 / size, 88.0 / size, 0.015, 0.13 * size, 0.3, gain * 0.6)
+    t.bubble(at + 0.02, 260.0 / size, 1.4, 0.09, gain * 0.35)
+    t.bubble(at + 0.05, 410.0 / size, 1.2, 0.06, gain * 0.2)
+}
+/// A small toothed wheel turning: `rate` clicks a second.
+pub fn gears(mut t: Tape, at: f32, long: f32, rate: Line, f: f32, gain: f32) {
+    let mut x = 0.0
+    let mut n = 0
+    while x < long {
+        let u = x / long
+        let g = gain * smooth(u * 8.0) * smooth((1.0 - u) * 6.0) * (if n % 4 == 0 { 1.0 } else { 0.55 }) * t.d.span(0.7, 1.0)
+        let p = f * (if n % 2 == 0 { 1.0 } else { 1.19 }) * t.d.span(0.98, 1.02)
+        t.strike(at + x, BRASS, p, 0.22, 0.95, g)
+        t.air(at + x, env(0.0003, 0.0, 0.004), flat(4200.0), 0.8, HIGH, g * 0.5)
+        x += 1.0 / max(rate.at(u), 1.0)
+        n += 1
+    }
+}
+/// Steam let out of a valve.
+pub fn steam(mut t: Tape, at: f32, e: Env, gain: f32) {
+    t.air(at, e, over(5200.0, 7600.0, 4200.0, 0.15), 0.8, MID, gain)
+    t.air(at, e, over(1500.0, 2100.0, 900.0, 0.2), 1.1, MID, gain * 0.4)
+}
+pub fn coins(mut t: Tape, at: f32, many: i32, long: f32, f: f32, gain: f32) {
+    for i in 0..many {
+        let u = i.to_f32() / many.to_f32()
+        let when = at + long * u + t.d.span(0.0, 0.018)
+        let p = f * t.d.span(0.86, 1.22)
+        let g = gain * t.d.span(0.55, 1.0) * (1.0 - 0.45 * u)
+        t.pan = t.d.span(-0.25, 0.25)
+        t.strike(when, COIN, p, 0.9, 1.0, g)
+        tick(mut t, when, 5200.0, g * 0.25)
+    }
+    t.pan = 0.0
+}

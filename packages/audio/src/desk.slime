@@ -1,0 +1,499 @@
+//! The desk: everything that sounds goes through here, 128 samples at a time, in the browser's audio thread.
+//!
+//! Finished sounds lie on a shelf (`shelve`) as 16-bit samples in one long stretch of memory the host keeps. A voice reads
+//! one of them, bends its pitch, dulls it with distance and adds it to a bus: effects, music, or the place they are in.
+use kit.{Dice, dice, sat}
+use crate.names.*
+use crate.tone.*
+use crate.hall.*
+use crate.sheet.*
+use crate.orchestra.{range_of, SHORT, PLUCK, DEEP}
+
+pub const VOICES: usize = 112
+pub const BLOCK: usize = 128
+const LOOK: usize = 32usize          // how many samples ahead the limiter sees
+const AIRS: usize = 8usize
+
+/// One recorded take.
+@copy
+pub struct Take { at: i32, n: i32, sides: i32, step: i32, back: i32 }
+/// What is known of a kind of sound: how many takes, how loud, how it is treated when there is no room.
+@copy
+pub struct Slot { takes: i32, last: i32, weight: i32, loud: f32 }
+@copy
+pub struct Voice {
+    on: bool, kind: i32, job: i32, i: i32, frac: f32, speed: f32,
+    gl: f32, gr: f32,                 // loudness to each side
+    now: f32, up: f32, down: f32,     // the bend of a held note: where it is, how fast it comes and goes, a block at a time
+    hold: i32,                        // blocks until it is let go; -1 never
+    wait: i32,                        // blocks until it begins: nobody plays exactly together
+    dull: f32, a: f32, b: f32, c: f32, d: f32,
+    send: f32, weight: i32, age: i32, music: bool,
+}
+
+pub struct Desk {
+    pub rate: f32, pub shelf: [Take; 5120], pub slots: [Slot; 640], pub v: [Voice; VOICES], pub d: Dice,
+    fl: [f32; BLOCK], fr: [f32; BLOCK], fsl: [f32; BLOCK], fsr: [f32; BLOCK],
+    ml: [f32; BLOCK], mr: [f32; BLOCK], msl: [f32; BLOCK], msr: [f32; BLOCK],
+    tl: [f32; BLOCK], tr: [f32; BLOCK],      // scrap paper for one voice
+    ground: Hall, stage: Hall,
+    // Levels: what is asked for and what it is now.
+    pub music: f32, pub effects: f32, pub all: f32,
+    m_now: f32, e_now: f32, duck: f32, heat: f32, veil: f32, va: [f32; 4],
+    // The land.
+    air: [f32; AIRS], air_now: [f32; AIRS], air_voice: [i32; AIRS], stray: f32,
+    heart: f32,
+    pub mood: [f32; 8], pub score: Score,
+    // The limiter.
+    late_l: [f32; LOOK], late_r: [f32; LOOK], fill: usize, push: f32, need: f32,
+    dc: [f32; 4], pub peak: f32, pub squeezed: f32,   // for `look` in packages/speaker: the loudest sample, the most that was held back
+}
+
+pub fn open(mut s: Desk, rate: f32, seed: u32) {
+    s.rate = rate
+    s.d = dice(seed)
+    s.music = 0.6
+    s.effects = 0.8
+    s.all = 0.9
+    s.push = 1.0
+    s.need = 1.0
+    s.stray = 6.0
+    s.veil = 1.0
+    for i in 0usize..AIRS { s.air_voice[i] = -1 }
+    for i in 0usize..5120usize { s.shelf[i].n = 0 }
+    // The open ground answers shortly and darkly; the orchestra sits in something like a cathedral of stone.
+    build(mut s.ground, 0.62, 1.5, 0.32, rate)
+    build(mut s.stage, 1.0, 3.6, 0.42, rate)
+    open_score(mut s.score, seed)
+}
+/// Puts a finished take where the voices find it.
+pub fn shelve(mut s: Desk, job: i32, at: i32, n: i32, sides: i32, step: i32, back: i32, weight: i32, loud: f32) {
+    let kind = job / 8
+    s.shelf[job] = Take { at: at, n: n, sides: sides, step: step, back: back }
+    s.slots[kind].takes = max(s.slots[kind].takes, job % 8 + 1)
+    s.slots[kind].weight = weight
+    s.slots[kind].loud = loud
+}
+
+// ---------------------------------------------------------------- voices
+/// A free voice, or the one that will be missed least.
+@no_alloc
+fn seat_for(s: Desk, weight: i32, music: bool) -> i32 {
+    let mut worst = -1
+    let mut least = 1000000.0
+    for i in 0usize..VOICES { let v = s.v[i]
+        if !v.on { return i.to_i32() }
+        if v.music != music || v.back_held() { continue }
+        let worth = v.weight.to_f32() * 40.0 - v.age.to_f32() * 0.25 + (v.gl + v.gr) * 30.0
+        if worth < least { least = worth
+            worst = i.to_i32() } }
+    if music { worst } else if least < weight.to_f32() * 40.0 + 60.0 { worst } else { -1 }
+}
+impl Voice { @no_alloc
+    fn back_held(self) -> bool { self.weight < 0 } }
+/// Picks a take that was not heard last time.
+@no_alloc
+fn take_of(mut s: Desk, kind: i32) -> i32 {
+    let many = s.slots[kind].takes
+    if many < 1 { return -1 }
+    let mut k = if many == 1 { 0 } else { (s.d.unit() * many.to_f32()).trunc_i32() % many }
+    if k == s.slots[kind].last && many > 1 { k = (k + 1) % many }
+    // While the shelf is still being filled some takes may be missing.
+    for _ in 0..many { if s.shelf[kind * 8 + k].n > 1 { s.slots[kind].last = k
+            return kind * 8 + k }
+        k = (k + 1) % many }
+    -1
+}
+/// Something happened: `pan` -1 left to 1 right, `far` 0 at the listener to 1 at the edge of hearing.
+@no_alloc
+pub fn hit_play(mut s: Desk, kind: i32, gain: f32, pan: f32, pitch: f32, far: f32) {
+    if kind == N_HOME_THERE || kind == N_HOME_LOST { stop_kind(mut s, N_HOME, 0.12) }
+    let job = take_of(mut s, kind)
+    if job < 0 || gain < 0.003 { return }
+    let slot = s.slots[kind]
+    // The same thing many times at once is one bigger thing, not a wall of noise.
+    let mut same = 0
+    for i in 0usize..VOICES { if s.v[i].on && s.v[i].kind == kind && s.v[i].age < 9 { same += 1 } }
+    if same > 2 { return }
+    let k = seat_for(s, slot.weight, false)
+    if k < 0 { return }
+    // What the interface says is always the same; what happens in the world never quite is.
+    let world = kind >= 64
+    let bend = if world { 1.0 + s.d.span(-0.035, 0.035) } else { 1.0 + s.d.span(-0.008, 0.008) }
+    let g = gain * (if world { 1.0 + s.d.span(-0.12, 0.05) } else { 1.0 }) / (1.0 + 0.5 * same.to_f32())
+    let t = s.shelf[job]
+    let p = clamp(pan, -1.0, 1.0) * 0.82
+    let mut v = quiet()
+    v.on = true
+    v.kind = kind
+    v.job = job
+    v.speed = clamp(pitch, 0.25, 4.0) * bend * RATE / (s.rate * t.step.to_f32())
+    v.gl = g * sqrt(1.0 - p)
+    v.gr = g * sqrt(1.0 + p)
+    v.now = 1.0
+    v.hold = -1
+    v.down = 0.02
+    v.dull = if far < 0.02 { 1.0 } else { follow_at(15000.0 * exp(-2.7 * sat(far)), s.rate) }
+    v.send = if kind < 40 { 0.0 } else { 0.10 + 0.55 * sat(far) }
+    v.weight = max(slot.weight, 0)
+    s.v[k] = v
+    if slot.loud > -16.5 && far < 0.6 { s.duck = max(s.duck, sat((slot.loud + 17.0) / 6.0) * g) }
+}
+@no_alloc
+fn quiet() -> Voice { Voice { on: false, kind: 0, job: 0, i: 0, frac: 0.0, speed: 1.0, gl: 0.0, gr: 0.0, now: 0.0, up: 0.0, down: 0.02, hold: -1, wait: 0,
+    dull: 1.0, a: 0.0, b: 0.0, c: 0.0, d: 0.0, send: 0.0, weight: 0, age: 0, music: false } }
+/// How much of the way a one-pole filter goes in a sample so that it lets through what is below `f`.
+@no_alloc
+fn follow_at(f: f32, rate: f32) -> f32 { 1.0 - exp(-6.2831853 * min(f, rate * 0.45) / rate) }
+/// Lets go of every sounding `kind`, over about `t` seconds.
+@no_alloc
+pub fn stop_kind(mut s: Desk, kind: i32, t: f32) {
+    for i in 0usize..VOICES { if s.v[i].on && s.v[i].kind == kind { let_go_of(mut s, i, t) } }
+}
+@no_alloc
+fn let_go_of(mut s: Desk, i: usize, t: f32) { s.v[i].hold = 0
+    s.v[i].down = BLOCK.to_f32() / (max(t, 0.004) * s.rate) }
+
+/// Gives a note to the orchestra. Returns the voice that plays it, or -1.
+@no_alloc
+pub fn sound_note(mut s: Desk, n: Note) -> i32 {
+    let r = range_of(n.who)
+    let u = (n.key - r.low.to_f32()) / r.step.to_f32()
+    let mut z = clamp((u + 0.5).trunc_i32(), 0, r.many - 1)
+    // The same short note twice must not be the same recording twice: now and then the neighbour bends to it.
+    if (n.who == SHORT || n.who == PLUCK) && s.d.luck(0.42) { z = clamp(if u > z.to_f32() { z + 1 } else { z - 1 }, 0, r.many - 1) }
+    let kind = n.who + z
+    let job = take_of(mut s, kind)
+    if job < 0 { return -1 }
+    let k = seat_for(s, 0, true)
+    if k < 0 { return -1 }
+    let t = s.shelf[job]
+    let bend = if n.who >= DEEP { n.key } else { exp((n.key - (r.low + z * r.step).to_f32()) * 0.057762265) }
+    let mut v = quiet()
+    v.on = true
+    v.music = true
+    v.kind = kind
+    v.job = job
+    v.speed = bend * RATE / (s.rate * t.step.to_f32())
+    let p = clamp(n.pan, -1.0, 1.0) * 0.8
+    v.gl = n.gain * sqrt(1.0 - p)
+    v.gr = n.gain * sqrt(1.0 + p)
+    let block = BLOCK.to_f32() / s.rate
+    v.up = if n.up < 0.004 { 1.0 } else { block / n.up }
+    v.now = if n.up < 0.004 { 1.0 } else { 0.0 }
+    v.hold = if n.hold < 0.0 { -1 } else { (n.hold / block).trunc_i32() + 1 }
+    v.down = block / max(n.down, 0.01)
+    v.dull = if n.open >= 0.99 { 1.0 } else { follow_at(260.0 * exp(4.1 * sat(n.open)), s.rate) }
+    v.send = n.send
+    v.wait = (s.d.unit() * n.loose * 0.001 / block).trunc_i32()
+    s.v[k] = v
+    k
+}
+/// A held note goes on for `t` seconds more, without a new stroke of the bow. False if voice `k` no longer holds it.
+@no_alloc
+pub fn hold_on(mut s: Desk, k: i32, who: i32, t: f32) -> bool {
+    if k < 0 || !s.v[k].on || !s.v[k].music || s.v[k].hold <= 0 || s.v[k].kind < who || s.v[k].kind >= who + range_of(who).many { return false }
+    s.v[k].hold += (t * s.rate / BLOCK.to_f32()).trunc_i32()
+    true
+}
+/// Everything the orchestra is holding is let go.
+@no_alloc
+pub fn hush_notes(mut s: Desk, t: f32) { for i in 0usize..VOICES { if s.v[i].on && s.v[i].music && s.v[i].hold != 0 { let_go_of(mut s, i, t) } } }
+
+/// One voice, one block.
+@no_alloc
+fn speak(mut s: Desk, k: usize, pcm: [i32], n: usize) {
+    if s.v[k].wait > 0 { s.v[k].wait -= 1
+        return }
+    let mut v = s.v[k]
+    let t = s.shelf[v.job]
+    // The bend of it over this block.
+    let from = v.now
+    if v.hold == 0 { v.now = max(v.now - v.down * (0.25 + v.now), 0.0) } else { if v.now < 1.0 { v.now = min(v.now + v.up, 1.0) }
+        if v.hold > 0 { v.hold -= 1 } }
+    let two = t.sides == 2
+    let many = if two { read_two(mut s, mut v, t, pcm, n) } else { read_one(mut s, mut v, t, pcm, n) }
+    let shape0 = from * from * (3.0 - 2.0 * from)
+    let step = (v.now * v.now * (3.0 - 2.0 * v.now) - shape0) / n.to_f32()
+    if !two { for j in 0usize..many { s.tr[j] = s.tl[j] } }
+    for j in 0usize..many { let g = shape0 + step * j.to_f32()
+        s.tl[j] = s.tl[j] * g * v.gl
+        s.tr[j] = s.tr[j] * g * v.gr }
+    if v.music { for j in 0usize..many { s.ml[j] += s.tl[j] }
+        for j in 0usize..many { s.mr[j] += s.tr[j] }
+        for j in 0usize..many { s.msl[j] += s.tl[j] * v.send }
+        for j in 0usize..many { s.msr[j] += s.tr[j] * v.send } } else { for j in 0usize..many { s.fl[j] += s.tl[j] }
+        for j in 0usize..many { s.fr[j] += s.tr[j] }
+        for j in 0usize..many { s.fsl[j] += s.tl[j] * v.send }
+        for j in 0usize..many { s.fsr[j] += s.tr[j] * v.send } }
+    v.age += 1
+    if many < n || (v.hold == 0 && v.now <= 0.0) { v.on = false }
+    s.v[k] = v
+}
+/// Reads a voice into the scrap paper: a smooth curve through the four samples around the reading point, of which only the
+/// new ones are fetched. Returns how many samples there were before it ended.
+@no_alloc
+fn read_one(mut s: Desk, mut v: Voice, t: Take, pcm: [i32], n: usize) -> usize {
+    let base = t.at.to_usize()
+    let speed = v.speed
+    let mut i = v.i
+    let mut x = v.frac
+    let mut p0 = one(pcm, base, max(i - 1, 0))
+    let mut p1 = one(pcm, base, i)
+    let mut p2 = one(pcm, base, i + 1)
+    let mut p3 = one(pcm, base, i + 2)
+    let mut many = n
+    for j in 0usize..n {
+        s.tl[j] = curve(p0, p1, p2, p3, x)
+        x += speed
+        while x >= 1.0 { x -= 1.0
+            i += 1
+            p0 = p1
+            p1 = p2
+            p2 = p3
+            if i >= t.n { if t.back < 0 { many = j
+                    break }
+                i -= t.n - t.back }
+            p3 = one(pcm, base, i + 2) }
+        if many < n { break }
+    }
+    v.i = i
+    v.frac = x
+    if v.dull < 1.0 { let k = v.dull
+        let mut a = v.a
+        let mut b = v.b
+        for j in 0usize..many { a += (s.tl[j] - a) * k
+            b += (a - b) * k
+            s.tl[j] = b }
+        v.a = a
+        v.b = b }
+    many
+}
+@no_alloc
+fn read_two(mut s: Desk, mut v: Voice, t: Take, pcm: [i32], n: usize) -> usize {
+    let base = t.at.to_usize()
+    let speed = v.speed
+    let mut i = v.i
+    let mut x = v.frac
+    let mut w0 = pcm[base + max(i - 1, 0).to_usize()]
+    let mut w1 = pcm[base + i.to_usize()]
+    let mut w2 = pcm[base + (i + 1).to_usize()]
+    let mut w3 = pcm[base + (i + 2).to_usize()]
+    let mut many = n
+    for j in 0usize..n {
+        s.tl[j] = curve(left(w0), left(w1), left(w2), left(w3), x)
+        s.tr[j] = curve(right(w0), right(w1), right(w2), right(w3), x)
+        x += speed
+        while x >= 1.0 { x -= 1.0
+            i += 1
+            w0 = w1
+            w1 = w2
+            w2 = w3
+            if i >= t.n { if t.back < 0 { many = j
+                    break }
+                i -= t.n - t.back }
+            w3 = pcm[base + (i + 2).to_usize()] }
+        if many < n { break }
+    }
+    v.i = i
+    v.frac = x
+    if v.dull < 1.0 { let k = v.dull
+        let mut a = v.a
+        let mut b = v.b
+        let mut c = v.c
+        let mut d = v.d
+        for j in 0usize..many { a += (s.tl[j] - a) * k
+            b += (a - b) * k
+            c += (s.tr[j] - c) * k
+            d += (c - d) * k
+            s.tl[j] = b
+            s.tr[j] = d }
+        v.a = a
+        v.b = b
+        v.c = c
+        v.d = d }
+    many
+}
+@no_alloc
+@inline
+fn left(w: i32) -> f32 { (w.wrapping_shl(16u32) >> 16).to_f32() * 0.000030581 }
+@no_alloc
+@inline
+fn right(w: i32) -> f32 { (w >> 16).to_f32() * 0.000030581 }
+@no_alloc
+@inline
+fn one(pcm: [i32], base: usize, i: i32) -> f32 { let w = pcm[base + (i >> 1).to_usize()]
+    if i & 1 == 0 { left(w) } else { right(w) } }
+@no_alloc
+@inline
+fn curve(a: f32, b: f32, c: f32, d: f32, x: f32) -> f32 {
+    let p = (c - a) * 0.5
+    let q = a - 2.5 * b + 2.0 * c - 0.5 * d
+    let r = (d - a) * 0.5 + (b - c) * 1.5
+    ((r * x + q) * x + p) * x + b
+}
+
+// ---------------------------------------------------------------- the land and the body
+/// Moves the airs towards what was asked, sends out strays, and beats the heart. Once a block.
+@no_alloc
+fn land(mut s: Desk, dt: f32) {
+    for i in 0usize..AIRS {
+        let want = s.air[i]
+        s.air_now[i] += (want - s.air_now[i]) * min(dt * 0.9, 1.0)
+        let g = s.air_now[i]
+        let k = s.air_voice[i]
+        if k < 0 { if want > 0.02 { start_air(mut s, i) } } else if g < 0.004 && want < 0.02 { s.v[k].on = false
+            s.air_voice[i] = -1 } else { s.v[k].gl = g
+            s.v[k].gr = g }
+    }
+    s.stray -= dt
+    if s.stray < 0.0 {
+        s.stray = s.d.span(2.5, 9.0)
+        // The place that is nearest is the likeliest to be heard from.
+        let mut sum = 0.0
+        for i in 0usize..AIRS { sum += s.air_now[i] }
+        let mut pick = s.d.unit() * max(sum, 0.35)
+        for i in 0usize..AIRS { let g = s.air_now[i]
+            if pick >= 0.0 && pick < g { let p = s.d.span(-0.9, 0.9)
+                let q = s.d.span(0.9, 1.12)
+                let loud = s.d.span(0.35, 1.0) * sat(g * 1.4)
+                let far = s.d.span(0.2, 0.8)
+                hit_play(mut s, N_STRAY + i.to_i32(), loud, p, q, far) }
+            pick -= g }
+    }
+    // Little life left: the heart is heard, quicker and louder the less there is.
+    let life = s.mood[4]
+    if s.mood[0] > 1.5 && s.mood[0] < 2.5 && life > 0.001 && life < 0.3 && s.mood[5] < 0.5 {
+        s.heart -= dt
+        if s.heart < 0.0 { let u = 1.0 - life / 0.3
+            s.heart = 0.95 - 0.42 * u
+            hit_play(mut s, N_HEART, 0.35 + 0.65 * u, 0.0, 1.0 + 0.1 * u, 0.0) }
+    } else { s.heart = 0.0 }
+}
+@no_alloc
+fn start_air(mut s: Desk, i: usize) {
+    let job = (N_AIR + i.to_i32()) * 8
+    let t = s.shelf[job]
+    if t.n < 2 { return }
+    let k = seat_for(s, 9, false)
+    if k < 0 { return }
+    let mut v = quiet()
+    v.on = true
+    v.kind = N_AIR + i.to_i32()
+    v.job = job
+    v.speed = RATE / (s.rate * t.step.to_f32()) * s.d.span(0.97, 1.03)
+    v.i = (s.d.unit() * (t.n - 2).to_f32()).trunc_i32()
+    v.now = 1.0
+    v.weight = -1
+    s.v[k] = v
+    s.air_voice[i] = k
+}
+
+// ---------------------------------------------------------------- orders
+/// Whatever the game asks for: a sound, or one of the orders in names.slime.
+@no_alloc
+pub fn ask(mut s: Desk, kind: i32, gain: f32, pan: f32, pitch: f32, extra: f32) {
+    if kind == N_MUSIC_LEVEL { s.music = sat(gain) } else if kind == N_EFFECTS_LEVEL { s.effects = sat(gain) } else if kind == N_ALL_LEVEL { s.all = sat(gain) } else if kind == N_PLACE {
+        s.air[AIR_RIVER] = sat(gain)
+        s.air[AIR_FOREST] = sat(pan)
+        s.air[AIR_DAWN] = sat(pitch)
+        s.air[AIR_DUSK] = sat(extra)
+    } else if kind == N_WEATHER {
+        s.air[AIR_HOLLOW] = sat(gain)
+        s.air[AIR_LEYFALL] = sat(pan)
+        s.air[AIR_WIND] = sat(pitch)
+        s.air[AIR_WAR] = sat(extra)
+    } else if kind == N_HUSH {
+        for i in 0usize..AIRS { s.air[i] = 0.0 }
+        for i in 0usize..VOICES { if s.v[i].on && !s.v[i].music && s.v[i].kind >= 40 && s.v[i].weight >= 0 { let_go_of(mut s, i, 0.6) } }
+    } else if kind >= 16 && kind < N_ORCHESTRA { hit_play(mut s, kind, clamp(gain, 0.0, 2.0), pan, pitch, extra) }
+}
+
+// ---------------------------------------------------------------- one block
+/// Fills both sides, at most 128 samples at a time.
+@no_alloc
+pub fn mix(mut s: Desk, pcm: [i32], mut out_l: [f32], mut out_r: [f32]) {
+    let n = min(out_l.len(), BLOCK)
+    let dt = n.to_f32() / s.rate
+    for i in 0usize..BLOCK { s.fl[i] = 0.0
+        s.fr[i] = 0.0
+        s.fsl[i] = 0.0
+        s.fsr[i] = 0.0
+        s.ml[i] = 0.0
+        s.mr[i] = 0.0
+        s.msl[i] = 0.0
+        s.msr[i] = 0.0 }
+    land(mut s, dt)
+    for i in 0usize..VOICES { if s.v[i].on { speak(mut s, i, pcm, n) } }
+    // Two rooms.
+    room(mut s.ground, s.fsl, s.fsr, mut s.fl, mut s.fr, n, 0.34)
+    room(mut s.stage, s.msl, s.msr, mut s.ml, mut s.mr, n, 0.30)
+    // Volume goes with the square of the slider. Great blows push the orchestra down for a moment, and death puts it
+    // behind a door.
+    s.duck = max(s.duck - dt * 1.1, 0.0)
+    s.heat += (s.duck - s.heat) * (1.0 - exp(0.0 - dt / (if s.duck > s.heat { 0.03 } else { 0.25 })))
+    let m1 = s.music * s.music * 1.6 * (1.0 - 0.62 * sat(s.heat))
+    let e1 = s.effects * s.effects * 1.55 * (if s.mood[5] > 0.5 { 0.7 } else { 1.0 })
+    s.veil += ((if s.mood[5] > 0.5 { 0.085 } else { 1.0 }) - s.veil) * min(dt * 1.6, 1.0)
+    let m0 = s.m_now
+    let e0 = s.e_now
+    let quick = 1.0 - exp(0.0 - dt / 0.06)
+    s.m_now += (m1 - m0) * quick
+    s.e_now += (e1 - e0) * quick
+    let all = s.all * s.all * 1.23
+    let step = 1.0 / n.to_f32()
+    let k = s.veil
+    for i in 0usize..n {
+        let u = i.to_f32() * step
+        let m = m0 + (s.m_now - m0) * u
+        let e = e0 + (s.e_now - e0) * u
+        let mut a = s.ml[i]
+        let mut b = s.mr[i]
+        if k < 0.995 { s.va[0] += (a - s.va[0]) * k
+            s.va[1] += (b - s.va[1]) * k
+            a = s.va[0]
+            b = s.va[1] }
+        s.fl[i] = (a * m + s.fl[i] * e) * all
+        s.fr[i] = (b * m + s.fr[i] * e) * all
+    }
+    limit(mut s, mut out_l, mut out_r, n)
+}
+@no_alloc
+fn room(mut h: Hall, l: [f32; BLOCK], r: [f32; BLOCK], mut ol: [f32; BLOCK], mut or_: [f32; BLOCK], n: usize, gain: f32) { h.run(l, r, mut ol, mut or_, n, gain) }
+/// Never louder than a speaker can say. It sees a little ahead and turns down before the peak arrives, not after.
+@no_alloc
+fn limit(mut s: Desk, mut out_l: [f32], mut out_r: [f32], n: usize) {
+    let mut from = 0usize
+    let ease = 1.0 - exp(0.0 - LOOK.to_f32() / (s.rate * 0.18))
+    while from < n {
+        let many = min(LOOK, n - from)
+        let mut top = 0.0
+        for i in from..from + many { // nothing a speaker cannot move
+            let l = s.fl[i] - s.dc[0] + 0.9985 * s.dc[1]
+            s.dc[0] = s.fl[i]
+            s.dc[1] = l + 0.00000000000000000001
+            let r = s.fr[i] - s.dc[2] + 0.9985 * s.dc[3]
+            s.dc[2] = s.fr[i]
+            s.dc[3] = r + 0.00000000000000000001
+            s.fl[i] = l
+            s.fr[i] = r
+            top = max(top, max(abs(l), abs(r))) }
+        let need = if top > 0.92 { 0.92 / top } else { 1.0 }
+        let was = s.push
+        let mut to = min(need, s.need)
+        if to > was { to = min(was + (1.0 - was) * ease, to) }
+        for i in 0usize..many { let j = from + i
+            let g = was + (to - was) * i.to_f32() / many.to_f32()
+            let l = s.late_l[i] * g
+            let r = s.late_r[i] * g
+            s.late_l[i] = s.fl[j]
+            s.late_r[i] = s.fr[j]
+            out_l[j] = clamp(l, -0.99, 0.99)
+            out_r[j] = clamp(r, -0.99, 0.99)
+            s.peak = max(s.peak, max(abs(l), abs(r))) }
+        s.push = to
+        s.squeezed = max(s.squeezed, 1.0 - to)
+        s.need = need
+        from += many
+    }
+}

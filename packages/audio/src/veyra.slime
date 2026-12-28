@@ -1,0 +1,135 @@
+//! Veyra, the Night Moth: velvet, powder and two thin edges. You hear the wings only once they are behind you.
+//! More: 0 a cut from behind, 1 the husk bursts, 2 one of the five strikes of Eclipse, 3 a mark is taken.
+use crate.workshop.*
+
+pub fn about(what: i32) -> Card {
+    match what {
+        0 => card(0.36, 4, -28.0, 11.0, 4),
+        1 => card(0.45, 4, -24.0, 13.0, 4),
+        2 => card(0.70, 2, -20.0, 16.0, 6),
+        3 => card(1.10, 1, -22.0, 14.0, 6),
+        4 => card(0.65, 2, -21.0, 15.0, 6),
+        5 => card(1.70, 1, -16.0, 24.0, 8),
+        6 => card(0.60, 3, -20.0, 15.0, 5),
+        7 => card(1.00, 1, -20.0, 15.0, 6),
+        8 => card(0.55, 2, -20.0, 15.0, 6),
+        9 => card(2.20, 1, -14.0, 26.0, 8),
+        10 => card(0.70, 2, -18.0, 16.0, 6),
+        11 => card(1.20, 1, -19.0, 16.0, 6),
+        12 => card(0.55, 4, -18.0, 18.0, 7),
+        13 => card(0.60, 1, -25.0, 12.0, 4),
+        14 => card(2.40, 1, -19.0, 99.0, 8),
+        15 => card(2.20, 1, -19.0, 18.0, 7),
+        _ => no_card(),
+    }
+}
+/// One beat of great soft wings.
+fn wing(mut t: Tape, at: f32, long: f32, gain: f32) {
+    t.air(at, bell(long, 0.35, 1.6), over(170.0, 420.0, 150.0, 0.4), 0.8, LOW, gain)
+    cloth(mut t, at, long, gain * 0.45)
+    t.air(at + long * 0.2, bell(long, 0.4, 1.8), slide(5200.0, 3600.0), 1.2, MID, gain * 0.08)
+}
+pub fn make(what: i32, take: i32, mut t: Tape) {
+    let v = take.to_f32()
+    match what {
+        0 => { t.brush(if take % 2 == 0 { -0.15 } else { 0.15 }, 0.4)
+            slice(mut t, 0.0, 0.10 + 0.008 * v, 0.8)
+            t.brush(0.0, 0.6)
+            wing(mut t, 0.0, 0.18, 0.35) },
+        1 => { t.brush(0.0, 0.3)
+            slice(mut t, 0.0, 0.05, 0.5)
+            flesh(mut t, 0.034, 0.75, 0.9)
+            t.strike(0.034, BLADE, 830.0 + 40.0 * v, 0.55, 1.0, 0.34)
+            t.air(0.036, env(0.002, 0.0, 0.10), slide(5200.0, 2400.0), 1.2, MID, 0.25) },
+        2 => { t.brush(0.0, 0.7)
+            wing(mut t, 0.0, 0.20, 0.7)
+            for i in 0..3 { t.pan = -0.6 + 0.6 * i.to_f32()
+                slice(mut t, 0.05 + 0.030 * i.to_f32(), 0.13, 0.62)
+                t.air(0.10 + 0.03 * i.to_f32(), bell(0.30, 0.3, 1.6), slide(3800.0, 1300.0), 3.0, MID, 0.26) }
+            t.brush(0.0, 0.7)
+            t.boom(0.07, 180.0, 70.0, 0.02, 0.16, 0.3, 0.45) },
+        3 => { t.brush(0.0, 0.9)
+            t.spit(0.0, 0.22, slide(150.0, 40.0), 1400.0, 6200.0, 0.004, 0.32)
+            vanish(mut t, 0.0, 0.26, 0.8)
+            stardust(mut t, 0.24, 0.75, 0.55)
+            glow(mut t, 0.24, env(0.02, 0.05, 0.6), slide(247.0, 185.0), 0.25) },
+        4 => { t.brush(0.0, 0.5)
+            let mut x = tape(0.55, 21u32 + take.to_u32())
+            x.brush(0.0, 0.4)
+            wing(mut x, 0.0, 0.26, 0.9)
+            slice(mut x, 0.02, 0.22, 0.8)
+            x.pass(-0.75, 0.75, 1.4)
+            t.add(0.0, x, 1.4)
+            t.air(0.10, env(0.01, 0.0, 0.34), slide(6200.0, 3600.0), 1.0, MID, 0.12) },
+        5 => { // the light goes out
+            vanish(mut t, 0.0, 0.42, 1.0)
+            t.brush(0.0, 0.5)
+            t.boom(0.43, 125.0, 30.0, 0.06, 1.0, 0.8, 1.2)
+            t.brush(0.0, 1.0)
+            dread(mut t, 0.40, env(0.05, 0.3, 0.9), 0.7)
+            t.whisper(0.3, 1.2, 8, 1.0, 0.55) },
+        6 => { t.brush(0.0, 0.5)
+            slice(mut t, 0.0, 0.07, 0.8)
+            flesh(mut t, 0.048, 0.9, 0.9)
+            t.strike(0.048, BLADE, 700.0 + 60.0 * v, 0.7, 1.0, 0.4)
+            t.boom(0.048, 170.0, 60.0, 0.02, 0.2, 0.5, 0.6) },
+        7 => { t.brush(0.0, 0.9)
+            t.air(0.0, env(0.001, 0.004, 0.10), slide(2600.0, 700.0), 0.8, LOW, 0.6)
+            let_go(mut t, 0.0, 0.8, 0.9)
+            wing(mut t, 0.0, 0.3, 0.5) },
+        8 => { t.brush(0.0, 0.5)
+            slice(mut t, 0.0, 0.06, 1.0)
+            flesh(mut t, 0.04, 0.9, 0.7)
+            t.brush(0.0, 0.9)
+            t.air(0.045, env(0.004, 0.0, 0.32), slide(4200.0, 1500.0), 1.6, MID, 0.3) },
+        9 => { t.brush(0.0, 0.4)
+            slice(mut t, 0.0, 0.10, 1.0)
+            t.boom(0.075, 150.0, 29.0, 0.05, 1.05, 0.95, 1.5)
+            flesh(mut t, 0.075, 1.5, 1.1)
+            blade(mut t, 0.075, 520.0, 1.3, 0.55)
+            t.brush(0.0, 1.0)
+            dread(mut t, 0.08, env(0.02, 0.2, 1.4), 0.6)
+            for i in 0..4 { wing(mut t, 0.16 + 0.11 * i.to_f32(), 0.2, 0.5 - 0.1 * i.to_f32()) }
+            stardust(mut t, 0.1, 1.5, 0.35)
+            t.walls(2.6, 0.3) },
+        10 => { t.brush(0.0, 0.4)
+            slice(mut t, 0.0, 0.06, 0.8)
+            flesh(mut t, 0.04, 1.2, 1.1)
+            blade(mut t, 0.04, 640.0 + 40.0 * v, 0.9, 0.45)
+            t.boom(0.04, 200.0, 46.0, 0.025, 0.34, 0.8, 1.0)
+            t.whisper(0.06, 0.4, 2, 1.1, 0.35) },
+        11 => { t.brush(0.0, 0.9)
+            t.spit(0.0, 0.10, flat(220.0), 900.0, 4200.0, 0.005, 0.5)
+            t.boom(0.0, 190.0, 58.0, 0.02, 0.30, 0.5, 0.8)
+            let_go(mut t, 0.0, 0.95, 0.8)
+            t.dust(0.0, 0.9, slide(320.0, 40.0), 3000.0, 12000.0, 0.03, 0.8) },
+        12 => { t.brush(-0.5 + 0.33 * v, 0.4)
+            slice(mut t, 0.0, 0.055, 0.9)
+            t.brush((0.0 - 0.5 + 0.33 * v) * 0.5, 0.4)
+            flesh(mut t, 0.036, 1.0, 1.0)
+            t.strike(0.036, BLADE, 600.0 + 90.0 * v, 0.7, 1.0, 0.45)
+            t.boom(0.036, 180.0, 50.0, 0.02, 0.28, 0.7, 0.9) },
+        13 => { t.brush(0.0, 0.8)
+            t.air(0.0, rise(0.16, 2.0), slide(1200.0, 4800.0), 1.6, MID, 0.6)
+            t.strike(0.16, GLASS, 720.0, 0.4, 0.9, 0.25)
+            t.boom(0.16, 140.0, 70.0, 0.02, 0.18, 0.2, 0.5) },
+        14 => { t.brush(0.0, 1.0)
+            t.whisper(0.0, 1.5, 9, 1.05, 0.55)
+            dread(mut t, 0.0, bell(2.3, 0.55, 1.2), 0.55)
+            for i in 0..3 { wing(mut t, 0.35 + 0.20 * i.to_f32(), 0.24, 0.55 + 0.15 * i.to_f32()) }
+            t.pan = -0.5
+            slice(mut t, 1.12, 0.12, 0.8)
+            t.pan = 0.5
+            slice(mut t, 1.26, 0.12, 0.9)
+            t.brush(0.0, 0.4)
+            t.boom(1.35, 140.0, 34.0, 0.04, 0.7, 0.7, 0.9)
+            t.walls(2.8, 0.35) },
+        _ => { t.brush(0.0, 0.8)
+            t.whisper(0.0, 0.7, 2, 1.1, 0.7)
+            for i in 0..5 { wing(mut t, 0.1 + 0.15 * i.to_f32(), 0.17, 0.7 - 0.12 * i.to_f32()) }
+            t.boom(0.72, 130.0, 42.0, 0.03, 0.5, 0.5, 0.9)
+            stardust(mut t, 0.6, 1.5, 0.8)
+            t.dust(0.7, 1.3, slide(260.0, 20.0), 2600.0, 9000.0, 0.035, 0.6)
+            glow(mut t, 0.1, env(0.02, 0.1, 1.5), slide(185.0, 62.0), 0.3) },
+    }
+}

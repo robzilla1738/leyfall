@@ -1,0 +1,139 @@
+//! Azhur, the Thunder Djinn: a thundercloud with a sense of humour. The biggest lightning, and wind under everything.
+//! More: 0 someone walks into charged air, 1 a hailcloud bursts, 2 the wall of storm is touched, 3 he laughs.
+use crate.workshop.*
+
+pub fn about(what: i32) -> Card {
+    match what {
+        0 => card(0.60, 3, -26.0, 14.0, 4),
+        1 => card(0.60, 4, -24.0, 14.0, 4),
+        2 => card(0.90, 2, -20.0, 18.0, 6),
+        3 => card(1.10, 1, -20.0, 17.0, 6),
+        4 => card(0.90, 1, -19.0, 18.0, 6),
+        5 => card(2.40, 1, -16.0, 28.0, 8),
+        6 => card(1.60, 2, -15.0, 24.0, 7),
+        7 => card(1.70, 1, -18.0, 19.0, 6),
+        8 => card(1.40, 1, -16.0, 22.0, 7),
+        9 => card(3.40, 1, -11.5, 36.0, 9),
+        10 => card(0.70, 2, -23.0, 14.0, 4),
+        11 => card(1.40, 1, -15.0, 22.0, 7),
+        12 => card(1.00, 1, -16.0, 20.0, 7),
+        13 => card(1.90, 1, -23.0, 16.0, 4),
+        14 => card(2.80, 1, -16.0, 99.0, 8),
+        15 => card(2.80, 1, -17.0, 22.0, 7),
+        _ => no_card(),
+    }
+}
+/// A laugh from the bottom of a cloud: `many` beats of it.
+fn laugh(mut t: Tape, at: f32, many: i32, gain: f32) {
+    let mut x = tape(many.to_f32() * 0.19 + 0.6, 41u32)
+    for i in 0..many { let u = i.to_f32()
+        x.throat(0.185 * u, env(0.02, 0.05, 0.20), over(88.0 - 4.0 * u, 104.0 - 5.0 * u, 70.0 - 3.0 * u, 0.3), 1, 2, 0.62, 0.22, 0.5, 1.0 - 0.09 * u) }
+    x.drive(1.5)
+    x.brush(0.0, 0.9)
+    x.walls(2.2, 0.45)
+    t.add(at, x, gain)
+}
+/// Hailstones on hard ground.
+fn hail(mut t: Tape, at: f32, long: f32, gain: f32) {
+    let wide = t.wide
+    t.wide = 0.9
+    t.crumble(at, long, (long * 60.0).trunc_i32(), 1.0, ICE, 1100.0, 3600.0, 0.35, gain * 0.6)
+    t.crumble(at, long, (long * 26.0).trunc_i32(), 1.0, STONE, 700.0, 2200.0, 0.5, gain * 0.4)
+    t.wide = wide
+}
+pub fn make(what: i32, take: i32, mut t: Tape) {
+    let v = take.to_f32()
+    match what {
+        0 => { t.brush(0.0, 0.6)
+            gust(mut t, 0.0, bell(0.42, 0.4, 1.6), 900.0, 0.7)
+            zap(mut t, 0.12, 0.6)
+            t.boom(0.12, 150.0, 70.0, 0.02, 0.18, 0.4, 0.5) },
+        1 => { t.brush(0.0, 0.5)
+            zap(mut t, 0.0, 0.8)
+            flesh(mut t, 0.0, 1.0, 0.6)
+            t.thunder(0.004, 70.0 + 10.0 * v, 0.28, 0.6) },
+        2 => { t.brush(0.0, 0.7)
+            charge(mut t, 0.0, 0.29, 1.0)
+            gust(mut t, 0.0, bell(0.7, 0.35, 1.4), 1100.0, 0.5)
+            t.boom(0.02, 95.0, 48.0, 0.05, 0.34, 0.4, 0.6) },
+        3 => { t.brush(0.0, 0.8)
+            gust(mut t, 0.0, bell(1.0, 0.3, 1.3), 800.0, 0.9)
+            chill(mut t, 0.05, bell(1.0, 0.4, 1.3), 1700.0, 0.4)
+            thump(mut t, 0.04, 1.6, 0.6)
+            hail(mut t, 0.3, 0.6, 0.3) },
+        4 => { t.brush(0.0, 0.6)
+            t.air(0.0, rise(0.08, 1.5), slide(900.0, 5200.0), 1.2, MID, 0.7)
+            zap(mut t, 0.08, 1.0)
+            t.warp(0.08, hit(0.30), slide(180.0, 2200.0), 1.5, slide(3.0, 1.0), 0.4)
+            gust(mut t, 0.05, bell(0.75, 0.15, 1.6), 1500.0, 0.6)
+            t.thunder(0.09, 120.0, 0.5, 0.6) },
+        5 => { // the wall draws together out of nothing
+            t.brush(0.0, 1.0)
+            gust(mut t, 0.0, env(0.9, 0.5, 0.9), 950.0, 1.0)
+            gust(mut t, 0.2, env(0.8, 0.5, 0.8), 2300.0, 0.4)
+            charge(mut t, 0.1, 1.30, 0.95)
+            t.shaky(0.8, 5.0)
+            t.air(0.0, rise(1.4, 1.2), slide(60.0, 170.0), 0.8, LOW, 1.0)
+            t.shaky(0.0, 20.0)
+            roll(mut t, 0.1, 2.0, 0.5)
+            hail(mut t, 0.5, 0.9, 0.22) },
+        6 => { t.brush(0.0, 0.6)
+            bolt(mut t, 0.0, 1.15 + 0.1 * v, 1.2)
+            t.pan = 0.45
+            zap(mut t, 0.05, 0.5)
+            t.pan = 0.0
+            roll(mut t, 0.1, 1.4, 0.45) },
+        7 => { t.brush(0.0, 0.7)
+            thump(mut t, 0.0, 1.5, 0.9)
+            shatter(mut t, 0.0, 0.9, 0.7)
+            hail(mut t, 0.05, 1.3, 0.8)
+            gust(mut t, 0.0, env(0.05, 0.3, 1.1), 1100.0, 0.6) },
+        8 => { t.brush(0.0, 0.5)
+            bolt(mut t, 0.0, 1.3, 1.2)
+            quake(mut t, 0.0, 1.2, 0.5)
+            roll(mut t, 0.08, 1.2, 0.4) },
+        9 => { // everything the storm has, at once
+            t.brush(0.0, 0.5)
+            bolt(mut t, 0.0, 2.2, 1.5)
+            t.boom(0.0, 125.0, 26.0, 0.08, 1.4, 0.95, 1.4)
+            for i in 0..5 { t.pan = if i % 2 == 0 { -0.8 + 0.2 * i.to_f32() } else { 0.8 - 0.2 * i.to_f32() }
+                bolt(mut t, 0.09 + 0.085 * i.to_f32(), 0.9, 0.5) }
+            t.brush(0.0, 1.0)
+            gust(mut t, 0.0, env(0.02, 0.5, 2.0), 1300.0, 0.7)
+            roll(mut t, 0.3, 3.0, 1.0)
+            crawl(mut t, 0.5, env(0.05, 0.3, 1.6), 0.4)
+            t.walls(3.0, 0.3) },
+        10 => { t.brush(0.0, 0.7)
+            zap(mut t, 0.0, 0.6)
+            crawl(mut t, 0.01, env(0.004, 0.08, 0.5), 0.8) },
+        11 => { t.brush(0.0, 0.7)
+            shatter(mut t, 0.0, 1.2, 0.9)
+            bolt(mut t, 0.01, 1.1, 0.8)
+            hail(mut t, 0.05, 0.9, 0.7)
+            t.boom(0.0, 150.0, 40.0, 0.04, 0.6, 0.7, 1.0) },
+        12 => { t.brush(0.0, 0.7)
+            bolt(mut t, 0.0, 1.0, 1.1)
+            t.arc(0.02, env(0.004, 0.3, 0.45), flat(110.0), 900.0, 5600.0, 0.7)
+            t.hum(0.0, env(0.004, 0.25, 0.4), flat(98.0), SAW, 0.12) },
+        13 => { laugh(mut t, 0.0, 5, 1.0) },
+        14 => { t.brush(0.0, 1.0)
+            gust(mut t, 0.0, env(0.4, 0.8, 1.3), 900.0, 0.55)
+            laugh(mut t, 0.25, 4, 0.8)
+            charge(mut t, 0.8, 0.45, 0.6)
+            t.brush(0.0, 0.5)
+            bolt(mut t, 1.25, 1.8, 1.4)
+            roll(mut t, 1.3, 1.5, 0.7)
+            t.walls(3.0, 0.3) },
+        _ => { let mut x = tape(1.7, 43u32)
+            x.throat(0.0, env(0.03, 0.25, 1.1), over(104.0, 120.0, 38.0, 0.25), 1, 3, 0.6, 0.35, 0.6, 1.0)
+            x.drive(1.5)
+            x.walls(2.4, 0.4)
+            t.add(0.0, x, 0.8)
+            t.brush(0.0, 1.0)
+            gust(mut t, 0.2, env(0.1, 0.3, 1.9), 1200.0, 0.8)
+            for i in 0..4 { t.pan = t.d.span(-0.7, 0.7)
+                zap(mut t, 0.25 + 0.24 * i.to_f32(), 0.6 - 0.1 * i.to_f32()) }
+            t.pan = 0.0
+            roll(mut t, 0.5, 2.2, 0.9) },
+    }
+}

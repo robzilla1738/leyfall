@@ -1,0 +1,54 @@
+//! Stars, weight and bent space. It hums rather than rings, and it folds: sound drawn over a late copy of itself.
+use crate.tone.*
+use crate.tape.*
+
+/// A cluster of tones that do not belong to any chord, beating slowly against each other.
+pub fn glow(mut t: Tape, at: f32, e: Env, f: Line, gain: f32) {
+    let wide = t.wide
+    t.wide = 1.0
+    t.warp(at, e, f, 0.5, slide(0.9, 0.4), gain * 0.50)
+    let g = Line { a: f.a * 1.507, b: f.b * 1.507, c: f.c * 1.507, m: f.m }
+    t.warp(at, e, g, 0.334, slide(0.7, 0.3), gain * 0.32)
+    let h = Line { a: f.a * 2.243, b: f.b * 2.243, c: f.c * 2.243, m: f.m }
+    t.warp(at, e, h, 1.003, slide(0.8, 0.2), gain * 0.18)
+    t.wide = wide
+}
+/// Light ground to powder.
+pub fn stardust(mut t: Tape, at: f32, long: f32, gain: f32) {
+    let wide = t.wide
+    t.wide = 1.0
+    t.dust(at, long, slide(230.0, 40.0), 3200.0, 11500.0, 0.030, gain * 0.55)
+    t.air(at, env(0.02, 0.0, long * 0.9), slide(8200.0, 5600.0), 1.1, MID, gain * 0.08)
+    t.wide = wide
+}
+/// Space drawn in: everything leans toward one point and stops.
+pub fn draw_in(mut t: Tape, at: f32, long: f32, gain: f32) {
+    let mut x = tape(long + 0.05, t.d.bits())
+    x.brush(0.0, 0.9)
+    x.air(0.0, rise(long, 2.2), slide(260.0, 3600.0), 1.2, MID, 0.45)
+    x.air(0.0, rise(long, 1.7), slide(90.0, 420.0), 0.8, LOW, 0.5)
+    glow(mut x, 0.0, rise(long, 1.9), slide(68.0, 236.0), 0.7)
+    x.dust(0.0, long, slide(30.0, 320.0), 2600.0, 9800.0, 0.022, 0.30)
+    x.fold(slide(9.0, 0.9), 0.55, 0.7)
+    t.add(at, x, gain)
+}
+/// And let go again: the tones sink as the fold opens.
+pub fn let_go(mut t: Tape, at: f32, long: f32, gain: f32) {
+    let mut x = tape(long + 0.05, t.d.bits())
+    x.brush(0.0, 0.9)
+    glow(mut x, 0.0, env(0.004, 0.03, long * 0.9), slide(330.0, 82.0), 0.8)
+    x.air(0.0, env(0.002, 0.01, long * 0.6), slide(5200.0, 420.0), 0.9, MID, 0.36)
+    x.fold(slide(0.7, 7.5), 0.6, 0.7)
+    t.add(at, x, gain)
+    stardust(mut t, at + 0.02, long * 0.9, gain * 0.55)
+}
+/// Weight itself: a floor that gives way in slow waves.
+pub fn gravity(mut t: Tape, at: f32, e: Env, gain: f32) {
+    let mut x = tape(e.long() + 0.02, t.d.bits())
+    x.brush(0.0, 0.7)
+    x.hum(0.0, e, over(39.0, 47.0, 36.0, 0.5), SINE, 0.8)
+    x.warp(0.0, e, over(78.0, 94.0, 71.0, 0.5), 0.5, flat(1.6), 0.4)
+    x.air(0.0, e, over(140.0, 260.0, 120.0, 0.5), 0.9, LOW, 0.45)
+    x.tremble(over(3.5, 7.0, 4.0, 0.5), 0.55)
+    t.add(at, x, gain)
+}

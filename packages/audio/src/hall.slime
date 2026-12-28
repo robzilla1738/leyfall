@@ -1,0 +1,84 @@
+//! A room to be in: eight long echoes that feed each other, each with walls that swallow the highs, and slowly moving so
+//! that nothing rings. Sound is smeared first, so even a blow has no separate echoes.
+use crate.tone.*
+
+const RING: usize = 4096usize
+const SMEAR: usize = 512usize
+/// How long each echo is, in samples at 44100: no two share a factor.
+const LONG: [i32; 8] = [1931, 2213, 2459, 2719, 2939, 3169, 3463, 3803]
+const EARLY: [i32; 4] = [142, 379, 107, 277]
+
+pub struct Hall {
+    ring: [f32; 32768], smear: [f32; 2048], dull: [f32; 8], keep: [f32; 8], long: [f32; 8],
+    at: usize, turn: f32, soft: f32, deep: f32, drop: [f32; 2],
+}
+/// `size` stretches the room, `t60` is how long it takes to fall silent, `soft` 0..1 how much of the highs its walls leave.
+pub fn build(mut h: Hall, size: f32, t60: f32, soft: f32, rate: f32) {
+    for i in 0usize..8usize {
+        let n = min(LONG[i].to_f32() * size * rate / RATE, 4060.0)
+        h.long[i] = n
+        h.keep[i] = exp(-6.907755 * n / (rate * t60))
+    }
+    h.soft = soft
+    h.at = 0usize
+    h.turn = 0.0
+}
+impl Hall {
+    @no_alloc
+    fn smudge(mut self, k: usize, x: f32) -> f32 {
+        let base = k * SMEAR
+        let j = base + (self.at + SMEAR - EARLY[k].to_usize()) % SMEAR
+        let d = self.smear[j]
+        let v = x - d * 0.62
+        self.smear[base + self.at % SMEAR] = v
+        d + v * 0.62
+    }
+    /// Adds the room's answer to `n` samples of (`l`, `r`) to the bus (`ol`, `or`).
+    @no_alloc
+    pub fn run(mut self, l: [f32; 128], r: [f32; 128], mut ol: [f32; 128], mut or_: [f32; 128], n: usize, gain: f32) {
+        self.turn += 0.00042 * n.to_f32() / 128.0
+        if self.turn >= 1.0 { self.turn -= 1.0 }
+        // Where each echo is read, drifting by a few samples.
+        let mut far = [0.0f32; 8]
+        for i in 0usize..8usize { let u = self.turn * (2.0 + i.to_f32() % 3.0) + i.to_f32() * 0.137
+            far[i] = self.long[i] + 9.0 * wave(u - floor(u)) }
+        for k in 0usize..n {
+            // A drop of something keeps the arithmetic away from numbers too small to be quick.
+            let a0 = self.smudge(0usize, l[k] + 0.0000000001)
+            let a = self.smudge(1usize, a0)
+            let b0 = self.smudge(2usize, r[k] + 0.0000000001)
+            let b = self.smudge(3usize, b0)
+            let mut v = [0.0f32; 8]
+            for i in 0usize..8usize {
+                let d = far[i]
+                let whole = d.trunc_i32().to_usize()
+                let part = d - whole.to_f32()
+                let base = i * RING
+                let p = (self.at + RING - whole) % RING
+                let q = (p + RING - 1usize) % RING
+                let x = self.ring[base + p] + (self.ring[base + q] - self.ring[base + p]) * part
+                self.dull[i] += (x - self.dull[i]) * self.soft
+                v[i] = self.dull[i] * self.keep[i]
+            }
+            ol[k] += (v[0] - v[2] + v[4] - v[6]) * gain
+            or_[k] += (v[1] - v[3] + v[5] - v[7]) * gain
+            // Every echo goes into every other: three rounds of sums and differences.
+            for i in 0usize..4usize { let x = v[i]
+                let y = v[i + 4usize]
+                v[i] = x + y
+                v[i + 4usize] = x - y }
+            for j in 0usize..2usize { for i in 0usize..2usize { let c = j * 4usize + i
+                let x = v[c]
+                let y = v[c + 2usize]
+                v[c] = x + y
+                v[c + 2usize] = x - y } }
+            for j in 0usize..4usize { let c = j * 2usize
+                let x = v[c]
+                let y = v[c + 1usize]
+                v[c] = (x + y) * 0.35355338
+                v[c + 1usize] = (x - y) * 0.35355338 }
+            for i in 0usize..8usize { self.ring[i * RING + self.at % RING] = v[i] + (if i % 2usize == 0usize { a } else { b }) }
+            self.at = (self.at + 1usize) % (RING * SMEAR)
+        }
+    }
+}

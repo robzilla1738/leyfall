@@ -1,0 +1,145 @@
+//! Mossgar, the Walking Hill: boulders, roots and the fire under them. Nothing about him is quick or light.
+//! More: 0 the tree blooms, 1 the shell drinks a blow, 2 a champion driven into a wall, 3 the birds go up.
+use crate.workshop.*
+
+pub fn about(what: i32) -> Card {
+    match what {
+        0 => card(0.60, 3, -27.0, 12.0, 4),
+        1 => card(0.80, 4, -21.0, 15.0, 5),
+        2 => card(1.50, 2, -17.0, 20.0, 7),
+        3 => card(2.00, 1, -20.0, 16.0, 6),
+        4 => card(1.50, 1, -18.0, 19.0, 6),
+        5 => card(2.90, 1, -13.0, 30.0, 8),
+        6 => card(1.10, 1, -19.0, 16.0, 6),
+        7 => card(1.80, 1, -15.0, 22.0, 7),
+        8 => card(1.10, 1, -17.0, 18.0, 6),
+        9 => card(2.60, 1, -14.0, 28.0, 8),
+        10 => card(2.40, 1, -21.0, 14.0, 6),
+        11 => card(0.70, 2, -24.0, 12.0, 4),
+        12 => card(1.40, 1, -14.0, 22.0, 7),
+        13 => card(1.20, 1, -31.0, 9.0, 2),
+        14 => card(2.80, 1, -16.0, 99.0, 8),
+        15 => card(3.20, 1, -16.0, 22.0, 7),
+        _ => no_card(),
+    }
+}
+/// The sound of the whole hill speaking.
+fn voice(mut t: Tape, at: f32, e: Env, f: Line, gain: f32) {
+    let mut x = tape(e.long() + 0.1, t.d.bits())
+    x.throat(0.0, e, f, 3, 2, 0.5, 0.18, 0.8, 1.0)
+    x.creak(0.0, e.long() * 0.9, 20.0, 34.0, SLAB, 120.0, 0.45)
+    x.drive(1.6)
+    x.brush(0.0, 0.8)
+    x.walls(1.6, 0.35)
+    t.add(at, x, gain)
+}
+pub fn make(what: i32, take: i32, mut t: Tape) {
+    let v = take.to_f32()
+    match what {
+        0 => { t.brush(0.0, 0.4)
+            whoosh(mut t, 0.0, 0.34, 330.0, 0.9)
+            t.creak(0.0, 0.28, 24.0, 52.0, WOOD, 150.0, 0.30)
+            t.crumble(0.05, 0.3, 5, 1.0, STONE, 500.0, 1600.0, 0.8, 0.14) },
+        1 => { t.brush(0.0, 0.4)
+            stone(mut t, 0.0, 2.0 + 0.12 * v, 1.0)
+            flesh(mut t, 0.0, 1.8, 0.7)
+            t.boom(0.0, 120.0, 37.0, 0.03, 0.42, 0.6, 1.0)
+            t.brush(0.0, 0.7)
+            rubble(mut t, 0.03, 0.36, 1.0, 0.36) },
+        2 => { voice(mut t, 0.0, env(0.04, 0.05, 0.25), over(52.0, 70.0, 44.0, 0.4), 0.35)
+            t.brush(0.0, 0.5)
+            quake(mut t, 0.14, 1.7 + 0.08 * v, 1.2)
+            roots(mut t, 0.17, 1.0, 1.4, 0.75) },
+        3 => { // the crust closes over the fire and it begins to boil
+            t.brush(0.0, 0.6)
+            stone(mut t, 0.0, 1.9, 0.8)
+            stone(mut t, 0.11, 1.6, 0.7)
+            t.creak(0.0, 0.6, 20.0, 50.0, SLAB, 140.0, 0.45)
+            lava(mut t, 0.1, 1.8, 0.9)
+            roar(mut t, 0.1, rise(1.75, 1.3), 1.3, 0.6)
+            t.hum(0.1, rise(1.75, 1.5), slide(49.0, 73.0), SAW, 0.10) },
+        4 => { t.brush(0.0, 0.5)
+            quake(mut t, 0.0, 1.2, 0.6)
+            t.brush(0.0, 0.7)
+            for i in 0..8 { let when = 0.10 + 0.125 * i.to_f32()
+                let g = 0.75 * smooth((9 - i).to_f32() / 6.0)
+                t.pan = if i % 2 == 0 { -0.25 } else { 0.25 }
+                t.boom(when, 105.0, 40.0, 0.02, 0.17, 0.5, g)
+                t.strike(when, SLAB, 125.0 + 14.0 * (i % 3).to_f32(), 0.7, 0.6, g * 0.55) }
+            t.brush(0.0, 0.7)
+            t.shaky(0.9, 16.0)
+            t.air(0.05, bell(1.35, 0.4, 0.9), over(180.0, 420.0, 170.0, 0.5), 0.7, LOW, 0.95)
+            t.shaky(0.0, 20.0)
+            rubble(mut t, 0.1, 1.2, 1.1, 0.34) },
+        5 => { voice(mut t, 0.0, env(0.10, 0.35, 0.8), over(40.0, 62.0, 36.0, 0.5), 0.8)
+            t.brush(0.0, 0.8)
+            t.shaky(0.8, 11.0)
+            t.air(0.0, rise(0.55, 1.2), slide(80.0, 260.0), 0.8, LOW, 0.9)
+            t.shaky(0.0, 20.0)
+            for i in 0..5 { let when = 0.50 + 0.075 * i.to_f32()
+                t.pan = -0.8 + 0.4 * i.to_f32()
+                quake(mut t, when, 1.6 + 0.1 * (i % 3).to_f32(), 0.62) }
+            t.brush(0.0, 0.9)
+            t.boom(0.52, 88.0, 27.0, 0.10, 1.5, 0.9, 1.2)
+            rubble(mut t, 0.7, 1.9, 1.3, 0.42)
+            t.walls(3.0, 0.3) },
+        6 => { t.brush(0.0, 0.5)
+            t.strike(0.0, WOOD, 118.0, 1.4, 0.8, 0.8)
+            thump(mut t, 0.0, 1.8, 1.5)
+            t.boom(0.0, 130.0, 40.0, 0.03, 0.4, 0.7, 1.1)
+            roots(mut t, 0.0, 0.6, 1.1, 0.55) },
+        7 => { t.brush(0.0, 0.5)
+            blast(mut t, 0.0, 1.45, 1.1)
+            quake(mut t, 0.0, 1.5, 0.8)
+            t.brush(0.0, 0.9)
+            lava(mut t, 0.1, 1.2, 0.6)
+            sizzle(mut t, 0.15, 1.3, 0.28) },
+        8 => { t.brush(0.0, 0.4)
+            quake(mut t, 0.0, 1.6, 1.1)
+            flesh(mut t, 0.0, 2.0, 0.9)
+            t.brush(0.0, 0.7)
+            rubble(mut t, 0.04, 0.6, 1.1, 0.4) },
+        9 => { t.brush(0.0, 0.8)
+            for i in 0..6 { let when = 0.03 * (i * i).to_f32() * 0.35
+                t.pan = if i % 2 == 0 { -0.65 + 0.1 * i.to_f32() } else { 0.65 - 0.1 * i.to_f32() }
+                quake(mut t, when, 1.5 + 0.12 * i.to_f32(), 0.55) }
+            t.brush(0.0, 0.8)
+            t.creak(0.1, 1.6, 9.0, 24.0, SLAB, 88.0, 0.5)
+            t.boom(0.05, 92.0, 28.0, 0.09, 1.2, 0.8, 1.1)
+            leaves(mut t, 0.3, env(0.1, 0.3, 1.5), 0.3)
+            t.walls(3.0, 0.3) },
+        10 => { voice(mut t, 0.0, env(0.15, 0.3, 0.9), over(46.0, 55.0, 49.0, 0.5), 0.35)
+            bloom(mut t, 0.1, 2.1, 1.0) },
+        11 => { t.brush(0.0, 0.5)
+            stone(mut t, 0.0, 1.5 + 0.1 * v, 0.9)
+            t.air(0.0, env(0.003, 0.02, 0.45), slide(900.0, 200.0), 1.2, LOW, 0.6)
+            t.bubble(0.06, 90.0, 1.0, 0.18, 0.5) },
+        12 => { t.brush(0.0, 0.4)
+            quake(mut t, 0.0, 1.9, 1.4)
+            t.boom(0.0, 140.0, 32.0, 0.04, 0.75, 1.0, 1.3)
+            t.strike(0.0, SLAB, 105.0, 1.8, 0.9, 0.9)
+            t.brush(0.0, 0.8)
+            rubble(mut t, 0.05, 0.9, 1.3, 0.6)
+            t.walls(2.2, 0.3) },
+        13 => { t.brush(0.0, 0.9)
+            for i in 0..9 { let when = 0.05 * i.to_f32() + t.d.span(0.0, 0.06)
+                t.pan = t.d.span(-0.8, 0.8)
+                for k in 0..4 { let g = 0.5 * (1.0 - 0.2 * k.to_f32())
+                    t.air(when + 0.055 * k.to_f32(), bell(0.035, 0.4, 1.4), flat(1900.0), 1.2, MID, g) } } },
+        14 => { t.brush(0.0, 0.7)
+            quake(mut t, 0.0, 1.5, 0.7)
+            voice(mut t, 0.35, env(0.18, 0.45, 1.0), over(42.0, 66.0, 40.0, 0.45), 1.0)
+            rubble(mut t, 0.3, 1.0, 1.0, 0.2)
+            quake(mut t, 1.45, 1.9, 1.2)
+            leaves(mut t, 1.4, env(0.05, 0.2, 1.1), 0.4)
+            t.walls(3.0, 0.35) },
+        _ => { voice(mut t, 0.0, env(0.05, 0.3, 1.2), over(62.0, 56.0, 28.0, 0.25), 0.9)
+            t.brush(0.0, 0.8)
+            t.creak(0.2, 1.0, 46.0, 14.0, WOOD, 105.0, 0.45)
+            quake(mut t, 0.85, 2.1, 1.2)
+            quake(mut t, 1.25, 1.5, 0.6)
+            rubble(mut t, 0.9, 2.0, 1.3, 0.55)
+            leaves(mut t, 0.9, env(0.1, 0.4, 1.6), 0.4)
+            t.walls(3.0, 0.3) },
+    }
+}

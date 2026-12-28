@@ -31,8 +31,10 @@ const smith = `onmessage = async ({data:{module, jobs}}) => {
       const began = performance.now()
       if (id < 1000) {
         x.model(id, corners.ref, indices.ref, told.ref)
-        const [n, m] = told.data
-        if (!n) throw Error('Model ' + id + ' came out empty')
+        const [n, m, big] = told.data
+        if (big) throw Error('Model ' + id + ' is too big')
+        // a champion may do without its extra shapes (10 to 29)
+        if (!n && (id < 10 || id >= 30)) throw Error('Model ' + id + ' came out empty')
         const c = corners.data.slice(0, n * 8), i = indices.data.slice(0, m)
         postMessage({id, corners:c, indices:i, took:performance.now() - began}, [c.buffer, i.buffer])
       } else {

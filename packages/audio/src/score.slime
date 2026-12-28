@@ -1,0 +1,360 @@
+//! The soundtrack plays itself: it listens to the mood of the match and decides, bar by bar, what the orchestra does.
+//!
+//! A scene is one way of playing (`S_*`). Scenes change on a bar line, at once when things get worse and at the end of a
+//! phrase when they calm down. Within a scene every phrase of eight bars picks its chords, its melody and who takes part;
+//! quiet scenes leave whole phrases to the wind and the river.
+use kit.{sat, blend}
+use crate.tone.*
+use crate.sheet.*
+use crate.orchestra.*
+use crate.desk.*
+
+pub const S_SILENT: i32 = 0
+pub const S_MENU: i32 = 1
+pub const S_CHOOSE: i32 = 2
+pub const S_CALM: i32 = 3
+pub const S_STIR: i32 = 4
+pub const S_WAR: i32 = 5
+pub const S_WYRM: i32 = 6
+pub const S_HOLLOW: i32 = 7
+pub const S_FALL: i32 = 8
+pub const S_FALL_WAR: i32 = 9
+pub const S_DEAD: i32 = 10
+pub const S_WON: i32 = 11
+pub const S_LOST: i32 = 12
+
+// Who takes part in a phrase.
+const BED: i32 = 1          // held strings
+const FLOOR: i32 = 2        // basses
+const SHINE: i32 = 4        // the shimmer
+const FLOW: i32 = 8         // plucked, flowing
+const FEW: i32 = 16         // plucked, sparse
+const BITE: i32 = 32        // bitten strings
+const TUNE_PIPE: i32 = 64
+const TUNE_HORN: i32 = 128
+const TUNE_HIGH: i32 = 256  // the melody in the high strings
+const TUNE_LOW: i32 = 512   // the melody in the low strings
+const WALL: i32 = 1024      // horns hold the chord
+const METAL: i32 = 2048     // low brass
+const DRUMS: i32 = 4096
+const HIGH: i32 = 8192      // the upper strings double the chord
+
+/// The eight numbers of `Deck.mood`, and what they lead to.
+/// 0 scene: 0 menu, 1 choosing or loading, 2 the match, 3 after it. 1 the listener's share of the land, -1 to 1.
+/// 2 danger, 0 to 1. 3 the Leyfall, 0 or 1. 4 the listener's life, 0 to 1. 5 dead, 0 or 1.
+/// 6 how it ended: 1 won, -1 lost. 7 a great beast close by: 1 the Wyrm, 2 Hollowhorn.
+@no_alloc
+fn wanted(s: Desk) -> i32 {
+    let m = s.mood
+    let now = s.score.scene
+    if m[6] > 0.5 { return S_WON }
+    if m[6] < -0.5 { return S_LOST }
+    if m[0] < 0.5 { return S_MENU }
+    if m[0] < 1.5 { return S_CHOOSE }
+    if m[0] > 2.5 { return S_MENU }
+    if m[5] > 0.5 { return S_DEAD }
+    // It takes more to begin a fight than to go on with one.
+    let heat = s.score.heat + (if now == S_WAR || now == S_FALL_WAR { 0.22 } else { 0.0 })
+    if m[3] > 0.5 { return if heat > 0.58 { S_FALL_WAR } else { S_FALL } }
+    if heat > 0.62 { return S_WAR }
+    if m[7] > 0.5 { return if m[7] > 1.5 { S_HOLLOW } else { S_WYRM } }
+    if s.score.heat + (if now == S_STIR { 0.12 } else { 0.0 }) > 0.28 { return S_STIR }
+    S_CALM
+}
+@no_alloc
+fn tempo_of(scene: i32) -> f32 {
+    match scene { 1 => 64.0, 2 => 72.0, 3 => 66.0, 4 => 84.0, 5 => 98.0, 6 => 80.0, 7 => 62.0, 8 => 86.0, 9 => 98.0, 10 => 58.0, 11 => 88.0, 12 => 60.0, _ => 66.0 }
+}
+/// How loud a scene is as a whole. Under play the orchestra stays below the effects.
+@no_alloc
+fn level_of(scene: i32) -> f32 {
+    match scene { 1 => 1.65, 2 => 1.45, 3 => 1.45, 4 => 1.25, 5 => 0.88, 6 => 0.95, 7 => 1.30, 8 => 1.0, 9 => 0.82, 10 => 1.30, 11 => 1.15, 12 => 1.25, _ => 1.0 }
+}
+/// Called once a block. Counts time and plays whatever is due.
+@no_alloc
+pub fn lead(mut s: Desk, dt: f32) {
+    // Nobody lifts a bow before the first four groups have sat down (see `jobs` in packages/speaker).
+    if s.score.scene == S_SILENT && (s.shelf[(WIND + 7) * 8].n < 2 || s.shelf[(LONG + 14) * 8].n < 2) { return }
+    let danger = sat(s.mood[2])
+    s.score.heat += (danger - s.score.heat) * min(dt * (if danger > s.score.heat { 1.6 } else { 0.16 }), 1.0)
+    // The tempo leans towards the scene's, as people would do it.
+    let aim = tempo_of(s.score.scene)
+    s.score.tempo += clamp(aim - s.score.tempo, dt * -7.0, dt * 7.0)
+    s.score.left -= dt
+    if s.score.left > 0.0 { return }
+    s.score.left += 15.0 / s.score.tempo
+    if s.score.step == 0 { bar_line(mut s) }
+    if s.score.rest == 0 && s.score.scene != S_SILENT { play(mut s) }
+    s.score.step = (s.score.step + 1) % 16
+    if s.score.step == 0 { s.score.bar += 1
+        s.score.since += 1
+        if s.score.rest > 0 { s.score.rest -= 1
+            if s.score.rest == 0 { s.score.bar = 0
+                next_phrase(mut s) } } }
+}
+@no_alloc
+fn bar_line(mut s: Desk) {
+    let want = wanted(s)
+    let now = s.score.scene
+    if want != now {
+        let worse = want >= S_DEAD || now < S_CALM || want < S_CALM || weight_of(want) > weight_of(now)
+        // Calming down waits for the end of half a phrase, and for the fight to have had its say.
+        if worse || s.score.rest > 0 || (s.score.bar % 4 == 0 && s.score.since >= 4) { enter(mut s, want)
+            return }
+    }
+    if s.score.rest == 0 && s.score.bar >= 8 { s.score.bar = 0
+        s.score.phrase += 1
+        next_phrase(mut s) }
+}
+@no_alloc
+fn weight_of(scene: i32) -> i32 { match scene { 3 => 0, 4 => 1, 7 => 2, 8 => 2, 6 => 3, 5 => 4, 9 => 5, _ => 0 } }
+@no_alloc
+fn enter(mut s: Desk, scene: i32) {
+    let was = s.score.scene
+    s.score.scene = scene
+    s.score.bar = 0
+    s.score.since = 0
+    s.score.phrase = 0
+    s.score.rest = 0
+    hush_notes(mut s, if scene == S_DEAD || scene == S_LOST { 0.5 } else if weight_of(scene) >= weight_of(was) { 0.7 } else { 2.4 })
+    // A fight is announced; the end of one rings out.
+    if scene == S_WAR || scene == S_FALL_WAR || scene == S_WON { drum(mut s, HAMMER, 0.85, 0.5)
+        drum(mut s, PLATE, 0.30, 0.6) }
+    if scene == S_WYRM || scene == S_FALL { drum(mut s, HAMMER, 0.62, 0.6)
+        drum(mut s, PLATE, 0.18, 0.7) }
+    if scene == S_DEAD || scene == S_LOST { drum(mut s, HAMMER, 0.7, 0.8) }
+    if weight_of(was) >= 4 && weight_of(scene) < 4 && scene < S_DEAD { drum(mut s, DEEP, 0.55, 0.8) }
+    if scene == S_CALM { s.score.rest = if was == S_CHOOSE { 1 } else { 2 } }
+    next_phrase(mut s)
+}
+/// Any whole number from `a` up to, not including, `b`.
+@no_alloc
+fn among(mut s: Desk, a: i32, b: i32) -> i32 { a + s.score.d.below(b - a) }
+@no_alloc
+fn give(mut s: Desk, chords: i32, tune: i32, parts: i32) { s.score.chords = chords
+    s.score.tune = tune
+    s.score.parts = parts }
+/// What the next eight bars will be.
+@no_alloc
+fn next_phrase(mut s: Desk) {
+    let k = s.score.phrase
+    match s.score.scene {
+        1 => { // the menu tells the whole story in four phrases, lets it sink in, and tells it again
+            match k % 6 {
+                0 => give(mut s, C_PIPE, T_PIPE, SHINE | FLOOR | FEW | TUNE_PIPE),
+                1 => give(mut s, C_HERO, T_HERO, BED | FLOOR | FLOW | TUNE_HORN),
+                2 => give(mut s, C_HERO_2, T_HERO_2, BED | FLOOR | HIGH | TUNE_HIGH | DRUMS | WALL),
+                3 => give(mut s, C_HERO, T_HERO, BED | FLOOR | HIGH | TUNE_HORN | TUNE_HIGH | DRUMS | METAL | BITE),
+                4 => give(mut s, C_WARM, T_WARM, SHINE | BED | FLOW | TUNE_LOW),
+                _ => { give(mut s, C_MIST, T_NONE, SHINE | FLOOR | FEW)
+                    s.score.rest = 1 },
+            } },
+        2 => { if k % 2 == 0 { give(mut s, C_CHOOSE, T_NONE, SHINE | FLOOR | BITE | DRUMS) } else { give(mut s, C_CHOOSE, T_NONE, BED | SHINE | FLOOR | BITE | DRUMS | WALL) } },
+        3 => { // most of a match is this, so most of it is hardly there
+            let c = among(mut s, 0, 5)
+            if k > 0 && k % 2 == 0 { s.score.rest = among(mut s, 4, 11) }
+            // Who holds the land hears it: the hero's melody from far off, or the hollow one.
+            let land = s.mood[1]
+            if abs(land) > 0.2 && s.score.d.luck(0.4) { if land > 0.0 { give(mut s, C_HERO, T_HERO, BED | FLOOR | FEW | TUNE_PIPE) } else { give(mut s, C_HOLLOW, T_HOLLOW, SHINE | FLOOR | TUNE_LOW) }
+                return }
+            if c == 0 { give(mut s, C_PIPE, T_PIPE, SHINE | FLOOR | FEW | TUNE_PIPE) } else if c == 1 { give(mut s, C_WARM, T_WARM, BED | FLOW | FLOOR | TUNE_PIPE) } else if c == 2 { give(mut s, C_CALM, T_NONE, BED | SHINE | FEW) } else if c == 3 { give(mut s, C_MIST, T_NONE, SHINE | FLOOR | FEW) } else { give(mut s, C_WARM, T_WARM, BED | FLOOR | TUNE_LOW) }
+        },
+        4 => { let c = among(mut s, 0, 3)
+            if c == 0 { give(mut s, C_STIR, T_NONE, FLOOR | BITE | DRUMS | SHINE) } else if c == 1 { give(mut s, C_STIR_2, T_NONE, BED | FLOOR | BITE | DRUMS) } else { give(mut s, C_WAR, T_WAR, BED | FLOOR | BITE | DRUMS | TUNE_LOW) } },
+        5 => { match k % 4 {
+                0 => give(mut s, C_WAR, T_NONE, BED | FLOOR | BITE | DRUMS | METAL),
+                1 => give(mut s, C_WAR, T_WAR, BED | FLOOR | BITE | DRUMS | METAL | TUNE_HORN),
+                2 => give(mut s, C_WAR_2, T_WAR_2, BED | HIGH | FLOOR | BITE | DRUMS | TUNE_HIGH | WALL),
+                _ => give(mut s, C_STIR_2, T_NONE, FLOOR | BITE | DRUMS | WALL),
+            } },
+        6 => { if k % 3 == 2 { give(mut s, C_WYRM, T_WYRM, BED | FLOOR | BITE | DRUMS | METAL | TUNE_LOW | HIGH) } else { give(mut s, C_WYRM, T_WYRM, FLOOR | BITE | DRUMS | METAL | TUNE_LOW) } },
+        7 => { if k % 2 == 0 { give(mut s, C_HOLLOW, T_HOLLOW, FLOOR | SHINE | DRUMS | TUNE_HORN) } else { give(mut s, C_HOLLOW, T_NONE, BED | FLOOR | FEW | DRUMS) } },
+        8 => { match k % 3 {
+                0 => give(mut s, C_FALL, T_NONE, BED | FLOOR | SHINE | FLOW | DRUMS | WALL),
+                1 => give(mut s, C_FALL, T_FALL, BED | FLOOR | SHINE | BITE | DRUMS | TUNE_HIGH),
+                _ => give(mut s, C_HERO, T_HERO, BED | FLOOR | BITE | DRUMS | TUNE_HORN | SHINE),
+            } },
+        9 => { if k % 2 == 0 { give(mut s, C_FALL, T_FALL, BED | HIGH | FLOOR | BITE | DRUMS | METAL | TUNE_HIGH | WALL) } else { give(mut s, C_WAR_2, T_WAR_2, BED | HIGH | FLOOR | BITE | DRUMS | METAL | TUNE_HORN) } },
+        10 => { if k % 2 == 0 { give(mut s, C_DEAD, T_DEAD, SHINE | FLOOR | TUNE_PIPE) } else { give(mut s, C_DEAD, T_NONE, SHINE | FEW) } },
+        11 => { if k == 0 { give(mut s, C_WON, T_WON, BED | HIGH | FLOOR | DRUMS | METAL | TUNE_HORN | TUNE_HIGH | WALL) } else { give(mut s, C_WON_2, T_NONE, BED | SHINE | FLOW | FLOOR) } },
+        12 => { if k == 0 { give(mut s, C_LOST, T_LOST, BED | FLOOR | TUNE_LOW | SHINE) } else { give(mut s, C_DEAD, T_NONE, SHINE | FLOOR)
+                s.score.rest = 1 } },
+        _ => give(mut s, C_MIST, T_NONE, 0),
+    }
+}
+
+// ---------------------------------------------------------------- the players' manners
+@no_alloc
+fn say(mut s: Desk, who: i32, key: i32, gain: f32, up: f32, hold: f32, down: f32, pan: f32, open: f32) {
+    let g = gain * level_of(s.score.scene)
+    let _ = sound_note(mut s, Note { who: who, key: key.to_f32(), gain: g, up: up, hold: hold, down: down, pan: pan, send: 0.42, open: open, loose: 14.0 })
+}
+/// A long note of part `part`. If that part is holding the same note already, it holds it on.
+@no_alloc
+fn tie(mut s: Desk, part: usize, who: i32, key: i32, gain: f32, up: f32, hold: f32, down: f32, pan: f32, open: f32) {
+    let k = s.score.tied[part]
+    if s.score.tied_key[part] == key && hold_on(mut s, k, who, hold) { return }
+    let g = gain * level_of(s.score.scene)
+    let now = sound_note(mut s, Note { who: who, key: key.to_f32(), gain: g, up: up, hold: hold + 0.12, down: down, pan: pan, send: 0.42, open: open, loose: 20.0 })
+    s.score.tied[part] = now
+    s.score.tied_key[part] = key
+}
+@no_alloc
+fn drum(mut s: Desk, who: i32, gain: f32, send: f32) {
+    let bend = s.score.d.span(0.97, 1.03)
+    let pan = s.score.d.span(-0.2, 0.2)
+    let hard = gain * s.score.d.span(0.9, 1.0) * level_of(s.score.scene)
+    let _ = sound_note(mut s, Note { who: who, key: bend, gain: hard, up: 0.0, hold: -1.0, down: 0.3, pan: pan, send: send, open: 1.0, loose: 6.0 })
+}
+@no_alloc
+fn has(parts: i32, one: i32) -> bool { parts & one != 0 }
+
+/// One sixteenth of whatever this phrase is.
+@no_alloc
+fn play(mut s: Desk) {
+    let scene = s.score.scene
+    let parts = s.score.parts
+    let step = s.score.step
+    let bar = s.score.bar
+    let beat = 15.0 / s.score.tempo                 // seconds in a sixteenth
+    let long = beat * 16.0
+    if step == 0 { s.score.chord = chord_of(s.score.chords, bar)
+        s.score.laid = lay(s.score.chord, s.score.laid, if scene == S_WAR || scene == S_FALL_WAR { 50 } else { 48 })
+        s.score.bass = bass_key(s.score.chord, 28) }
+    let c = s.score.chord
+    let v = s.score.laid
+    let heat = s.score.heat
+    // A phrase breathes: it grows towards its sixth bar and lets go.
+    let u = (bar.to_f32() + step.to_f32() / 16.0) / 8.0
+    let breath = 0.72 + 0.28 * smooth(1.0 - abs(u - 0.68) / 0.68)
+    let force = match scene { 1 => 0.62, 2 => 0.50, 3 => 0.36, 4 => 0.52, 5 => 0.84, 6 => 0.78, 7 => 0.60, 8 => 0.74, 9 => 0.92, 10 => 0.42, 11 => 0.95, 12 => 0.70, _ => 0.4 }
+    // A fight that is dying down is played more softly before it is left.
+    let f = force * breath * (if scene == S_WAR || scene == S_FALL_WAR { 0.72 + 0.28 * sat(heat * 1.6) } else { 1.0 })
+    let fresh = step == 0 && (bar == 0 || chord_of(s.score.chords, bar) != chord_of(s.score.chords, bar + 7))
+    // A chord that stays is held, not played again.
+    let mut same = 1
+    while bar + same < 8 && chord_of(s.score.chords, bar + same) == c { same += 1 }
+    let held = long * same.to_f32()
+
+    if fresh && has(parts, BED) { for i in 0usize..4usize {
+        tie(mut s, i, LONG, v[i], f * 0.50, 0.55, held, 0.9, -0.55 + 0.36 * i.to_f32(), 0.42 + 0.42 * f) } }
+    if fresh && has(parts, HIGH) { tie(mut s, 4usize, LONG, v[2] + 12, f * 0.26, 0.6, held, 0.9, -0.4, 0.55 + 0.35 * f)
+        tie(mut s, 5usize, LONG, v[3] + 12, f * 0.24, 0.6, held, 0.9, 0.35, 0.55 + 0.35 * f) }
+    if fresh && has(parts, FLOOR) { let b = s.score.bass
+        say(mut s, LONG, b + 12, f * 0.55, 0.35, held + 0.05, 0.8, 0.25, 0.40 + 0.35 * f)
+        tie(mut s, 8usize, LONG, b, f * 0.60, 0.35, held, 0.8, 0.10, 0.45)
+        if scene == S_WYRM || scene == S_HOLLOW || scene == S_FALL || scene == S_DEAD { let g = f * 0.34 * level_of(scene)
+            let _ = sound_note(mut s, Note { who: RUMBLE, key: 1.0, gain: g, up: 1.2, hold: held, down: 1.6, pan: 0.0, send: 0.3, open: 1.0, loose: 0.0 }) } }
+    if fresh && has(parts, SHINE) { tie(mut s, 6usize, PAD, v[1] + 12, f * 0.40, 1.4, held, 2.2, -0.6, 0.85)
+        tie(mut s, 7usize, PAD, v[3] + 12, f * 0.34, 1.7, held, 2.4, 0.6, 0.90) }
+    if fresh && has(parts, WALL) { for i in 0usize..3usize { say(mut s, HORN, v[i], f * 0.36, 0.30, held * 0.92, 0.7, -0.35 + 0.2 * i.to_f32(), 0.34 + 0.36 * f) } }
+    if has(parts, METAL) {
+        // Low brass: a swell into every other bar, and on it when it matters.
+        let b = s.score.bass
+        if step == 0 && bar % 2 == 0 { say(mut s, LOW_BRASS, b, f * 0.52, 0.02, beat * 9.0, 0.7, 0.25, 0.42 + 0.50 * f)
+            say(mut s, LOW_BRASS, if b + 7 <= 50 { b + 7 } else { b }, f * 0.34, 0.03, beat * 8.0, 0.7, -0.15, 0.40 + 0.46 * f)
+            say(mut s, LOW_BRASS, b + 12, f * 0.38, 0.03, beat * 8.0, 0.7, 0.05, 0.40 + 0.46 * f) }
+        if step == 10 && bar % 4 == 3 { say(mut s, LOW_BRASS, b + 12, f * 0.40, 0.02, beat * 2.0, 0.25, 0.1, 0.8)
+            say(mut s, LOW_BRASS, b, f * 0.40, 0.02, beat * 2.0, 0.25, 0.2, 0.8) }
+        if step == 13 && bar % 4 == 3 { say(mut s, LOW_BRASS, b + 12, f * 0.44, 0.02, beat * 2.6, 0.3, 0.1, 0.85)
+            say(mut s, LOW_BRASS, b, f * 0.44, 0.02, beat * 2.6, 0.3, 0.2, 0.85) }
+    }
+    if has(parts, FLOW) || has(parts, FEW) {
+        let k = if has(parts, FEW) { if bar % 2 == 0 { A_SPARSE[step.to_usize()] } else { A_ONE[step.to_usize()] } } else if bar % 4 == 3 { A_RISE[step.to_usize()] } else { A_FLOW[step.to_usize()] }
+        if k > 0 { let key = if k == 1 { s.score.bass + 12 } else { v[((k - 1) % 4).to_usize()] + (k - 1) / 4 * 12 }
+            let loud = (if k == 1 { 0.62 } else { 0.44 }) * s.score.d.span(0.75, 1.0)
+            say(mut s, PLUCK, key, (0.35 + 0.65 * f) * loud, 0.0, -1.0, 0.4, -0.5 + 0.16 * k.to_f32(), 0.9) } }
+    if has(parts, BITE) { bite(mut s, scene, step, bar, f, heat) }
+    if has(parts, DRUMS) { beat_drums(mut s, scene, step, bar, f) }
+    sing(mut s, scene, parts, bar * 16 + step, beat, f)
+    // Metal swells into the next phrase when something large is on its way.
+    if step == 0 && bar == 6 && scene >= S_WAR && scene <= S_FALL_WAR && scene != S_HOLLOW { drum(mut s, SWELL, 0.30 * f, 0.5) }
+    if step == 0 && bar == 6 && scene == S_MENU && s.score.phrase % 6 == 2 { drum(mut s, SWELL, 0.26, 0.6) }
+}
+/// Bitten strings run under a fight. Two groups an octave apart, the accents where the drums have theirs.
+@no_alloc
+fn bite(mut s: Desk, scene: i32, step: i32, bar: i32, f: f32, heat: f32) {
+    let i = step.to_usize()
+    let odd = s.score.phrase % 2 == 1
+    let k = match scene { 1 => B_FALL[i], 2 => B_CHOOSE[i], 4 => B_STIR[i], 5 => (if odd { B_WAR_2[i] } else { B_WAR[i] }), 6 => B_WYRM[i], 8 => B_FALL[i], 9 => B_WAR[i], _ => 0 }
+    if k == 0 { return }
+    let t = tones(s.score.chord)
+    let low = bass_key(s.score.chord, 38)
+    let root = bass_key(root_of(s.score.chord), 38)
+    let key = match k { 1 => low, 2 => root + t[2], 3 => root + t[min(3, t[0]).to_usize()], _ => low + 12 }
+    let hard = if scene == S_WAR || scene == S_FALL_WAR { P_WAR[i] } else if step % 8 == 0 { 7 } else { 2 }
+    let loud = f * (0.40 + 0.045 * hard.to_f32()) * s.score.d.span(0.86, 1.0) * (if scene == S_CHOOSE { 0.62 } else { 1.0 })
+    let open = 0.45 + 0.30 * f + 0.02 * hard.to_f32()
+    say(mut s, SHORT, key, loud, 0.0, -1.0, 0.2, -0.35, open)
+    if heat > 0.5 || scene == S_FALL_WAR || (scene == S_WAR && bar >= 4) { say(mut s, SHORT, key + 12, loud * 0.62, 0.0, -1.0, 0.2, 0.40, open + 0.1) }
+    if scene == S_WYRM || scene == S_WAR || scene == S_FALL_WAR { if hard >= 6 && key >= 38 { say(mut s, SHORT, key - 12, loud * 0.8, 0.0, -1.0, 0.2, 0.15, open) } }
+}
+@no_alloc
+fn beat_drums(mut s: Desk, scene: i32, step: i32, bar: i32, f: f32) {
+    let i = step.to_usize()
+    let odd = s.score.phrase % 2 == 1
+    let last = bar % 8 == 7
+    let mut skin = 0
+    let mut deep = 0
+    let mut tight = 0
+    match scene {
+        1 => { deep = if bar % 2 == 0 && step == 0 { 8 } else { 0 }
+            if s.score.phrase % 6 == 3 { skin = P_FALL[i]
+                deep = P_FALL_DEEP[i] } },
+        2 => { deep = P_CHOOSE_DEEP[i] },
+        4 => { skin = P_STIR[i]
+            tight = P_STIR_TIGHT[i] },
+        5 => { skin = if last { P_FILL[i] } else if odd { P_WAR_2[i] } else { P_WAR[i] }
+            deep = if odd { P_WAR_2_DEEP[i] } else { P_WAR_DEEP[i] }
+            tight = if odd { P_WAR_2_TIGHT[i] } else { P_WAR_TIGHT[i] } },
+        6 => { skin = P_WYRM[i]
+            deep = P_WYRM_DEEP[i]
+            if bar % 4 == 0 && step == 0 { drum(mut s, HAMMER, 0.55 * f, 0.6) } },
+        7 => { deep = if bar % 2 == 0 { P_HOLLOW_DEEP[i] } else { 0 }
+            if step == 6 && bar % 3 == 1 { drum(mut s, RIM, 0.30 * f, 0.8) }
+            if step == 9 && bar % 3 == 1 { drum(mut s, RIM, 0.20 * f, 0.8) } },
+        8 => { skin = if last { P_FILL[i] / 2 } else { P_FALL[i] }
+            deep = P_FALL_DEEP[i] },
+        9 => { skin = if last { P_FILL[i] } else { P_WAR[i] }
+            deep = P_WAR_DEEP[i]
+            tight = P_WAR_2_TIGHT[i]
+            if bar % 4 == 0 && step == 0 { drum(mut s, HAMMER, 0.5 * f, 0.5) } },
+        11 => { deep = if step == 0 && bar < 7 { 9 } else { 0 }
+            skin = if bar < 5 { P_FALL[i] } else if bar == 5 { P_FILL[i] / 2 } else { 0 }
+            if bar == 5 && step == 0 { drum(mut s, HAMMER, 0.8, 0.6)
+                drum(mut s, PLATE, 0.4, 0.6) } },
+        _ => {},
+    }
+    // Struck softly a drum is not only quieter but duller: that is in how it is mixed, not in the take.
+    if skin > 0 { let g = skin.to_f32() / 9.0
+        drum(mut s, SKIN, f * 0.62 * g * g, 0.30) }
+    if deep > 0 { let g = deep.to_f32() / 9.0
+        drum(mut s, DEEP, f * 0.80 * g * g, 0.42) }
+    if tight > 0 { let g = tight.to_f32() / 9.0
+        drum(mut s, TIGHT, f * 0.75 * g * g, 0.22) }
+}
+/// Whoever has the melody.
+@no_alloc
+fn sing(mut s: Desk, scene: i32, parts: i32, at: i32, beat: f32, f: f32) {
+    if s.score.tune < 0 { return }
+    let n = sung(s.score.tune, at)
+    if n[0] == 0 || n[1] == 0 { return }
+    let long = n[1].to_f32() * beat
+    let key = n[0]
+    // Longer notes lean in, short ones are passed over.
+    let lean = if n[1] >= 8 { 1.0 } else if n[1] >= 4 { 0.92 } else { 0.80 }
+    let g = f * lean
+    if has(parts, TUNE_PIPE) { say(mut s, WIND, key, 0.16 + g * 0.46, 0.05, long * 0.94, 0.45, -0.25, 0.92) }
+    if has(parts, TUNE_HORN) { let open = 0.40 + 0.48 * f
+        say(mut s, HORN, key, 0.10 + g * 0.62, 0.05, long * 0.95, 0.40, -0.30, open)
+        if f > 0.55 { say(mut s, HORN, key - 12, g * 0.42, 0.05, long * 0.95, 0.40, 0.20, open) }
+        if scene == S_WAR || scene == S_FALL_WAR || scene == S_WON { say(mut s, LOW_BRASS, key - 24, g * 0.38, 0.03, long * 0.9, 0.35, 0.15, open) } }
+    if has(parts, TUNE_HIGH) { let up = if key + 12 <= 86 { 12 } else { 0 }
+        say(mut s, LONG, key + up, g * 0.46, 0.10, long * 0.98, 0.40, -0.30, 0.90)
+        say(mut s, LONG, key, g * 0.52, 0.10, long * 0.98, 0.40, 0.10, 0.80) }
+    if has(parts, TUNE_LOW) { let down = if key > 57 { 12 } else { 0 }
+        say(mut s, LONG, key - down, 0.10 + g * 0.70, 0.09, long * 0.98, 0.40, 0.20, 0.62 + 0.25 * f)
+        if scene == S_WYRM { say(mut s, LOW_BRASS, key, g * 0.60, 0.03, long * 0.92, 0.35, 0.10, 0.75)
+            say(mut s, HORN, key + 12, g * 0.40, 0.04, long * 0.92, 0.35, -0.25, 0.70) }
+        if scene == S_STIR { say(mut s, HORN, key - down, g * 0.34, 0.06, long * 0.92, 0.4, -0.3, 0.5) } }
+}

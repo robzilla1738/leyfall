@@ -1,0 +1,147 @@
+//! Kindle, the Ember Fox: cracked charcoal and three tails of flame. Low, quick, a little rude.
+//! More: 0 a tail comes back, 1 she and her double change places, 2 the double explodes, 3 the nine tails go out.
+use crate.workshop.*
+
+pub fn about(what: i32) -> Card {
+    match what {
+        0 => card(0.40, 4, -27.0, 12.0, 4),
+        1 => card(0.50, 4, -24.0, 13.0, 4),
+        2 => card(0.80, 2, -21.0, 15.0, 6),
+        3 => card(1.10, 2, -19.0, 17.0, 6),
+        4 => card(1.10, 1, -21.0, 15.0, 6),
+        5 => card(2.60, 1, -14.0, 26.0, 8),
+        6 => card(0.80, 2, -19.0, 16.0, 6),
+        7 => card(0.80, 2, -20.0, 15.0, 5),
+        8 => card(1.50, 1, -16.0, 20.0, 7),
+        9 => card(1.20, 1, -18.0, 18.0, 6),
+        10 => card(0.60, 3, -30.0, 9.0, 2),
+        11 => card(0.80, 1, -20.0, 16.0, 6),
+        12 => card(1.50, 1, -15.0, 21.0, 7),
+        13 => card(1.20, 1, -24.0, 13.0, 4),
+        14 => card(2.40, 1, -18.0, 99.0, 8),
+        15 => card(1.90, 1, -19.0, 18.0, 7),
+        _ => no_card(),
+    }
+}
+fn bark(mut t: Tape, at: f32, e: Env, f: Line, growl: f32, gain: f32) {
+    let mut x = tape(e.long() + 0.05, t.d.bits())
+    x.throat(0.0, e, f, 4, 1, 1.12, 0.35, growl, 1.0)
+    x.drive(1.8)
+    x.brush(0.0, 0.6)
+    x.walls(0.9, 0.2)
+    t.add(at, x, gain)
+}
+/// A tail of flame lashing past.
+fn lash(mut t: Tape, at: f32, long: f32, gain: f32) {
+    t.shaky(0.6, 30.0)
+    t.air(at, bell(long, 0.5, 1.7), over(300.0, 1400.0, 350.0, 0.5), 0.8, LOW, gain * 0.9)
+    t.air(at, bell(long, 0.55, 2.0), over(1400.0, 3800.0, 1500.0, 0.55), 1.0, MID, gain * 0.36)
+    t.shaky(0.0, 20.0)
+}
+pub fn make(what: i32, take: i32, mut t: Tape) {
+    let v = take.to_f32()
+    match what {
+        0 => { t.brush(0.0, 0.5)
+            lash(mut t, 0.0, 0.20 + 0.01 * v, 0.8)
+            bark(mut t, 0.03, bell(0.14, 0.4, 1.4), over(210.0 + 14.0 * v, 260.0, 190.0, 0.4), 0.8, 0.22) },
+        1 => { t.brush(0.0, 0.4)
+            flesh(mut t, 0.0, 0.95, 0.9)
+            t.strike(0.0, BONE, 560.0 + 40.0 * v, 0.9, 0.9, 0.45)
+            t.strike(0.018, BONE, 640.0, 0.8, 0.9, 0.35)
+            t.brush(0.0, 0.7)
+            catch_fire(mut t, 0.01, 0.42, 0.55)
+            crackle(mut t, 0.02, 0.35, 90.0, 0.22) },
+        2 => { t.brush(0.0, 0.5)
+            bark(mut t, 0.0, env(0.008, 0.02, 0.13), over(330.0, 480.0, 260.0 + 20.0 * v, 0.35), 0.6, 0.6)
+            lash(mut t, 0.03, 0.42, 0.95)
+            catch_fire(mut t, 0.02, 0.6, 0.6)
+            t.spit(0.05, 0.5, slide(90.0, 14.0), 1200.0, 6200.0, 0.007, 0.32) },
+        3 => { let mut x = tape(1.0, 31u32 + take.to_u32())
+            x.brush(0.0, 0.5)
+            for i in 0..3 { lash(mut x, 0.02 + 0.15 * i.to_f32(), 0.28, 0.9) }
+            roar(mut x, 0.0, env(0.05, 0.3, 0.5), 0.9, 0.7)
+            x.swirl(slide(4.5, 2.0), 0.7)
+            t.add(0.0, x, 1.0)
+            t.brush(0.0, 0.8)
+            t.boom(0.03, 150.0, 48.0, 0.03, 0.38, 0.5, 0.9)
+            crackle(mut t, 0.1, 0.8, 80.0, 0.3) },
+        4 => { // violet flame: fire heard from the other side of a wall
+            t.brush(0.0, 0.9)
+            vanish(mut t, 0.0, 0.13, 0.55)
+            let mut x = tape(0.95, 33u32)
+            x.brush(0.0, 0.8)
+            catch_fire(mut x, 0.0, 0.8, 1.0)
+            x.fold(over(2.4, 5.5, 1.2, 0.5), 0.6, 0.8)
+            t.add(0.12, x, 0.9)
+            t.whisper(0.15, 0.7, 5, 1.1, 0.35) },
+        5 => { // six more tails catch, one after the other, then all nine together
+            t.brush(0.0, 0.8)
+            for i in 0..6 { t.pan = if i % 2 == 0 { -0.6 + 0.08 * i.to_f32() } else { 0.6 - 0.08 * i.to_f32() }
+                catch_fire(mut t, 0.075 * i.to_f32(), 0.62 + 0.05 * i.to_f32(), 0.35 + 0.06 * i.to_f32()) }
+            t.brush(0.0, 0.5)
+            blast(mut t, 0.50, 1.35, 1.1)
+            bark(mut t, 0.44, env(0.03, 0.30, 0.6), over(250.0, 390.0, 170.0, 0.3), 0.75, 0.65)
+            t.brush(0.0, 0.9)
+            roar(mut t, 0.5, env(0.06, 0.6, 1.4), 1.4, 0.85)
+            crackle(mut t, 0.6, 1.9, 60.0, 0.35)
+            t.walls(2.4, 0.28) },
+        6 => { t.brush(0.0, 0.5)
+            flesh(mut t, 0.0, 1.2, 1.0)
+            t.strike(0.0, BONE, 430.0 + 30.0 * v, 1.1, 0.9, 0.5)
+            bark(mut t, 0.0, env(0.004, 0.03, 0.16), slide(240.0, 160.0), 0.9, 0.45)
+            blast(mut t, 0.01, 0.62, 0.75) },
+        7 => { t.brush(0.0, 0.6)
+            lash(mut t, 0.0, 0.12, 0.6)
+            flesh(mut t, 0.03, 1.0, 0.7)
+            blast(mut t, 0.03, 0.55 + 0.04 * v, 0.7) },
+        8 => { t.brush(0.0, 0.7)
+            blast(mut t, 0.02, 1.1, 1.0)
+            t.whisper(0.0, 0.8, 5, 1.0, 0.4)
+            let mut x = tape(1.2, 37u32)
+            x.brush(0.0, 0.9)
+            roar(mut x, 0.0, env(0.02, 0.1, 0.9), 1.0, 0.8)
+            x.fold(over(1.0, 6.0, 9.0, 0.5), 0.6, 0.8)
+            t.add(0.03, x, 0.6) },
+        9 => { t.brush(0.0, 0.6)
+            blast(mut t, 0.0, 0.95, 1.0)
+            lash(mut t, 0.0, 0.3, 0.6) },
+        10 => { t.brush(0.0, 0.7)
+            catch_fire(mut t, 0.0, 0.42 + 0.03 * v, 0.9) },
+        11 => { t.brush(0.0, 0.8)
+            draw_in(mut t, 0.0, 0.09, 0.7)
+            t.boom(0.09, 230.0, 66.0, 0.02, 0.22, 0.5, 0.8)
+            lash(mut t, 0.06, 0.3, 0.9)
+            t.whisper(0.05, 0.5, 3, 1.1, 0.4)
+            catch_fire(mut t, 0.09, 0.5, 0.5) },
+        12 => { t.brush(0.0, 0.6)
+            blast(mut t, 0.0, 1.25, 1.1)
+            t.brush(0.0, 1.0)
+            dread(mut t, 0.0, env(0.01, 0.1, 1.0), 0.4)
+            t.whisper(0.08, 1.1, 7, 1.0, 0.45)
+            crackle(mut t, 0.1, 1.1, 60.0, 0.3) },
+        13 => { t.brush(0.0, 0.8)
+            for i in 0..5 { let when = 0.09 * i.to_f32()
+                t.pan = t.d.span(-0.6, 0.6)
+                t.air(when, env(0.003, 0.0, 0.16), slide(1500.0, 260.0), 1.0, LOW, 0.5)
+                sizzle(mut t, when, 0.4, 0.16) }
+            t.pan = 0.0 },
+        14 => { t.brush(0.0, 0.8)
+            catch_fire(mut t, 0.0, 0.6, 0.5)
+            catch_fire(mut t, 0.16, 0.7, 0.55)
+            catch_fire(mut t, 0.33, 0.8, 0.65)
+            bark(mut t, 0.62, env(0.012, 0.04, 0.14), over(320.0, 440.0, 280.0, 0.35), 0.55, 0.55)
+            bark(mut t, 0.84, env(0.012, 0.06, 0.30), over(360.0, 560.0, 230.0, 0.3), 0.6, 0.75)
+            t.brush(0.0, 0.5)
+            blast(mut t, 1.12, 1.15, 0.9)
+            t.brush(0.0, 0.9)
+            crackle(mut t, 0.3, 1.9, 40.0, 0.3)
+            t.walls(2.4, 0.3) },
+        _ => { bark(mut t, 0.0, env(0.01, 0.06, 0.6), over(520.0, 430.0, 150.0, 0.25), 0.5, 0.7)
+            t.brush(0.0, 0.7)
+            thump(mut t, 0.5, 1.2, 0.8)
+            rattle(mut t, 0.5, 0.5, 700.0, 0.28)
+            sizzle(mut t, 0.5, 1.2, 0.5)
+            roar(mut t, 0.1, env(0.02, 0.1, 1.2), 1.0, 0.45)
+            crackle(mut t, 0.5, 1.2, 30.0, 0.35) },
+    }
+}
