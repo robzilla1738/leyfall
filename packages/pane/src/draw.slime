@@ -1,0 +1,405 @@
+//! The pen that draws the glass. Places and sizes are in units: a screen is about 1080 of them high, whatever its pixels.
+//! Everything goes into one list of quads, drawn in order by one call. shaders/pane says what the numbers mean.
+use kit.*
+use wire.*
+use crate.letters.*
+use crate.signs.*
+use crate.tones.*
+use crate.hand.*
+
+pub const QUADS: i32 = 9000
+const QUAD: i32 = 20
+
+// ---------------------------------------------------------------- places
+@copy
+pub struct Rect { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+pub fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect { Rect { x: x, y: y, w: w, h: h } }
+/// A box of this size around a middle.
+pub fn around(x: f32, y: f32, w: f32, h: f32) -> Rect { rect(x - w * 0.5, y - h * 0.5, w, h) }
+impl Rect {
+    pub fn inset(self, d: f32) -> Rect { rect(self.x + d, self.y + d, self.w - d * 2.0, self.h - d * 2.0) }
+    pub fn shift(self, dx: f32, dy: f32) -> Rect { rect(self.x + dx, self.y + dy, self.w, self.h) }
+    pub fn right(self) -> f32 { self.x + self.w }
+    pub fn foot(self) -> f32 { self.y + self.h }
+    pub fn mid_x(self) -> f32 { self.x + self.w * 0.5 }
+    pub fn mid_y(self) -> f32 { self.y + self.h * 0.5 }
+    pub fn holds(self, x: f32, y: f32) -> bool { x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h }
+    /// Cell `i` of a grid `cols` wide, counted along the rows, with cells of one size.
+    pub fn cell(self, cols: i32, i: i32, w: f32, h: f32, gap: f32) -> Rect { rect(self.x + (i % cols).to_f32() * (w + gap), self.y + (i / cols).to_f32() * (h + gap), w, h) }
+}
+
+// ---------------------------------------------------------------- shapes
+pub const C_SHARP: i32 = 0
+pub const C_ROUND: i32 = 1
+pub const C_CUT: i32 = 2
+pub const C_SCOOP: i32 = 3
+pub const C_STEP: i32 = 4
+pub const C_SOFT: i32 = 5      // a little round
+pub const C_NICK: i32 = 6      // a little cut
+pub const C_SLIDE: i32 = 7     // cut long and low
+/// Four corners: top left, top right, bottom right, bottom left.
+pub fn corners(a: i32, b: i32, c: i32, d: i32) -> f32 { (a + b * 8 + c * 64 + d * 512).to_f32() }
+pub fn all_corners(a: i32) -> f32 { corners(a, a, a, a) }
+/// Each magic frames its abilities in its own way.
+pub fn magic_corners(m: i32) -> f32 {
+    match m {
+        0 => corners(C_ROUND, C_ROUND, C_CUT, C_CUT),       // a flame's shoulders over a blade's point
+        1 => all_corners(C_CUT),                            // a crystal
+        2 => corners(C_CUT, C_NICK, C_CUT, C_NICK),         // struck slantwise
+        3 => corners(C_ROUND, C_NICK, C_ROUND, C_NICK),     // a leaf
+        4 => all_corners(C_SCOOP),                          // a star
+        5 => corners(C_SCOOP, C_ROUND, C_ROUND, C_ROUND),   // a waning moon
+        _ => all_corners(C_NICK),
+    }
+}
+
+/// How the gold line fades: all round, toward the foot, toward both sides, to the right, to the left, toward the head.
+pub const FADE_WHOLE: f32 = 0.0
+pub const FADE_DOWN: f32 = 1.0
+pub const FADE_SIDES: f32 = 2.0
+pub const FADE_RIGHT: f32 = 3.0
+pub const FADE_LEFT: f32 = 4.0
+pub const FADE_UP: f32 = 5.0
+
+/// A sheet of enamel.
+@copy
+pub struct Enamel {
+    pub radius: f32, pub look: f32,                 // corners
+    pub head: vec4, pub foot: vec4,                 // colour at the top and at the bottom
+    pub line: vec4, pub wide: f32, pub fade: f32,   // the gold line, its width and where it goes thin
+    pub second: f32, pub gap: f32,                  // a finer line inside it: strength, distance
+    pub glow: vec4, pub deep: f32,                  // light caught inside the edge, and how far in it reaches
+}
+pub fn enamel() -> Enamel { Enamel { radius: 14.0, look: 1755.0, head: ENAMEL, foot: ENAMEL_LOW, line: thin(GOLD, 0.85), wide: 1.5, fade: FADE_WHOLE, second: 0.0, gap: 3.0, glow: vec4(0.42, 0.36, 0.72, 0.20), deep: 14.0 } }
+/// A hollow in the enamel, for things to lie in.
+pub fn pit() -> Enamel { Enamel { radius: 8.0, look: 3510.0, head: ENAMEL_PIT, foot: ENAMEL_LOW, line: thin(GOLD_DEEP, 0.8), wide: 1.0, fade: FADE_WHOLE, second: 0.0, gap: 3.0, glow: CLEAR, deep: 8.0 } }
+
+/// How words are set.
+@copy
+pub struct Look {
+    pub hand: i32, pub size: f32,
+    pub head: vec4, pub foot: vec4,     // colour at the top and the foot of the letters
+    pub edge: vec4,                     // a dark line around them
+    pub halo: vec4,                     // light or dark around them
+    pub side: f32,                      // where the given place is: 0 the left end, 0.5 the middle, 1 the right end
+    pub air: f32,                       // more room between letters, in hundredths of the size
+    pub heavy: f32,                     // more weight, in pixels
+}
+pub fn plain(size: f32, c: vec4) -> Look { Look { hand: PLAIN, size: size, head: c, foot: c, edge: CLEAR, halo: CLEAR, side: 0.0, air: 0.0, heavy: 0.0 } }
+pub fn strong(size: f32, c: vec4) -> Look { Look { hand: STRONG, size: size, head: c, foot: c, edge: CLEAR, halo: CLEAR, side: 0.0, air: 0.0, heavy: 0.0 } }
+pub fn carved(size: f32, c: vec4) -> Look { Look { hand: CARVED, size: size, head: c, foot: c, edge: CLEAR, halo: CLEAR, side: 0.0, air: 2.0, heavy: 0.0 } }
+/// Letters of old gold.
+pub fn gilded(size: f32) -> Look { Look { hand: CARVED, size: size, head: vec4(1.0, 0.945, 0.80, 1.0), foot: vec4(0.83, 0.62, 0.33, 1.0), edge: CLEAR, halo: CLEAR, side: 0.0, air: 2.5, heavy: 0.0 } }
+impl Look {
+    pub fn middle(self) -> Look { let mut l = self
+        l.side = 0.5
+        l }
+    pub fn right(self) -> Look { let mut l = self
+        l.side = 1.0
+        l }
+    /// With a dark line around the letters, for words that stand on the world itself.
+    pub fn edged(self) -> Look { let mut l = self
+        l.edge = vec4(0.03, 0.02, 0.06, 0.92)
+        l }
+    pub fn lit(self, c: vec4) -> Look { let mut l = self
+        l.halo = c
+        l }
+    pub fn faded(self, a: f32) -> Look { let mut l = self
+        l.head = thin(l.head, a)
+        l.foot = thin(l.foot, a)
+        l.edge = thin(l.edge, a)
+        l.halo = thin(l.halo, a)
+        l }
+}
+/// Half the height of a capital, as a share of the size: to set words level with a middle line.
+pub const CAP_HALF: f32 = 0.3525
+
+/// A place that can be pointed at.
+@copy
+struct Spot { id: i32, x: f32, y: f32, w: f32, h: f32, round: bool }
+pub const SPOTS: i32 = 512
+
+pub struct Pen {
+    q: [u32; 180000], pub n: i32,
+    pub u: f32,                         // pixels to a unit
+    pub w: f32, pub h: f32,             // the screen in units
+    pub px: f32,                        // one pixel in units
+    pub time: f32, pub dt: f32,
+    pub fade: f32,                      // everything drawn is this much there
+    cut: vec4,
+    pub letters: Letters, ready: bool,
+    line: [i32; 600],
+    pub hand: Hand,
+    pub x: f32, pub y: f32,             // the pointer in units
+    spots: [Spot; 512], spot_n: i32,
+    pub hot: i32,                       // what the pointer is on, 0 nothing
+    pub clicked: i32, pub right_clicked: i32,   // what was clicked just now
+    pub in_x: f32, pub in_y: f32,       // where inside it, 0..1
+    pub grip: i32,                      // what the left button went down on and still holds
+    pub wheel: i32,                     // turned this frame, down is above 0
+    warm_id: [i32; 256], warm_v: [f32; 256],
+}
+impl Pen {
+    /// Starts a new picture of `w` by `h` pixels. `scale` is pixels to a point of the page, `size` the player's own wish (1 is normal).
+    /// Call it before anything reads `hot` or `clicked`: they speak of what was drawn last time.
+    pub fn begin(mut self, w: f32, h: f32, scale: f32, size: f32, dt: f32) {
+        if !self.ready { self.ready = true
+            measure(mut self.letters) }
+        self.u = min(max(h / 1080.0, 0.70 * scale) * size, w / 1240.0)
+        self.w = w / self.u
+        self.h = h / self.u
+        self.px = 1.0 / self.u
+        self.dt = dt
+        self.time += dt
+        self.n = 0
+        self.fade = 1.0
+        self.cut = vec4(-10.0, -10.0, w + 10.0, h + 10.0)
+        self.point()
+        self.spot_n = 0
+    }
+    fn point(mut self) {
+        self.x = self.hand.x / self.u
+        self.y = self.hand.y / self.u
+        self.hot = if self.hand.inside { self.spot_under(self.x, self.y) } else { 0 }
+        self.clicked = 0
+        self.right_clicked = 0
+        self.wheel = 0
+        if self.hand.buttons % 2 == 0 { self.grip = 0 }
+        for i in 0..self.hand.n { let d = self.hand.deeds[i.to_usize()]
+            if d.kind == DEED_WHEEL { self.wheel += d.code }
+            if d.kind != DEED_PRESS { continue }
+            let on = self.spot_under(d.x / self.u, d.y / self.u)
+            if on == 0 { continue }
+            self.hand.deeds[i.to_usize()].done = true
+            if d.code == LEFT_BUTTON { self.clicked = on
+                self.grip = on }
+            if d.code == RIGHT_BUTTON { self.right_clicked = on } }
+        let held = if self.clicked != 0 { self.clicked } else if self.right_clicked != 0 { self.right_clicked } else if self.grip != 0 { self.grip } else { self.hot }
+        for i in 0..self.spot_n { let s = self.spots[i.to_usize()]
+            if s.id == held && held != 0 { self.in_x = (self.x - s.x) / max(s.w, 1.0)
+                self.in_y = (self.y - s.y) / max(s.h, 1.0) } }
+    }
+    fn spot_under(self, x: f32, y: f32) -> i32 {
+        for k in 0..self.spot_n { let s = self.spots[(self.spot_n - 1 - k).to_usize()]
+            if x < s.x || y < s.y || x >= s.x + s.w || y >= s.y + s.h { continue }
+            if s.round { let dx = (x - s.x) / s.w * 2.0 - 1.0
+                let dy = (y - s.y) / s.h * 2.0 - 1.0
+                if dx * dx + dy * dy > 1.0 { continue } }
+            return s.id }
+        0
+    }
+    /// Makes a place answer to the pointer. Later ones lie on top. `id` is any number but 0; -1 only stops clicks from going through.
+    pub fn spot(mut self, id: i32, r: Rect) { self.spot_as(id, r, false) }
+    pub fn round_spot(mut self, id: i32, r: Rect) { self.spot_as(id, r, true) }
+    fn spot_as(mut self, id: i32, r: Rect, round: bool) {
+        if self.spot_n >= SPOTS { return }
+        // only the part that can be seen
+        let x0 = max(r.x, self.cut.x / self.u)
+        let y0 = max(r.y, self.cut.y / self.u)
+        let x1 = min(r.x + r.w, self.cut.z / self.u)
+        let y1 = min(r.y + r.h, self.cut.w / self.u)
+        if x1 <= x0 || y1 <= y0 { return }
+        self.spots[self.spot_n.to_usize()] = Spot { id: id, x: x0, y: y0, w: x1 - x0, h: y1 - y0, round: round }
+        self.spot_n += 1
+    }
+    /// Goes from 0 to 1 while `on`, and back, at `rate` a second. Kept under `id`; one that is no longer asked for is forgotten.
+    pub fn warm(mut self, id: i32, on: bool, rate: f32) -> f32 { self.toward(id, flag(on), rate) }
+    /// Follows `goal` softly.
+    pub fn toward(mut self, id: i32, goal: f32, rate: f32) -> f32 {
+        let mut k = (id.wrapping_mul(7919) & 255).to_usize()
+        for _ in 0..8 { if self.warm_id[k] == id || self.warm_id[k] == 0 { break }
+            k = (k + 1usize) % 256usize }
+        if self.warm_id[k] != id { self.warm_id[k] = id
+            self.warm_v[k] = goal }
+        self.warm_v[k] += (goal - self.warm_v[k]) * chase(rate, self.dt)
+        self.warm_v[k]
+    }
+    /// Draws nothing outside `r` until `unclip`.
+    pub fn clip(mut self, r: Rect) { self.cut = vec4(r.x * self.u, r.y * self.u, (r.x + r.w) * self.u, (r.y + r.h) * self.u) }
+    pub fn unclip(mut self) { self.cut = vec4(-10.0, -10.0, self.w * self.u + 10.0, self.h * self.u + 10.0) }
+
+    // ------------------------------------------------------------ quads
+    fn put(mut self, x: f32, y: f32, w: f32, h: f32, p: vec4, q: vec4, a: vec4, b: vec4, c: vec4, d: vec4) {
+        if self.n >= QUADS || self.fade <= 0.003 { return }
+        if x > self.cut.z + 40.0 || y > self.cut.w + 40.0 || x + w < self.cut.x - 40.0 || y + h < self.cut.y - 40.0 { return }
+        let i = (self.n * QUAD).to_usize()
+        self.q[i] = x.to_bits()
+        self.q[i + 1usize] = y.to_bits()
+        self.q[i + 2usize] = w.to_bits()
+        self.q[i + 3usize] = h.to_bits()
+        self.four(i + 4usize, p)
+        self.four(i + 8usize, q)
+        let cut = self.cut
+        self.four(i + 12usize, cut)
+        let f = self.fade
+        self.q[i + 16usize] = pack4(a.x, a.y, a.z, a.w * f)
+        self.q[i + 17usize] = pack4(b.x, b.y, b.z, b.w * if p.x == 1.0 || p.x == 101.0 || p.x == 4.0 || p.x == 5.0 { 1.0 } else { f })
+        self.q[i + 18usize] = pack4(c.x, c.y, c.z, c.w * if p.x == 9.0 || p.x == 109.0 { 1.0 } else { f })
+        self.q[i + 19usize] = pack4(d.x, d.y, d.z, d.w * if p.x == 9.0 || p.x == 109.0 { 1.0 } else { f })
+        self.n += 1
+    }
+    fn four(mut self, i: usize, v: vec4) { self.q[i] = v.x.to_bits()
+        self.q[i + 1usize] = v.y.to_bits()
+        self.q[i + 2usize] = v.z.to_bits()
+        self.q[i + 3usize] = v.w.to_bits() }
+    /// The rectangle in whole pixels.
+    fn whole(self, r: Rect) -> Rect {
+        let x0 = floor(r.x * self.u + 0.5)
+        let y0 = floor(r.y * self.u + 0.5)
+        rect(x0, y0, max(1.0, floor((r.x + r.w) * self.u + 0.5) - x0), max(1.0, floor((r.y + r.h) * self.u + 0.5) - y0))
+    }
+    /// A line this wide, never thinner than most of a pixel.
+    fn thick(self, w: f32) -> f32 { if w <= 0.0 { 0.0 } else { max(w * self.u, 0.9) } }
+
+    pub fn plate(mut self, r: Rect, e: Enamel) { let a = self.whole(r)
+        let mine = vec4(0.0, e.radius * self.u, e.look, self.thick(e.wide))
+        let more = vec4(e.deep * self.u, e.gap * self.u, e.second, e.fade)
+        self.put(a.x, a.y, a.w, a.h, mine, more, e.head, e.foot, e.line, e.glow) }
+    /// A plain filled shape.
+    pub fn fill(mut self, r: Rect, radius: f32, look: f32, head: vec4, foot: vec4) { let a = self.whole(r)
+        let mine = vec4(0.0, radius * self.u, look, 0.0)
+        self.put(a.x, a.y, a.w, a.h, mine, vec4(1.0, 0.0, 0.0, 0.0), head, foot, CLEAR, CLEAR) }
+    /// A line around a shape and nothing in it.
+    pub fn frame(mut self, r: Rect, radius: f32, look: f32, line: vec4, wide: f32) { let a = self.whole(r)
+        let mine = vec4(0.0, radius * self.u, look, self.thick(wide))
+        self.put(a.x, a.y, a.w, a.h, mine, vec4(1.0, 0.0, 0.0, 0.0), CLEAR, CLEAR, line, CLEAR) }
+    /// A soft shadow under a shape.
+    pub fn shadow(mut self, r: Rect, radius: f32, look: f32, reach: f32, ink: vec4) { let a = self.whole(r)
+        let mine = vec4(1.0, radius * self.u, look, reach * self.u)
+        self.put(a.x, a.y, a.w, a.h, mine, vec4(0.0), ink, CLEAR, CLEAR, CLEAR) }
+    /// Light around a shape, not in it.
+    pub fn shine(mut self, r: Rect, radius: f32, look: f32, reach: f32, ink: vec4) { let a = self.whole(r)
+        let mine = vec4(101.0, radius * self.u, look, reach * self.u)
+        self.put(a.x, a.y, a.w, a.h, mine, vec4(0.0), ink, WHITE, CLEAR, CLEAR) }
+    /// A soft pool of light.
+    pub fn glow(mut self, x: f32, y: f32, w: f32, h: f32, ink: vec4) { let u = self.u
+        let r = min(w, h) * 0.5
+        self.put((x - w * 0.5 + r) * u, (y - h * 0.5 + r) * u, max(w - r * 2.0, 0.2) * u, max(h - r * 2.0, 0.2) * u, vec4(101.0, 0.0, 0.0, r * u), vec4(0.0), ink, CLEAR, CLEAR, CLEAR) }
+    /// Part of a ring about `(x, y)`: `much` of a full turn from `from`, clockwise from the top.
+    pub fn hoop(mut self, x: f32, y: f32, radius: f32, thick: f32, from: f32, much: f32, a: vec4, b: vec4, track: vec4, glow: vec4) { self.hoop_ticks(x, y, radius, thick, from, much, a, b, track, glow, 0.0) }
+    pub fn hoop_ticks(mut self, x: f32, y: f32, radius: f32, thick: f32, from: f32, much: f32, a: vec4, b: vec4, track: vec4, glow: vec4, ticks: f32) { let u = self.u
+        self.put((x - radius) * u, (y - radius) * u, radius * 2.0 * u, radius * 2.0 * u, vec4(2.0, max(thick * u, 1.0), from, much), vec4(0.0, ticks, 1.2 * u, if glow.w > 0.0 { 9.0 * u } else { 0.0 }), a, b, track, glow) }
+    /// The shade of a wait over a shape; `share` of it is still to come.
+    pub fn sweep(mut self, r: Rect, radius: f32, look: f32, share: f32, edge: vec4) { if share <= 0.0 { return }
+        let a = self.whole(r)
+        let mine = vec4(3.0, radius * self.u, look, share)
+        self.put(a.x, a.y, a.w, a.h, mine, vec4(0.0), vec4(0.025, 0.02, 0.06, 0.80), edge, CLEAR, CLEAR) }
+    fn detail(self, wide: f32, texels: f32) -> f32 { max(log2(max(texels / max(wide, 1.0), 0.001)) - 0.25, 0.0) }
+    /// A sign, free of any shape.
+    pub fn sign(mut self, r: Rect, id: i32, ink: vec4) { let at = sign_at(id)
+        let u = self.u
+        let mine = vec4(4.0, 0.0, 5000.0, self.detail(r.w * u, 124.0))
+        self.put(r.x * u, r.y * u, r.w * u, r.h * u, mine, at, ink, CLEAR, CLEAR, CLEAR) }
+    /// A sign cut to a shape. `grey` takes its colour, `light` adds to it.
+    pub fn sign_in(mut self, r: Rect, id: i32, radius: f32, look: f32, ink: vec4, grey: f32, light: f32) { let a = self.whole(r)
+        let mine = vec4(4.0, radius * self.u, look, self.detail(a.w, 124.0))
+        self.put(a.x, a.y, a.w, a.h, mine, sign_at(id), ink, vec4(grey, light, 0.0, 0.0), CLEAR, CLEAR) }
+    /// The face of champion `who` (see view.faces) before a colour.
+    pub fn face(mut self, r: Rect, who: i32, radius: f32, look: f32, behind: vec4, ink: vec4, grey: f32, light: f32) { let a = self.whole(r)
+        let x = (who % 5).to_f32() * 0.2
+        let y = (who / 5).to_f32() * 0.5
+        let mine = vec4(5.0, radius * self.u, look, self.detail(a.w, 256.0))
+        self.put(a.x, a.y, a.w, a.h, mine, vec4(x + 0.002, y + 0.004, x + 0.198, y + 0.496), ink, vec4(grey, light, 0.0, 0.0), behind, CLEAR) }
+    /// A crystal with light in it. `full`, `was` and `shield` are shares of its length; ticks stand every `tick` of it, a big one every `many`.
+    pub fn vessel(mut self, r: Rect, ends: vec2, full: f32, was: f32, shield: f32, tick: f32, many: f32, light: vec4, deep: vec4, rim: vec4, leak: f32) { let a = self.whole(r)
+        let mine = vec4(7.0, ends.x * self.u, ends.y * self.u, tick)
+        self.put(a.x, a.y, a.w, a.h, mine, vec4(full, was, shield, many), light, deep, vec4(1.0, 0.80, 0.70, leak), rim) }
+    /// A curve of gold wire from one place by another to a third. `thin_a` and `thin_b` are how much its ends are drawn out.
+    pub fn wire(mut self, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, thick: f32, a: vec4, b: vec4, thin_a: f32, thin_b: f32) {
+        let u = self.u
+        let w = max(thick * u, 0.7)
+        let l = min(x0, min(x1, x2)) * u - w
+        let t = min(y0, min(y1, y2)) * u - w
+        let r = max(x0, max(x1, x2)) * u + w
+        let f = max(y0, max(y1, y2)) * u + w
+        let mx = (l + r) * 0.5
+        let my = (t + f) * 0.5
+        self.put(l, t, r - l, f - t, vec4(9.0, x0 * u - mx, y0 * u - my, w), vec4(x1 * u - mx, y1 * u - my, x2 * u - mx, y2 * u - my), a, b, vec4(0.0, 0.0, 0.0, thin_a), vec4(0.0, 0.0, 0.0, thin_b)) }
+    pub fn rule(mut self, x0: f32, y0: f32, x1: f32, y1: f32, thick: f32, a: vec4, b: vec4) { self.wire(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5, x1, y1, thick, a, b, 0.0, 0.0) }
+    /// A small cut stone about `(x, y)`. `lit` from 0 to 1 and above.
+    pub fn gem(mut self, x: f32, y: f32, w: f32, h: f32, lit: f32, light: vec4, deep: vec4, rim: vec4, halo: vec4) { let u = self.u
+        self.put((x - w * 0.5) * u, (y - h * 0.5) * u, w * u, h * u, vec4(11.0, lit, 0.0, 0.0), vec4(0.0), light, deep, rim, halo) }
+    /// Dawn from the left and Dusk from the right, each as far as its share.
+    pub fn contest(mut self, r: Rect, ends: f32, dawn: f32, dusk: f32) { let a = self.whole(r)
+        let mine = vec4(10.0, ends * self.u, dawn, dusk)
+        self.put(a.x, a.y, a.w, a.h, mine, vec4(0.0), tint(0xffc05au32, 1.0), tint(0xc2354au32, 1.0), tint(0x5fe6f2u32, 1.0), tint(0x4a36c8u32, 1.0)) }
+    /// The map of the land: `part` of it (left, top, right, bottom, 0..1), with the Bloom and what is seen.
+    pub fn chart(mut self, r: Rect, radius: f32, look: f32, part: vec4) { let a = self.whole(r)
+        let mine = vec4(8.0, radius * self.u, look, 0.85)
+        self.put(a.x, a.y, a.w, a.h, mine, part, tint(0xffa455u32, 0.92), tint(0x5f7cffu32, 0.92), tint(0x231c3cu32, 0.62), CLEAR) }
+    /// Colour creeping in from the edge of the whole screen.
+    pub fn verge(mut self, ink: vec4, much: f32, deep: f32) { let w = self.w * self.u
+        let h = self.h * self.u
+        self.put(0.0, 0.0, w, h, vec4(12.0, much, deep, 0.0), vec4(0.0), ink, CLEAR, CLEAR, CLEAR) }
+
+    // ------------------------------------------------------------ words
+    fn spell(mut self, s: str) -> i32 { let mut n = 0
+        for c in s.chars() { if n < 600 { self.line[n.to_usize()] = glyph_of(c.to_u32())
+            n += 1 } }
+        n }
+    fn run(mut self, hand: i32, from: i32, till: i32, air: f32) -> f32 {
+        // from the left edge of the first letter to the right edge of the last, in hundredths of the size
+        if till <= from { return 0.0 }
+        let base = hand * GLYPHS
+        let mut x = 0.0
+        for i in from..till - 1 { x += step_between(mut self.letters, hand, self.line[i.to_usize()], self.line[(i + 1).to_usize()]) + air }
+        x + self.letters.all[(base + self.line[(till - 1).to_usize()]).to_usize()].till - self.letters.all[(base + self.line[from.to_usize()]).to_usize()].from
+    }
+    /// Pixels to a hundredth of the size: small words never become too small to read.
+    fn grade(self, l: Look) -> f32 { l.size * self.u * 0.01 }
+    fn draw_run(mut self, l: Look, from: i32, till: i32, x: f32, y: f32) {
+        // x in pixels is the left edge of the first letter, y the base line
+        if till <= from { return }
+        let k = self.grade(l)
+        let base = l.hand * GLYPHS
+        let by = floor(y + 0.5)
+        let size = k * 100.0
+        // small print: put the height of letters on whole pixels
+        let snap = l.hand != CARVED && size < 34.0
+        let low = if snap { clamp(floor(52.0 * k + 0.5) / (52.0 * k), 0.94, 1.08) } else { 1.0 }
+        let high = if snap { clamp(floor(70.5 * k + 0.5) / (70.5 * k), 0.94, 1.08) } else { 1.0 }
+        let mut at = x - self.letters.all[(base + self.line[from.to_usize()]).to_usize()].from * k
+        for i in from..till {
+            let id = self.line[i.to_usize()]
+            let g = self.letters.all[(base + id).to_usize()]
+            if id > 0 {
+                let ky = k * if g.tall == 0 { low } else { high }
+                let w = g.w / EM
+                let h = g.h / EM
+                self.put(at + g.left * k, by - (g.low + h) * ky, w * k, h * ky, vec4(6.0, l.hand.to_f32(), REACH / EM * k, l.heavy), vec4(g.x / 2048.0, g.y / 1024.0, (g.x + g.w) / 2048.0, (g.y + g.h) / 1024.0), l.head, l.foot, l.edge, l.halo) }
+            if i + 1 < till { at += (step_between(mut self.letters, l.hand, id, self.line[(i + 1).to_usize()]) + l.air + if size < 15.0 && l.hand != CARVED { 1.2 } else { 0.0 }) * k } }
+    }
+    fn small_air(self, l: Look) -> f32 { l.air + if l.size * self.u < 15.0 && l.hand != CARVED { 1.2 } else { 0.0 } }
+    /// How wide the words are.
+    pub fn wide(mut self, l: Look, s: str) -> f32 { let n = self.spell(s)
+        let air = self.small_air(l)
+        self.run(l.hand, 0, n, air) * self.grade(l) * self.px }
+    /// Sets words on a line with its base at `y`.
+    pub fn text(mut self, x: f32, y: f32, l: Look, s: str) { self.write(x, y, l, s); }
+    /// The same, and says how wide they are.
+    pub fn write(mut self, x: f32, y: f32, l: Look, s: str) -> f32 {
+        let n = self.spell(s)
+        let air = self.small_air(l)
+        let u = self.u
+        let w = self.run(l.hand, 0, n, air) * self.grade(l)
+        self.draw_run(l, 0, n, x * u - w * l.side, y * u)
+        w * self.px
+    }
+    /// Sets words level with the middle of `r`, at its left, middle or right by `l.side`.
+    pub fn text_in(mut self, r: Rect, l: Look, s: str) { self.text(r.x + r.w * l.side, r.y + r.h * 0.5 + l.size * CAP_HALF, l, s) }
+
+    // ------------------------------------------------------------ out
+    /// Sends the list. `faces` says whether X_FACES has been painted; until then the letters stand in for it, unseen.
+    pub fn send(self, mut d: Deck, faces: bool) {
+        if self.n == 0 { return }
+        let at = d.room(self.n * QUAD)
+        if at < 0 { return }
+        for i in 0..self.n * QUAD { d.word(at + i, self.q[i.to_usize()]) }
+        d.buffer(B_PANE, at, self.n * QUAD)
+        d.tap(5, if faces { X_FACES } else { X_WHITE })
+        d.tap(6, X_CHART)
+        d.tap(9, X_LETTERS)
+        d.tap(10, X_SIGNS)
+        d.bare(P_PANE, 6, B_PANE, 0, self.n)
+    }
+}

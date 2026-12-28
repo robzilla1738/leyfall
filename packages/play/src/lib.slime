@@ -6,6 +6,7 @@ use sim.*
 use view.*
 use pane.*
 use hud.*
+pub mod gallery
 
 pub struct Game {
     pub deck: Deck,          // must stay first: web/host.mjs reads it by offset
@@ -48,6 +49,15 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
     g.deck.clear()
     if g.scene == 9 { portrait(mut g.stage, mut g.deck, g.model, w.trunc_i32(), h.trunc_i32())
         return }
+    let inputs = keys[KEY_COUNT].trunc_i32()
+    let mut events = [0.0; 256]
+    for i in 0usize..min(inputs * 4, 256).to_usize() { events[i] = keys[KEY_EVENTS + i] }
+    g.pen.hand.read(keys[KEY_X], keys[KEY_Y], keys[KEY_BUTTONS], keys[KEY_INSIDE], events, inputs)
+    g.pen.begin(w, h, keys[KEY_SCALE], 1.0, keys[KEY_DT])
+    if g.scene >= 20 { blank(mut g.stage, mut g.deck, w.trunc_i32(), h.trunc_i32())
+        gallery.sheet(mut g.pen, g.scene - 20)
+        g.pen.send(mut g.deck, false)
+        return }
     let mut orders: Vec<Order> = Vec.new()
     for i in 0..keys[KEY_COUNT].trunc_i32() { let at = KEY_EVENTS + (i * 4).to_usize()
         if keys[at] == 3.0 && keys[at + 1usize] == 2.0 { let p = g.stage.air.under(keys[at + 2usize], keys[at + 3usize])
@@ -61,9 +71,8 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
     let p = me.old + (me.pos - me.old) * (g.debt / DT)
     g.stage.air.lens.focus = vec3(p.x, 0.0, p.y)
     draw(mut g.stage, g.world, mut g.deck, keys[KEY_DT], g.debt / DT, g.seat, w.trunc_i32(), h.trunc_i32())
-    g.pen.begin(w, h)
     match_glass(mut g.desk, g.world, g.stage, g.seat, mut g.pen)
-    g.pen.send(mut g.deck)
+    g.pen.send(mut g.deck, false)
 }
 
 // ---------------------------------------------------------------- for tools/atelier.mjs
@@ -86,3 +95,7 @@ pub fn sit(mut g: Game, mesh: i32, act: i32, t: f32, n: i32, time: f32, yaw: f32
 /// The free numbers a kit keeps (see cast.Cue `charge`), for the model on show.
 @export("charge")
 pub fn charge(mut g: Game, i: i32, v: f32) { g.model.charge[i.to_usize()] = v }
+
+/// Shows a sheet of the glass instead of the game (gallery.slime).
+@export("gallery")
+pub fn gallery_scene(mut g: Game, n: i32) { g.scene = 20 + n }

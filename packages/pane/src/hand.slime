@@ -1,0 +1,81 @@
+//! What the player does with mouse and keyboard, in one place.
+//! `read` takes the words the page hands over each frame (packages/play `KEY_*`): four numbers an event.
+use kit.*
+
+pub const KY_SHIFT: i32 = 16
+pub const KY_CTRL: i32 = 17
+pub const KY_ALT: i32 = 18
+pub const KY_TAB: i32 = 9
+pub const KY_ENTER: i32 = 13
+pub const KY_ESC: i32 = 27
+pub const KY_SPACE: i32 = 32
+pub const KY_BACK: i32 = 8
+pub const LEFT_BUTTON: i32 = 0
+pub const MIDDLE_BUTTON: i32 = 1
+pub const RIGHT_BUTTON: i32 = 2
+
+pub const DEED_KEY: i32 = 1       // a key went down
+pub const DEED_KEY_UP: i32 = 2
+pub const DEED_PRESS: i32 = 3     // a button went down
+pub const DEED_RELEASE: i32 = 4
+pub const DEED_WHEEL: i32 = 5
+pub const DEED_LETTER: i32 = 6
+pub const DEED_AWAY: i32 = 7      // the page is no longer in front
+
+/// Something the player did, with the keys that were held at that moment. Places are in pixels.
+@copy
+pub struct Deed { pub kind: i32, pub code: i32, pub x: f32, pub y: f32, pub shift: bool, pub ctrl: bool, pub alt: bool, pub done: bool }
+fn no_deed() -> Deed { Deed { kind: 0, code: 0, x: 0.0, y: 0.0, shift: false, ctrl: false, alt: false, done: true } }
+
+pub struct Hand {
+    pub x: f32, pub y: f32,             // the pointer in pixels
+    pub inside: bool,
+    pub buttons: i32,                   // held: 1 left, 2 right, 4 middle
+    pub down: [bool; 256],              // keys held
+    pub deeds: [Deed; 64], pub n: i32,  // of this frame, in order
+}
+impl Hand {
+    pub fn read(mut self, x: f32, y: f32, buttons: f32, inside: f32, events: [f32], count: i32) {
+        self.x = x
+        self.y = y
+        self.buttons = buttons.trunc_i32()
+        self.inside = inside > 0.5
+        self.n = 0
+        for i in 0..min(count, 64) { let at = (i * 4).to_usize()
+            let kind = events[at].trunc_i32()
+            let code = events[at + 1usize].trunc_i32()
+            if code >= 0 && code < 256 { if kind == DEED_KEY { self.down[code.to_usize()] = true }
+                if kind == DEED_KEY_UP { self.down[code.to_usize()] = false } }
+            if kind == DEED_AWAY { for k in 0usize..256usize { self.down[k] = false } }
+            let mut d = no_deed()
+            d.kind = kind
+            d.code = code
+            d.x = events[at + 2usize]
+            d.y = events[at + 3usize]
+            d.shift = self.down[16]
+            d.ctrl = self.down[17]
+            d.alt = self.down[18]
+            d.done = false
+            self.deeds[self.n.to_usize()] = d
+            self.n += 1 }
+    }
+    pub fn holds(self, key: i32) -> bool { self.down[key.to_usize()] }
+    /// Whether this key went down just now. The first to ask gets it; nobody after.
+    pub fn takes(mut self, key: i32) -> bool {
+        for i in 0..self.n { let k = i.to_usize()
+            if self.deeds[k].kind == DEED_KEY && self.deeds[k].code == key && !self.deeds[k].done { self.deeds[k].done = true
+                return true } }
+        false
+    }
+}
+
+test "keys are held until let go, and taken once" {
+    let mut h = Hand { x: 0.0, y: 0.0, inside: false, buttons: 0, down: [false; 256], deeds: [no_deed(); 64], n: 0 }
+    h.read(5.0, 6.0, 1.0, 1.0, [1.0, 17.0, 0.0, 0.0, 1.0, 81.0, 0.0, 0.0], 2)
+    assert h.holds(81) && h.deeds[1].ctrl && !h.deeds[0].alt
+    assert h.takes(81) && !h.takes(81)
+    h.read(5.0, 6.0, 0.0, 1.0, [2.0, 81.0, 0.0, 0.0], 1)
+    assert !h.holds(81) && h.holds(17) && !h.takes(81)
+    h.read(5.0, 6.0, 0.0, 1.0, [7.0, 0.0, 0.0, 0.0], 1)
+    assert !h.holds(17)
+}

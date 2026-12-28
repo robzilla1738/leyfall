@@ -1,0 +1,212 @@
+//! Draws outlines with a pen of changing width: letters and signs are strokes of it. y grows upward, 100 is an em.
+use kit.*
+
+/// How a stroke ends: square to the way it runs, cut level, cut upright, rounded, or in a point.
+pub const SQUARE: f32 = 0.0
+pub const LEVEL: f32 = 1.0
+pub const PLUMB: f32 = 2.0
+pub const ROUND: f32 = 3.0
+pub const POINT: f32 = 4.0
+/// Cut along a line at `a` degrees from level.
+pub fn slant(a: f32) -> f32 { 1000.0 + a }
+
+/// Finished outlines are closed runs of points. A shape is one or more of them: an outline inside another that runs the
+/// other way is a hole. A drawing is the union of its shapes.
+pub struct Quill {
+    line_x: Vec<f32>, line_y: Vec<f32>, line_w: Vec<f32>,   // the stroke being drawn: middle line and width
+    pub stem: f32, pub hair: f32,       // half the width of upright and of level strokes
+    pub cup: f32,                       // how hollow the ends of strokes are, as a share of their width
+    pub px: Vec<f32>, pub py: Vec<f32>,
+    pub ends: Vec<i32>,                 // where each outline ends
+    pub shapes: Vec<i32>,               // how many outlines there are at the end of each shape
+}
+pub fn quill(stem: f32, hair: f32, cup: f32) -> Quill {
+    Quill { line_x: Vec.new(), line_y: Vec.new(), line_w: Vec.new(), stem: stem, hair: hair, cup: cup, px: Vec.new(), py: Vec.new(), ends: Vec.new(), shapes: Vec.new() }
+}
+impl Quill {
+    pub fn wipe(mut self) { self.px.clear()
+        self.py.clear()
+        self.ends.clear()
+        self.shapes.clear()
+        self.lift() }
+    fn lift(mut self) { self.line_x.clear()
+        self.line_y.clear()
+        self.line_w.clear() }
+    fn dot(mut self, x: f32, y: f32, w: f32) { self.line_x.push(x)
+        self.line_y.push(y)
+        self.line_w.push(w) }
+
+    // ------------------------------------------------------------ the middle line; `w` is a share of the pen's width there
+    pub fn go(mut self, x: f32, y: f32, w: f32) { self.lift()
+        self.dot(x, y, w) }
+    pub fn to(mut self, x: f32, y: f32, w: f32) {
+        let n = self.line_x.len() - 1usize
+        let x0 = self.line_x[n]
+        let y0 = self.line_y[n]
+        let w0 = self.line_w[n]
+        let parts = if abs(w - w0) < 0.001 { 1 } else { 8 }
+        for i in 1..parts + 1 { let k = i.to_f32() / parts.to_f32()
+            self.dot(blend(x0, x, k), blend(y0, y, k), blend(w0, w, k * k * (3.0 - 2.0 * k))) }
+    }
+    pub fn bend(mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32, w: f32) {
+        let n = self.line_x.len() - 1usize
+        let x0 = self.line_x[n]
+        let y0 = self.line_y[n]
+        let w0 = self.line_w[n]
+        for i in 1..15 { let k = i.to_f32() / 14.0
+            let j = 1.0 - k
+            let a = j * j * j
+            let b = 3.0 * j * j * k
+            let c = 3.0 * j * k * k
+            let d = k * k * k
+            self.dot(a * x0 + b * x1 + c * x2 + d * x, a * y0 + b * y1 + c * y2 + d * y, blend(w0, w, k * k * (3.0 - 2.0 * k))) }
+    }
+    fn way(self, i: usize, closed: bool) -> vec2 {
+        let n = self.line_x.len()
+        let a = if i > 0usize { i - 1usize } else if closed { n - 2usize } else { 0usize }
+        let b = if i + 1usize < n { i + 1usize } else if closed { 1usize } else { n - 1usize }
+        dir2(vec2(self.line_x[b] - self.line_x[a], self.line_y[b] - self.line_y[a]))
+    }
+    fn gap(self, i: usize) -> f32 { len2(vec2(self.line_x[i + 1usize] - self.line_x[i], self.line_y[i + 1usize] - self.line_y[i])) }
+    fn half(self, i: usize, way: vec2) -> f32 { let k = abs(way.y)
+        blend(self.hair, self.stem, k * (0.55 + 0.45 * k)) * self.line_w[i] }
+    fn mark(mut self, x: f32, y: f32) { self.px.push(x)
+        self.py.push(y) }
+    fn close(mut self) { self.ends.push(self.px.len().to_i32()) }
+    fn whole(mut self) { self.shapes.push(self.ends.len().to_i32()) }
+    /// How far to push the left and right corner of an end along the stroke so the end lies along the wanted cut.
+    fn shear(cap: f32, way: vec2) -> f32 {
+        let cut = if cap == LEVEL { vec2(1.0, 0.0) } else if cap == PLUMB { vec2(0.0, 1.0) } else if cap >= 500.0 { vec2(cosine((cap - 1000.0) * PI / 180.0), sine((cap - 1000.0) * PI / 180.0)) } else { return 0.0 }
+        let across = dot2(cut, vec2(0.0 - way.y, way.x))
+        if abs(across) < 0.28 { return 0.0 }
+        clamp(dot2(cut, way) / across, -1.6, 1.6)
+    }
+    fn end_of(mut self, i: usize, way: vec2, w: f32, cap: f32) {
+        // walks from the left corner to the right corner around the end at `i`, looking along `way`
+        let x = self.line_x[i]
+        let y = self.line_y[i]
+        let nx = 0.0 - way.y
+        let ny = way.x
+        if cap == POINT { self.mark(x, y)
+            return }
+        if cap == ROUND {
+            for k in 0..11 { let a = PI * k.to_f32() / 10.0
+                self.mark(x + (nx * cosine(a) + way.x * sine(a)) * w, y + (ny * cosine(a) + way.y * sine(a)) * w) }
+            return
+        }
+        let s = Quill.shear(cap, way) * w
+        let ax = x + nx * w + way.x * s
+        let ay = y + ny * w + way.y * s
+        let bx = x - nx * w - way.x * s
+        let by = y - ny * w - way.y * s
+        self.mark(ax, ay)
+        if self.cup > 0.0 {
+            let long = sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay))
+            for k in 1..8 { let t = k.to_f32() / 8.0
+                let deep = self.cup * long * 4.0 * t * (1.0 - t)
+                self.mark(blend(ax, bx, t) - way.x * deep, blend(ay, by, t) - way.y * deep) } }
+        self.mark(bx, by)
+    }
+    /// Ends the stroke. `a` is how it began, `b` how it stops.
+    pub fn done(mut self, a: f32, b: f32) {
+        let n = self.line_x.len()
+        let last = n - 1usize
+        // corners pushed back by a slanted cut must not cross the points before them
+        let wa = self.way(0usize, false)
+        let wb = self.way(last, false)
+        let ha = self.half(0usize, wa)
+        let hb = self.half(last, wb)
+        let sa = Quill.shear(a, wa * -1.0) * ha
+        let sb = Quill.shear(b, wb) * hb
+        let mut far = 0.0
+        for i in 0usize..last { far += self.gap(i) }
+        let long = far
+        let mut gone = 0.0
+        for i in 1usize..last { gone += self.gap(i - 1usize)
+            if gone < sa || long - gone < 0.0 - sb { continue }
+            let t = self.way(i, false)
+            let w = self.half(i, t)
+            let x = self.line_x[i] - t.y * w
+            let y = self.line_y[i] + t.x * w
+            self.mark(x, y) }
+        self.end_of(last, wb, hb, b)
+        for k in 1usize..last { let i = last - k
+            far -= self.gap(i)
+            if far < 0.0 - sa || long - far < sb { continue }
+            let t = self.way(i, false)
+            let w = self.half(i, t)
+            let x = self.line_x[i] + t.y * w
+            let y = self.line_y[i] - t.x * w
+            self.mark(x, y) }
+        self.end_of(0usize, wa * -1.0, ha, a)
+        self.close()
+        self.whole()
+        self.lift()
+    }
+    /// Ends a stroke that came back to where it began.
+    pub fn joined(mut self) {
+        let n = self.line_x.len() - 1usize
+        for i in 0usize..n { let t = self.way(i, true)
+            let w = self.half(i, t)
+            let x = self.line_x[i] - t.y * w
+            let y = self.line_y[i] + t.x * w
+            self.mark(x, y) }
+        self.close()
+        for k in 0usize..n { let i = n - 1usize - k
+            let t = self.way(i, true)
+            let w = self.half(i, t)
+            let x = self.line_x[i] + t.y * w
+            let y = self.line_y[i] - t.x * w
+            self.mark(x, y) }
+        self.close()
+        self.whole()
+        self.lift()
+    }
+    /// Fills the area inside the line instead of drawing along it.
+    pub fn filled(mut self) {
+        for i in 0usize..self.line_x.len() { let x = self.line_x[i]
+            let y = self.line_y[i]
+            self.mark(x, y) }
+        self.close()
+        self.whole()
+        self.lift()
+    }
+
+    // ------------------------------------------------------------ common strokes
+    pub fn stem_at(mut self, x: f32, y0: f32, y1: f32) { self.go(x, y0, 1.0)
+        self.to(x, y1, 1.0)
+        self.done(LEVEL, LEVEL) }
+    pub fn bar_at(mut self, y: f32, x0: f32, x1: f32) { self.go(x0, y, 1.0)
+        self.to(x1, y, 1.0)
+        self.done(PLUMB, PLUMB) }
+    pub fn slope(mut self, x0: f32, y0: f32, x1: f32, y1: f32, w: f32) { self.go(x0, y0, w)
+        self.to(x1, y1, w)
+        self.done(LEVEL, LEVEL) }
+    /// A closed ring about a middle; `k` is how square it is, 0.55 is an ellipse.
+    pub fn oval(mut self, x: f32, y: f32, rx: f32, ry: f32, k: f32) {
+        self.go(x - rx, y, 1.0)
+        self.bend(x - rx, y + ry * k, x - rx * k, y + ry, x, y + ry, 1.0)
+        self.bend(x + rx * k, y + ry, x + rx, y + ry * k, x + rx, y, 1.0)
+        self.bend(x + rx, y - ry * k, x + rx * k, y - ry, x, y - ry, 1.0)
+        self.bend(x - rx * k, y - ry, x - rx, y - ry * k, x - rx, y, 1.0)
+        self.joined()
+    }
+    pub fn blot(mut self, x: f32, y: f32, rx: f32, ry: f32) {
+        self.lift()
+        for i in 0..28 { let a = TAU * i.to_f32() / 28.0
+            self.dot(x + cosine(a) * rx, y + sine(a) * ry, 1.0) }
+        self.filled()
+    }
+    /// Straight-sided area from pairs of numbers.
+    pub fn patch(mut self, at: [f32]) {
+        self.lift()
+        for i in 0usize..at.len() / 2usize { self.dot(at[i * 2usize], at[i * 2usize + 1usize], 1.0) }
+        self.filled()
+    }
+    /// Left, bottom, right and top of all that is drawn.
+    pub fn bounds(self) -> vec4 {
+        let mut b = vec4(1.0e9, 1.0e9, -1.0e9, -1.0e9)
+        for i in 0usize..self.px.len() { b = vec4(min(b.x, self.px[i]), min(b.y, self.py[i]), max(b.z, self.px[i]), max(b.w, self.py[i])) }
+        if self.px.len() == 0usize { vec4(0.0) } else { b }
+    }
+}

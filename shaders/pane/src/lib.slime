@@ -1,14 +1,419 @@
-//! The interface: rounded shapes, letters, signs.
+//! The glass: one shader for every piece of the interface. A quad carries a rectangle, a kind and four inks;
+//! packages/pane builds them and docs/GLASS.md lists what each kind reads.
+//! Inks are as painted (sRGB) because the glass is laid over the finished picture. Colours leave multiplied by alpha,
+//! and a quad whose kind has 100 added leaves as pure light.
 use common.*
+
 @copy
-struct Leaf { @builtin(position) clip: vec4, @location(0) uv: vec2, @location(1) ink: vec4 }
+struct Leaf {
+    @builtin(position) clip: vec4,
+    @location(0) at: vec4,      // from the middle of the shape, in pixels; half its size
+    @location(1) p: vec4,       // kind, then three numbers of its own
+    @location(2) q: vec4,       // four more
+    @location(3) cut: vec4,     // nothing is drawn outside: left, top, right, bottom in pixels
+    @location(4) px: vec4,      // place on the screen in pixels; 0..1 across the shape
+    @location(5) a: vec4,
+    @location(6) b: vec4,
+    @location(7) c: vec4,
+    @location(8) d: vec4,
+}
+/// How far a kind paints past its rectangle.
+fn margin(kind: f32, p: vec4, q: vec4) -> f32 {
+    if kind == 1.0 { return p.w + 1.0 }
+    if kind == 2.0 { return q.w + 2.0 }
+    if kind == 7.0 || kind == 11.0 { return 14.0 }
+    if kind == 12.0 { return 0.0 }
+    1.5
+}
 @gpu(vertex)
-pub fn sheet(@builtin(vertex_index) i: u32, @location(0) a: vec4, @location(1) b: vec4, @location(2) c: vec4, @location(3) d: vec4, @location(4) e: vec4, @binding(0, 0) @uniform f: Frame) -> Leaf {
+pub fn sheet(@builtin(vertex_index) i: u32, @location(0) r: vec4, @location(1) p: vec4, @location(2) q: vec4, @location(3) cut: vec4,
+    @location(4) a: vec4, @location(5) b: vec4, @location(6) c: vec4, @location(7) d: vec4, @binding(0, 0) @uniform f: Frame) -> Leaf {
     let k = i % 6u32
     let x = if k == 1u32 || k == 2u32 || k == 4u32 { 1.0 } else { 0.0 }
     let y = if k == 2u32 || k == 4u32 || k == 5u32 { 1.0 } else { 0.0 }
-    let p = a.xy + a.zw * vec2(x, y)
-    Leaf { clip: vec4(p.x * f.size.z * 2.0 - 1.0, 1.0 - p.y * f.size.w * 2.0, 0.0, 1.0), uv: vec2(x, y), ink: c }
+    let kind = if p.x >= 100.0 { p.x - 100.0 } else { p.x }
+    let half = r.zw * 0.5
+    let m = if kind == 6.0 { 0.0 } else { margin(kind, p, q) }
+    let local = (vec2(x, y) * 2.0 - vec2(1.0)) * (half + vec2(m))
+    let at = r.xy + half + local
+    Leaf { clip: vec4(at.x * f.size.z * 2.0 - 1.0, 1.0 - at.y * f.size.w * 2.0, 0.0, 1.0), at: vec4(local, half), p: p, q: q, cut: cut,
+        px: vec4(at, local / max(r.zw, vec2(0.001)) + vec2(0.5)), a: a, b: b, c: c, d: d }
 }
+
+// ---------------------------------------------------------------- numbers and noise
+fn len(v: vec2) -> f32 { sqrt(dot(v, v)) }
+fn value2(p: vec2) -> f32 {
+    let i = floor(p)
+    let f = fract(p)
+    let u = f * f * (vec2(3.0) - f * 2.0)
+    mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y)
+}
+/// Folded noise: bright threads on dark, like light through water.
+fn threads(p: vec2, t: f32) -> f32 {
+    let w = vec2(value2(p * 0.7 + vec2(t * 0.21, 3.7)), value2(p * 0.7 + vec2(9.1, 0.0 - t * 0.17)))
+    let n = value2(p + w * 2.2 + vec2(0.0 - t * 0.35, 0.0))
+    let m = value2(p * 2.1 + w * 1.7 + vec2(t * 0.28, 5.2))
+    let a = 1.0 - abs(n * 2.0 - 1.0)
+    let b = 1.0 - abs(m * 2.0 - 1.0)
+    a * a * a * 0.75 + b * b * b * 0.35
+}
+fn over(under: vec4, ink: vec3, a: f32) -> vec4 { vec4(under.xyz * (1.0 - a) + ink * a, under.w * (1.0 - a) + a) }
+
+// ---------------------------------------------------------------- outlines
+/// How one corner is shaped: 0 sharp, 1 round, 2 cut straight, 3 scooped out, 4 stepped, 5 a little round, 6 a little cut, 7 cut long and low.
+fn corner(q: vec2, r: f32, style: f32) -> f32 {
+    let box = max(q.x, q.y)
+    if style < 0.5 { return box }
+    if style < 1.5 || style > 4.5 && style < 5.5 {
+        let s = if style > 1.5 { r * 0.3 } else { r }
+        let o = max(q + vec2(s), vec2(0.0))
+        return min(max(q.x, q.y) + s, 0.0) + len(o) - s
+    }
+    if style < 2.5 { return max(box, (q.x + q.y + r) * 0.70710678) }
+    if style < 3.5 { return max(box, r - len(q)) }
+    if style < 4.5 { return max(box, min(q.x + r, q.y + r)) }
+    if style < 6.5 { return max(box, (q.x + q.y + r * 0.4) * 0.70710678) }
+    max(box, (q.x + q.y * 2.4 + r) * 0.38461538)
+}
+/// Distance to a box whose corners each have a shape. `look` holds four of them: top left, top right, bottom right, bottom left, times 1, 8, 64, 512.
+fn outline(p: vec2, half: vec2, r: f32, look: f32) -> f32 {
+    let quarter = if p.y < 0.0 { if p.x < 0.0 { look } else { look / 8.0 } } else { if p.x < 0.0 { look / 512.0 } else { look / 64.0 } }
+    let whole = floor(quarter + 0.001)
+    corner(abs(p) - half, min(r, min(half.x, half.y)), whole - floor(whole / 8.0) * 8.0)
+}
+/// Which way the edge faces there.
+fn facing(p: vec2, half: vec2, r: f32, look: f32, d: f32) -> vec2 {
+    let g = vec2(outline(p + vec2(0.7, 0.0), half, r, look) - d, outline(p + vec2(0.0, 0.7), half, r, look) - d)
+    g * (1.0 / max(len(g), 0.0001))
+}
+fn cover(d: f32) -> f32 { sat(0.5 - d) }
+
+// ---------------------------------------------------------------- kinds
+/// Enamel. p: radius, corners, line width. q: how deep the light reaches in, gap to the second line, its strength, where the line fades.
+/// Inks: head, foot, line, inner light.
+fn plate(v: Leaf) -> vec4 {
+    let p = v.at.xy
+    let d = outline(p, v.at.zw, v.p.y, v.p.z)
+    if d > 1.0 { return vec4(0.0) }
+    let t = v.px.w
+    let brush = value2(v.px.xy * vec2(0.013, 0.071)) * 0.6 + value2(v.px.xy * vec2(0.05, 0.21) + vec2(7.0)) * 0.4
+    let fleck = grain(floor(v.px.xy))
+    let ground = mix(v.a, v.b, sat(t))
+    let tone = 1.0 + (brush - 0.5) * 0.22 + (fleck - 0.5) * 0.05
+    let a = ground.w * cover(d)
+    let mut c = vec4(ground.xyz * tone * a, a)
+    // light caught inside the edge, stronger from above
+    let inside = exp(d / max(v.q.x, 0.5))
+    let sky = 0.35 + 0.65 * sat(0.75 - t)
+    c = vec4(c.xyz + v.d.xyz * (v.d.w * inside * sky * cover(d)), c.w)
+    if v.p.w > 0.0 && v.c.w > 0.0 {
+        let n = facing(p, v.at.zw, v.p.y, v.p.z, d)
+        let lit = dot(n, vec2(-0.5, -0.866))
+        let wear = 0.86 + 0.28 * value2(v.px.xy * 0.09)
+        let x = v.px.z
+        let keep = if v.q.w < 0.5 { 1.0 } else if v.q.w < 1.5 { ramp(1.02, 0.25, t) } else if v.q.w < 2.5 { ramp(0.0, 0.28, x) * ramp(1.0, 0.72, x) } else if v.q.w < 3.5 { ramp(1.0, 0.2, x) } else if v.q.w < 4.5 { ramp(0.0, 0.8, x) } else { ramp(-0.02, 0.75, t) }
+        let gold = v.c.xyz * ((0.56 + 0.50 * sat(lit * 0.7 + 0.45)) * wear) + vec3(0.30, 0.24, 0.13) * pow(sat(lit), 6.0)
+        let w = v.p.w
+        let main = cover(abs(d + w * 0.5) - w * 0.5) * v.c.w * keep
+        c = over(c, gold, main)
+        if v.q.z > 0.0 {
+            let e = d + w + v.q.y
+            let thin = cover(abs(e) - max(w * 0.28, 0.32)) * v.c.w * v.q.z * keep
+            c = over(c, gold, thin)
+        }
+    }
+    c
+}
+/// Softness: a shadow below something, or light around it. p: radius, corners, reach. Ink a; b.w above 0.5 keeps the inside empty.
+fn haze(v: Leaf) -> vec4 {
+    let d = outline(v.at.xy, v.at.zw, v.p.y, v.p.z)
+    let s = max(v.p.w, 1.0)
+    let t = sat(1.0 - (d + s * 0.35) / (s * 1.35))
+    let k = t * t * (3.0 - 2.0 * t) * t
+    let hold = if v.b.w > 0.5 { sat(d + 0.5) } else { 1.0 }
+    vec4(v.a.xyz, 1.0) * (v.a.w * k * hold)
+}
+/// Part of a ring. p: thickness, where it starts, how far it goes (turns, clockwise from the top). q: softness of the ends, ticks, their width, glow.
+/// Inks: at the start, at the end, the empty track, glow.
+fn hoop(v: Leaf) -> vec4 {
+    let p = v.at.xy
+    let r = len(p)
+    let w = v.p.y * 0.5
+    let mid = min(v.at.z, v.at.w) - w
+    let turn = fract(atan2(p.x, 0.0 - p.y) / 6.2831853 - v.p.z + 1.0)
+    let much = sat(v.p.w)
+    let band = abs(r - mid) - w
+    let along = r * 6.2831853
+    let inside = if much >= 0.9999 { 1.0 } else { sat(min(turn, much - turn) * along + 0.5) }
+    let far = min(max(turn - much, 0.0), max(1.0 - turn, 0.0)) * along * (1.0 - inside)
+    let mut c = vec4(v.c.xyz, 1.0) * (v.c.w * cover(band))
+    let fill = mix(v.a, v.b, sat(turn / max(much, 0.001)))
+    let round = 1.0 + 0.28 * (1.0 - abs(r - mid) / max(w, 0.5)) - 0.14
+    let tip = exp(0.0 - max(much - turn, 0.0) * along / 9.0) * if much < 0.9999 { 0.6 } else { 0.0 }
+    let mut k = cover(band) * inside * fill.w
+    if v.q.y > 0.5 { let g = abs(fract(turn * v.q.y + 0.5) - 0.5) / v.q.y * along
+        k = k * sat(g - v.q.z + 0.5) }
+    c = over(c, fill.xyz * round + vec3(tip) * fill.xyz, k)
+    if v.d.w > 0.0 && v.q.w > 0.0 {
+        let away = sqrt(sq(max(band, 0.0)) + sq(far))
+        let g = sat(1.0 - away / v.q.w)
+        c = vec4(c.xyz + v.d.xyz * (v.d.w * g * g * g * (1.0 - k * 0.7)), c.w)
+    }
+    c
+}
+/// The shade of a wait, going round. p: radius, corners, share still to come. Inks: shade, edge light.
+fn sweep(v: Leaf) -> vec4 {
+    let p = v.at.xy
+    let d = outline(p, v.at.zw, v.p.y, v.p.z)
+    let turn = fract(atan2(p.x, 0.0 - p.y) / 6.2831853 + 1.0)
+    let start = 1.0 - sat(v.p.w)
+    let r = len(p)
+    let along = max(r, 2.0) * 6.2831853
+    let shade = sat((turn - start) * along + 0.5)
+    let near = abs(turn - start) * along
+    let edge = exp(0.0 - near * 0.8) + 0.35 * exp(0.0 - near * 0.13) * (1.0 - shade * 0.6)
+    let deep = 0.80 + 0.20 * sat(r / max(v.at.z, 1.0))
+    let a = v.a.w * shade * deep * cover(d)
+    vec4(v.a.xyz * a, a) + vec4(v.b.xyz, 0.0) * (v.b.w * edge * cover(d))
+}
+/// A curve of gold wire: from p.yz by q.xy to q.zw, all from the middle in pixels. Thickness p.w, thin at both ends.
+/// Inks: start, end; c.w how much the start is thinned, d.w the end; c.x thickness bias.
+fn wire(v: Leaf) -> vec4 {
+    let a = v.p.yz
+    let b = v.q.xy
+    let e = v.q.zw
+    // nearest point on a quadratic curve, by a few steps of Newton from the best of nine
+    let mut best = 0.0
+    let mut low = 1.0e9
+    for i in 0..9 { let t = float_of(i) / 8.0
+        let at = mix2(mix2(a, b, t), mix2(b, e, t), t) - v.at.xy
+        let s = dot(at, at)
+        if s < low { low = s
+            best = t } }
+    let k = a - b * 2.0 + e
+    for i in 0..4 { let at = mix2(mix2(a, b, best), mix2(b, e, best), best) - v.at.xy
+        let d1 = (b - a) * 2.0 + k * (2.0 * best)
+        best = sat(best - dot(at, d1) / max(dot(d1, d1) + dot(at, k) * 2.0, 0.001)) }
+    let at = mix2(mix2(a, b, best), mix2(b, e, best), best) - v.at.xy
+    let w = v.p.w * 0.5 * (1.0 - v.c.w * sq(1.0 - best)) * (1.0 - v.d.w * sq(best))
+    let d = len(at) - w
+    let ink = mix(v.a, v.b, best)
+    let shine = 0.9 + 0.25 * sat(0.0 - at.y / max(w, 0.5))
+    let k2 = cover(d) * ink.w * sat(w * 2.0 + 0.15)
+    vec4(ink.xyz * shine, 1.0) * k2
+}
+fn float_of(i: i32) -> f32 { i.to_f32() }
+fn mix2(a: vec2, b: vec2, t: f32) -> vec2 { a + (b - a) * t }
+
+/// A cut crystal with light running in it: health, mana and the like. p: length of the pointed ends (left, right), ticks apart (share of the length).
+/// q: full, full a moment ago, shield on top, big tick every so many. Inks: light, deep, chip and shield, rim.
+fn vessel(v: Leaf, time: f32) -> vec4 {
+    let h = v.at.w
+    let p = v.at.xy
+    let slope = if p.x < 0.0 { v.p.y } else { v.p.z }
+    let qx = abs(p.x) - v.at.z
+    let qy = abs(p.y) - h
+    let d = max(max(qx, qy), (qx * h + (qy + h) * slope) / sqrt(h * h + slope * slope))
+    if d > 13.0 { return vec4(0.0) }
+    let rim = max(1.0, h * 0.09)
+    let lean = 0.0 - p.y * 0.35
+    let x = (p.x + lean * 0.6 + v.at.z) / (v.at.z * 2.0)
+    let long = v.at.z * 2.0
+    let y = p.y / h
+    // dark below everything
+    let mut c = vec4(0.030, 0.024, 0.062, 1.0) * (0.86 * cover(d))
+    let body = cover(d + rim)
+    c = vec4(c.xyz + vec3(0.075, 0.065, 0.13) * (body * sat(0.0 - y * 0.8) * 0.6), c.w)
+    let full = v.q.x
+    let was = v.q.y
+    let edge = (full - x) * long
+    let lit = sat(edge + 0.5)
+    // what was just lost
+    let chip = sat((was - x) * long + 0.5) * (1.0 - lit)
+    c = over(c, mix3(vec3(1.0, 0.95, 0.86), v.c.xyz, 0.25), chip * body * 0.82)
+    let big = sat((h - 5.0) / 5.0)
+    let facet = abs(fract((p.x + p.y * 0.9) / (h * 2.6)) - 0.5) + abs(fract((p.x - p.y * 1.3) / (h * 3.7)) - 0.5)
+    let vein = if big > 0.0 { threads(vec2(p.x / h * 0.9, y * 0.75), time) } else { 0.35 }
+    let shelf = ramp(-1.0, -0.30, y) * ramp(0.55, -0.25, y)
+    let glow = 0.40 + 0.60 * shelf + (facet - 0.5) * 0.26 * big + (vein - 0.35) * 0.62 * big
+    let front = exp(0.0 - max(edge, 0.0) / (h * 0.55))
+    let mut liquid = mix3(v.b.xyz, v.a.xyz, sat(glow + 0.12)) + v.a.xyz * (max(glow - 0.8, 0.0) * 0.9 + front * 0.42) + vec3(0.9, 0.95, 1.0) * (pow(sat(vein), 3.0) * 0.16 * big + front * front * 0.18)
+    liquid = liquid * (1.0 - 0.45 * ramp(0.35, 1.0, y))
+    c = over(c, liquid, lit * body * v.a.w)
+    if v.q.z > 0.0 {
+        let s0 = if full + v.q.z > 1.0 { 1.0 - v.q.z } else { full }
+        let on = sat((x - s0) * long + 0.5) * sat((s0 + v.q.z - x) * long + 0.5)
+        let hatch = 0.80 + 0.20 * sin((p.x + p.y) * 0.9)
+        c = over(c, vec3(0.86, 0.93, 1.0) * (0.72 + 0.4 * shelf) * hatch, on * body * 0.80)
+    }
+    if v.p.w > 0.0 {
+        let n = x / v.p.w
+        let g = abs(fract(n + 0.5) - 0.5) * v.p.w * long
+        let major = if v.q.w > 0.0 { abs(fract((n + 0.5) / v.q.w) * v.q.w - 0.5) < 0.5 } else { false }
+        let deep = if major { 0.95 } else { ramp(0.0, 0.25, 0.0 - y + 0.15) * 0.75 }
+        let thick = if major { 0.85 } else { 0.45 }
+        c = over(c, vec3(0.02, 0.015, 0.04), sat(thick + 0.5 - g) * deep * body * ramp(0.0, 1.0, x * long * 0.2) * ramp(0.0, 1.0, (1.0 - x) * long * 0.2))
+    }
+    // glass above
+    let top = ramp(-1.0, -0.78, y) * ramp(-0.42, -0.72, y)
+    c = vec4(c.xyz + vec3(1.0, 0.98, 0.94) * (top * body * (0.08 + 0.14 * lit) * (0.5 + 0.5 * big)), c.w)
+    if v.d.w > 0.0 {
+        let ring = cover(abs(d + rim * 0.5) - rim * 0.5)
+        let light = 0.62 + 0.42 * sat(0.0 - y) + 0.12 * sat(0.0 - p.x / v.at.z)
+        c = over(c, v.d.xyz * light, ring * v.d.w)
+    }
+    // some of it leaks out
+    let leak = exp(0.0 - max(d, 0.0) / 4.5) * sat(d + 0.5) * sat((full - x) * long / 6.0 + 1.0)
+    vec4(c.xyz + v.a.xyz * (leak * 0.20 * v.c.w * big), c.w)
+}
+/// A small cut stone. p: brightness, unused, unused. Inks: light, deep, rim, halo.
+fn gem(v: Leaf) -> vec4 {
+    let p = v.at.xy
+    let s = v.at.zw
+    let n = len(s) + 0.0001
+    let d = (abs(p.x) * s.y + abs(p.y) * s.x - s.x * s.y) / n
+    let rim = max(0.9, min(s.x, s.y) * 0.13)
+    let face = if p.x < 0.0 { if p.y < 0.0 { 1.12 } else { 0.62 } } else { if p.y < 0.0 { 0.84 } else { 0.40 } }
+    let table = sat(0.5 - (d + min(s.x, s.y) * 0.42))
+    let mut c = vec4(0.0)
+    let tone = mix3(v.b.xyz, v.a.xyz, sat(mix(face, 0.95 - p.y / max(s.y, 1.0) * 0.4, table * 0.75) * v.p.y))
+    c = over(c, tone + v.a.xyz * (max(v.p.y - 0.9, 0.0) * 0.5), cover(d) * v.a.w)
+    let light = 0.60 + 0.45 * sat((0.0 - p.x - p.y * 1.4) / n + 0.3)
+    c = over(c, v.c.xyz * light, cover(abs(d + rim * 0.5) - rim * 0.5) * v.c.w)
+    let g = sat(1.0 - max(d, 0.0) / 12.0)
+    vec4(c.xyz + v.d.xyz * (v.d.w * g * g * g * sat(d + 1.0)), c.w)
+}
+/// Two magics meeting: whose land it is. p: ends, share of Dawn, share of Dusk. Inks: Dawn light, Dawn deep, Dusk light, Dusk deep.
+fn contest(v: Leaf, time: f32) -> vec4 {
+    let h = v.at.w
+    let p = v.at.xy
+    let slope = v.p.y
+    let qx = abs(p.x) - v.at.z
+    let qy = abs(p.y) - h
+    let d = max(max(qx, qy), (qx * h + (qy + h) * slope) / sqrt(h * h + slope * slope))
+    let long = v.at.z * 2.0
+    let x = (p.x + v.at.z) / long
+    let y = p.y / h
+    let u = p.x / h
+    let boil = (value2(vec2(y * 1.7 + 4.0, time * 0.9)) - 0.5) * 0.9 + (value2(vec2(y * 4.1, time * 1.7 + 9.0)) - 0.5) * 0.45
+    let dawn = (v.p.z - x) * long / h + boil
+    let dusk = (x - (1.0 - v.p.w)) * long / h - boil
+    let shelf = ramp(-1.0, -0.2, y) * ramp(1.0, 0.0, y)
+    let a = threads(vec2(u * 0.55 - time * 0.5, y * 0.8), time * 0.8)
+    let b = threads(vec2(u * 0.55 + time * 0.5, y * 0.8 + 17.0), time * 0.8)
+    let mut c = vec4(0.032, 0.028, 0.062, 1.0) * (0.92 * cover(d))
+    let body = cover(d + 1.0)
+    let hush = 0.05 + 0.05 * threads(vec2(u * 0.4, y), time * 0.3)
+    c = vec4(c.xyz + vec3(0.62, 0.70, 0.60) * (hush * body), c.w)
+    let da = ramp(-0.35, 0.5, dawn)
+    let db = ramp(-0.35, 0.5, dusk)
+    let fa = exp(0.0 - abs(dawn - 0.15) * 1.3)
+    let fb = exp(0.0 - abs(dusk - 0.15) * 1.3)
+    let ca = mix3(v.b.xyz, v.a.xyz, sat(0.26 + a * 0.75 + shelf * 0.32)) + v.a.xyz * (fa * 0.55) + vec3(1.0, 0.9, 0.7) * (fa * fa * 0.35)
+    let cb = mix3(v.d.xyz, v.c.xyz, sat(0.26 + b * 0.75 + shelf * 0.32)) + v.c.xyz * (fb * 0.55) + vec3(0.8, 0.95, 1.0) * (fb * fb * 0.35)
+    c = over(c, ca, da * body)
+    c = over(c, cb, db * body)
+    let top = ramp(-1.0, -0.7, y) * ramp(-0.3, -0.62, y)
+    vec4(c.xyz + vec3(top * body * 0.12), c.w)
+}
+/// The edge of the whole picture: hurt, or worse. p: strength, how far in, beat. Ink a.
+fn verge(v: Leaf, time: f32) -> vec4 {
+    let q = abs(v.px.zw - vec2(0.5)) * 2.0
+    let e = len(max(q - vec2(0.42), vec2(0.0)) / 0.58)
+    let n = value2(v.px.xy * 0.006 + vec2(0.0, time * 0.1)) * 0.6 + value2(v.px.xy * vec2(0.021, 0.017) - vec2(time * 0.13, 0.0)) * 0.4
+    let k = ramp(1.0 - v.p.z, 1.25, e + (n - 0.5) * 0.55) * v.p.y
+    vec4(v.a.xyz * (0.55 + 0.45 * n), 1.0) * (v.a.w * k)
+}
+
+// ---------------------------------------------------------------- kinds that read pictures
+fn letter(v: Leaf, sheet: texture2d<f32>, soft: sampler) -> vec4 {
+    // p: channel, pixels from the edge of a letter to the end of the field, extra weight in pixels. q: where on the sheet.
+    let reach = v.p.z
+    let step = (v.q.zw - v.q.xy) / max(v.at.zw * 2.0, vec2(0.001))
+    let texels = step.x * 2048.0
+    let level = max(log2(max(texels, 0.001)) - 0.7, 0.0)
+    let uv = mix(v.q.xy, v.q.zw, v.px.zw)
+    let mask = if v.p.y < 0.5 { vec4(1.0, 0.0, 0.0, 0.0) } else if v.p.y < 1.5 { vec4(0.0, 1.0, 0.0, 0.0) } else { vec4(0.0, 0.0, 1.0, 0.0) }
+    let mut fill = 0.0
+    let mut wide = 0.0
+    let mut d = 0.0
+    let many = texels > 1.2
+    let n = if many { 4 } else { 1 }
+    for i in 0..4 { if i >= n { break }
+        let o = if !many { vec2(0.0) } else if i == 0 { vec2(-0.125, -0.375) } else if i == 1 { vec2(0.375, -0.125) } else if i == 2 { vec2(0.125, 0.375) } else { vec2(-0.375, 0.125) }
+        let s = (dot(sheet.sample_level(soft, uv + o * step, level), mask) - 0.5) * 2.0 * reach + v.p.w
+        d += s
+        fill += sat(s * if many { 1.5 } else { 1.0 } + 0.5)
+        wide += sat(s + min(reach * 0.62, 2.2) + 0.5) }
+    let m = 1.0 / float_of(n)
+    d *= m
+    fill *= m
+    wide *= m
+    let ink = mix(v.a, v.b, sat(v.px.w))
+    let mut c = vec4(0.0)
+    if v.d.w > 0.0 { let g = sat((d + reach) / reach)
+        c = vec4(v.d.xyz, 1.0) * (v.d.w * g * g * g) }
+    if v.c.w > 0.0 { c = over(c, v.c.xyz, wide * v.c.w) }
+    let a = sat(fill * (1.18 - 0.18 * fill)) * ink.w
+    over(c, ink.xyz, a)
+}
+/// A picture from the sheet of signs. p: radius, corners, level of detail. q: where. Inks: tint; b: grey, light, how far it fades to the foot; d: rim shade.
+fn sign(v: Leaf, sheet: texture2d<f32>, soft: sampler) -> vec4 {
+    let k = if v.p.z > 4000.0 { 1.0 } else { cover(outline(v.at.xy, v.at.zw, v.p.y, v.p.z)) }
+    let s = sheet.sample_level(soft, mix(v.q.xy, v.q.zw, clamp(v.px.zw, vec2(0.0), vec2(1.0))), v.p.w)
+    let inside = if v.px.z < 0.0 || v.px.w < 0.0 || v.px.z > 1.0 || v.px.w > 1.0 { 0.0 } else { 1.0 }
+    let grey = dot(s.xyz, vec3(0.3, 0.59, 0.11))
+    let c = mix3(s.xyz, vec3(grey * 0.92, grey * 0.94, grey * 1.06), v.b.x) * v.a.xyz * (1.0 + v.b.y * 2.0)
+    let a = s.w * v.a.w * k * inside
+    vec4(c * (v.a.w * k * inside), a)
+}
+/// A face, painted by the game itself in full light. p: radius, corners, level of detail. q: where. Ink a: tint; b: grey, light; c: what lies behind it.
+fn face(v: Leaf, sheet: texture2d<f32>, soft: sampler) -> vec4 {
+    let k = cover(outline(v.at.xy, v.at.zw, v.p.y, v.p.z))
+    let s = sheet.sample_level(soft, mix(v.q.xy, v.q.zw, clamp(v.px.zw, vec2(0.0), vec2(1.0))), v.p.w)
+    let x = s.xyz * 1.25
+    let t = x * (x * 2.51 + vec3(0.03)) / (x * (x * 2.43 + vec3(0.59)) + vec3(0.14))
+    let lit = vec3(sqrt(sat(t.x)), sqrt(sat(t.y)), sqrt(sat(t.z)))
+    let r = len(v.at.xy - vec2(0.0, 0.0 - v.at.w * 0.2)) / max(v.at.w, 1.0)
+    let behind = v.c.xyz * (1.05 - 0.62 * sat(r * 0.8))
+    let c = mix3(behind, lit, sat(s.w))
+    let grey = dot(c, vec3(0.3, 0.59, 0.11))
+    let e = mix3(c, vec3(grey * 0.80, grey * 0.82, grey * 0.98), v.b.x) * v.a.xyz * (1.0 + v.b.y * 2.0)
+    vec4(e, 1.0) * (v.a.w * k)
+}
+/// The map. p: radius, corners, strength of the Bloom. q: which part of the world, 0..1. Inks: Dawn, Dusk, the veil over what is not seen.
+fn chart(v: Leaf, ground: texture2d<f32>, field: texture2d<f32>, soft: sampler, time: f32) -> vec4 {
+    let k = cover(outline(v.at.xy, v.at.zw, v.p.y, v.p.z))
+    let uv = mix(v.q.xy, v.q.zw, v.px.zw)
+    let g = ground.sample_level(soft, uv, 0.0)
+    // the field is coarse: ease between its cells
+    let cell = uv * 96.0 - vec2(0.5)
+    let f = fract(cell)
+    let e = f * f * (vec2(3.0) - f * 2.0)
+    let b = field.sample_level(soft, (floor(cell) + e + vec2(0.5)) / 96.0, 0.0)
+    let paint = value2(v.px.xy * 0.12) * 0.12 + 0.94
+    let mut c = g.xyz * paint
+    let much = v.p.w
+    let dawn = ramp(0.10, 0.75, b.x)
+    let dusk = ramp(0.10, 0.75, b.y)
+    let lum = dot(c, vec3(0.3, 0.59, 0.11))
+    c = mix3(c, v.a.xyz * (0.30 + lum * 1.15), dawn * much * v.a.w)
+    c = mix3(c, v.b.xyz * (0.30 + lum * 1.15), dusk * much * v.b.w)
+    let shore = exp(0.0 - sq((b.x - 0.22) * 9.0)) * step_up(b.x) + exp(0.0 - sq((b.y - 0.22) * 9.0)) * step_up(b.y)
+    c = c + mix3(v.a.xyz, v.b.xyz, if b.y > b.x { 1.0 } else { 0.0 }) * (shore * 0.22 * much)
+    c = mix3(v.c.xyz * (0.35 + lum * 0.9), c, mix(1.0 - v.c.w, 1.0, b.w))
+    let edge = 1.0 - 0.35 * ramp(0.75, 1.0, max(abs(v.px.z - 0.5), abs(v.px.w - 0.5)) * 2.0)
+    vec4(c * edge, 1.0) * k
+}
+fn step_up(x: f32) -> f32 { ramp(0.02, 0.12, x) }
+
 @gpu(fragment)
-pub fn ink(v: Leaf) -> @location(0) vec4 { vec4(v.ink.xyz * v.ink.w, v.ink.w) }
+pub fn ink(v: Leaf, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>, @binding(0, 5) faces: texture2d<f32>, @binding(0, 6) ground: texture2d<f32>,
+    @binding(0, 9) letters: texture2d<f32>, @binding(0, 10) signs: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let light = v.p.x >= 99.5
+    let kind = if light { v.p.x - 100.0 } else { v.p.x }
+    let time = f.eye.w
+    let c = if kind < 0.5 { plate(v) } else if kind < 1.5 { haze(v) } else if kind < 2.5 { hoop(v) } else if kind < 3.5 { sweep(v) } else if kind < 4.5 { sign(v, signs, soft) } else if kind < 5.5 { face(v, faces, soft) } else if kind < 6.5 { letter(v, letters, soft) } else if kind < 7.5 { vessel(v, time) } else if kind < 8.5 { chart(v, ground, field, soft, time) } else if kind < 9.5 { wire(v) } else if kind < 10.5 { contest(v, time) } else if kind < 11.5 { gem(v) } else { verge(v, time) }
+    let inside = sat(v.px.x - v.cut.x + 0.5) * sat(v.cut.z - v.px.x + 0.5) * sat(v.px.y - v.cut.y + 0.5) * sat(v.cut.w - v.px.y + 0.5)
+    vec4(c.xyz * inside, if light { 0.0 } else { c.w * inside })
+}
