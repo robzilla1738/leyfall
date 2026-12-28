@@ -50,7 +50,7 @@ pub fn rig() -> Rig { let mut r = rig_new()
     r.joint(BELLY, 0.24, 0.40, 0.36)
     r.joint(FISH, 0.40, 0.42, 0.28)
     r.joint(BELLY, 0.36, 0.78, 0.18)
-    r.joint(BELLY, 0.05, 0.80, -0.26)
+    r.joint(BELLY, 0.05, 0.62, -0.40)
     r.joint(BELLY, -0.26, 0.28, 0.36)
     r.joint(HEAD, 0.0, 1.16, 0.60)
     r.joint(BODY, 0.0, 0.20, 0.50)
@@ -114,16 +114,48 @@ fn flesh(mut s: Shape) {
     c.cut(egg(vec3(0.0, 1.66, 0.62), vec3(0.95, 0.62, 0.66)).melt(0.06))
     c.close(0.07)
     // lips and jowls
-    let lip = glaze(PALE, M_SLIME, LIP).glossy(0.9)
-    c.add(tube([vec4(-0.44, 1.215, 0.18, 0.050), vec4(-0.27, 1.175, 0.40, 0.068), vec4(0.0, 1.170, 0.480, 0.072), vec4(0.27, 1.175, 0.40, 0.068), vec4(0.44, 1.215, 0.18, 0.050)]).melt(0.07).grip(0.20), lip)
-    c.add(tube([vec4(-0.46, 1.13, 0.17, 0.075), vec4(-0.29, 1.030, 0.41, 0.098), vec4(0.0, 0.990, 0.510, 0.105), vec4(0.29, 1.030, 0.41, 0.098), vec4(0.46, 1.13, 0.17, 0.075)]).melt(0.07).grip(0.26), lip.on(JAW))
+    let lip = glaze(PALE, M_SLIME, HEAD).glossy(0.9)
+    c.add(tube([vec4(-0.44, 1.215, 0.18, 0.050), vec4(-0.27, 1.175, 0.40, 0.068), vec4(0.0, 1.170, 0.480, 0.072), vec4(0.27, 1.175, 0.40, 0.068), vec4(0.44, 1.215, 0.18, 0.050)]).melt(0.07), lip)
+    c.add(tube([vec4(-0.46, 1.13, 0.17, 0.075), vec4(-0.29, 1.030, 0.41, 0.098), vec4(0.0, 0.990, 0.510, 0.105), vec4(0.29, 1.030, 0.41, 0.098), vec4(0.46, 1.13, 0.17, 0.075)]).melt(0.07), lip.on(CHEST))
     c.twin = true
-    c.add(orb(vec3(0.46, 1.19, 0.15), 0.095).melt(0.07).grip(0.16), lip.on(CHEEK))
+    c.add(orb(vec3(0.46, 1.19, 0.15), 0.095).melt(0.07), lip)
     c.twin = false
     // the mouth goes a long way in
-    c.carve(tube([vec4(-0.42, 1.185, 0.22, 0.022), vec4(-0.25, 1.120, 0.36, 0.045), vec4(0.0, 1.090, 0.42, 0.055), vec4(0.25, 1.120, 0.36, 0.045), vec4(0.42, 1.185, 0.22, 0.022)]).oval(2.6, 0.95, vec3(0.0, 1.0, 0.0)).melt(0.02).bleed(0.0), glaze(0x0b2f2cu32, M_JELLY, HEAD).sheer(0.3).glossy(0.8))
+    c.carve(tube([vec4(-0.42, 1.185, 0.22, 0.022), vec4(-0.25, 1.120, 0.36, 0.045), vec4(0.0, 1.090, 0.42, 0.055), vec4(0.25, 1.120, 0.36, 0.045), vec4(0.42, 1.185, 0.22, 0.022)]).oval(2.6, 0.95, vec3(0.0, 1.0, 0.0)).melt(0.02).bleed(0.0), glaze(0x0d3a33u32, M_JELLY, HEAD).sheer(0.3).glossy(0.9).lit(0.10))
     c.cut(half(vec3(0.0), vec3(0.0, 1.0, 0.0)))
-    c.fire(mut s, 6500)
+    let m = s.mark()
+    c.fire(mut s, 6300)
+    hinge(mut s, m)
+}
+/// Cuts him along the mouth: what lies below it hangs on the jaw, what lies above it on the head, so that it can open wider than he is.
+fn hinge(mut s: Shape, from: Mark) {
+    for i in from.corner..s.count() { let p = s.at(i)
+        let x = abs(p.x)
+        let front = ramp(-0.05, 0.20, p.z)
+        let d = p.y - 1.09 - 0.54 * x * x
+        let here = front * pow(sat(1.0 - x * x / 0.25), 0.8)
+        if d < 0.0 { s.lend(i, JAW, here * (1.0 - ramp(0.05, 0.52, 0.0 - d))) } else {
+            s.lend(i, HEAD, here * (1.0 - ramp(0.02, 0.30, d)))
+            s.lend(i, LIP, here * (1.0 - ramp(0.05, 0.20, d))) }
+        let e = vec3(x - 0.46, p.y - 1.19, p.z - 0.16)
+        s.lend(i, if p.x > 0.0 { CHEEK } else { CHEEK + 1 }, 1.0 - ramp(0.04, 0.22, sqrt(dot3(e, e)))) }
+}
+impl Shape {
+    /// Bone `b` takes the share `w` of corner `i` from those that carry it.
+    fn lend(mut self, i: i32, b: i32, w: f32) {
+        if w < 0.004 { return }
+        let k = (i * 8 + 6).to_usize()
+        let mut bones = [0u32; 4]
+        let mut shares = [0.0; 4]
+        let mut least = 0usize
+        for n in 0usize..4usize { bones[n] = (self.corners[k] >> (n.to_u32() * 8u32)) & 255u32
+            shares[n] = ((self.corners[k + 1usize] >> (n.to_u32() * 8u32)) & 255u32).to_f32() / 255.0 * (1.0 - w)
+            if shares[n] < shares[least] { least = n } }
+        for n in 0usize..4usize { if bones[n] == b.to_u32() && shares[n] > 0.0 { least = n } }
+        shares[least] = if bones[least] == b.to_u32() { shares[least] + w } else { w }
+        bones[least] = b.to_u32()
+        self.corners[k] = bones[0] | (bones[1] << 8u32) | (bones[2] << 16u32) | (bones[3] << 24u32)
+        self.corners[k + 1usize] = pack_shares(vec4(shares[0], shares[1], shares[2], shares[3])) }
 }
 /// Two stubby arms, grown from nothing when he wants something.
 fn arms(mut s: Shape) {
@@ -144,14 +176,11 @@ fn face(mut s: Shape) {
     let spark = glaze(0xffffffu32, M_CRYSTAL, EYE).lit(1.0)
     ball(mut s, at + vec3(0.018, 0.058, 0.082), vec3(0.036, 0.036, 0.024), spark, 10, 6)
     ball(mut s, at + vec3(0.062, -0.030, 0.086), vec3(0.017, 0.017, 0.012), spark, 8, 5)
+    let lid = glaze(0x8ff5c2u32, M_JELLY, LID).sheer(0.3).glossy(0.6)
+    s.turned(at, vec3(0.0, 1.0, 0.0), [vec2(0.122, 0.0), vec2(0.138, 0.0), vec2(0.144, 0.018), vec2(0.139, 0.050), vec2(0.122, 0.082), vec2(0.093, 0.110), vec2(0.052, 0.133), vec2(0.0, 0.143)], 16, lid)
     s.mirror(m, EYE)
-    let mut c = clay(0.016, EYE)
-    c.twin = true
-    c.add(orb(at, 0.140), glaze(0x8ff5c2u32, M_JELLY, LID).sheer(0.3).glossy(0.6))
-    c.cut(half(at + vec3(0.0, 0.02, 0.0), vec3(0.0, 1.0, 0.0)))
-    c.cut(orb(at, 0.118))
-    c.twin = false
-    c.fire(mut s, 500)
+    // a tongue, for when there is something to taste
+    ball(mut s, vec3(0.0, 1.035, 0.31), vec3(0.23, 0.045, 0.15), glaze(0xff7d8cu32, M_JELLY, JAW).sheer(0.3).glossy(0.9), 14, 8)
 }
 fn crown(mut s: Shape) {
     let gold = glaze(GOLD, M_GOLD, CROWN).glossy(0.9)
@@ -213,7 +242,7 @@ fn hoard(mut s: Shape) {
     s.rod([vec4(-0.15, 0.03, 0.0, 0.026), vec4(-0.06, 0.005, 0.0, 0.024), vec4(0.0, 0.0, 0.0, 0.030), vec4(0.06, 0.005, 0.0, 0.024), vec4(0.15, 0.03, 0.0, 0.026)], gilt, 6, 8)
     s.rod([vec4(0.0, 0.02, 0.0, 0.022), vec4(0.0, 0.17, 0.0, 0.020)], glaze(0xb0283eu32, M_CLOTH, SWORD), 6, 2)
     ball(mut s, vec3(0.0, 0.195, 0.0), vec3(0.038), gilt, 8, 6)
-    s.place(m, vec3(0.26, 0.78, -0.34), euler(0.10, 0.0, -0.60), 1.15)
+    s.place(m, vec3(0.28, 0.66, -0.38), euler(0.12, 0.0, -0.80), 1.15)
     // one boot
     let mut b = clay(0.016, EYE)
     let hide = glaze(0xc06a38u32, M_CLOTH, BOOT).glossy(0.4)
@@ -264,7 +293,8 @@ fn stand(c: Cue) -> Goo {
     a.puff = vec3(0.05 * b, 0.03 * b, 0.0)
     a.belly = vec3(0.0, 0.0, 0.025 * slow)
     a.head = vec3(c.look.y * -0.3, c.look.x * 0.5, 0.03 * sine(c.time * 0.9 + 1.0))
-    a.shut = vec2(0.24 + 0.76 * blinking(c))
+    a.shut = vec2(0.18 + 0.82 * blinking(c))
+    a.smile = 0.8
     a.hem = 0.10 * b
     let beat = c.time / 11.0 + c.seed
     let f = beat - floor(beat)
@@ -336,18 +366,334 @@ fn melted(base: Goo, c: Cue) -> Goo { let mut a = EASY
     a.swirl = 0.25 * sine(c.time * 1.1)
     a }
 
-/// All of the above at one moment of an act.
+/// Every other time he slaps with his belly, and in between he uses his head.
+fn slapping(base: Goo, c: Cue) -> Goo {
+    let w = beats(c.t, HIT, 0.10)
+    let mut wound = base
+    let mut struck = base
+    if c.n % 2 == 0 {
+        wound.flat = 0.16
+        wound.lean = vec3(0.10, 0.0, 0.0)
+        wound.push = vec3(0.0, 0.10, -0.24)
+        wound.puff = vec3(-0.14, 0.12, 0.02)
+        wound.chest = vec3(-0.30, 0.0, 0.0)
+        wound.head = vec3(0.10, 0.0, 0.0)
+        wound.cheeks = 0.8
+        wound.hem = -0.7
+        struck.at = vec3(0.0, 0.0, 0.16)
+        struck.flat = -0.08
+        struck.lean = vec3(-0.16, 0.0, 0.0)
+        struck.push = vec3(0.0, 0.02, 0.40)
+        struck.puff = vec3(0.26, 0.0, 0.0)
+        struck.chest = vec3(-0.26, 0.0, 0.0)
+        struck.head = vec3(-0.10, 0.0, 0.0)
+        struck.mouth = 0.16
+        struck.smile = 1.0
+        struck.hem = 1.0
+    } else {
+        wound.flat = 0.24
+        wound.lean = vec3(-0.20, 0.0, 0.0)
+        wound.belly = vec3(-0.12, 0.0, 0.0)
+        wound.chest = vec3(-0.30, 0.0, 0.0)
+        wound.head = vec3(-0.26, 0.0, 0.0)
+        wound.shut = vec2(0.85)
+        wound.slant = 0.6
+        wound.hem = -0.6
+        struck.at = vec3(0.0, 0.0, 0.10)
+        struck.flat = 0.05
+        struck.lean = vec3(0.26, 0.0, 0.0)
+        struck.belly = vec3(0.34, 0.0, 0.0)
+        struck.chest = vec3(0.44, 0.0, 0.0)
+        struck.head = vec3(0.34, 0.0, 0.0)
+        struck.shut = vec2(1.0)
+        struck.slant = 0.8
+        struck.cheeks = 0.4
+        struck.hem = 0.7
+        struck.hat = vec3(0.0, 0.10, 0.12)
+    }
+    let mut a = base.play(wound, struck, w)
+    let ring = jolt(c.t, HIT)
+    a.flat += -0.16 * ring
+    a.puff.x += 0.10 * ring
+    a.push.z += 0.06 * ring
+    a }
+/// Gloop: the right arm swells behind him, one eye takes aim, and out it goes. It is as long as the rules say it is.
+fn reaching(base: Goo, c: Cue) -> Goo {
+    let w = beats(c.t, HIT, 0.34)
+    let mut wound = base
+    wound.flat = -0.14
+    wound.lean = vec3(-0.12, -0.30, 0.06)
+    wound.chest = vec3(-0.10, -0.40, 0.0)
+    wound.head = vec3(0.05, 0.60, 0.0)
+    wound.arms = vec2(0.55, 1.35)
+    wound.left = vec3(0.62, 0.98, 0.55)
+    wound.right = vec3(-0.86, 1.30, -0.62)
+    wound.shut = vec2(0.10, 1.0)
+    wound.slant = 0.5
+    wound.smile = 0.6
+    wound.hem = 0.5
+    let mut struck = base
+    struck.at = vec3(0.0, 0.0, 0.12)
+    struck.flat = -0.04
+    struck.lean = vec3(0.16, 0.20, 0.0)
+    struck.chest = vec3(0.16, 0.26, 0.0)
+    struck.head = vec3(-0.24, -0.40, 0.0)
+    struck.arms = vec2(0.0, 1.15)
+    struck.right = vec3(-0.10, 0.95, 1.55)
+    struck.shut = vec2(0.0)
+    struck.stare = 0.7
+    struck.mouth = 0.18
+    struck.hem = -0.4
+    let mut a = base.play(wound, struck, w)
+    a.flat += -0.10 * jolt(c.t, HIT)
+    a }
+/// The arm while it is out, whatever else he does.
+fn stretched(a: Goo, out: f32) -> Goo { let mut b = a
+    b.arms = vec2(0.0, 1.15)
+    b.right = vec3(-0.06, 0.80, 0.62 + 6.5 * out)
+    b.stare = 0.7
+    b.shut = vec2(0.0)
+    b.lean.x += 0.10 - 0.24 * out
+    b.head.x -= 0.10
+    b }
+/// Swallow: he rears up, all mouth, comes down over them, and it goes the way of all things.
+fn gulping(base: Goo, c: Cue) -> Goo {
+    let w = beats(c.t, HIT, 0.12)
+    let mut wound = base
+    wound.at = vec3(0.0, 0.04, -0.10)
+    wound.flat = 0.26
+    wound.lean = vec3(-0.18, 0.0, 0.0)
+    wound.chest = vec3(-0.16, 0.0, 0.0)
+    wound.head = vec3(-0.36, 0.0, 0.0)
+    wound.mouth = 1.0
+    wound.stare = 1.0
+    wound.shut = vec2(0.0)
+    wound.hem = -0.4
+    let mut struck = base
+    struck.at = vec3(0.0, 0.0, 0.42)
+    struck.flat = -0.16
+    struck.lean = vec3(0.30, 0.0, 0.0)
+    struck.belly = vec3(0.10, 0.0, 0.0)
+    struck.chest = vec3(0.22, 0.0, 0.0)
+    struck.head = vec3(0.10, 0.0, 0.0)
+    struck.mouth = 0.55
+    struck.shut = vec2(1.0)
+    struck.slant = 0.4
+    struck.hem = 0.9
+    let mut a = base.play(wound, struck, w)
+    // down it goes
+    let gulp = pulse(ramp(HIT + 0.02, 0.62, c.t), 0.5)
+    let down = pulse(ramp(0.52, 0.92, c.t), 0.4)
+    a.mouth *= 1.0 - ramp(HIT, HIT + 0.08, c.t)
+    a.cheeks += gulp
+    a.puff = a.puff + vec3(0.0, 0.20 * gulp, 0.05 * gulp) + vec3(0.18, 0.0, 0.0) * down
+    a.head.x -= 0.25 * gulp
+    a.smile += down
+    a.flat += 0.08 * gulp - 0.12 * jolt(c.t, 0.60) * flag(c.t > 0.60)
+    a }
+/// Whoever was inside is outside again.
+fn spitting(base: Goo, c: Cue) -> Goo {
+    let w = beats(c.t, HIT, 0.10)
+    let mut wound = base
+    wound.flat = -0.16
+    wound.puff = vec3(0.22, 0.20, 0.06)
+    wound.chest = vec3(-0.20, 0.0, 0.0)
+    wound.head = vec3(-0.20, 0.0, 0.0)
+    wound.cheeks = 1.3
+    wound.shut = vec2(1.0)
+    let mut struck = base
+    struck.at = vec3(0.0, 0.0, 0.20)
+    struck.flat = 0.12
+    struck.puff = vec3(-0.12, -0.04, 0.0)
+    struck.lean = vec3(0.24, 0.0, 0.0)
+    struck.chest = vec3(0.20, 0.0, 0.0)
+    struck.head = vec3(-0.25, 0.0, 0.0)
+    struck.mouth = 0.85
+    struck.shut = vec2(0.0)
+    struck.stare = 0.5
+    let mut a = base.play(wound, struck, w)
+    a.flat += -0.10 * jolt(c.t, HIT)
+    a }
+/// Big Bounce: he pulls himself back like a slingshot, flies as a flat disc, and splats.
+fn slung(base: Goo, c: Cue) -> Goo {
+    let mut wound = base
+    wound.at = vec3(0.0, 0.0, -0.34)
+    wound.flat = 0.16
+    wound.lean = vec3(-0.10, 0.0, 0.0)
+    wound.belly = vec3(-0.40, 0.0, 0.0)
+    wound.chest = vec3(-0.42, 0.0, 0.0)
+    wound.head = vec3(0.66, 0.0, 0.0)
+    wound.push = vec3(0.0, -0.04, -0.20)
+    wound.hem = 0.6
+    wound.stare = 1.0
+    wound.shut = vec2(0.0)
+    wound.cheeks = 0.6
+    let mut disc = base
+    disc.at = vec3(0.0, 0.10, 0.10)
+    disc.flat = -0.58
+    disc.lean = vec3(0.50, 0.0, 0.0)
+    disc.head = vec3(-0.35, 0.0, 0.0)
+    disc.hem = 1.1
+    disc.mouth = 0.25
+    disc.stare = 0.8
+    disc.shut = vec2(0.0)
+    let mut splat = base
+    splat.flat = -0.72
+    splat.hem = 2.2
+    splat.shut = vec2(1.0)
+    splat.cheeks = 0.8
+    let back = ease_out(c.t / 0.27) * (1.0 - ramp(0.30, 0.35, c.t))
+    let fly = ramp(0.30, 0.39, c.t) * (1.0 - ramp(0.60, 0.65, c.t))
+    let down = ramp(0.60, 0.65, c.t) * (1.0 - ease(ramp(0.68, 0.84, c.t)))
+    let mut a = base.toward(wound, back).toward(disc, fly).toward(splat, down)
+    let k = ramp(0.68, 1.0, c.t)
+    a.flat += 0.26 * sine(k * PI * 3.0) * (1.0 - k) * (1.0 - k)
+    a.hem -= 1.2 * sine(k * PI * 3.0) * (1.0 - k) * (1.0 - k)
+    a }
+/// Royal Jelly: down, down, and then there is a great deal of him.
+fn swelling(base: Goo, c: Cue) -> Goo {
+    let w = beats(c.t, HIT, 0.30)
+    let mut wound = base
+    wound.flat = -0.46
+    wound.hem = 1.0
+    wound.head = vec3(0.16, 0.0, 0.0)
+    wound.shut = vec2(1.0)
+    wound.cheeks = 1.2
+    wound.slant = 0.6
+    let mut struck = base
+    struck.flat = 0.20
+    struck.puff = vec3(0.12, 0.26, 0.10)
+    struck.chest = vec3(-0.22, 0.0, 0.0)
+    struck.head = vec3(-0.34, 0.0, 0.0)
+    struck.mouth = 0.80
+    struck.shut = vec2(0.0)
+    struck.stare = 1.0
+    struck.slant = 0.8
+    struck.hem = 0.4
+    struck.arms = vec2(1.3)
+    struck.left = vec3(1.02, 1.62, 0.20)
+    struck.right = vec3(-1.02, 1.62, 0.20)
+    let mut a = base.play(wound, struck, w)
+    let up = sat((c.t - HIT) / 0.45)
+    a.hat.y += 2.6 * up * (1.0 - up)
+    a.hat_turn.x += TAU * ease(up)
+    a.flat -= 0.20 * jolt(c.t, HIT)
+    a.swirl += TAU * ease(ramp(HIT, 1.0, c.t))
+    a }
+/// Held: he slops about like a bucket.
+fn dazed(base: Goo, c: Cue) -> Goo { let u = c.time * 3.6
+    let mut a = base
+    a.lean = vec3(0.14 * sine(u), 0.0, 0.14 * cosine(u))
+    a.belly = vec3(0.10 * sine(u - 0.5), 0.0, 0.10 * cosine(u - 0.5))
+    a.head = vec3(0.20 * sine(u - 1.2), 0.30 * sine(u * 0.5), 0.20 * cosine(u - 1.2))
+    a.flat = -0.10 + 0.05 * sine(u * 2.0)
+    a.mouth = 0.14
+    a.shut = vec2(0.55 + 0.30 * sine(u), 0.55 - 0.30 * sine(u))
+    a.slant = -0.9
+    a.hat_turn = vec3(0.0, u, 0.0)
+    a.hat = vec3(0.0, 0.05, 0.0)
+    base.toward(a, ramp(0.0, 0.15, c.since)) }
+/// A start, a sigh, and he runs. The crown waits a moment, comes down, floats, and tips.
+fn fallen(base: Goo, c: Cue) -> Goo { let t = c.t
+    let mut shock = base
+    shock.flat = 0.22
+    shock.head = vec3(-0.40, 0.0, 0.10)
+    shock.mouth = 0.55
+    shock.stare = 1.0
+    shock.shut = vec2(0.0)
+    shock.slant = -1.0
+    shock.hem = -0.6
+    shock.hat = vec3(0.0, 0.16, 0.0)
+    let mut sag = base
+    sag.flat = -0.40
+    sag.lean = vec3(0.0, 0.0, 0.10)
+    sag.belly = vec3(0.10, 0.0, 0.08)
+    sag.chest = vec3(0.14, 0.0, 0.06)
+    sag.head = vec3(0.20, 0.0, 0.14)
+    sag.mouth = 0.10
+    sag.smile = -0.6
+    sag.shut = vec2(0.55)
+    sag.slant = -1.0
+    sag.hem = 0.7
+    let mut pool = melted(base, c)
+    pool.flat = -0.90
+    pool.hem = 1.5
+    pool.shut = vec2(1.0)
+    let tip = ease_in(sat((t - 0.62) / 0.16))
+    pool.hat = vec3(0.10 * tip, 0.03 * sine(c.since * 5.0) * (1.0 - tip), 0.10 * tip)
+    pool.hat_turn = vec3(0.40 * tip, 0.0, 0.16 * sine(c.since * 4.0) * (1.0 - tip) - 1.35 * tip)
+    let mut a = base.toward(shock, ease_out(t / 0.10)).toward(sag, ease(ramp(0.13, 0.32, t))).toward(pool, ease_in(ramp(0.26, 0.52, t)))
+    // held up a moment longer by nothing but habit
+    a.hat.y += 0.55 * ramp(0.24, 0.40, t) * (1.0 - ease_in(ramp(0.44, 0.58, t)))
+    a }
+/// On the way home he lies down, breathes a bubble in and out, and the crown is a sleeping mask.
+fn dozing(base: Goo, c: Cue) -> Goo { let b = breath(c, 0.30)
+    let mut a = base
+    a.flat = -0.34 + 0.07 * b
+    a.lean = vec3(0.0)
+    a.head = vec3(0.16 - 0.08 * b, 0.0, 0.10)
+    a.puff = vec3(0.05 * b, 0.05 * b, 0.0)
+    a.shut = vec2(1.0)
+    a.slant = -0.4
+    a.hem = 0.8 - 0.2 * b
+    a.mouth = 0.06
+    a.hat = vec3(-0.13, -0.10, 0.16)
+    a.hat_turn = vec3(0.42, 0.0, 0.34)
+    a.bubble = vec4(0.06, 0.02 + 0.10 * b, 0.04 + 0.10 * b, 0.25 + 0.95 * b)
+    a }
+/// He throws the crown up and catches it on his head, and everything in him goes round.
+fn merry(base: Goo, c: Cue) -> Goo { let beat = c.time * 1.25
+    let i = floor(beat)
+    let f = beat - i
+    let side = if i.trunc_i32() % 2 == 0 { 1.0 } else { -1.0 }
+    let mut a = base
+    let air = sat((f - 0.24) / 0.46)
+    let drop = f < 0.24
+    a.at = vec3(0.0, 0.42 * 4.0 * air * (1.0 - air), 0.0)
+    a.flat = if drop { -0.30 * sine(f / 0.24 * PI) } else if air < 1.0 { 0.20 * sine(air * PI) } else { -0.24 * sine((f - 0.70) / 0.30 * PI) }
+    a.lean = vec3(-0.10, 0.0, 0.14 * side * sine(f * PI))
+    a.head = vec3(-0.30, 0.0, -0.12 * side * sine(f * PI))
+    a.arms = vec2(1.0)
+    a.left = vec3(0.92, 1.30 + 0.34 * sine(f * PI), 0.30)
+    a.right = vec3(-0.92, 1.30 + 0.34 * sine(f * PI), 0.30)
+    a.mouth = 0.30 + 0.20 * sine(f * PI)
+    a.smile = 1.0
+    a.shut = vec2(0.70, 0.70)
+    a.slant = -0.6
+    a.hem = -1.2 * a.flat
+    let up = sat((f - 0.20) / 0.72)
+    a.hat = vec3(0.0, 3.4 * up * (1.0 - up), 0.0)
+    a.hat_turn = vec3(0.0, 0.0, TAU * ease(up) * side)
+    a.swirl = c.time * 1.6 - floor(c.time * 1.6 / TAU) * TAU
+    base.toward(a, ramp(0.0, 0.30, c.since)) }
+
+/// All of him at one moment of an act.
 fn moment(c: Cue) -> Goo { let base = stand(c)
     let mut a = match c.act {
         1 => hopping(base, c)
+        2 => slapping(base, c)
+        3 => reaching(base, c)
+        4 => if c.n % 2 == 0 { gulping(base, c) } else { spitting(base, c) }
+        5 => slung(base, c)
+        6 => swelling(base, c)
+        7 => dazed(base, c)
         8 => fallen(base, c)
+        9 => base.toward(dozing(base, c), ease(c.since / 0.9))
+        10 => merry(base, c)
+        11 => { // out of a puddle, and the crown comes after
+            let mut a = melted(base, c).toward(base, ease_over(ramp(0.08, 0.62, c.t)))
+            a.hat.y += 2.2 * (1.0 - ease_in(ramp(0.20, 0.72, c.t)))
+            a.flat -= 0.18 * jolt(c.t, 0.70)
+            a }
+        12 => base.toward(melted(base, c), pulse(c.t, 0.35))
         _ => base
     }
-    if c.charge[1] > 0.0 && c.act != A_DEATH { a = a.toward(melted(base, c), c.charge[1]) }
-    if c.act != A_DEATH { a.flat -= 0.10 * c.flinch
-        a.head.x += 0.10 * c.flinch }
+    if c.act == A_DEATH { return a }
+    if c.charge[3] > 0.0 { a = stretched(a, c.charge[3]) }
+    if c.charge[1] > 0.0 { a = a.toward(melted(base, c), c.charge[1]) }
+    a.flat -= 0.10 * c.flinch
+    a.head.x += 0.10 * c.flinch
     a }
-fn fallen(base: Goo, c: Cue) -> Goo { base.toward(melted(base, c), ease_in(c.t)) }
 
 /// The four parts of the trunk, one above the other.
 fn trunk(mut p: Pose, a: Goo) {
@@ -359,7 +705,7 @@ fn trunk(mut p: Pose, a: Goo) {
     p.swell(BELLY, vec3(1.0 + a.puff.x))
     p.tilt(CHEST, a.chest)
     p.swell(CHEST, vec3((1.0 + a.puff.y) / (1.0 + a.puff.x)))
-    p.tilt(HEAD, a.head)
+    p.tilt(HEAD, a.head + vec3(-0.55 * a.mouth, 0.0, 0.0))
     p.swell(HEAD, vec3((1.0 + a.puff.z) / (1.0 + a.puff.y))) }
 /// Higher and thinner above 0, lower and wider below, with the same slime in it.
 fn wide(k: f32) -> vec3 { let w = 1.0 / sqrt(max(1.0 + k, 0.44))
@@ -369,13 +715,15 @@ pub fn pose(c: Cue, mut p: Pose) { let r = rig()
     let a = moment(c)
     trunk(mut p, a)
     // what floats in him, and what lies on him, is where he was a moment ago
-    let late = moment(before(c, 0.10))
+    let mut late = moment(before(c, 0.10))
+    late.at = vec3(a.at.x, late.at.y, a.at.z)
     let mut q = at_rest()
     trunk(mut q, late)
     let mut o = at_rest()
-    let soon = moment(before(c, 0.055))
+    let mut soon = moment(before(c, 0.055))
+    soon.at = vec3(a.at.x, soon.at.y, a.at.z)
     trunk(mut o, soon)
-    drift_in(r, mut p, q, late, c)
+    drift_in(r, mut p, q, a, late, c)
     hat(r, mut p, o, a, c)
     lips(mut p, a)
     eyes(r, mut p, a, c)
@@ -394,7 +742,8 @@ fn before(c: Cue, by: f32) -> Cue { let mut b = c
     b.stride = c.stride - by * 1.9 * c.pace
     b }
 const HOARD: [i32; 5] = [MOON, FISH, KEY, SWORD, BOOT]
-fn drift_in(r: Rig, mut p: Pose, q: Pose, late: Goo, c: Cue) {
+const LIES: [f32; 5] = [-0.85, 0.75, 1.75, 2.90, -1.95]
+fn drift_in(r: Rig, mut p: Pose, q: Pose, a: Goo, late: Goo, c: Cue) {
     let now = r.stand(p, BELLY)
     let low = ramp(-0.45, -0.80, late.flat)
     for i in 0usize..5usize { let j = HOARD[i]
@@ -405,8 +754,12 @@ fn drift_in(r: Rig, mut p: Pose, q: Pose, late: Goo, c: Cue) {
         let float = vec3(0.030 * sine(t), 0.035 * sine(t * 1.31 + 1.0), 0.025 * cosine(t * 0.83))
         let felt = c.drift[1]
         let lag = vec3(clamp(felt.x * -0.022, -0.12, 0.12), clamp(felt.y * -0.016, -0.12, 0.12), clamp(felt.z * -0.022, -0.12, 0.12))
-        let mut goal = r.carry(q, BELLY, turned + float) + lag * (1.0 - low)
-        goal.y = blend(goal.y, 0.10, low)
+        let here = r.carry(p, BELLY, turned + float)
+        let slip = r.carry(q, BELLY, turned + float) + lag - here
+        // however late it is, it stays inside him
+        let mut goal = here + vec3(clamp(slip.x, -0.14, 0.14), clamp(slip.y, -0.18, 0.13), clamp(slip.z, -0.14, 0.14)) * (1.0 - low)
+        // in a puddle it lies about where there is room
+        goal = blend3(goal, vec3(a.at.x + sine(LIES[i]) * 0.88, 0.11, a.at.z + cosine(LIES[i]) * 0.88), low)
         r.put(mut p, j, goal)
         p.bend(j, 0.10 * sine(t * 0.9) - 1.25 * low, late.swirl + 0.14 * sine(t * 0.7), 0.12 * sine(t * 1.1) - c.drift[2].x * 0.04)
         p.swell(j, vec3(1.0) / now.grow) }
@@ -425,16 +778,14 @@ fn hat(r: Rig, mut p: Pose, o: Pose, a: Goo, c: Cue) {
     p.bend(CROWN, (was.z - now.z) * 0.8, 0.0, (now.x - was.x) * 0.8 + 0.03 * sine(c.time * 1.7))
     p.swell(CROWN, vec3(1.0 / (1.0 + 0.42 * min(c.charge[0] * 6.0, 1.0))) / s.grow)
 }
+/// The upper half of the mouth is the head itself, thrown back; the jaw goes down and forward, and the corners go out.
 fn lips(mut p: Pose, a: Goo) { let m = a.mouth
-    p.slide(LIP, vec3(0.0, 0.26 * m + 0.02 * a.smile, 0.06 * m))
-    p.swell(LIP, vec3(1.0 + 0.35 * m, 1.0 + 0.2 * m, 1.0 + 0.2 * m))
-    p.bend(LIP, -0.35 * m, 0.0, 0.0)
-    p.slide(JAW, vec3(0.0, -0.46 * m, 0.16 * m))
-    p.swell(JAW, vec3(1.0 + 0.45 * m, 1.0 + 0.1 * m, 1.0 + 0.30 * m))
-    p.bend(JAW, 0.35 * m, 0.0, 0.0)
+    p.slide(LIP, vec3(0.0, 0.07 * m + 0.02 * a.smile, 0.03 * m))
+    p.slide(JAW, vec3(0.0, -0.34 * m, 0.16 * m))
+    p.swell(JAW, vec3(1.0 + 0.42 * m, 1.0, 1.0 + 0.10 * m))
     for k in 0..2 { let x = 1.0 - 2.0 * k.to_f32()
-        p.slide(CHEEK + k, vec3((0.24 * m + 0.05 * a.cheeks) * x, 0.05 * a.smile - 0.04 * m, 0.04 * a.cheeks))
-        p.swell(CHEEK + k, vec3(1.0 + 0.55 * a.cheeks + 0.3 * m)) } }
+        p.slide(CHEEK + k, vec3((0.20 * m + 0.05 * a.cheeks) * x, 0.05 * a.smile - 0.06 * m, 0.04 * a.cheeks - 0.02 * m))
+        p.swell(CHEEK + k, vec3(1.0 + 0.55 * a.cheeks + 0.2 * m)) } }
 fn eyes(r: Rig, mut p: Pose, a: Goo, c: Cue) { let g = r.stand(p, HEAD).grow
     let keep = vec3(1.0) / blend3(vec3(1.0), g, 0.75)
     let look = c.look
@@ -445,7 +796,7 @@ fn eyes(r: Rig, mut p: Pose, a: Goo, c: Cue) { let g = r.stand(p, HEAD).grow
         p.bend(EYE + k, look.y * -0.35, look.x * 0.45, 0.0)
         // a lid that is up is not there at all
         p.swell(LID + k, keep * max(ramp(0.02, 0.14, shut), 0.05))
-        p.bend(LID + k, 0.95 * shut - 0.55, 0.42 * x, (0.45 * a.slant - 0.12) * x * -1.0) } }
+        p.bend(LID + k, 0.95 * shut - 0.55, 0.42 * x, (0.45 * a.slant - 0.26) * x * -1.0) } }
 fn skirt(r: Rig, mut p: Pose, a: Goo, late: Goo, c: Cue) {
     let now = a.hem * 0.09
     let then = late.hem * 0.09
