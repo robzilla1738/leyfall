@@ -13,6 +13,8 @@ const SIDESTEP: f32 = 0.75
 const SLOWEST: f32 = 0.9
 const FASTEST: f32 = 9.5
 
+/// The room a body needs: the great beasts swim and stoop, so they fit where a big champion does.
+pub fn girth(w: World, i: i32) -> f32 { min(w.units[i].radius, 0.95) }
 /// How fast it walks right now.
 pub fn pace(w: World, i: i32) -> f32 {
     let v = w.units[i].speed * (1.0 + much(w, i, S_HASTE)) * (1.0 - min(much(w, i, S_SLOW), 0.9))
@@ -40,7 +42,10 @@ pub fn travel(mut w: World, i: i32) -> bool {
             w.units[i].path_age = 0.0 } else { p = p + d * (left / l)
             left = 0.0 } }
     look(mut w, i, d)
-    w.units[i].pos = fit(w, p, w.units[i].radius)
+    let q = fit(w, p, girth(w, i))
+    // never through a wall to a freer place behind it
+    if dist_sq(q, p) < 0.8 { w.units[i].pos = q } else { halt(mut w, i)
+        return false }
     // no progress for a while: somebody or something is in the way
     w.units[i].path_age += DT
     if w.units[i].path_age > 0.4 && w.units[i].path_i < n { let away = dist(w.units[i].pos, w.paths[i][w.units[i].path_i])
@@ -82,7 +87,7 @@ pub fn glide(mut w: World, i: i32) {
     let how = w.units[i].dash_kind
     let v = w.units[i].dash_v
     let t = min(w.units[i].dash_t, DT)
-    let r = w.units[i].radius
+    let r = girth(w, i)
     let step = v * t
     let p = w.units[i].pos
     let mut q = p + step
@@ -142,6 +147,6 @@ pub fn elbow(mut w: World) {
         let l = len2(s)
         let most = max(moved, 0.09)
         push[i] = if l > most { s * (most / l) } else { s } }
-    for i in 0..UNITS { if push[i].x != 0.0 || push[i].y != 0.0 { let q = fit(w, w.units[i].pos + push[i], w.units[i].radius)
-        w.units[i].pos = q } }
+    for i in 0..UNITS { if push[i].x != 0.0 || push[i].y != 0.0 { let q = fit(w, w.units[i].pos + push[i], girth(w, i))
+        if dist_sq(q, w.units[i].pos) < 0.5 { w.units[i].pos = q } } }
 }

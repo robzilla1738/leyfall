@@ -1,5 +1,5 @@
 //! Plays whole matches between bots without a picture, for balance, speed and stability.
-//! `arena`: matches with changing champions. `arena <seed> <matches> <minutes> <mode>`; mode 0 a line for each match and a summary, 1 also every champion, 2 plays each match twice and compares, 3 a report every minute.
+//! `arena`: matches with changing champions. `arena <seed> <matches> <minutes> <mode>`; mode 0 a line for each match and a summary, 1 also every champion, 2 plays each match twice and compares, 3 a report every minute, 4 also what happens, 5 also where seat `argument 7` is every second.
 use kit.*
 use field.*
 use sim.*
@@ -57,6 +57,13 @@ fn ill(w: World) -> i32 {
         if !(w.units[i].mana > -1.0 && w.units[i].mana < 100000.0) { return 3 } }
     0
 }
+/// Whoever is suddenly somewhere else without having jumped, gone home or come back to life.
+fn jumped(w: World) -> i32 {
+    for i in 0..UNITS { let u = w.units[i]
+        if u.kind == K_NONE || u.hp <= 0.0 || dist(u.pos, u.old) < 2.5 { continue }
+        return i }
+    -1
+}
 @copy
 struct Sums { played: i32, won: [i32; 2], secs: f32, kills: [f32; 10], deaths: [f32; 10], helps: [f32; 10], dealt: [f32; 10], gold: [f32; 10], surges: [f32; 10], games: [f32; 10], wins: [f32; 10], healed: [f32; 10], ticks: f32, spent: f32, worst: f32, late: i32 }
 
@@ -75,8 +82,20 @@ fn report(w: World) {
     for i in 0..UNITS { if w.units[i].kind == K_MINION { folk += 1 } }
     println("  {mmss(w.clock)}  takedowns {w.score[0]}-{w.score[1]}  levels {lv[0]}-{lv[1]}  gold {gold[0]:.0}-{gold[1]:.0}  towers lost {down[0]}-{down[1]}  land {a:.0}%-{b:.0}%  minions {folk}")
 }
+/// What a spectator would call out.
+fn tell_events(w: World) {
+    for k in 0..w.event_n { let e = w.events[k]
+        let who = if e.who >= 0 && e.who < SEATS { "{e.who} {name(w.seats[e.who].champ)}" } else if e.who >= 0 { "unit {e.who} (kind {w.units[e.who].kind} form {w.units[e.who].form})" } else { "nobody" }
+        match e.kind {
+            11 => { println("    {mmss(w.clock)} {who} takes down {e.target} {name(w.seats[e.target].champ)} at {e.at.x:.0},{e.at.y:.0}, level {w.seats[e.who].level} against {w.seats[e.target].level}, multi {e.a} streak {e.b}") }
+            6 => { if e.a == K_CHAMP && (e.target < 0 || e.target >= SEATS) { println("    {mmss(w.clock)} {who} falls to unit {e.target} at {e.at.x:.0},{e.at.y:.0}") } }
+            12 => { println("    {mmss(w.clock)} tower {e.b} of side {e.a} falls, struck last by {e.target}") }
+            13 => { println("    {mmss(w.clock)} {who} takes beast {e.b} for side {e.a}") }
+            _ => {}
+        } }
+}
 /// Plays one match to its end and returns its digest.
-fn play(mut w: World, s: Setup, most: i32, mode: i32, mut sum: Sums) -> u32 uses { Clock } {
+fn play(mut w: World, s: Setup, most: i32, mode: i32, eye: i32, mut sum: Sums) -> u32 uses { Clock } {
     open_match(mut w, s)
     let none: Vec<Order> = []
     let from = Clock.now_ns()
@@ -91,7 +110,14 @@ fn play(mut w: World, s: Setup, most: i32, mode: i32, mut sum: Sums) -> u32 uses
             let bad = ill(w)
             if bad > 0 { println("  something is wrong ({bad}) at {mmss(w.clock)}")
                 break } }
-        if mode == 3 && w.tick % (60 * RATE) == 0 { report(w) } }
+        if mode >= 3 && w.tick % (60 * RATE) == 0 { report(w) }
+        let j = jumped(w)
+        if j >= 0 { let u = w.units[j]
+            println("  unit {j} (kind {u.kind} form {u.form}) jumped at {mmss(w.clock)} from {u.old.x:.1},{u.old.y:.1} to {u.pos.x:.1},{u.pos.y:.1}, act {u.act} dash {u.dash_t:.2} {u.dash_kind} of {u.dash_v.x:.1},{u.dash_v.y:.1}") }
+        if mode >= 4 { tell_events(w) }
+        if mode == 5 && w.tick % RATE == 0 { let u = w.units[eye]
+            let q = w.seats[eye]
+            println("      {mmss(w.clock)} at {u.pos.x:.1},{u.pos.y:.1} hp {u.hp:.0}/{u.hp_max:.0} mana {u.mana:.0} want {u.want} target {u.target} goal {u.goal.x:.0},{u.goal.y:.0} act {u.act} home {q.going_home:.1} afraid {q.mind[0] - w.clock:.1} gold {q.gold:.0} hits {q.hits} cools {q.cool[0]:.0} {q.cool[1]:.0} {q.cool[2]:.0} {q.cool[3]:.0} back {q.back_in:.0}") } }
     let spent = (Clock.now_ns() - from).to_f32()
     sum.ticks += n.to_f32()
     sum.spent += spent
@@ -125,6 +151,7 @@ fn main(argc: i32, argv: usize) -> i32 uses { Clock } {
     let mode = number(argc, argv, 4, 0)
     let skill = number(argc, argv, 5, 3)
     let mirror = number(argc, argv, 6, 0) == 1
+    let eye = number(argc, argv, 7, 0)
     // the world is far too big to be passed by value: a place for one is taken and filled with zeros
     let mut pool: [Vec<World>; 1] = [Vec.with_capacity(1usize)]
     let at = memmove(pool[0], 0usize)
@@ -134,11 +161,11 @@ fn main(argc: i32, argv: usize) -> i32 uses { Clock } {
     let mut sum = Sums { played: 0, won: [0; 2], secs: 0.0, kills: [0.0; 10], deaths: [0.0; 10], helps: [0.0; 10], dealt: [0.0; 10], gold: [0.0; 10], surges: [0.0; 10], games: [0.0; 10], wins: [0.0; 10], healed: [0.0; 10], ticks: 0.0, spent: 0.0, worst: 0.0, late: 0 }
     let mut wrong = 0
     for m in 0..matches { let s = draw(seed + m, mirror, skill)
-        let h = play(mut pool[0][0], s, minutes, mode, mut sum)
+        let h = play(mut pool[0][0], s, minutes, mode, eye, mut sum)
         let win = if pool[0][0].winner == 0 { "Dawn" } else if pool[0][0].winner == 1 { "Dusk" } else { "nobody" }
         println("match {seed + m}: {mmss(pool[0][0].clock)}  {win} wins  {pool[0][0].score[0]}-{pool[0][0].score[1]}  digest {h}")
-        if mode == 1 || mode == 3 { table(pool[0][0]) }
-        if mode == 2 { let again = play(mut pool[0][0], s, minutes, 0, mut sum)
+        if mode == 1 || mode >= 3 { table(pool[0][0]) }
+        if mode == 2 { let again = play(mut pool[0][0], s, minutes, 0, eye, mut sum)
             if again != h { wrong += 1
                 println("  the second time it came out as {again}") } } }
     println("\nchampion  games  wins   k/d/a per match    dealt/min  healed/min  gold/min  surges")

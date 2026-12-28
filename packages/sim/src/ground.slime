@@ -66,21 +66,29 @@ pub fn clear_stone(mut w: World, at: vec2) {
     tidy(mut w, max(x0 - 12, 0), max(y0 - 12, 0), min(x1 + 12, NAV - 1), min(y1 + 12, NAV - 1))
 }
 /// How far `p` is from the nearest wall or standing tower, in units; below zero inside.
-pub fn room_at(w: World, p: vec2) -> f32 { slope_at(w, p).x }
-/// The same, and which way it grows.
-pub fn slope_at(w: World, p: vec2) -> vec3 {
+pub fn room_at(w: World, p: vec2) -> f32 {
     let x = clamp((p.x + 60.0) * 2.0 - 0.5, 0.0, 238.99)
     let y = clamp((p.y + 60.0) * 2.0 - 0.5, 0.0, 238.99)
     let ix = x.trunc_i32()
     let iy = y.trunc_i32()
     let u = x - ix.to_f32()
-    let v = y - iy.to_f32()
+    let k = iy * NAV + ix
+    let a = blend(w.room[k].to_f32(), w.room[k + 1].to_f32(), u)
+    let b = blend(w.room[k + NAV].to_f32(), w.room[k + NAV + 1].to_f32(), u)
+    (blend(a, b, y - iy.to_f32()) - ZERO) / FINE
+}
+/// Which way it grows, and how fast.
+pub fn slope_at(w: World, p: vec2) -> vec2 {
+    let x = clamp((p.x + 60.0) * 2.0 - 0.5, 0.0, 238.99)
+    let y = clamp((p.y + 60.0) * 2.0 - 0.5, 0.0, 238.99)
+    let ix = x.trunc_i32()
+    let iy = y.trunc_i32()
     let k = iy * NAV + ix
     let a = w.room[k].to_f32()
     let b = w.room[k + 1].to_f32()
     let c = w.room[k + NAV].to_f32()
     let d = w.room[k + NAV + 1].to_f32()
-    vec3((blend(blend(a, b, u), blend(c, d, u), v) - ZERO) / FINE, blend(b - a, d - c, v) * 2.0 / FINE, blend(c - a, d - b, u) * 2.0 / FINE)
+    vec2(blend(b - a, d - c, y - iy.to_f32()), blend(c - a, d - b, x - ix.to_f32())) * (2.0 / FINE)
 }
 /// Which bed of tall grass `p` is in, 0 none.
 pub fn reed_at(w: World, p: vec2) -> i32 { let b = w.reed[nav_at(p)].to_i32()
@@ -90,13 +98,14 @@ pub fn veil_at(w: World, p: vec2) -> i32 { w.reed[nav_at(p)].to_i32() }
 /// Moves `p` out of the walls until a body of radius `r` fits: this is what makes units slide along them.
 pub fn fit(w: World, p: vec2, r: f32) -> vec2 {
     let mut q = p
-    for i in 0..4 { let s = slope_at(w, q)
-        if s.x >= r { return q }
-        let g = s.y * s.y + s.z * s.z
-        if g < 0.02 { return open_spot(w, q, r) }
-        let k = min(r - s.x + 0.005, 1.0) / sqrt(g)
-        q = q + vec2(s.y, s.z) * k }
-    if room_at(w, q) >= r - 0.12 { q } else { open_spot(w, q, r) }
+    for i in 0..4 { let here = room_at(w, q)
+        if here >= r { return q }
+        let up = slope_at(w, q)
+        let g = dot2(up, up)
+        if g < 0.02 { break }
+        q = q + up * (min(r - here + 0.005, 1.0) / sqrt(g)) }
+    // in a narrow place one may squeeze a little
+    if room_at(w, q) >= r - 0.35 { q } else { open_spot(w, q, r) }
 }
 /// The closest place to `p` where a body of radius `r` fits.
 pub fn open_spot(w: World, p: vec2, r: f32) -> vec2 {

@@ -560,7 +560,7 @@ fn push_on(mut w: World, i: i32, at: vec2, mut out: Vec<Order>) {
     if big { let b = beast_near(w, at, 6.0, team)
         if b >= 0 && dist(p, at) < 11.0 { let f = friends(w, team, at, 11.0, F_CHAMP)
             // it takes a few to dare it
-            if f.n >= 2 || w.units[b].struck < 3.0 { hunt(mut w, i, b, mut out)
+            if w.units[b].struck < 3.0 && f.n >= 2 || worth_it(w, i, at, b) { hunt(mut w, i, b, mut out)
                 return }
             go(w, i, at + dir2(seat(HEART, team) - at) * 8.5, mut out)
             return }
@@ -653,12 +653,30 @@ fn hold_lane(mut w: World, i: i32, l: i32, mut out: Vec<Order>) {
 }
 
 // ---------------------------------------------------------------- the wilds
+/// Would those of us who are here win against what lives there, with something to spare?
+fn worth_it(w: World, i: i32, at: vec2, b: i32) -> bool {
+    let team = w.units[i].team
+    let mut hp = 0.0
+    let mut bite = 0.0
+    let f = around(w, at, 7.0, WILD, F_BEAST)
+    for k in 0..f.n { let j = f.id[k]
+        if w.units[j].home != w.units[b].home { continue }
+        hp += w.units[j].hp / through(w.units[j].armor)
+        bite += w.units[j].attack * w.units[j].rate * (if w.units[j].form >= 4 { 1.7 } else { 1.15 }) }
+    let mut ours = 0.0
+    let mut body = 0.0
+    let g = friends(w, team, at, 12.0, F_CHAMP)
+    for k in 0..g.n { let s = g.id[k]
+        ours += w.units[s].attack * w.units[s].rate + w.units[s].magic * 0.28 + 9.0 + 3.5 * w.seats[s].level.to_f32()
+        body += w.units[s].hp / through(w.units[s].armor) }
+    bite * hp / max(ours, 1.0) < body * 0.72
+}
 fn roam(mut w: World, i: i32, mut out: Vec<Order>) {
     let team = w.units[i].team
     let p = w.units[i].pos
     let h = whole(w, i)
     let b = beast_near(w, p, 8.0, team)
-    if b >= 0 && w.units[b].form < 4 && w.units[b].tag[0] == 0 && (h > 0.35 || w.units[b].struck < 4.0 && h > 0.22) { hunt(mut w, i, b, mut out)
+    if b >= 0 && w.units[b].form < 4 && w.units[b].tag[0] == 0 && h > 0.22 && (w.units[b].struck < 3.0 || worth_it(w, i, w.units[b].pos, b)) { hunt(mut w, i, b, mut out)
         return }
     // somebody on a lane could use a hand
     if w.seats[i].level >= 3 && h > 0.6 { let mut best = -1
@@ -673,8 +691,8 @@ fn roam(mut w: World, i: i32, mut out: Vec<Order>) {
             return } }
     // the next camp of ours: near, and awake as far as one knows
     let mut c = w.seats[i].plan[2]
-    if c >= 0 && dist(p, camp(c)) < 3.0 && b < 0 { // nobody there
-        w.seats[i].mind[4 + c % 6] = w.clock + 40.0
+    if c >= 0 && dist(p, camp(c)) < 4.0 { // nobody there, or too much for now
+        w.seats[i].mind[4 + c % 6] = w.clock + (if b < 0 { 40.0 } else { 25.0 })
         c = -1 }
     if c < 0 || w.seats[i].mind[4 + c % 6] > w.clock { c = -1
         let mut low = 1.0e9
