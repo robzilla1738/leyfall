@@ -12,48 +12,18 @@ use sim.verbs.*
 use sim.growth.*
 use sim.shop.*
 use sim.bots.wish_of
+mod kessa
+mod mossgar
+mod ysmere
+mod veyra
+mod kindle
+mod thimble
+mod azhur
+mod tock
+mod halvard
+mod oolo
 use crate.place.{draw, ill, mmss}
-
-pub struct Tally { pub ok: i32, pub bad: i32 }
-fn expect(mut t: Tally, yes: bool, what: str) { if yes { t.ok += 1 } else { t.bad += 1
-    println("  WRONG: {what}") } }
-fn close_to(a: f32, b: f32, by: f32) -> bool { abs(a - b) <= by }
-
-// ---------------------------------------------------------------- setting a scene
-const ALL: [i32; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-/// A match nobody plays by itself: every seat waits for orders.
-fn quiet(mut w: World) {
-    let mut s = setup()
-    s.champs = ALL
-    s.bots = [0; 10]
-    open_match(mut w, s)
-}
-fn wait(mut w: World, secs: f32) { let none: Vec<Order> = []
-    for _ in 0..(secs * 30.0).trunc_i32() { step(mut w, none) } }
-fn bid(mut w: World, seat: i32, kind: i32, a: i32, target: i32, at: vec2) { let mut l: Vec<Order> = []
-    l.push(Order { seat: seat, kind: kind, a: a, target: target, at: at })
-    step(mut w, l) }
-fn put(mut w: World, i: i32, at: vec2) { w.units[i].pos = at
-    w.units[i].old = at
-    halt(mut w, i)
-    w.units[i].want = W_NONE
-    regrid(mut w) }
-/// Everything one can know at level `lv`, all of it ready.
-fn grown(mut w: World, i: i32, lv: i32) {
-    w.seats[i].level = lv
-    let basic = if lv >= 12 { 4 } else { lv / 3 + (if lv % 3 > 0 { 1 } else { 0 }) }
-    for q in 0..3 { w.seats[i].rank[q] = if basic > 4 { 4 } else { basic } }
-    w.seats[i].rank[3] = if lv >= 13 { 3 } else if lv >= 9 { 2 } else if lv >= 5 { 1 } else { 0 }
-    w.seats[i].points = 0
-    for q in 0..4 { w.seats[i].cool[q] = 0.0
-        w.seats[i].charges[q] = ability_of(w, i, q).charges }
-    reckon_numbers(mut w, i)
-    w.units[i].hp = w.units[i].hp_max
-    w.units[i].mana = w.units[i].mana_max }
-fn well_placed(w: World, i: i32) -> bool { let p = w.units[i].pos
-    p.x > -60.0 && p.x < 60.0 && p.y > -60.0 && p.y < 60.0 && room_at(w, p) > min(w.units[i].radius, 0.95) - 0.55 }
-fn anywhere(w: World, mut d: Dice, r: f32) -> vec2 { loop { let p = vec2(d.span(-57.0, 57.0), d.span(-57.0, 57.0))
-    if room_at(w, p) > r { return p } } }
+use crate.bench.{ALL, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet, step_on, wait, well_placed}
 
 // ---------------------------------------------------------------- walking
 fn walking_trial(mut w: World, mut t: Tally) {
@@ -366,139 +336,6 @@ fn home_trial(mut w: World, mut t: Tally) {
     expect(mut t, w.units[0].hp > 0.0 && at_spring(w, 0), "the fallen return at the spring")
 }
 
-// ---------------------------------------------------------------- the two whole kits
-/// A place with a wall `far` ahead of it, and which way that is.
-fn before_wall(w: World, mut d: Dice, far: f32) -> [vec2; 2] { loop { let p = anywhere(w, mut d, 2.0)
-    let dir = from_heading(d.span(0.0, TAU))
-    let mut free_way = true
-    for k in 1..8 { if room_at(w, p + dir * (far * k.to_f32() / 8.0)) < 1.2 { free_way = false } }
-    if free_way && room_at(w, p + dir * (far + 1.2)) < -0.3 && room_at(w, p + dir * (far + 1.8)) < -0.3 { return [p, dir] } } }
-fn kessa_trial(mut w: World, mut t: Tally) {
-    quiet(mut w)
-    let foe = 7
-    let near = vec2(6.0, 1.5)
-    put(mut w, 0, vec2(0.0, 0.0))
-    put(mut w, foe, vec2(4.5, 0.0))
-    put(mut w, 8, near)
-    for i in [0, foe, 8] { grown(mut w, i, 9) }
-    wait(mut w, 0.5)
-    let whole8 = w.units[8].hp
-    // Static: five hits fill the string, the sixth attack leaps on to who stands near
-    bid(mut w, 0, O_HIT, 0, foe, vec2(0.0, 0.0))
-    let mut n = 0
-    while w.units[0].own[0] < 1.0 && n < 400 { step_on(mut w)
-        n += 1 }
-    expect(mut t, w.units[0].own[0] >= 1.0 && w.units[8].hp >= whole8 - 0.1, "five hits charge Kessa's string, one foe at a time")
-    wait(mut w, 2.2)
-    expect(mut t, w.units[8].hp < whole8 - 30.0, "the charged attack leaps on to a second foe")
-    halt_all(mut w)
-    // Skyshot goes through everyone in the line
-    put(mut w, 8, vec2(7.5, 0.0))
-    wait(mut w, 0.5)
-    let a = w.units[foe].hp
-    let b = w.units[8].hp
-    bid(mut w, 0, O_CAST, Q, -1, vec2(9.0, 0.0))
-    wait(mut w, 0.9)
-    expect(mut t, w.units[foe].hp < a - 50.0 && w.units[8].hp < b - 50.0, "Skyshot pierces")
-    // Thornfall slows, shows, and lets her shoot further
-    let short = w.units[0].reach
-    bid(mut w, 0, O_CAST, W, -1, vec2(7.5, 0.0))
-    wait(mut w, 1.0)
-    expect(mut t, w.units[8].state[S_SLOW] > 0.0 && w.units[8].state[S_SEEN] > 0.0, "Thornfall slows and shows")
-    put(mut w, foe, vec2(-20.0, 20.0))
-    bid(mut w, 0, O_HIT, 0, 8, vec2(0.0, 0.0))
-    let c = w.units[8].hp
-    wait(mut w, 1.4)
-    expect(mut t, w.units[8].hp < c - 20.0 && dist(w.units[0].pos, w.units[8].pos) > short + 0.7, "she reaches further into the brambles")
-    halt_all(mut w)
-    // Downdraft: away with her, away with them
-    put(mut w, 0, vec2(0.0, 0.0))
-    put(mut w, foe, vec2(1.4, 0.0))
-    bid(mut w, 0, O_CAST, E, -1, vec2(-6.0, 0.0))
-    wait(mut w, 0.6)
-    expect(mut t, w.units[0].pos.x < -2.4 && w.units[foe].pos.x > 2.6, "Downdraft carries her off and shoves the foe away")
-    // Tempest Volley: five waves, and a stun ends it
-    put(mut w, 0, vec2(0.0, 0.0))
-    put(mut w, foe, vec2(6.0, 0.0))
-    wait(mut w, 0.5)
-    let d = w.units[foe].hp
-    let mut waves = 0
-    bid(mut w, 0, O_CAST, R, -1, vec2(8.0, 0.0))
-    let mut m = 0
-    while m < 100 { step_on(mut w)
-        for k in 0..w.event_n { if w.events[k].kind == E_KIT && w.events[k].a == 1 && w.events[k].who == 0 { waves += 1 } }
-        m += 1 }
-    expect(mut t, waves == 5 && w.units[foe].hp < d - 250.0, "the Volley looses five waves ({waves})")
-    w.seats[0].cool[R] = 0.0
-    bid(mut w, 0, O_CAST, R, -1, vec2(8.0, 0.0))
-    wait(mut w, 0.9)
-    give(mut w, 0, S_STUN, 0.5, 1.0, foe)
-    wait(mut w, 0.2)
-    expect(mut t, w.units[0].own[2] <= 0.0, "a stun ends the Volley")
-}
-fn mossgar_trial(mut w: World, mut t: Tally) {
-    quiet(mut w)
-    let mut d = dice(5u32)
-    let foe = 7
-    put(mut w, 1, vec2(0.0, 0.0))
-    put(mut w, foe, vec2(7.4, 0.0))
-    put(mut w, 8, vec2(3.0, 0.0))
-    for i in [1, foe, 8] { grown(mut w, i, 9) }
-    // Rootwave: slow along the way, root at its end
-    bid(mut w, 1, O_CAST, Q, -1, vec2(8.0, 0.0))
-    wait(mut w, 0.75)
-    expect(mut t, w.units[8].state[S_SLOW] > 0.0 && w.units[8].state[S_ROOT] <= 0.0 && w.units[foe].state[S_ROOT] > 0.0, "Rootwave slows, and roots at its end")
-    // Magma Shell takes 45% less and gives back
-    wait(mut w, 2.0)
-    put(mut w, 8, vec2(20.0, 20.0))
-    put(mut w, foe, vec2(2.0, 0.0))
-    let bare = harm(mut w, foe, 1, 200.0, H_TRUE, -1, 0)
-    bid(mut w, 1, O_CAST, W, -1, vec2(0.0, 0.0))
-    wait(mut w, 0.2)
-    let hard = harm(mut w, foe, 1, 200.0, H_TRUE, -1, 0)
-    let a = w.units[foe].hp
-    expect(mut t, hard < bare * 0.6 && hard > bare * 0.5, "the shell takes 45% off ({hard} of {bare})")
-    wait(mut w, 2.2)
-    expect(mut t, w.units[foe].hp < a - 100.0, "and lets it out as lava")
-    // Landslide carries the first champion and crushes it against a wall
-    let spot_at = before_wall(w, mut d, 4.5)
-    put(mut w, 1, spot_at[0])
-    put(mut w, foe, spot_at[0] + spot_at[1] * 2.0)
-    put(mut w, 8, vec2(20.0, 20.0))
-    free(mut w, foe)
-    bid(mut w, 1, O_CAST, E, -1, spot_at[0] + spot_at[1] * 6.0)
-    let mut stunned = 0.0
-    for _ in 0..40 { step_on(mut w)
-        stunned = max(stunned, w.units[foe].state[S_STUN]) }
-    expect(mut t, stunned > 1.0 && stunned < 1.25 && dist(w.units[foe].pos, spot_at[0]) > 2.6, "Landslide carries a champion into the wall and stuns it ({stunned})")
-    // Wake the Valley: nobody walks out for four seconds, then everybody can
-    put(mut w, 1, vec2(0.0, 0.0))
-    put(mut w, foe, vec2(3.0, 0.0))
-    free(mut w, foe)
-    bid(mut w, 1, O_CAST, R, -1, vec2(3.0, 0.0))
-    wait(mut w, 0.9)
-    let up = w.units[foe].state[S_TOSS]
-    bid(mut w, foe, O_MOVE, 0, -1, vec2(14.0, -14.0))
-    wait(mut w, 2.9)
-    let kept = dist(w.units[foe].pos, vec2(3.0, 0.0))
-    wait(mut w, 2.0)
-    expect(mut t, up > 0.0 && kept < 5.1 && dist(w.units[foe].pos, vec2(3.0, 0.0)) > 6.0, "Wake the Valley tosses up and holds for four seconds ({kept})")
-    // Perennial, against the same five seconds without it
-    halt_all(mut w)
-    let mut back = [0.0; 2]
-    for k in 0..2 { w.units[1].hp = w.units[1].hp_max * 0.3
-        w.units[1].own[6] = if k == 0 { 0.0 } else { 60.0 - 6.0 }
-        wait(mut w, 5.4)
-        back[k] = w.units[1].hp / w.units[1].hp_max - 0.3 }
-    let tree = back[0] - back[1]
-    expect(mut t, close_to(tree, 0.18, 0.015), "Perennial heals 18% in five seconds ({tree})")
-}
-fn step_on(mut w: World) { let none: Vec<Order> = []
-    step(mut w, none) }
-fn halt_all(mut w: World) { for i in 0..SEATS { w.units[i].want = W_NONE
-    halt(mut w, i)
-    for q in 0..4 { w.seats[i].cool[q] = 0.0 } } }
-
 // ---------------------------------------------------------------- how hard a combo hits
 /// Everything champion `c` has, once each, with attacks in between, on a soft target of the same level that stands still. Returns the share of its health that is gone after `secs`.
 pub fn combo(mut w: World, c: i32, lv: i32, secs: f32) -> f32 {
@@ -585,10 +422,12 @@ fn fair_trial(mut w: World, mut t: Tally) {
     expect(mut t, ahead >= 2 && ahead <= 8, "neither side is ahead more often ({ahead} of 10)")
 }
 
-pub fn trials(mut w: World) -> i32 uses { Clock } {
+/// All of them, or with `one` above 0 only the trial of champion `one` - 1.
+pub fn trials(mut w: World, one: i32) -> i32 uses { Clock } {
     let mut t = Tally { ok: 0, bad: 0 }
-    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "Kessa", "Mossgar", "combos", "whole matches", "fairness"]
-    for k in 0..16 { let from = Clock.now_ns()
+    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "Kessa", "Mossgar", "Ysmere", "Veyra", "Kindle", "Thimble", "Azhur", "Tock", "Halvard", "Oolo", "combos", "whole matches", "fairness"]
+    for k in 0..24 { if one > 0 && k != 10 + one { continue }
+        let from = Clock.now_ns()
         let before = t.bad
         match k {
             0 => { walking_trial(mut w, mut t) }
@@ -602,10 +441,18 @@ pub fn trials(mut w: World) -> i32 uses { Clock } {
             8 => { shop_trial(mut w, mut t) }
             9 => { home_trial(mut w, mut t) }
             10 => { end_trial(mut w, mut t) }
-            11 => { kessa_trial(mut w, mut t) }
-            12 => { mossgar_trial(mut w, mut t) }
-            13 => { combo_trial(mut w, mut t) }
-            14 => { match_trial(mut w, mut t) }
+            11 => { kessa.trial(mut w, mut t) }
+            12 => { mossgar.trial(mut w, mut t) }
+            13 => { ysmere.trial(mut w, mut t) }
+            14 => { veyra.trial(mut w, mut t) }
+            15 => { kindle.trial(mut w, mut t) }
+            16 => { thimble.trial(mut w, mut t) }
+            17 => { azhur.trial(mut w, mut t) }
+            18 => { tock.trial(mut w, mut t) }
+            19 => { halvard.trial(mut w, mut t) }
+            20 => { oolo.trial(mut w, mut t) }
+            21 => { combo_trial(mut w, mut t) }
+            22 => { match_trial(mut w, mut t) }
             _ => { fair_trial(mut w, mut t) }
         }
         let word = if t.bad == before { "good" } else { "WRONG" }

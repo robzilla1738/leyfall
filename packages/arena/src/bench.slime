@@ -1,0 +1,66 @@
+//! How a scene for a trial is set, and what is expected of it.
+use kit.*
+use field.*
+use sim.*
+use sim.body.*
+use sim.ground.*
+use sim.state.*
+use sim.fight.*
+use sim.walk.*
+use sim.verbs.*
+use sim.growth.*
+use sim.shop.*
+
+pub struct Tally { pub ok: i32, pub bad: i32 }
+pub fn expect(mut t: Tally, yes: bool, what: str) { if yes { t.ok += 1 } else { t.bad += 1
+    println("  WRONG: {what}") } }
+pub fn close_to(a: f32, b: f32, by: f32) -> bool { abs(a - b) <= by }
+
+// ---------------------------------------------------------------- setting a scene
+pub const ALL: [i32; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+/// A match nobody plays by itself: every seat waits for orders.
+pub fn quiet(mut w: World) {
+    let mut s = setup()
+    s.champs = ALL
+    s.bots = [0; 10]
+    open_match(mut w, s)
+}
+pub fn wait(mut w: World, secs: f32) { let none: Vec<Order> = []
+    for _ in 0..(secs * 30.0).trunc_i32() { step(mut w, none) } }
+pub fn bid(mut w: World, seat: i32, kind: i32, a: i32, target: i32, at: vec2) { let mut l: Vec<Order> = []
+    l.push(Order { seat: seat, kind: kind, a: a, target: target, at: at })
+    step(mut w, l) }
+pub fn put(mut w: World, i: i32, at: vec2) { w.units[i].pos = at
+    w.units[i].old = at
+    halt(mut w, i)
+    w.units[i].want = W_NONE
+    regrid(mut w) }
+/// Everything one can know at level `lv`, all of it ready.
+pub fn grown(mut w: World, i: i32, lv: i32) {
+    w.seats[i].level = lv
+    let basic = if lv >= 12 { 4 } else { lv / 3 + (if lv % 3 > 0 { 1 } else { 0 }) }
+    for q in 0..3 { w.seats[i].rank[q] = if basic > 4 { 4 } else { basic } }
+    w.seats[i].rank[3] = if lv >= 13 { 3 } else if lv >= 9 { 2 } else if lv >= 5 { 1 } else { 0 }
+    w.seats[i].points = 0
+    for q in 0..4 { w.seats[i].cool[q] = 0.0
+        w.seats[i].charges[q] = ability_of(w, i, q).charges }
+    reckon_numbers(mut w, i)
+    w.units[i].hp = w.units[i].hp_max
+    w.units[i].mana = w.units[i].mana_max }
+pub fn well_placed(w: World, i: i32) -> bool { let p = w.units[i].pos
+    p.x > -60.0 && p.x < 60.0 && p.y > -60.0 && p.y < 60.0 && room_at(w, p) > min(w.units[i].radius, 0.95) - 0.55 }
+pub fn anywhere(w: World, mut d: Dice, r: f32) -> vec2 { loop { let p = vec2(d.span(-57.0, 57.0), d.span(-57.0, 57.0))
+    if room_at(w, p) > r { return p } } }
+
+// ---------------------------------------------------------------- steps
+pub fn step_on(mut w: World) { let none: Vec<Order> = []
+    step(mut w, none) }
+pub fn halt_all(mut w: World) { for i in 0..SEATS { w.units[i].want = W_NONE
+    halt(mut w, i)
+    for q in 0..4 { w.seats[i].cool[q] = 0.0 } } }
+
+pub fn before_wall(w: World, mut d: Dice, far: f32) -> [vec2; 2] { loop { let p = anywhere(w, mut d, 2.0)
+    let dir = from_heading(d.span(0.0, TAU))
+    let mut free_way = true
+    for k in 1..8 { if room_at(w, p + dir * (far * k.to_f32() / 8.0)) < 1.2 { free_way = false } }
+    if free_way && room_at(w, p + dir * (far + 1.2)) < -0.3 && room_at(w, p + dir * (far + 1.8)) < -0.3 { return [p, dir] } } }

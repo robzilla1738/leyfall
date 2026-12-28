@@ -1,0 +1,77 @@
+//! Does Kessa do what the bible says?
+use kit.*
+use field.*
+use sim.*
+use sim.body.*
+use sim.ground.*
+use sim.state.*
+use sim.fight.*
+use sim.walk.*
+use sim.verbs.*
+use sim.growth.*
+use sim.shop.*
+use crate.bench.{ALL, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet, step_on, wait, well_placed}
+
+pub fn trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    let foe = 7
+    let near = vec2(6.0, 1.5)
+    put(mut w, 0, vec2(0.0, 0.0))
+    put(mut w, foe, vec2(4.5, 0.0))
+    put(mut w, 8, near)
+    for i in [0, foe, 8] { grown(mut w, i, 9) }
+    wait(mut w, 0.5)
+    let whole8 = w.units[8].hp
+    // Static: five hits fill the string, the sixth attack leaps on to who stands near
+    bid(mut w, 0, O_HIT, 0, foe, vec2(0.0, 0.0))
+    let mut n = 0
+    while w.units[0].own[0] < 1.0 && n < 400 { step_on(mut w)
+        n += 1 }
+    expect(mut t, w.units[0].own[0] >= 1.0 && w.units[8].hp >= whole8 - 0.1, "five hits charge Kessa's string, one foe at a time")
+    wait(mut w, 2.2)
+    expect(mut t, w.units[8].hp < whole8 - 30.0, "the charged attack leaps on to a second foe")
+    halt_all(mut w)
+    // Skyshot goes through everyone in the line
+    put(mut w, 8, vec2(7.5, 0.0))
+    wait(mut w, 0.5)
+    let a = w.units[foe].hp
+    let b = w.units[8].hp
+    bid(mut w, 0, O_CAST, Q, -1, vec2(9.0, 0.0))
+    wait(mut w, 0.9)
+    expect(mut t, w.units[foe].hp < a - 50.0 && w.units[8].hp < b - 50.0, "Skyshot pierces")
+    // Thornfall slows, shows, and lets her shoot further
+    let short = w.units[0].reach
+    bid(mut w, 0, O_CAST, W, -1, vec2(7.5, 0.0))
+    wait(mut w, 1.0)
+    expect(mut t, w.units[8].state[S_SLOW] > 0.0 && w.units[8].state[S_SEEN] > 0.0, "Thornfall slows and shows")
+    put(mut w, foe, vec2(-20.0, 20.0))
+    bid(mut w, 0, O_HIT, 0, 8, vec2(0.0, 0.0))
+    let c = w.units[8].hp
+    wait(mut w, 1.4)
+    expect(mut t, w.units[8].hp < c - 20.0 && dist(w.units[0].pos, w.units[8].pos) > short + 0.7, "she reaches further into the brambles")
+    halt_all(mut w)
+    // Downdraft: away with her, away with them
+    put(mut w, 0, vec2(0.0, 0.0))
+    put(mut w, foe, vec2(1.4, 0.0))
+    bid(mut w, 0, O_CAST, E, -1, vec2(-6.0, 0.0))
+    wait(mut w, 0.6)
+    expect(mut t, w.units[0].pos.x < -2.4 && w.units[foe].pos.x > 2.6, "Downdraft carries her off and shoves the foe away")
+    // Tempest Volley: five waves, and a stun ends it
+    put(mut w, 0, vec2(0.0, 0.0))
+    put(mut w, foe, vec2(6.0, 0.0))
+    wait(mut w, 0.5)
+    let d = w.units[foe].hp
+    let mut waves = 0
+    bid(mut w, 0, O_CAST, R, -1, vec2(8.0, 0.0))
+    let mut m = 0
+    while m < 100 { step_on(mut w)
+        for k in 0..w.event_n { if w.events[k].kind == E_KIT && w.events[k].a == 1 && w.events[k].who == 0 { waves += 1 } }
+        m += 1 }
+    expect(mut t, waves == 5 && w.units[foe].hp < d - 250.0, "the Volley looses five waves ({waves})")
+    w.seats[0].cool[R] = 0.0
+    bid(mut w, 0, O_CAST, R, -1, vec2(8.0, 0.0))
+    wait(mut w, 0.9)
+    give(mut w, 0, S_STUN, 0.5, 1.0, foe)
+    wait(mut w, 0.2)
+    expect(mut t, w.units[0].own[2] <= 0.0, "a stun ends the Volley")
+}
