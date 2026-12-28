@@ -1,0 +1,270 @@
+//! A small gouache kit for signs. A sign is painted in a square of 100 by 100 with the origin at the lower left.
+//! Draw one or more strokes and areas with `e.q` (pane.quill), then lay paint on their union with one of the calls below.
+//! Later paint covers earlier paint. docs/GLASS.md shows how to paint one from start to end.
+use kit.*
+use pane.quill.*
+use crate.brush.*
+
+pub const SIDE: i32 = 128
+const SPAN: f32 = 1.28          // pixels to a hundredth of the sign
+const BLOOM: f32 = 16.0         // how far light can spill, in pixels
+
+/// Painted colour `0xrrggbb`.
+pub fn hue(c: u32) -> vec3 { vec3(((c >> 16u32) & 255u32).to_f32() / 255.0, ((c >> 8u32) & 255u32).to_f32() / 255.0, (c & 255u32).to_f32() / 255.0) }
+fn len4(v: vec4) -> f32 { abs(v.x) + abs(v.y) + abs(v.z) + abs(v.w) }
+pub fn mix_hue(a: vec3, b: vec3, t: f32) -> vec3 { a + (b - a) * t }
+
+/// Three flat tones and how they lie. The light comes from the upper left.
+@copy
+pub struct Paint {
+    pub light: vec3, pub body: vec3, pub shade: vec3,
+    pub cover: f32,
+    pub turn: f32,      // where the light comes from, in degrees counted from the right; 125 is upper left
+    pub puff: f32,      // how round the thing looks: 0 flat, 1 a pillow
+    pub rough: f32,     // how broken the edge is, in pixels
+    pub rim: f32,       // a thin line of light on the lit edge
+}
+pub fn paint(light: u32, body: u32, shade: u32) -> Paint { Paint { light: hue(light), body: hue(body), shade: hue(shade), cover: 1.0, turn: 125.0, puff: 0.5, rough: 0.9, rim: 0.35 } }
+pub fn flat(c: u32) -> Paint { Paint { light: hue(c), body: hue(c), shade: hue(c), cover: 1.0, turn: 125.0, puff: 0.0, rough: 0.6, rim: 0.0 } }
+impl Paint {
+    pub fn puffed(self, k: f32) -> Paint { let mut p = self
+        p.puff = k
+        p }
+    pub fn rimmed(self, k: f32) -> Paint { let mut p = self
+        p.rim = k
+        p }
+    pub fn thinner(self, k: f32) -> Paint { let mut p = self
+        p.cover = k
+        p }
+    pub fn from(self, degrees: f32) -> Paint { let mut p = self
+        p.turn = degrees
+        p }
+}
+
+pub struct Easel {
+    pub q: Quill,
+    r: Relief,
+    pub red: Vec<f32>, pub green: Vec<f32>, pub blue: Vec<f32>, pub cover: Vec<f32>,    // multiplied by cover
+    mask: Vec<f32>, masked: bool,
+    seed: u32, strokes: i32,
+    was: vec4,                          // tells the drawing last measured from the one in hand
+}
+pub fn easel() -> Easel {
+    let mut e = Easel { q: quill(3.0, 3.0, 0.0), r: relief(SIDE, SIDE, BLOOM), red: Vec.new(), green: Vec.new(), blue: Vec.new(), cover: Vec.new(), mask: Vec.new(), masked: false, seed: 1u32, strokes: 0, was: vec4(0.0) }
+    for _ in 0..SIDE * SIDE { e.red.push(0.0)
+        e.green.push(0.0)
+        e.blue.push(0.0)
+        e.cover.push(0.0)
+        e.mask.push(1.0) }
+    e
+}
+impl Easel {
+    /// A clean sheet. `seed` changes how the brush wavers.
+    pub fn fresh(mut self, seed: i32) {
+        for i in 0usize..16384usize { self.red[i] = 0.0
+            self.green[i] = 0.0
+            self.blue[i] = 0.0
+            self.cover[i] = 0.0 }
+        self.masked = false
+        self.was = vec4(0.0)
+        self.seed = 17u32 + seed.to_u32() * 31u32
+        self.strokes = 0
+        self.q.wipe()
+        self.q.stem = 3.0
+        self.q.hair = 3.0
+        self.q.cup = 0.0
+        self.q.plain_frame()
+    }
+    /// Sets the width of the next strokes: `w` is the whole width where a stroke has weight 1.
+    pub fn pen(mut self, w: f32) { self.q.stem = w * 0.5
+        self.q.hair = w * 0.5 }
+    fn over(mut self, i: usize, c: vec3, a: f32) {
+        let k = sat(a) * if self.masked { self.mask[i] } else { 1.0 }
+        if k <= 0.0 { return }
+        let j = 1.0 - k
+        self.red[i] = self.red[i] * j + c.x * k
+        self.green[i] = self.green[i] * j + c.y * k
+        self.blue[i] = self.blue[i] * j + c.z * k
+        self.cover[i] = self.cover[i] * j + k
+    }
+    fn light_at(mut self, i: usize, c: vec3, a: f32) {
+        let k = max(a, 0.0) * if self.masked { self.mask[i] } else { 1.0 }
+        // light fills up instead of burning out
+        self.red[i] += c.x * k * (1.0 - self.red[i] * 0.55)
+        self.green[i] += c.y * k * (1.0 - self.green[i] * 0.55)
+        self.blue[i] += c.z * k * (1.0 - self.blue[i] * 0.55)
+    }
+    fn press(mut self) {
+        self.strokes += 1
+        let n = self.q.px.len()
+        if n == 0usize { self.was = vec4(0.0)
+            for i in 0usize..16384usize { self.r.d[i] = -99.0 }
+            return }
+        // several coats on one drawing need it measured only once
+        let b = self.q.bounds()
+        let now = vec4(n.to_i32().to_f32() + b.x * 0.01, b.y + self.q.px[n / 2usize], b.z + self.q.py[n / 2usize] * 1.7, b.w + self.q.px[n - 1usize] * 0.3)
+        if len4(now - self.was) < 0.00001 { return }
+        self.was = now
+        self.r.press(self.q, SPAN, 0.0, 128.0) }
+
+    // ------------------------------------------------------------ grounds
+    /// Covers the whole sheet: `core` glows about `(x, y)` and falls away to `rim`, in broad strokes.
+    pub fn ground(mut self, core: u32, rim: u32, x: f32, y: f32) {
+        let a = hue(core)
+        let b = hue(rim)
+        for j in 0..SIDE { for i in 0..SIDE { let px = (i.to_f32() + 0.5) / SPAN
+            let py = 100.0 - (j.to_f32() + 0.5) / SPAN
+            let k = (j * SIDE + i).to_usize()
+            let dx = px - x
+            let dy = py - y
+            let far = sqrt(dx * dx + dy * dy) / 74.0
+            // the brush went round the light
+            let along = atan2(dy, dx) * 3.0
+            let n = noise2(along * 1.3 + 20.0, far * 13.0, self.seed) * 0.6 + noise2(along * 3.1 + 40.0, far * 30.0, self.seed + 3u32) * 0.4
+            let t = sat(far + (n - 0.5) * 0.30)
+            let s = t * t * (3.0 - 2.0 * t)
+            let c = mix_hue(a, b, s) * (0.94 + 0.12 * noise2(px * 0.5, py * 0.5, self.seed + 9u32))
+            self.over(k, c, 1.0) } }
+    }
+    /// Darkens toward the corners, last of all.
+    pub fn close_in(mut self, k: f32) {
+        for j in 0..SIDE { for i in 0..SIDE { let x = i.to_f32() / 63.5 - 1.0
+            let y = j.to_f32() / 63.5 - 1.0
+            let t = ramp(0.75, 1.5, sqrt(x * x + y * y)) * k
+            let n = (j * SIDE + i).to_usize()
+            self.red[n] *= 1.0 - t * 0.9
+            self.green[n] *= 1.0 - t
+            self.blue[n] *= 1.0 - t * 0.75 } }
+    }
+
+    // ------------------------------------------------------------ paint on what the quill has drawn; the quill is wiped after
+    /// Lays paint on it.
+    pub fn lay(mut self, p: Paint) { self.lay_on(p)
+        self.q.wipe() }
+    /// Lays paint and keeps the drawing for another coat.
+    pub fn lay_on(mut self, p: Paint) {
+        self.press()
+        let lx = cosine(p.turn * PI / 180.0)
+        let ly = 0.0 - sine(p.turn * PI / 180.0)
+        // how large the thing is, so the tones fall across it
+        let b = self.q.bounds()
+        let mx = (b.x + b.z) * 0.5 * SPAN
+        let my = 128.0 - (b.y + b.w) * 0.5 * SPAN
+        let size = max(8.0, ((b.z - b.x) * abs(lx) + (b.w - b.y) * abs(ly)) * 0.5 * SPAN)
+        let s = self.seed + self.strokes.to_u32() * 7u32
+        for j in 0..SIDE { for i in 0..SIDE { let k = (j * SIDE + i).to_usize()
+            let d0 = self.r.d[k]
+            if d0 < -3.0 { continue }
+            let x = i.to_f32()
+            let y = j.to_f32()
+            let d = d0 + (noise2(x * 0.21, y * 0.21, s) - 0.5) * 2.0 * p.rough
+            let a = sat(d + 0.5) * p.cover
+            if a <= 0.0 { continue }
+            let gx = self.r.d[(j * SIDE + min(i + 1, SIDE - 1)).to_usize()] - self.r.d[(j * SIDE + max(i - 1, 0)).to_usize()]
+            let gy = self.r.d[(min(j + 1, SIDE - 1) * SIDE + i).to_usize()] - self.r.d[(max(j - 1, 0) * SIDE + i).to_usize()]
+            let face = 0.0 - (gx * lx + gy * ly) * 0.5
+            // strokes run across the light
+            let u = (x * ly - y * lx) * 0.045
+            let v = (x * lx + y * ly) * 0.19
+            let hair = noise2(u + 50.0, v + 50.0, s + 1u32) - 0.5
+            let across = ((x - mx) * lx + (y - my) * ly) / size
+            let bevel = face * ramp(9.0 + 5.0 * p.puff, 0.0, d0) * p.puff * 1.5
+            let t = across * 0.62 + bevel + hair * 0.50
+            let mut c = mix_hue(p.shade, p.body, ramp(-0.50, -0.14, t))
+            c = mix_hue(c, p.light, ramp(0.26, 0.62, t))
+            let edge = p.rim * sat(face * 1.3 - 0.1) * ramp(3.4, 0.6, abs(d0 - 1.4))
+            c = mix_hue(c, p.light * 1.0 + (vec3(1.0) - p.light) * 0.5, edge)
+            self.over(k, c, a) } }
+    }
+    /// Lays paint with a dark edge and a soft shadow under it, so the thing stands before its ground.
+    pub fn stand(mut self, p: Paint) {
+        self.shadow_on(1.6, -2.6, 5.0, 0.55)
+        self.outline_on(0x0d0820u32, 1.5, 0.85)
+        self.lay(p)
+    }
+    /// The same with light behind it instead of a shadow.
+    pub fn stand_lit(mut self, p: Paint, c: u32, strength: f32) {
+        self.glow_on(c, strength)
+        self.outline_on(0x0d0820u32, 1.2, 0.80)
+        self.lay(p)
+    }
+    /// Light spilling out of it and a little into it.
+    pub fn glow(mut self, c: u32, strength: f32) { self.glow_on(c, strength)
+        self.q.wipe() }
+    pub fn glow_on(mut self, c: u32, strength: f32) {
+        self.press()
+        let ink = hue(c)
+        for k in 0usize..16384usize { let t = sat(1.0 + min(self.r.d[k], 0.0) / BLOOM)
+            if t <= 0.0 { continue }
+            self.light_at(k, ink, t * t * t * strength) }
+    }
+    /// Its shadow, shifted and soft.
+    pub fn shadow_on(mut self, dx: f32, dy: f32, soft: f32, k: f32) {
+        self.press()
+        let ink = hue(0x0a0618u32)
+        let sx = floor(dx * SPAN + 0.5).trunc_i32()
+        let sy = 0 - floor(dy * SPAN + 0.5).trunc_i32()
+        for j in max(sy, 0)..min(SIDE + sy, SIDE) { for i in max(sx, 0)..min(SIDE + sx, SIDE) {
+            let t = ramp(0.0 - soft * SPAN, soft * SPAN * 0.6, self.r.d[((j - sy) * SIDE + i - sx).to_usize()])
+            if t > 0.0 { self.over((j * SIDE + i).to_usize(), ink, t * k) } } }
+    }
+    /// A dark line around it, so that it stands off what is behind.
+    pub fn outline_on(mut self, c: u32, wide: f32, k: f32) {
+        self.press()
+        let ink = hue(c)
+        for i in 0usize..16384usize { let t = sat(self.r.d[i] + wide * SPAN + 0.5) * k
+            self.over(i, ink, t) }
+    }
+    /// Takes away what is under it.
+    pub fn cut(mut self) {
+        self.press()
+        for i in 0usize..16384usize { let j = 1.0 - sat(self.r.d[i] + 0.5) * if self.masked { self.mask[i] } else { 1.0 }
+            self.red[i] *= j
+            self.green[i] *= j
+            self.blue[i] *= j
+            self.cover[i] *= j }
+        self.q.wipe()
+    }
+    /// From here on paint only goes inside it, until `free`.
+    pub fn hold(mut self) {
+        self.press()
+        for i in 0usize..16384usize { self.mask[i] = sat(self.r.d[i] + 0.5) }
+        self.masked = true
+        self.q.wipe()
+    }
+    pub fn free(mut self) { self.masked = false }
+
+    // ------------------------------------------------------------ light
+    /// A round soft light.
+    pub fn mote(mut self, x: f32, y: f32, radius: f32, c: u32, strength: f32) {
+        let ink = hue(c)
+        let mx = x * SPAN
+        let my = 128.0 - y * SPAN
+        let r = radius * SPAN
+        for j in max(0, (my - r).trunc_i32())..min(SIDE, (my + r).trunc_i32() + 1) { for i in max(0, (mx - r).trunc_i32())..min(SIDE, (mx + r).trunc_i32() + 1) {
+            let dx = i.to_f32() + 0.5 - mx
+            let dy = j.to_f32() + 0.5 - my
+            let t = sat(1.0 - sqrt(dx * dx + dy * dy) / r)
+            self.light_at((j * SIDE + i).to_usize(), ink, t * t * strength) } }
+    }
+    /// A glint: four thin points of light, turned by `degrees`.
+    pub fn glint(mut self, x: f32, y: f32, size: f32, c: u32, degrees: f32) {
+        for k in 0..4 { let a = (degrees + k.to_f32() * 90.0) * PI / 180.0
+            let l = if k % 2 == 0 { size } else { size * 0.62 }
+            let wx = 0.0 - sine(a) * size * 0.10
+            let wy = cosine(a) * size * 0.10
+            self.q.patch([x + wx, y + wy, x + cosine(a) * l, y + sine(a) * l, x - wx, y - wy]) }
+        self.glow_on(c, 0.45)
+        self.lay(flat(0xffffffu32).thinner(0.95))
+    }
+    /// Loose specks of light or dust within `radius` of a place.
+    pub fn sparks(mut self, x: f32, y: f32, radius: f32, count: i32, size: f32, c: u32) {
+        let mut d = dice(self.seed + 5u32)
+        for _ in 0..count { let a = d.span(0.0, TAU)
+            let r = sqrt(d.unit()) * radius
+            let s = size * d.span(0.4, 1.0)
+            self.q.blot(x + cosine(a) * r, y + sine(a) * r, s, s) }
+        self.glow_on(c, 0.30)
+        self.lay(flat(c))
+    }
+}

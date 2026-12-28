@@ -19,9 +19,10 @@ pub struct Quill {
     pub px: Vec<f32>, pub py: Vec<f32>,
     pub ends: Vec<i32>,                 // where each outline ends
     pub shapes: Vec<i32>,               // how many outlines there are at the end of each shape
+    fx: f32, fy: f32, fc: f32, fs: f32, // the frame that drawing goes through: shift, and turn with size
 }
 pub fn quill(stem: f32, hair: f32, cup: f32) -> Quill {
-    Quill { line_x: Vec.new(), line_y: Vec.new(), line_w: Vec.new(), stem: stem, hair: hair, cup: cup, px: Vec.new(), py: Vec.new(), ends: Vec.new(), shapes: Vec.new() }
+    Quill { line_x: Vec.new(), line_y: Vec.new(), line_w: Vec.new(), stem: stem, hair: hair, cup: cup, px: Vec.new(), py: Vec.new(), ends: Vec.new(), shapes: Vec.new(), fx: 0.0, fy: 0.0, fc: 1.0, fs: 0.0 }
 }
 impl Quill {
     pub fn wipe(mut self) { self.px.clear()
@@ -61,6 +62,16 @@ impl Quill {
             let d = k * k * k
             self.dot(a * x0 + b * x1 + c * x2 + d * x, a * y0 + b * y1 + c * y2 + d * y, blend(w0, w, k * k * (3.0 - 2.0 * k))) }
     }
+    /// Goes round part of an ellipse, from one angle to another in degrees; begins there if nothing was begun.
+    pub fn arc(mut self, x: f32, y: f32, rx: f32, ry: f32, from: f32, till: f32, w: f32) {
+        let n = max(3, (abs(till - from) / 12.0).trunc_i32())
+        for i in 0..n + 1 { let a = blend(from, till, i.to_f32() / n.to_f32()) * PI / 180.0
+            self.dot(x + cosine(a) * rx, y + sine(a) * ry, w) }
+    }
+    /// Adds a point as it is, for strokes worked out by a rule.
+    pub fn point(mut self, x: f32, y: f32, w: f32) { self.dot(x, y, w) }
+    /// Starts a new stroke or area without a first point.
+    pub fn begin(mut self) { self.lift() }
     fn way(self, i: usize, closed: bool) -> vec2 {
         let n = self.line_x.len()
         let a = if i > 0usize { i - 1usize } else if closed { n - 2usize } else { 0usize }
@@ -70,8 +81,19 @@ impl Quill {
     fn gap(self, i: usize) -> f32 { len2(vec2(self.line_x[i + 1usize] - self.line_x[i], self.line_y[i + 1usize] - self.line_y[i])) }
     fn half(self, i: usize, way: vec2) -> f32 { let k = abs(way.y)
         blend(self.hair, self.stem, k * (0.55 + 0.45 * k)) * self.line_w[i] }
-    fn mark(mut self, x: f32, y: f32) { self.px.push(x)
-        self.py.push(y) }
+    fn mark(mut self, x: f32, y: f32) { self.px.push(self.fx + x * self.fc - y * self.fs)
+        self.py.push(self.fy + x * self.fs + y * self.fc) }
+    /// Everything drawn after this has its middle at `(x, y)`, is `size` hundredths as large and turned by `degrees` against the clock.
+    pub fn place(mut self, x: f32, y: f32, size: f32, degrees: f32) { let a = degrees * PI / 180.0
+        self.fx = x
+        self.fy = y
+        self.fc = cosine(a) * size * 0.01
+        self.fs = sine(a) * size * 0.01 }
+    /// Back to drawing as is.
+    pub fn plain_frame(mut self) { self.fx = 0.0
+        self.fy = 0.0
+        self.fc = 1.0
+        self.fs = 0.0 }
     fn close(mut self) { self.ends.push(self.px.len().to_i32()) }
     fn whole(mut self) { self.shapes.push(self.ends.len().to_i32()) }
     /// How far to push the left and right corner of an end along the stroke so the end lies along the wanted cut.

@@ -1,0 +1,175 @@
+//! Paints and painted things that many signs share.
+use kit.*
+use pane.quill.*
+use crate.easel.*
+use crate.signs.motifs.*
+
+// ---------------------------------------------------------------- paints
+pub fn steel() -> Paint { paint(0xf6f4ffu32, 0xa6aed6u32, 0x474a80u32) }
+pub fn iron() -> Paint { paint(0xa9b2d4u32, 0x5b628au32, 0x2a2a4cu32) }
+pub fn gold() -> Paint { paint(0xffefb4u32, 0xdfa348u32, 0x7b4024u32) }
+pub fn wood() -> Paint { paint(0xe0ac74u32, 0x8f5a38u32, 0x45253au32) }
+pub fn stone() -> Paint { paint(0xd5d3dcu32, 0x86879du32, 0x40405eu32) }
+pub fn green() -> Paint { paint(0xdcf78cu32, 0x62b24au32, 0x1c5a48u32) }
+pub fn moss() -> Paint { paint(0xb8d96cu32, 0x5c8a3cu32, 0x23493au32) }
+pub fn fire() -> Paint { paint(0xffe07cu32, 0xff7626u32, 0xb0241eu32) }
+pub fn ice() -> Paint { paint(0xffffffu32, 0x9fe0f8u32, 0x4079c6u32) }
+pub fn spark() -> Paint { paint(0xffffe0u32, 0xffdc3cu32, 0xe08a2eu32) }
+pub fn sky() -> Paint { paint(0xe4f0ffu32, 0x86acf8u32, 0x3b49b4u32) }
+pub fn violet() -> Paint { paint(0xe8d6ffu32, 0xa583f4u32, 0x47309eu32) }
+pub fn starlight() -> Paint { paint(0xffffffu32, 0xffeab0u32, 0xdba45eu32) }
+pub fn rose() -> Paint { paint(0xffc4dcu32, 0xe6427eu32, 0x64164eu32) }
+pub fn night() -> Paint { paint(0x6a4a90u32, 0x35204eu32, 0x150b22u32) }
+pub fn bone() -> Paint { paint(0xfff8e6u32, 0xdcccb6u32, 0x7d6880u32) }
+pub fn red() -> Paint { paint(0xff9a86u32, 0xd8303eu32, 0x6e1436u32) }
+pub fn cloth(light: u32, body: u32, shade: u32) -> Paint { paint(light, body, shade) }
+/// The paint of a magic.
+pub fn of_magic(m: i32) -> Paint { match m { 0 => fire(), 1 => ice(), 2 => spark(), 3 => green(), 4 => violet(), _ => rose() } }
+/// The light of a magic.
+pub fn light_of(m: i32) -> u32 { match m { 0 => 0xff7a2au32, 1 => 0x7cc8ffu32, 2 => 0xffd23cu32, 3 => 0x86e04eu32, 4 => 0xa680ffu32, _ => 0xf0408au32 } }
+/// The ground a magic stands on, its light about `(x, y)`.
+pub fn ground_of(mut e: Easel, m: i32, x: f32, y: f32) {
+    match m {
+        0 => e.ground(0xd0502eu32, 0x260c26u32, x, y),
+        1 => e.ground(0x5fa6e0u32, 0x141c50u32, x, y),
+        2 => e.ground(0x6a86d8u32, 0x171748u32, x, y),
+        3 => e.ground(0x5aa05au32, 0x0e2634u32, x, y),
+        4 => e.ground(0x7c5fd2u32, 0x180e42u32, x, y),
+        _ => e.ground(0x8c2a68u32, 0x120820u32, x, y),
+    }
+}
+
+// ---------------------------------------------------------------- things
+/// Fire in three coats.
+pub fn a_flame(mut e: Easel, x: f32, y: f32, size: f32, turn: f32) {
+    flame(mut e.q, x, y, size, turn)
+    e.glow_on(0xff5a20u32, 0.55)
+    e.lay(paint(0xffa03cu32, 0xf05222u32, 0x9c1c28u32).puffed(0.25))
+    flame(mut e.q, x, y - size * 0.105, size * 0.66, turn)
+    e.lay(paint(0xffe07cu32, 0xffa234u32, 0xf46a24u32).puffed(0.2))
+    lick(mut e.q, x - size * 0.015, y - size * 0.20, size * 0.40, turn)
+    e.lay(paint(0xffffffu32, 0xfff3b8u32, 0xffcf5cu32).puffed(0.2))
+}
+/// Fire of another colour: Kindle's double, ghost fire.
+pub fn ghost_flame(mut e: Easel, x: f32, y: f32, size: f32, turn: f32, outer: Paint, inner: Paint, c: u32) {
+    flame(mut e.q, x, y, size, turn)
+    e.glow_on(c, 0.6)
+    e.lay(outer.puffed(0.25))
+    flame(mut e.q, x, y - size * 0.11, size * 0.60, turn)
+    e.lay(inner.puffed(0.2))
+}
+/// A stroke of lightning with a white middle.
+pub fn lightning(mut e: Easel, x: f32, y: f32, size: f32, turn: f32) {
+    fork(mut e.q, x, y, size, turn)
+    e.glow_on(0x7ea4ffu32, 0.9)
+    e.lay(paint(0xffffffu32, 0xfff6b0u32, 0xffd63cu32).puffed(0.1))
+}
+/// A clean ice shard with one lit face.
+pub fn a_shard(mut e: Easel, x: f32, y: f32, size: f32, turn: f32) {
+    shard(mut e.q, x, y, size, turn)
+    e.stand(paint(0xb8ecffu32, 0x74bcf0u32, 0x3560b8u32).puffed(0.1))
+    shard_face(mut e.q, x, y, size, turn)
+    e.lay(paint(0xffffffu32, 0xe6fbffu32, 0xa8e2fau32).puffed(0.0))
+}
+/// A stone cut like a shard, in any three tones.
+pub fn cut_stone(mut e: Easel, x: f32, y: f32, size: f32, turn: f32, dark: Paint, lit: Paint, c: u32) {
+    shard(mut e.q, x, y, size, turn)
+    e.stand_lit(dark.puffed(0.1), c, 0.5)
+    shard_face(mut e.q, x, y, size, turn)
+    e.lay(lit.puffed(0.0))
+}
+pub fn a_leaf(mut e: Easel, x: f32, y: f32, size: f32, turn: f32) {
+    leaf(mut e.q, x, y, size, turn)
+    e.stand(green())
+    ribs(mut e.q, x, y, size, turn)
+    e.lay(flat(0xeaffb4u32).thinner(0.75))
+}
+pub fn a_star(mut e: Easel, x: f32, y: f32, size: f32, turn: f32) {
+    star(mut e.q, x, y, size, turn)
+    e.glow_on(0xa47cffu32, 0.8)
+    e.glow_on(0xffe9b0u32, 0.35)
+    e.lay(starlight().puffed(0.3))
+}
+/// A sword from the grip up along its blade. `(x, y)` is the middle of the whole.
+pub fn a_sword(mut e: Easel, x: f32, y: f32, size: f32, turn: f32, steel: Paint, hilt: Paint) {
+    let a = turn * PI / 180.0
+    let k = size * 0.01
+    let ux = 0.0 - sine(a) * k
+    let uy = cosine(a) * k
+    blade(mut e.q, x + ux * 15.0, y + uy * 15.0, size * 0.72, turn)
+    e.stand(steel.puffed(0.9))
+    e.q.place(x, y, size, turn)
+    e.q.go(-20.0, -20.0, 1.0)
+    e.q.bend(-8.0, -25.0, 8.0, -25.0, 20.0, -20.0, 1.0)
+    e.q.to(18.0, -27.0, 1.0)
+    e.q.to(4.0, -29.0, 1.0)
+    e.q.to(3.5, -44.0, 1.0)
+    e.q.to(-3.5, -44.0, 1.0)
+    e.q.to(-4.0, -29.0, 1.0)
+    e.q.to(-18.0, -27.0, 1.0)
+    e.q.filled()
+    e.q.blot(0.0, -47.0, 5.6, 5.6)
+    e.q.plain_frame()
+    e.stand(hilt)
+}
+/// An arrow flying the way it is turned, 0 is up.
+pub fn an_arrow(mut e: Easel, x: f32, y: f32, size: f32, turn: f32, head: Paint, tail: Paint) {
+    e.q.place(x, y, size, turn)
+    e.pen(4.4)
+    e.q.go(0.0, -44.0, 1.0)
+    e.q.to(0.0, 30.0, 0.8)
+    e.q.done(SQUARE, SQUARE)
+    e.stand(wood())
+    e.q.place(x, y, size, turn)
+    for s in 0..2 { let k = if s == 0 { 1.0 } else { -1.0 }
+        e.q.patch([0.0, -20.0, 13.0 * k, -32.0, 13.0 * k, -50.0, 0.0, -40.0]) }
+    e.stand(tail)
+    let a = turn * PI / 180.0
+    barb(mut e.q, x - sine(a) * size * 0.32, y + cosine(a) * size * 0.32, size * 0.40, turn)
+    e.stand(head)
+}
+/// A small flask with something in it.
+pub fn a_flask(mut e: Easel, x: f32, y: f32, size: f32, turn: f32, juice: Paint, c: u32) {
+    e.q.place(x, y, size, turn)
+    e.q.go(-9.0, 34.0, 1.0)
+    e.q.bend(-8.0, 14.0, -36.0, 6.0, -36.0, -18.0, 1.0)
+    e.q.bend(-36.0, -40.0, -18.0, -48.0, 0.0, -48.0, 1.0)
+    e.q.bend(18.0, -48.0, 36.0, -40.0, 36.0, -18.0, 1.0)
+    e.q.bend(36.0, 6.0, 8.0, 14.0, 9.0, 34.0, 1.0)
+    e.q.filled()
+    e.glow_on(c, 0.45)
+    e.stand(paint(0xdfe9ffu32, 0x8a9ac8u32, 0x3c4278u32).puffed(0.9))
+    e.q.go(-30.0, -10.0, 1.0)
+    e.q.bend(-16.0, -4.0, 10.0, -16.0, 30.0, -8.0, 1.0)
+    e.q.bend(34.0, -34.0, 18.0, -43.0, 0.0, -43.0, 1.0)
+    e.q.bend(-18.0, -43.0, -34.0, -34.0, -30.0, -10.0, 1.0)
+    e.q.filled()
+    e.lay(juice)
+    e.q.patch([-12.0, 32.0, -12.0, 40.0, 12.0, 40.0, 12.0, 32.0])
+    e.q.plain_frame()
+    e.stand(wood())
+}
+/// An eye with a slit.
+pub fn an_eye(mut e: Easel, x: f32, y: f32, size: f32, turn: f32, white: Paint, iris: Paint, c: u32) {
+    almond(mut e.q, x, y, size, turn)
+    e.stand_lit(white, c, 0.7)
+    almond(mut e.q, x, y, size, turn)
+    e.hold()
+    e.q.blot(x, y, size * 0.21, size * 0.21)
+    e.lay(iris)
+    e.free()
+    slit(mut e.q, x, y, size * 0.34, turn)
+    e.lay(flat(0x12081cu32))
+    e.q.blot(x - size * 0.07, y + size * 0.08, size * 0.035, size * 0.035)
+    e.lay(flat(0xffffffu32))
+}
+/// Dark hills or stones along the foot, to stand things on.
+pub fn low_ground(mut e: Easel, height: f32, p: Paint) {
+    e.q.go(-4.0, -4.0, 1.0)
+    e.q.to(-4.0, height * 0.8, 1.0)
+    e.q.bend(20.0, height * 1.25, 40.0, height * 0.7, 60.0, height * 0.9, 1.0)
+    e.q.bend(76.0, height * 1.1, 90.0, height * 0.9, 104.0, height * 0.7, 1.0)
+    e.q.to(104.0, -4.0, 1.0)
+    e.q.filled()
+    e.lay(p)
+}

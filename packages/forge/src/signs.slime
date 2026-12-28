@@ -1,7 +1,47 @@
-//! Icons (X_SIGNS): abilities, relics, sigils, small marks.
+//! The sheet of signs (X_SIGNS): small gouache paintings, one to a cell. pane.signs gives them their numbers.
+//! To paint one: find its number, write an arm in the right file below, and look at it with tools/shoot.mjs call:gallery,4 (to 7).
 use kit.*
 use wire.*
+use pane.signs.*
+use pane.quill.*
+use crate.easel.*
+pub mod motifs
+pub mod things
+pub mod marks
+pub mod relics
+pub mod sigils
+pub mod kessa
+pub mod mossgar
+pub mod others
+
 /// Format, width, height, levels (0 for a full chain), traits.
-pub fn about() -> [i32; 5] { [F_RGBA8, 64, 64, 0, T_LINEAR] }
-pub fn paint(mut words: [u32]) { let a = about()
-    for i in 0usize..(a[1] * a[2]).to_usize() { words[i] = 0xffffffffu32 } }
+pub fn about() -> [i32; 5] { [F_RGBA8, SIGN_COLS * SIGN_CELL, SIGN_ROWS * SIGN_CELL, 0, T_LINEAR] }
+pub fn paint(mut words: [u32]) {
+    let mut e = easel()
+    let wide = SIGN_COLS * SIGN_CELL
+    for i in 0..(wide * SIGN_ROWS * SIGN_CELL) { words[i.to_usize()] = 0u32 }
+    for id in 0..SIGNS {
+        e.fresh(id)
+        sign(mut e, id)
+        let x0 = (id % SIGN_COLS) * SIGN_CELL
+        let y0 = (id / SIGN_COLS) * SIGN_CELL
+        // one that stands alone ends softly before its cell does
+        let alone = e.cover[0usize] < 0.5
+        for y in 0..SIDE { for x in 0..SIDE { let k = (y * SIDE + x).to_usize()
+            let f = if alone { sat((min(min(x, y), min(SIDE - 1 - x, SIDE - 1 - y)).to_f32() - 1.0) / 7.0) } else { 1.0 }
+            words[((y0 + y) * wide + x0 + x).to_usize()] = pack4(e.red[k] * f, e.green[k] * f, e.blue[k] * f, e.cover[k] * f) } }
+    }
+}
+/// Paints sign `id` on a clean sheet.
+pub fn sign(mut e: Easel, id: i32) {
+    if id < SG_RELIC { marks.great(mut e, id) }
+    else if id < SG_SIGIL { relics.relic(mut e, id - SG_RELIC) }
+    else if id < SG_SPELL { sigils.sigil(mut e, id - SG_SIGIL) }
+    else if id < SG_ABILITY { marks.small(mut e, id) }
+    else { let slot = (id - SG_ABILITY) % 5
+        match (id - SG_ABILITY) / 5 {
+            0 => kessa.ability(mut e, slot),
+            1 => mossgar.ability(mut e, slot),
+            _ => others.ability(mut e, (id - SG_ABILITY) / 5, slot),
+        } }
+}
