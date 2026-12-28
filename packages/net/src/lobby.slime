@@ -1,0 +1,233 @@
+//! What everyone in a room can see: who is here, who sits where, what they play. The relay owns it and tells it whole whenever it changes.
+use kit.*
+use sim.*
+use crate.bytes.*
+
+pub const PROTOCOL: u32 = 1u32
+pub const MEMBERS: i32 = 16        // ten players and six who watch
+pub const SPELLS: i32 = 4          // Mend, Rush, Barrier, Snare
+pub const LETTERS: i32 = 16        // in a name
+pub const WORDS: i32 = 120         // letters in a line of chat
+
+/// Where a room stands.
+pub const PHASE_LOBBY: i32 = 0     // choosing
+pub const PHASE_PLAY: i32 = 1      // `count` says how long until it begins
+pub const PHASE_OVER: i32 = 2
+
+/// How a member is doing.
+pub const GONE: i32 = 0            // this place is free
+pub const HERE: i32 = 1
+pub const AWAY: i32 = 2            // the connection broke, or the page sleeps; the place is kept
+
+/// Letters as numbers below 65536, no control signs. Safe to draw.
+@copy
+pub struct Name { pub n: i32, pub c: [u32; 16] }
+pub fn no_name() -> Name { Name { n: 0, c: [0u32; 16] } }
+@copy
+pub struct Member { pub here: i32, pub seat: i32, pub ping: i32, pub name: Name }      // seat -1 watches; ping in thousandths of a second
+@copy
+pub struct Chair { pub owner: i32, pub champ: i32, pub spell: i32, pub bot: i32, pub ready: bool, pub held: bool }
+// owner: a member or -1. champ: -1 not chosen, the relay picks at the start. bot: strength 1-4 where nobody sits, 0 is an open place.
+// held: a bot plays for the owner, who is away.
+
+@copy
+pub struct Lobby {
+    pub code: i32,                 // see `code_text`
+    pub phase: i32, pub me: i32, pub host: i32,                // members; `me` is -1 outside a room
+    pub fill: i32,                 // strength of the bots that take open places at the start
+    pub count: i32,                // thousandths of a second until the first tick
+    pub winner: i32, pub match_id: u32,
+    pub setup: Setup,              // as the match began, for whoever joins later
+    pub chairs: [Chair; 10], pub members: [Member; 16],
+}
+pub fn no_chair() -> Chair { Chair { owner: -1, champ: -1, spell: 0, bot: 0, ready: false, held: false } }
+pub fn no_member() -> Member { Member { here: GONE, seat: -1, ping: 0, name: no_name() } }
+pub fn no_lobby() -> Lobby {
+    Lobby { code: 0, phase: PHASE_LOBBY, me: -1, host: -1, fill: 2, count: 0, winner: -1, match_id: 0u32, setup: setup(), chairs: [no_chair(); 10], members: [no_member(); 16] }
+}
+impl Lobby {
+    /// The seat I play, or -1.
+    pub fn seat(self) -> i32 { if self.me < 0 { -1 } else { self.members[self.me.to_usize()].seat } }
+    pub fn hosting(self) -> bool { self.me >= 0 && self.me == self.host }
+    /// Is this champion still free for `seat`? One of each to a side.
+    pub fn free(self, champ: i32, seat: i32) -> bool {
+        for i in 0..10 { if i != seat && i / 5 == seat / 5 && self.chairs[i.to_usize()].champ == champ { return false } }
+        true
+    }
+    /// Whether the host may start: someone plays, and everyone who sits (but the host) is ready.
+    pub fn can_start(self) -> bool { let mut some = false
+        for i in 0usize..10usize { let c = self.chairs[i]
+            if c.owner >= 0 { some = true
+                if !c.ready && c.owner != self.host { return false } } }
+        self.phase == PHASE_LOBBY && some
+    }
+}
+
+// ---------------------------------------------------------------- letters
+/// Letters that would break a line of text: control signs, invisible ones, and those that turn the direction of writing.
+pub fn drawable(c: u32) -> bool {
+    !(c < 32u32 || (c >= 127u32 && c < 160u32) || c == 173u32 || (c >= 8203u32 && c < 8208u32) || (c >= 8232u32 && c < 8239u32) || (c >= 8288u32 && c < 8304u32)
+        || (c >= 55296u32 && c < 63744u32) || c == 65279u32 || c > 65532u32)
+}
+pub fn put_name(mut out: Vec<u8>, name: Name) { let n = min(max(name.n, 0), LETTERS)
+    put8(mut out, n.to_u32())
+    for i in 0..n { put_var(mut out, name.c[i.to_usize()]) } }
+/// Reads a name and leaves out what cannot be drawn.
+pub fn get_name(mut f: Finger, b: [u8]) -> Name {
+    let mut name = no_name()
+    let n = f.get8(b)
+    if n > LETTERS.to_u32() { f.bad = true }
+    for _ in 0u32..n { let c = f.get_var(b)
+        if f.bad { return no_name() }
+        if drawable(c) && !(c == 32u32 && name.n == 0) { name.c[name.n.to_usize()] = c
+            name.n += 1 } }
+    while name.n > 0 && name.c[(name.n - 1).to_usize()] == 32u32 { name.n -= 1
+        name.c[name.n.to_usize()] = 0u32 }
+    name
+}
+pub fn name_of(s: str) -> Name { let mut name = no_name()
+    for c in s.bytes() { if name.n < LETTERS && drawable(c.to_u32()) { name.c[name.n.to_usize()] = c.to_u32()
+        name.n += 1 } }
+    name }
+
+// ---------------------------------------------------------------- room codes: five letters that spell no words
+const SIGNS: [u8; 20] = [66u8, 67u8, 68u8, 70u8, 71u8, 72u8, 74u8, 75u8, 76u8, 77u8, 78u8, 80u8, 81u8, 82u8, 83u8, 84u8, 86u8, 87u8, 88u8, 90u8]
+pub const CODES: i32 = 3200000     // room numbers are 1..CODES
+/// The five letters of a room number.
+pub fn code_text(code: i32) -> [u8; 5] { let mut t = [45u8; 5]
+    if code <= 0 || code > CODES { return t }
+    let mut v = code - 1
+    for i in 0usize..5usize { t[4usize - i] = SIGNS[(v % 20).to_usize()]
+        v = v / 20 }
+    t
+}
+/// The number of five letters, large or small; 0 if they are none.
+pub fn code_number(t: [u8]) -> i32 {
+    if t.len() != 5usize { return 0 }
+    let mut v = 0
+    for c in t { let up = if c >= 97u8 && c <= 122u8 { c - 32u8 } else { c }
+        let mut at = -1
+        for i in 0..20 { if SIGNS[i.to_usize()] == up { at = i } }
+        if at < 0 { return 0 }
+        v = v * 20 + at }
+    v + 1
+}
+
+// ---------------------------------------------------------------- the whole room as bytes
+fn signed(v: i32) -> u32 { (v + 1).to_u32() }
+fn within(mut f: Finger, b: [u8], most: i32) -> i32 { let v = f.get8(b).to_i32()
+    if v >= most { f.bad = true
+        return 0 }
+    v }
+pub fn put_lobby(mut out: Vec<u8>, l: Lobby, me: i32) {
+    put32(mut out, l.code.to_u32())
+    put8(mut out, l.phase.to_u32())
+    put8(mut out, me.to_u32())
+    put8(mut out, signed(l.host))
+    put8(mut out, l.fill.to_u32())
+    put16(mut out, min(max(l.count, 0), 60000).to_u32())
+    put8(mut out, signed(l.winner))
+    put32(mut out, l.match_id)
+    put32(mut out, l.setup.seed)
+    for i in 0usize..10usize { let c = l.chairs[i]
+        put8(mut out, l.setup.champs[i].to_u32() | l.setup.bots[i].to_u32() << 5u32)
+        put8(mut out, l.setup.spells[i].to_u32())
+        put8(mut out, signed(c.owner))
+        put8(mut out, signed(c.champ))
+        put8(mut out, c.spell.to_u32() | c.bot.to_u32() << 3u32 | if c.ready { 64u32 } else { 0u32 } | if c.held { 128u32 } else { 0u32 }) }
+    for i in 0usize..16usize { let m = l.members[i]
+        put8(mut out, m.here.to_u32())
+        if m.here == GONE { continue }
+        put8(mut out, signed(m.seat))
+        put16(mut out, min(max(m.ping, 0), 9999).to_u32())
+        put_name(mut out, m.name) }
+}
+/// Reads a room. Every number is within its bounds, or the finger is `bad`.
+pub fn get_lobby(mut f: Finger, b: [u8]) -> Lobby {
+    let mut l = no_lobby()
+    let code = f.get32(b)
+    if code == 0u32 || code > CODES.to_u32() { f.bad = true
+        return l }
+    l.code = code.to_i32()
+    l.phase = within(mut f, b, 3)
+    l.me = within(mut f, b, MEMBERS)
+    l.host = within(mut f, b, MEMBERS + 1) - 1
+    l.fill = within(mut f, b, 5)
+    l.count = f.get16(b).to_i32()
+    l.winner = within(mut f, b, 3) - 1
+    l.match_id = f.get32(b)
+    l.setup.seed = f.get32(b)
+    for i in 0usize..10usize { let x = f.get8(b).to_i32()
+        l.setup.champs[i] = x % 32
+        l.setup.bots[i] = x / 32
+        l.setup.spells[i] = within(mut f, b, SPELLS)
+        let mut c = no_chair()
+        c.owner = within(mut f, b, MEMBERS + 1) - 1
+        c.champ = within(mut f, b, CHAMPS + 1) - 1
+        let bits = f.get8(b).to_i32()
+        c.spell = bits % 8
+        c.bot = bits / 8 % 8
+        c.ready = bits / 64 % 2 == 1
+        c.held = bits >= 128
+        if l.setup.champs[i] >= CHAMPS || l.setup.bots[i] > 4 || c.spell >= SPELLS || c.bot > 4 { f.bad = true }
+        l.chairs[i] = c }
+    for i in 0usize..16usize { let mut m = no_member()
+        m.here = within(mut f, b, 3)
+        if m.here != GONE { m.seat = within(mut f, b, SEATS + 1) - 1
+            m.ping = f.get16(b).to_i32()
+            m.name = get_name(mut f, b) }
+        l.members[i] = m }
+    l
+}
+
+test "room codes" {
+    for i in 0..64 { let n = 1 + i * 49999
+        assert code_number(code_text(n)) == n }
+    assert code_number(code_text(CODES)) == CODES
+    assert code_number("bcdfg".as_bytes()) == code_number("BCDFG".as_bytes())
+    assert code_number("ABCDE".as_bytes()) == 0 && code_number("BCDF".as_bytes()) == 0
+}
+test "a room survives the trip" (forall seed: u32) {
+    let mut d = dice(seed)
+    let mut l = no_lobby()
+    l.code = 1 + d.below(CODES)
+    l.phase = d.below(3)
+    l.host = d.below(17) - 1
+    l.count = d.below(60000)
+    l.winner = d.below(3) - 1
+    l.match_id = d.bits()
+    l.setup.seed = d.bits()
+    for i in 0usize..10usize { l.setup.champs[i] = d.below(10)
+        l.setup.bots[i] = d.below(5)
+        l.setup.spells[i] = d.below(4)
+        l.chairs[i] = Chair { owner: d.below(17) - 1, champ: d.below(11) - 1, spell: d.below(4), bot: d.below(5), ready: d.luck(0.5), held: d.luck(0.5) } }
+    for i in 0usize..16usize { if d.luck(0.5) { l.members[i] = Member { here: 1 + d.below(2), seat: d.below(11) - 1, ping: d.below(900), name: name_of("Wren of the hill") } } }
+    let mut v: Vec<u8> = Vec.new()
+    put_lobby(mut v, l, 7)
+    let mut f = finger(0usize)
+    let g = get_lobby(mut f, v.as_slice())
+    assert !f.bad && f.at == v.len() && g.me == 7
+    let mut w: Vec<u8> = Vec.new()
+    put_lobby(mut w, g, 7)
+    assert w.len() == v.len()
+    for i in 0usize..v.len() { assert v[i] == w[i] }
+    // cut short or changed anywhere it is refused or still within bounds
+    let at = d.below(v.len().to_i32()).to_usize()
+    v[at] = (d.bits() & 255u32).to_u8()
+    let mut h = finger(0usize)
+    let x = get_lobby(mut h, v.as_slice())
+    if !h.bad { for i in 0usize..10usize { assert x.chairs[i].owner < 16 && x.setup.champs[i] < 10 && x.setup.champs[i] >= 0 && x.chairs[i].champ < 10 } }
+    let mut k = finger(0usize)
+    let _ = get_lobby(mut k, v.as_slice()[0usize..at])
+    assert k.bad
+}
+test "names lose what cannot be drawn" {
+    let mut v: Vec<u8> = Vec.new()
+    let mut n = no_name()
+    n.n = 6
+    n.c = [32u32, 65u32, 8238u32, 10u32, 233u32, 32u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
+    put_name(mut v, n)
+    let mut f = finger(0usize)
+    let g = get_name(mut f, v.as_slice())
+    assert !f.bad && g.n == 2 && g.c[0usize] == 65u32 && g.c[1usize] == 233u32
+}

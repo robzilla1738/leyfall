@@ -1,0 +1,94 @@
+//! Orders as bytes. What a player does is always written and read again before the rules see it, on their own machine too,
+//! so everyone plays from exactly the same numbers.
+//!
+//!   byte 0   kind in five bits, then: 32 a place follows, 64 a target follows, 128 a long `a` follows
+//!   byte 1   seat in four bits, then a short `a` (0..15)
+//!   then     long a: two bytes; target: two bytes; place: two and two, 1/512 of a unit a step
+//! A walk is 6 bytes, a spell thrown at a place 6, an attack 4.
+use sim.*
+use crate.bytes.*
+
+pub const ORDER_MOST: usize = 10usize      // bytes
+
+fn step_of(v: f32) -> u32 { if !(v > -64.0) { return 0u32 }          // also for what is not a number
+    if v >= 63.998 { return 65535u32 }
+    ((v + 64.0) * 512.0 + 0.5).trunc_i32().to_u32() }
+fn place_of(s: u32) -> f32 { s.to_f32() / 512.0 - 64.0 }
+fn place(p: vec2) -> vec2 { vec2(place_of(step_of(p.x)), place_of(step_of(p.y))) }
+
+/// The order as every machine will read it.
+pub fn tidy(o: Order) -> Order {
+    let a = if o.a < -32768 { -32768 } else if o.a > 32767 { 32767 } else { o.a }
+    let t = if o.target < 0 || o.target >= UNITS { -1 } else { o.target }
+    Order { seat: if o.seat < 0 || o.seat >= SEATS { 0 } else { o.seat }, kind: if o.kind < 0 || o.kind > 31 { O_NONE } else { o.kind }, a: a, target: t, at: place(o.at) }
+}
+pub fn put_order(mut out: Vec<u8>, raw: Order) { let o = tidy(raw)
+    let x = step_of(o.at.x)
+    let y = step_of(o.at.y)
+    let placed = x != 32768u32 || y != 32768u32
+    let long = o.a < 0 || o.a > 15
+    put8(mut out, o.kind.to_u32() | if placed { 32u32 } else { 0u32 } | if o.target >= 0 { 64u32 } else { 0u32 } | if long { 128u32 } else { 0u32 })
+    put8(mut out, o.seat.to_u32() | if long { 0u32 } else { o.a.to_u32() << 4u32 })
+    if long { put16(mut out, (o.a + 32768).to_u32()) }
+    if o.target >= 0 { put16(mut out, o.target.to_u32()) }
+    if placed { put16(mut out, x)
+        put16(mut out, y) }
+}
+pub fn get_order(mut f: Finger, b: [u8]) -> Order {
+    let head = f.get8(b)
+    let who = f.get8(b)
+    let a = if (head & 128u32) != 0u32 { f.get16(b).to_i32() - 32768 } else { (who >> 4u32).to_i32() }
+    let target = if (head & 64u32) != 0u32 { f.get16(b).to_i32() } else { -1 }
+    let at = if (head & 32u32) != 0u32 { let x = f.get16(b)
+        vec2(place_of(x), place_of(f.get16(b))) } else { vec2(0.0, 0.0) }
+    let seat = (who & 15u32).to_i32()
+    if seat >= SEATS || target >= UNITS { f.bad = true }
+    if f.bad { return Order { seat: 0, kind: O_NONE, a: 0, target: -1, at: vec2(0.0, 0.0) } }
+    Order { seat: seat, kind: (head & 31u32).to_i32(), a: a, target: target, at: at }
+}
+/// Could a player really have given this? `O_BOT` is for the relay alone.
+pub fn sound(o: Order) -> bool {
+    let most = match o.kind { O_MOVE => 1, O_HIT => 1, O_PROWL => 1, O_STOP => 1, O_HOME => 1, O_GIVE_UP => 1,
+        O_CAST => 7, O_RANK => 4, O_BUY => RELICS, O_SELL => 6, O_USE => 6, O_SIGIL => 3, O_PING => 16, _ => 0 }
+    o.a >= 0 && o.a < most && (o.kind != O_HIT || o.target >= 0)
+}
+
+pub fn same(a: Order, b: Order) -> bool { a.seat == b.seat && a.kind == b.kind && a.a == b.a && a.target == b.target && a.at.x == b.at.x && a.at.y == b.at.y }
+
+test "an order reads back as it was tidied" (forall seat: i32, kind: i32, a: i32, target: i32, x: i32, y: i32) {
+    let raw = Order { seat: seat % 12, kind: kind % 40, a: a % 40000, target: target % 400, at: vec2((x % 70000).to_f32() * 0.001, (y % 70000).to_f32() * 0.001) }
+    let mut v: Vec<u8> = Vec.new()
+    put_order(mut v, raw)
+    assert v.len() <= ORDER_MOST
+    let mut f = finger(0usize)
+    let got = get_order(mut f, v.as_slice())
+    assert !f.bad && f.at == v.len()
+    assert same(got, tidy(raw))
+    assert same(tidy(got), got)
+}
+test "tidying moves a place by less than two millimetres" (forall x: i32) {
+    let v = (x % 63000).to_f32() * 0.001
+    assert abs(place_of(step_of(v)) - v) < 0.002
+}
+test "nonsense places become places" {
+    let none = 0.0 / 0.0
+    let far = tidy(Order { seat: 3, kind: O_MOVE, a: 0, target: -7, at: vec2(none, 1.0 / 0.0) })
+    assert far.at.x == -64.0 && far.at.y > 63.99 && far.target == -1
+}
+test "hostile bytes never stop the program" (forall b: [u8; 12]) {
+    let mut f = finger(0usize)
+    while f.left(b) > 0usize { let o = get_order(mut f, b)
+        assert o.seat >= 0 && o.seat < SEATS && o.target >= -1 && o.target < UNITS
+        assert abs(o.at.x) <= 64.0 && abs(o.at.y) <= 64.0 }
+}
+test "sizes" {
+    let mut v: Vec<u8> = Vec.new()
+    put_order(mut v, Order { seat: 2, kind: O_MOVE, a: 0, target: -1, at: vec2(4.0, 5.0) })
+    assert v.len() == 6usize
+    put_order(mut v, Order { seat: 2, kind: O_HIT, a: 0, target: 77, at: vec2(0.0, 0.0) })
+    assert v.len() == 10usize
+}
+test "only the relay hands a seat to a bot" {
+    let o = Order { seat: 2, kind: O_BOT, a: 3, target: -1, at: vec2(0.0, 0.0) }
+    assert !sound(o) && sound(Order { kind: O_CAST, ..o }) && !sound(Order { kind: O_CAST, a: 7, ..o })
+}

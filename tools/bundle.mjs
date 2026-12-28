@@ -19,7 +19,7 @@ if (game.fields[0].name !== 'deck' || game.fields[0].cpu_offset !== 0) throw Err
 const small = fs.readdirSync('packages', {recursive:true}).filter(f => f.endsWith('.slime')).flatMap(f => [...read('packages/' + f).matchAll(/: \[(?:u8|i8|u16|i16); (\d+)\]/g)]).reduce((n, m) => n + 3 * m[1], 0)
 const bundle = {layouts, pipes, programs, gameBytes:game.cpu_size_bytes + small, pool:number('POOL'), tape:number('TAPE'), speaker:fs.existsSync('build/speaker.wasm')}
 const parts = [read('web/page.html')]
-for (const w of ['play', 'forge', ...bundle.speaker ? ['speaker'] : []]) parts.push(`<script id="${w}" type="application/wasm">${fs.readFileSync(`build/${w}.wasm`).toString('base64')}</script>\n`)
+for (const w of ['play', 'forge', 'net', ...bundle.speaker ? ['speaker'] : []]) parts.push(`<script id="${w}" type="application/wasm">${fs.readFileSync(`build/${w}.wasm`).toString('base64')}</script>\n`)
 parts.push(`<script type="module">\nconst bundle = ${JSON.stringify(bundle).replaceAll('</', '<\\/')}\n`)
 for (const f of ['device', 'audio', 'net', 'host']) parts.push(read(`web/${f}.mjs`).replace(/^export /gm, ''))
 parts.push('</script>\n</body>\n</html>\n')

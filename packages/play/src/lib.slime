@@ -6,6 +6,7 @@ use sim.*
 use view.*
 use pane.*
 use hud.*
+use net.{Link, world_sum}
 
 pub struct Game {
     pub deck: Deck,          // must stay first: web/host.mjs reads it by offset
@@ -13,9 +14,10 @@ pub struct Game {
     pub stage: Stage,
     pub pen: Pen,
     pub desk: Desk,
-    pub seat: i32, pub debt: f32, pub scene: i32,
+    pub seat: i32, pub scene: i32,
     pub model: Sitter,
-    pub show: Show,
+    pub link: Link,          // the other players, or nobody: orders go out and come back here
+    pub log: [u32; 262144],   // the match so far, for `link`
 }
 /// What the page hands over each frame, before the events: see web/host.mjs.
 pub const KEY_DT: usize = 0usize
@@ -36,11 +38,10 @@ pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 
 pub fn boot(mut g: Game, kept: [u32], seed: u32) {
     open_stage(mut g.stage)
     open_desk(mut g.desk)
-    g.seat = 0
-    g.debt = 0.0
     let mut s = setup()
     s.seed = seed
-    open_match(mut g.world, s)
+    g.link.seed = seed
+    g.link.alone_with(s)
 }
 @export("frame")
 pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
@@ -49,31 +50,66 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
     g.deck.clear()
     if g.scene == 9 { portrait(mut g.stage, mut g.deck, g.model, w.trunc_i32(), h.trunc_i32())
         return }
-    if g.scene == 8 { g.debt += keys[KEY_DT]
-        while g.debt >= DT { play_show(mut g.stage.fx, mut g.world, mut g.show)
-            notice(mut g.stage, g.world, 0, mut g.deck)
-            g.debt -= DT }
-        draw(mut g.stage, g.world, mut g.deck, keys[KEY_DT], g.debt / DT, 0, w.trunc_i32(), h.trunc_i32())
-        return }
-    let mut orders: Vec<Order> = Vec.new()
-    let mut hand = hands()
-    hand.point = vec2(keys[KEY_X] / w * 2.0 - 1.0, keys[KEY_Y] / h * 2.0 - 1.0) * keys[KEY_INSIDE]
+    g.link.hear(post)
     for i in 0..keys[KEY_COUNT].trunc_i32() { let at = KEY_EVENTS + (i * 4).to_usize()
         if keys[at] == 3.0 && keys[at + 1usize] == 2.0 { let p = g.stage.air.under(keys[at + 2usize], keys[at + 3usize])
-            orders.push(Order { seat: g.seat, kind: O_MOVE, a: 0, target: -1, at: p }) }
-        if keys[at] == 5.0 { hand.wheel += keys[at + 1usize] } }
-    g.debt = min(g.debt + keys[KEY_DT], 0.25)
-    while g.debt >= DT { step(mut g.world, orders)
-        notice(mut g.stage, g.world, g.seat, mut g.deck)
-        orders = Vec.new()
-        g.debt -= DT }
-    g.stage.hover = if keys[KEY_INSIDE] > 0.5 { pick(g.stage, g.world, keys[KEY_X], keys[KEY_Y]) + 1 } else { 0 }
-    look(mut g.stage, g.world, g.seat, hand, keys[KEY_DT], g.debt / DT)
-    draw(mut g.stage, g.world, mut g.deck, keys[KEY_DT], g.debt / DT, g.seat, w.trunc_i32(), h.trunc_i32())
+            g.link.order(Order { seat: g.seat, kind: O_MOVE, a: 0, target: -1, at: p }) } }
+    let ticks = g.link.advance(keys[KEY_DT], mut g.log)
+    if g.link.opens() { open_match(mut g.world, g.link.lobby.setup)
+        g.seat = 0 }
+    if g.link.lobby.seat() >= 0 { g.seat = g.link.lobby.seat() }
+    for _ in 0..ticks { let orders = g.link.turn()
+        step(mut g.world, orders)
+        if g.link.sums() { g.link.sum(world_sum(g.world)) }
+        if !g.link.hurry { notice(mut g.stage, g.world, g.seat, mut g.deck) } }
+    g.link.over(g.world.winner)
+    mail(mut g.link, mut g.deck)
+    let me = g.world.units[g.seat.to_usize()]
+    let p = me.old + (me.pos - me.old) * g.link.between
+    g.stage.air.lens.focus = vec3(p.x, 0.0, p.y)
+    draw(mut g.stage, g.world, mut g.deck, keys[KEY_DT], g.link.between, g.seat, w.trunc_i32(), h.trunc_i32())
     g.pen.begin(w, h)
     match_glass(mut g.desk, g.world, g.stage, g.seat, mut g.pen)
     g.pen.send(mut g.deck)
 }
+
+/// Hands to the page what the link wants to say to it and through it.
+fn mail(mut l: Link, mut d: Deck) {
+    let mut i = 0
+    while i < l.out_n { let n = l.out[i.to_usize()].to_i32()
+        let at = d.room(n)
+        if at >= 0 { for k in 0..n { d.word(at + k, l.out[(i + 1 + k).to_usize()]) }
+            d.post(at, n) }
+        i += n + 1 }
+    for k in 0..l.ask_n / 2 { d.ask(l.asks[(k * 2).to_usize()], l.asks[(k * 2 + 1).to_usize()]) }
+    l.sent()
+}
+
+// ---------------------------------------------------------------- for tools/nettest.mjs
+/// Presses what a menu would: 1 host, 2 join room a, 3 leave, 4 sit on a, 5 champion b for seat a, 6 ready, 7 bot of strength b on seat a, 8 start, 9 again, 10 alone.
+@export("press")
+pub fn press(mut g: Game, what: i32, a: i32, b: i32) { match what {
+    1 => { g.link.host() }
+    2 => { g.link.join(a) }
+    3 => { g.link.leave() }
+    4 => { g.link.sit(a) }
+    5 => { g.link.champ(a, b) }
+    6 => { g.link.ready(a == 1) }
+    7 => { g.link.bot(a, b) }
+    8 => { g.link.start() }
+    9 => { g.link.again() }
+    10 => { g.link.alone() }
+    _ => {}
+} }
+/// Numbers about the link: 0 wire, 1 trouble, 2 room, 3 seat, 4 phase, 5 tick, 6 ticks known, 7 drifts, 8 cushion in hundredths of a tick, 9 seconds stalled in hundredths, 10 round trip, 11 running to catch up, 12 from an order to its tick, 13 a match runs.
+@export("told")
+pub fn told(g: Game, what: i32) -> i32 { match what { 0 => g.link.wire, 1 => g.link.trouble, 2 => g.link.lobby.code, 3 => g.link.lobby.seat(), 4 => g.link.lobby.phase, 5 => g.link.tick, 6 => g.link.have, 7 => g.link.drifts,
+    8 => (g.link.lead * 100.0).trunc_i32(), 9 => (g.link.stalled * 100.0).trunc_i32(), 10 => g.link.rtt, 11 => if g.link.hurry { 1 } else { 0 }, 12 => g.link.delay, _ => if g.link.playing { 1 } else { 0 } } }
+/// Gives an order for the player's own seat, as a click or a key would.
+@export("give")
+pub fn give(mut g: Game, kind: i32, a: i32, target: i32, x: f32, y: f32) { g.link.order(Order { seat: g.seat, kind: kind, a: a, target: target, at: vec2(x, y) }) }
+@export("world_sum_now")
+pub fn world_sum_now(g: Game) -> u32 { world_sum(g.world) }
 
 // ---------------------------------------------------------------- for tools/atelier.mjs
 /// Shows one model instead of the game. Angles in radians.
@@ -92,21 +128,6 @@ pub fn sit(mut g: Game, mesh: i32, act: i32, t: f32, n: i32, time: f32, yaw: f32
     g.model.whirl = whirl
     g.stage.air.lens = Lens { focus: vec3(0.0, high, 0.0), yaw: 0.0, pitch: pitch, away: away, fov: 0.44 }
 }
-/// The free numbers a kit keeps (see cast.Cue `charge`), for the model on show. From 4 on: white flash, dissolved, power, opacity,
-/// magic lying on it (see view.Sitter).
+/// The free numbers a kit keeps (see cast.Cue `charge`), for the model on show.
 @export("charge")
-pub fn charge(mut g: Game, i: i32, v: f32) { match i { 4 => { g.model.flash = v }, 5 => { g.model.gone = v }, 6 => { g.model.power = v }, 7 => { g.model.clear = v }, 8 => { g.model.coat = v }, _ => { g.model.charge[(i % 4).to_usize()] = v } } }
-
-// ---------------------------------------------------------------- for tools/fxsheet.mjs
-/// Shows one effect instead of the game (see view/src/fx/stage.slime for the numbers), looked at from `away`, `x` and `z` beside the stage.
-@export("fx_try")
-pub fn fx_try(mut g: Game, what: i32, a: i32, b: i32, away: f32, pitch: f32, x: f32, z: f32) {
-    g.scene = 8
-    g.debt = 0.0
-    g.show = Show { what: what, a: a, b: b, tick: 0 }
-    begin_show(mut g.stage.fx, mut g.world, g.show)
-    g.stage.air.lens = Lens { focus: vec3(SITE.x + x, 0.0, SITE.y + z), yaw: 0.0, pitch: pitch, away: away, fov: 0.44 }
-}
-/// How much the last picture of effects held: 0 particles, 1 marks, 2 shapes, 3 corners of ribbon.
-@export("fx_load")
-pub fn fx_load(g: Game, i: i32) -> i32 { load_of(g.stage.fx)[i.to_usize()] }
+pub fn charge(mut g: Game, i: i32, v: f32) { g.model.charge[i.to_usize()] = v }
