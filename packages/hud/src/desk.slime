@@ -34,14 +34,14 @@ pub const CAST_AT_ONCE: i32 = 0    // on pressing the key
 pub const CAST_LET_GO: i32 = 1     // the reach shows while the key is held
 pub const CAST_CLICK: i32 = 2      // the key aims, a click casts
 
-/// What the player has chosen for good. Kept by the page between visits.
+/// What the player has chosen for good: how loud everything is, what lies under it all, and the effects; each 0 to 1. Kept by the page between visits.
 @copy
 pub struct Wishes {
-    pub loud: f32, pub music: f32, pub effects: f32,
+    pub loud: f32, pub under: f32, pub effects: f32,
     pub cast: i32, pub locked: bool, pub edge: bool, pub pan: f32,      // the camera
     pub size: f32, pub numbers: bool, pub hints: bool, pub pointer: bool, pub shake: bool,
 }
-pub fn wishes() -> Wishes { Wishes { loud: 0.8, music: 0.6, effects: 0.8, cast: CAST_LET_GO, locked: true, edge: true, pan: 0.5, size: 1.0, numbers: true, hints: true, pointer: true, shake: true } }
+pub fn wishes() -> Wishes { Wishes { loud: 0.8, under: 0.6, effects: 0.8, cast: CAST_LET_GO, locked: true, edge: true, pan: 0.5, size: 1.0, numbers: true, hints: true, pointer: true, shake: true } }
 
 /// A number or word that rises from a place in the world.
 @copy
@@ -75,8 +75,8 @@ pub struct Desk {
     pub paused: bool,               // the match stands still: only alone
     pub leaving: bool,              // the player gave the match up
     pub page: i32, pub scores: bool, pub menu_tab: i32,
-    // orders made by buttons, handed on with the next `control`
-    pub queue: [Order; 24], pub queue_n: i32,
+    // orders that wait for the next step of the rules
+    pub queue: [Order; 48], pub queue_n: i32,
     // camera
     pub look: vec2, pub away: f32, pub away_goal: f32, pub placed: bool, pub drag: bool, pub drag_x: f32, pub drag_y: f32, pub peek: bool, pub shaken: f32,
     // pointer and aiming
@@ -153,7 +153,7 @@ pub fn clear_desk(mut d: Desk) {
 impl Desk {
     /// Puts an order in line. `seat` is filled in when it is handed on.
     pub fn order(mut self, kind: i32, a: i32) { self.order_at(kind, a, -1, vec2(0.0, 0.0)) }
-    pub fn order_at(mut self, kind: i32, a: i32, target: i32, at: vec2) { if self.queue_n < 24 { self.queue[self.queue_n.to_usize()] = Order { seat: 0, kind: kind, a: a, target: target, at: at }
+    pub fn order_at(mut self, kind: i32, a: i32, target: i32, at: vec2) { if self.queue_n < 48 { self.queue[self.queue_n.to_usize()] = Order { seat: 0, kind: kind, a: a, target: target, at: at }
         self.queue_n += 1 } }
     pub fn announce(mut self, kind: i32, a: i32, b: i32, team: i32) {
         for i in 0usize..6usize { if !self.banners[i].live { self.banners[i] = Banner { kind: kind, a: a, b: b, team: team, age: 0.0, live: true }
@@ -170,6 +170,16 @@ impl Desk {
         self.save = true
     }
     pub fn knows(self, i: i32) -> bool { (self.hints >> i.to_u32()) & 1u32 == 1u32 }
+}
+
+/// Hands over everything ordered since the last step of the rules. Call it once for each step.
+pub fn orders_of(mut d: Desk, seat: i32) -> Vec<Order> {
+    let mut all: Vec<Order> = Vec.new()
+    for i in 0usize..d.queue_n.to_usize() { let mut o = d.queue[i]
+        o.seat = seat
+        all.push(o) }
+    d.queue_n = 0
+    all
 }
 
 /// A whole number with a mark between thousands.

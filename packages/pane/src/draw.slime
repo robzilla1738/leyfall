@@ -163,7 +163,7 @@ pub struct Pen {
     pub in_x: f32, pub in_y: f32,       // where inside it, 0..1
     pub grip: i32,                      // what the left button went down on and still holds
     pub wheel: i32,                     // turned this frame, down is above 0
-    warm_id: [i32; 256], warm_v: [f32; 256],
+    warm_id: [i32; 512], warm_v: [f32; 512], warm_at: [i32; 512], turn: i32,
 }
 impl Pen {
     /// Starts a new picture of `w` by `h` pixels. `scale` is pixels to a point of the page, `size` the player's own wish (1 is normal).
@@ -178,6 +178,7 @@ impl Pen {
         self.px = 1.0 / self.u
         self.dt = dt
         self.time += dt
+        self.turn += 1
         self.n = 0
         self.fade = 1.0
         self.cut = vec4(-10.0, -10.0, w + 10.0, h + 10.0)
@@ -236,11 +237,18 @@ impl Pen {
         self.toward(id, flag(on), 14.0) }
     /// Follows `goal` softly.
     pub fn toward(mut self, id: i32, goal: f32, rate: f32) -> f32 {
-        let mut k = (id.wrapping_mul(7919) & 255).to_usize()
-        for _ in 0..8 { if self.warm_id[k] == id || self.warm_id[k] == 0 { break }
-            k = (k + 1usize) % 256usize }
-        if self.warm_id[k] != id { self.warm_id[k] = id
-            self.warm_v[k] = goal }
+        let home = (id.wrapping_mul(7919) & 511).to_usize()
+        let mut k = 512usize
+        let mut free = home
+        for j in 0usize..24usize { let at = (home + j) % 512usize
+            if self.warm_id[at] == id { k = at
+                break }
+            if self.turn - self.warm_at[free] <= 60 && self.turn - self.warm_at[at] > 60 { free = at } }
+        if k == 512usize { k = free
+            self.warm_id[k] = id
+            self.warm_at[k] = -999 }
+        if self.turn - self.warm_at[k] > 60 { self.warm_v[k] = goal }
+        self.warm_at[k] = self.turn
         self.warm_v[k] += (goal - self.warm_v[k]) * chase(rate, self.dt)
         self.warm_v[k]
     }
@@ -297,6 +305,9 @@ impl Pen {
     pub fn shadow(mut self, r: Rect, radius: f32, look: f32, reach: f32, ink: vec4) { let a = self.whole(r)
         let mine = vec4(1.0, radius * self.u, look, reach * self.u)
         self.put(a.x, a.y, a.w, a.h, mine, vec4(0.0), ink, CLEAR, CLEAR, CLEAR) }
+    /// Dusk that gathers softly behind something, darkest in the middle: what `glow` is to light.
+    pub fn gloom(mut self, x: f32, y: f32, w: f32, h: f32, much: f32) { let u = self.u
+        self.put((x - w * 0.5) * u, (y - h * 0.5) * u, w * u, h * u, vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.045, 0.02, 0.11, much), CLEAR, CLEAR, CLEAR) }
     /// Light around a shape, not in it.
     pub fn shine(mut self, r: Rect, radius: f32, look: f32, reach: f32, ink: vec4) { let a = self.whole(r)
         let mine = vec4(101.0, radius * self.u, look, reach * self.u)

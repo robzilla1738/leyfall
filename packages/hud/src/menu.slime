@@ -42,7 +42,7 @@ pub fn settings(mut d: Desk, mut pen: Pen, mut deck: Deck, r: Rect) {
         let mut y = row(mut pen, r, 0, "Everything", "How loud the game is as a whole")
         d.wish.loud = pen.slider(ID_MENU + 20, rect(x, y + 8.0, wide, 26.0), d.wish.loud)
         y = row(mut pen, r, 1, "Background", "What you hear under it all. It swells in a fight")
-        d.wish.music = pen.slider(ID_MENU + 21, rect(x, y + 8.0, wide, 26.0), d.wish.music)
+        d.wish.under = pen.slider(ID_MENU + 21, rect(x, y + 8.0, wide, 26.0), d.wish.under)
         y = row(mut pen, r, 2, "Effects", "Magic, blows, steps, the announcer")
         d.wish.effects = pen.slider(ID_MENU + 22, rect(x, y + 8.0, wide, 26.0), d.wish.effects)
     } else if d.menu_tab == 1 {
@@ -50,14 +50,14 @@ pub fn settings(mut d: Desk, mut pen: Pen, mut deck: Deck, r: Rect) {
         let ways = ["At once", "Let go", "Click"]
         for i in 0..3 { if pen.tab(ID_MENU + 30 + i, rect(x + i.to_f32() * 89.0, y + 5.0, 84.0, 34.0), ways[i.to_usize()], d.wish.cast == i) { d.wish.cast = i } }
         let y1 = row(mut pen, r, 1, "Camera follows you", "Y changes it during a match, Space looks back at you")
-        if pen.toggle(ID_MENU + 34, rect(r.right() - 66.0, y1 + 9.0, 60.0, 28.0), d.wish.locked) { d.wish.locked = !d.wish.locked }
+        d.wish.locked = pen.toggle(ID_MENU + 34, rect(r.right() - 66.0, y1 + 9.0, 60.0, 28.0), d.wish.locked)
         let y2 = row(mut pen, r, 2, "Edges move the camera", "When it does not follow you")
-        if pen.toggle(ID_MENU + 35, rect(r.right() - 66.0, y2 + 9.0, 60.0, 28.0), d.wish.edge) { d.wish.edge = !d.wish.edge }
+        d.wish.edge = pen.toggle(ID_MENU + 35, rect(r.right() - 66.0, y2 + 9.0, 60.0, 28.0), d.wish.edge)
         let y3 = row(mut pen, r, 3, "Speed of the camera", "At the edges and with the arrow keys")
         d.wish.pan = pen.slider(ID_MENU + 36, rect(x, y3 + 8.0, wide, 26.0), d.wish.pan)
         let y4 = row(mut pen, r, 4, "Hints", "A few short words when something is new")
-        if pen.toggle(ID_MENU + 37, rect(r.right() - 66.0, y4 + 9.0, 60.0, 28.0), d.wish.hints) { d.wish.hints = !d.wish.hints
-            if d.wish.hints { d.hints = 0u32 } }
+        d.wish.hints = pen.toggle(ID_MENU + 37, rect(r.right() - 66.0, y4 + 9.0, 60.0, 28.0), d.wish.hints)
+        if d.wish.hints && !before.hints { d.hints = 0u32 }
     } else {
         let y = row(mut pen, r, 0, "Size", "Of everything on the glass")
         let v = pen.slider(ID_MENU + 40, rect(x, y + 8.0, wide, 26.0), sat((d.size_goal - 0.8) / 0.4))
@@ -65,17 +65,17 @@ pub fn settings(mut d: Desk, mut pen: Pen, mut deck: Deck, r: Rect) {
         // it changes only when the slider is let go, or it would run away from the pointer
         if pen.grip != ID_MENU + 40 { d.wish.size = d.size_goal }
         let y1 = row(mut pen, r, 1, "Numbers", "Harm, healing and gold rise from the fight")
-        if pen.toggle(ID_MENU + 41, rect(r.right() - 66.0, y1 + 9.0, 60.0, 28.0), d.wish.numbers) { d.wish.numbers = !d.wish.numbers }
+        d.wish.numbers = pen.toggle(ID_MENU + 41, rect(r.right() - 66.0, y1 + 9.0, 60.0, 28.0), d.wish.numbers)
         let y2 = row(mut pen, r, 2, "Shaking", "The camera shakes when you are hit hard")
-        if pen.toggle(ID_MENU + 42, rect(r.right() - 66.0, y2 + 9.0, 60.0, 28.0), d.wish.shake) { d.wish.shake = !d.wish.shake }
+        d.wish.shake = pen.toggle(ID_MENU + 42, rect(r.right() - 66.0, y2 + 9.0, 60.0, 28.0), d.wish.shake)
         let y3 = row(mut pen, r, 3, "Painted pointer", "Turn it off if it lags behind your hand")
-        if pen.toggle(ID_MENU + 43, rect(r.right() - 66.0, y3 + 9.0, 60.0, 28.0), d.wish.pointer) { d.wish.pointer = !d.wish.pointer }
+        d.wish.pointer = pen.toggle(ID_MENU + 43, rect(r.right() - 66.0, y3 + 9.0, 60.0, 28.0), d.wish.pointer)
         let y4 = row(mut pen, r, 4, "Whole screen", "Fills the screen with the game")
         if pen.button(ID_MENU + 44, rect(r.right() - 140.0, y4 + 3.0, 136.0, 38.0), "Change", B_QUIET, true) { deck.ask(1, 0) }
     }
     if !same(before, d.wish) { d.save = true }
 }
-fn same(a: Wishes, b: Wishes) -> bool { a.loud == b.loud && a.music == b.music && a.effects == b.effects && a.cast == b.cast && a.locked == b.locked && a.edge == b.edge && a.pan == b.pan && a.size == b.size && a.numbers == b.numbers && a.hints == b.hints && a.pointer == b.pointer && a.shake == b.shake }
+fn same(a: Wishes, b: Wishes) -> bool { a.loud == b.loud && a.under == b.under && a.effects == b.effects && a.cast == b.cast && a.locked == b.locked && a.edge == b.edge && a.pan == b.pan && a.size == b.size && a.numbers == b.numbers && a.hints == b.hints && a.pointer == b.pointer && a.shake == b.shake }
 
 // ---------------------------------------------------------------- kept between visits
 /// Under this key the page keeps the wishes. It is the caller's to choose others that differ.
@@ -88,7 +88,7 @@ pub fn keep_wishes(mut d: Desk, mut deck: Deck, pen: Pen) {
     let at = deck.room(7)
     if at < 0 { return }
     deck.put(at, w.loud)
-    deck.put(at + 1, w.music)
+    deck.put(at + 1, w.under)
     deck.put(at + 2, w.effects)
     deck.put(at + 3, w.pan)
     deck.put(at + 4, w.size)
@@ -106,7 +106,7 @@ pub fn recall_wishes(mut d: Desk, kept: [u32]) {
         let n = kept[i + 1usize].to_usize()
         if key == KEPT_WISHES && n >= 7usize && i + 8usize < kept.len() { let a = i + 2usize
             d.wish.loud = sat(f32.from_bits(kept[a]))
-            d.wish.music = sat(f32.from_bits(kept[a + 1usize]))
+            d.wish.under = sat(f32.from_bits(kept[a + 1usize]))
             d.wish.effects = sat(f32.from_bits(kept[a + 2usize]))
             d.wish.pan = sat(f32.from_bits(kept[a + 3usize]))
             d.wish.size = clamp(f32.from_bits(kept[a + 4usize]), 0.8, 1.2)

@@ -81,9 +81,10 @@ fn target_for(w: World, st: Stage, x: f32, y: f32, seat: i32, a: Aim, ground: ve
     if best < 0 && a.shape == AIM_FRIEND { seat } else { best }
 }
 
-/// Reads the player's hands: fills `orders`, moves the camera. Call it once a picture, after `pen.begin` and before the rules run.
+/// Reads the player's hands and moves the camera. Call it once a picture, after `pen.begin` and before the rules run.
+/// What was ordered waits in the desk until `orders_of` hands it to a step of the rules, however many pictures that takes.
 /// `k` is how far between the last two ticks the picture is.
-pub fn control(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, k: f32, alone: bool, mut orders: Vec<Order>) {
+pub fn control(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, k: f32, alone: bool) {
     let dt = pen.dt
     let me = w.units[seat.to_usize()]
     let s = w.seats[seat.to_usize()]
@@ -91,13 +92,8 @@ pub fn control(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, k:
     let px = pen.hand.x
     let py = pen.hand.y
     d.ground = st.air.under(px, py)
+    let ground = d.ground
     d.under = if pen.hot == 0 && pen.hand.inside { unit_under(w, st, px, py, seat, 0) } else { -1 }
-    // ---- orders from buttons of the last picture
-    for i in 0usize..d.queue_n.to_usize() { let mut o = d.queue[i]
-        o.seat = seat
-        orders.push(o) }
-    d.queue_n = 0
-
     // ---- pages
     if pen.hand.takes(KY_ESC) {
         if d.held >= 0 || d.prowl || d.wheel { d.held = -1
@@ -115,14 +111,16 @@ pub fn control(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, k:
     if d.wheel { d.wheel_t += dt
         let held = if d.wheel_key { pen.hand.holds(KEY_G) } else { pen.hand.buttons % 2 == 1 }
         if !held { d.wheel = false
-            orders.push(Order { seat: seat, kind: O_PING, a: max(wheel_pick(d, px, py), 0), target: -1, at: d.wheel_at }) } }
+            let where_to = d.wheel_at
+            let which = max(wheel_pick(d, px, py), 0)
+            d.order_at(O_PING, which, -1, where_to) } }
 
     if !busy {
         // ---- ranks: Shift or Ctrl with the key of the ability
         for i in 0..pen.hand.n { let e = pen.hand.deeds[i.to_usize()]
             if e.done || e.kind != DEED_KEY || !(e.shift || e.ctrl) { continue }
             for slot in 0..4 { if e.code == slot_key(slot) { pen.hand.deeds[i.to_usize()].done = true
-                if can_rank(s, slot) { orders.push(Order { seat: seat, kind: O_RANK, a: slot, target: -1, at: me.pos }) } } } }
+                if can_rank(s, slot) { d.order_at(O_RANK, slot, -1, me.pos) } } } }
         // ---- the seven slots
         for slot in 0..7 { let key = slot_key(slot)
             let a = aim(s, slot)
@@ -132,23 +130,23 @@ pub fn control(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, k:
                 if no != 0 { d.denied = slot
                     d.denied_t = 0.0
                     if no == 2 || no == 3 || no == 4 { d.held = -1 } } else if a.shape == AIM_SELF || d.wish.cast == CAST_AT_ONCE || slot < 4 && s.armed[slot.to_usize()] > 0.0 {
-                    cast(d, w, st, seat, slot, a, px, py, mut orders)
+                    cast(mut d, w, st, seat, slot, a, px, py)
                     d.held = -1 } else { d.held = slot
                     d.held_key = key } }
             if d.held == slot && d.wish.cast == CAST_LET_GO && !pen.hand.holds(key) { d.held = -1
-                if hindrance(w, seat, slot) == 0 { cast(d, w, st, seat, slot, a, px, py, mut orders) } } }
+                if hindrance(w, seat, slot) == 0 { cast(mut d, w, st, seat, slot, a, px, py) } } }
         if !alive { d.held = -1
             d.prowl = false }
         // ---- the rest of the keys
         if pen.hand.takes(KEY_A) { d.prowl = true
             d.held = -1 }
-        if pen.hand.takes(KEY_S) { orders.push(Order { seat: seat, kind: O_STOP, a: 0, target: -1, at: me.pos })
+        if pen.hand.takes(KEY_S) { d.order_at(O_STOP, 0, -1, me.pos)
             d.prowl = false }
-        if pen.hand.takes(KEY_B) { orders.push(Order { seat: seat, kind: O_HOME, a: 0, target: -1, at: me.pos }) }
+        if pen.hand.takes(KEY_B) { d.order_at(O_HOME, 0, -1, me.pos) }
         for i in 0..6 { if pen.hand.takes(relic_key(i)) && s.relics[i.to_usize()] >= 0 { let r = relic(s.relics[i.to_usize()])
             if r.usable && s.relic_cool[i.to_usize()] <= 0.0 { let aimed = unit_under(w, st, px, py, seat, 2)
-                orders.push(Order { seat: seat, kind: O_USE, a: i, target: aimed, at: d.ground }) } } }
-        for i in 0..3 { if s.offers > 0 && d.offer_open && pen.hand.takes(offer_key(i)) { orders.push(Order { seat: seat, kind: O_SIGIL, a: i, target: -1, at: me.pos }) } }
+                d.order_at(O_USE, i, aimed, ground) } } }
+        for i in 0..3 { if s.offers > 0 && d.offer_open && pen.hand.takes(offer_key(i)) { d.order_at(O_SIGIL, i, -1, me.pos) } }
         // ---- the buttons, on what is not glass
         for i in 0..pen.hand.n { let e = pen.hand.deeds[i.to_usize()]
             if e.done || e.kind != DEED_PRESS { continue }
@@ -156,14 +154,14 @@ pub fn control(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, k:
             if e.code == RIGHT_BUTTON {
                 if d.held >= 0 || d.prowl { d.held = -1
                     d.prowl = false }
-                go(mut d, w, st, seat, e.x, e.y, at, mut orders)
+                go(mut d, w, st, seat, e.x, e.y, at)
                 d.walk_t = 0.18 }
             if e.code == LEFT_BUTTON {
                 if e.alt { open_wheel(mut d, e.x, e.y, false) } else if d.held >= 0 { let slot = d.held
                     d.held = -1
-                    if hindrance(w, seat, slot) == 0 { cast(d, w, st, seat, slot, aim(s, slot), e.x, e.y, mut orders) } } else if d.prowl {
+                    if hindrance(w, seat, slot) == 0 { cast(mut d, w, st, seat, slot, aim(s, slot), e.x, e.y) } } else if d.prowl {
                     let foe = unit_under(w, st, e.x, e.y, seat, 1)
-                    orders.push(Order { seat: seat, kind: if foe >= 0 { O_HIT } else { O_PROWL }, a: 0, target: foe, at: at })
+                    d.order_at(if foe >= 0 { O_HIT } else { O_PROWL }, 0, foe, at)
                     d.prowl = pen.hand.holds(KY_SHIFT)
                     d.mark_at = at
                     d.mark_t = 0.0
@@ -174,13 +172,14 @@ pub fn control(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, k:
         // holding the right button keeps walking after the pointer
         d.walk_t -= dt
         if (pen.hand.buttons / 2) % 2 == 1 && pen.grip == 0 && d.walk_t <= 0.0 && pen.hot == 0 && alive { d.walk_t = 0.12
-            if unit_under(w, st, px, py, seat, 1) < 0 { orders.push(Order { seat: seat, kind: O_MOVE, a: 0, target: -1, at: d.ground }) } }
+            if unit_under(w, st, px, py, seat, 1) < 0 { d.order_at(O_MOVE, 0, -1, ground) } }
         // ---- the map
         if pen.right_clicked == ID_MAP { let at = map_place(pen)
-            orders.push(Order { seat: seat, kind: if d.prowl { O_PROWL } else { O_MOVE }, a: 0, target: -1, at: at })
+            let kind = if d.prowl { O_PROWL } else { O_MOVE }
+            d.order_at(kind, 0, -1, at)
             d.prowl = false }
         if pen.clicked == ID_MAP { let alt = pen.hand.holds(KY_ALT)
-            if alt { orders.push(Order { seat: seat, kind: O_PING, a: 0, target: -1, at: map_place(pen) })
+            if alt { d.order_at(O_PING, 0, -1, map_place(pen))
                 pen.grip = 0 } }
     }
     if d.chosen >= 0 { let u = w.units[d.chosen.to_usize()]
@@ -202,17 +201,17 @@ pub fn wheel_pick(d: Desk, x: f32, y: f32) -> i32 {
     if len2(v) < 34.0 { return 0 }
     if abs(v.x) > abs(v.y) { if v.x > 0.0 { 2 } else { 4 } } else if v.y < 0.0 { 1 } else { 3 }
 }
-fn go(mut d: Desk, w: World, st: Stage, seat: i32, x: f32, y: f32, at: vec2, mut orders: Vec<Order>) {
+fn go(mut d: Desk, w: World, st: Stage, seat: i32, x: f32, y: f32, at: vec2) {
     let foe = unit_under(w, st, x, y, seat, 1)
-    orders.push(Order { seat: seat, kind: if foe >= 0 { O_HIT } else { O_MOVE }, a: 0, target: foe, at: at })
+    d.order_at(if foe >= 0 { O_HIT } else { O_MOVE }, 0, foe, at)
     d.mark_at = if foe >= 0 { w.units[foe.to_usize()].pos } else { at }
     d.mark_t = 0.0
     d.mark_foe = foe >= 0
 }
-fn cast(d: Desk, w: World, st: Stage, seat: i32, slot: i32, a: Aim, x: f32, y: f32, mut orders: Vec<Order>) {
+fn cast(mut d: Desk, w: World, st: Stage, seat: i32, slot: i32, a: Aim, x: f32, y: f32) {
     let at = st.air.under(x, y)
     let who = target_for(w, st, x, y, seat, a, at)
-    orders.push(Order { seat: seat, kind: O_CAST, a: slot, target: who, at: at })
+    d.order_at(O_CAST, slot, who, at)
 }
 /// What is being aimed, for the marks on the ground.
 pub fn aiming(d: Desk, w: World, st: Stage, pen: Pen, seat: i32) -> Aiming {

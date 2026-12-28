@@ -6,8 +6,8 @@ use lore.*
 use crate.desk.*
 use crate.plan.*
 
-/// Glow of a sigil by the level that gives it.
-fn sigil_ink(i: i32) -> vec4 { if i < 8 { tint(0x8ff0c0u32, 1.0) } else if i < 16 { tint(0x9aa8ffu32, 1.0) } else { tint(0xffb45au32, 1.0) } }
+/// Glow of a sigil by the level that gives it: silver, fire, violet, as they are painted.
+fn sigil_ink(i: i32) -> vec4 { if i < 8 { tint(0x9cc4ffu32, 1.0) } else if i < 16 { tint(0xffb050u32, 1.0) } else { tint(0xc890ffu32, 1.0) } }
 pub fn choice(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let s = w.seats[seat.to_usize()]
     let u = w.units[seat.to_usize()]
@@ -43,8 +43,16 @@ pub fn choice(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     if up < 0.01 { return }
     pen.fade = up
     let x0 = p.mid - wide * 1.5 - gap
-    pen.glow(p.mid, foot - high * 0.5, 1150.0, 560.0, vec4(0.02, 0.01, 0.05, 0.62))
-    pen.text(p.mid, foot - high - 30.0, gilded(28.0).middle(), "Choose a sigil")
+    pen.gloom(p.mid, foot - high * 0.5, 1500.0, 800.0, 0.70)
+    let ty = foot - high - 34.0
+    let mut head = gilded(30.0).middle()
+    head.air = 2.0
+    head.edge = vec4(0.05, 0.02, 0.10, 0.9)
+    pen.text(p.mid, ty, head, "Choose a sigil")
+    let half = pen.wide(head, "Choose a sigil") * 0.5
+    for i in 0..2 { let q = if i == 0 { 1.0 } else { -1.0 }
+        pen.wire(p.mid + (half + 18.0) * q, ty - 10.0, p.mid + (half + 90.0) * q, ty - 24.0, p.mid + (half + 190.0) * q, ty - 8.0, 2.8, GOLD_LIGHT, thin(GOLD, 0.2), 0.3, 1.0)
+        pen.gem(p.mid + (half + 18.0) * q, ty - 10.0, 9.0, 13.0, 1.0, GOLD_LIGHT, GOLD_DEEP, GOLD_LIGHT, CLEAR) }
     for i in 0..3 { let k = s.offer[i.to_usize()]
         if k < 0 { continue }
         let ink = sigil_ink(k)
@@ -70,10 +78,16 @@ pub fn choice(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
         pen.prose(q.x + 20.0, q.y + 188.0, wide - 38.0, plain(16.0, CREAM), sigil_text(k))
         pen.key_cap(q.mid_x(), q.foot() - 1.0, 25.0, match i { 0 => "8", 1 => "9", _ => "0" })
         if d.offer_open && pen.clicked == id { d.order(O_SIGIL, i) } }
-    let r = rect(p.mid - 48.0, foot + 13.0, 96.0, 26.0)
+    let r = rect(p.mid - 52.0, foot + 13.0, 104.0, 26.0)
     pen.spot(ID_OFFER_FOLD, r)
     let hot = pen.heat(ID_OFFER_FOLD, false)
-    pen.text_in(r, plain(16.0, mingle(QUIET, CREAM, hot)).middle().edged(), "Later")
+    let mut e = enamel()
+    e.radius = 9.0
+    e.look = all_corners(C_CUT)
+    e.line = mingle(GOLD_DEEP, GOLD_LIGHT, hot)
+    e.wide = 1.2
+    pen.plate(r, e)
+    pen.text_in(r, plain(16.0, mingle(QUIET, CREAM, 0.4 + 0.6 * hot)).middle(), "Later")
     if d.offer_open && pen.clicked == ID_OFFER_FOLD { d.offer_open = false }
     pen.fade = 1.0
 }
