@@ -50,7 +50,7 @@ async function forge(gpu, share) {
   const {exports:x} = await WebAssembly.instantiate(module)
   const list = memory(x).slice(512, Int32Array), count = x.jobs(list.ref)
   const only = query.get('only')?.split(',').map(Number)
-  const jobs = [...list.data.slice(0, count)].filter(j => !only || j >= 1000 || only.includes(j)).reverse()
+  const jobs = [...list.data.slice(0, count)].filter(j => !only || j >= 1000 || only.includes(j))
   const total = jobs.length, times = api.times = {}
   const url = URL.createObjectURL(new Blob([smith], {type:'text/javascript'}))
   let done = 0

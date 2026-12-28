@@ -12,7 +12,7 @@ stale() { local out=$1; shift; [[ ! -e $out ]] || [[ -n $(find "$@" -newer "$out
 wasm() { # name
   if [[ ${FAST:-} == 1 ]] && ! stale "build/$1.wasm" packages; then return; fi
   # A big array built as a value can make LLVM eat all memory; stop it long before that.
-  ( ulimit -v "${BUILD_KB:-5000000}"; "$SLIME" build "packages/$1" --offline --lib --target web --release --opt "${OPT:-speed}" --host-allocator --out build >"build/$1.log" 2>&1 ) \
+  ( ulimit -v "${BUILD_KB:-3500000}"; "$SLIME" build "packages/$1" --offline --lib --target web --release --opt "${OPT:-speed}" --host-allocator --out build >"build/$1.log" 2>&1 ) \
     || { echo "--- packages/$1"; grep -qE "clang wasm32 compilation failed" "build/$1.log" && echo "The C backend failed, maybe out of memory: is a big array built or returned as a value? See docs/CONTRACTS.md."; grep -A9 "^error" "build/$1.log" || tail -20 "build/$1.log"; return 1; }
 }
 [[ ${1:-} == fast ]] && FAST=1

@@ -3,14 +3,21 @@ use kit.*
 use wire.*
 use sculpt.*
 use cast.{model as creature}
-use land.{model as scenery}
+use land.{model as scenery, PROPS, FLORAS}
+pub mod shapes
+pub mod swatch
+pub mod pigment
+pub mod letters
+pub mod signs
+pub mod sprites
+pub mod ground
 
 /// Makes model `mesh`. Fills corners (eight words each) and indices, and answers in `told`: corner count, index count.
 /// Too big for the room given: both are zero.
 @export("model")
 pub fn model(mesh: i32, mut corners: [u32], mut indices: [u32], mut told: [i32]) {
     let mut s = shape()
-    if mesh < 56 { creature(mesh, mut s) } else if mesh < 64 { effects(mesh, mut s) } else { scenery(mesh, mut s) }
+    if mesh == MESH_SWATCH { swatch.model(mut s) } else if mesh < 56 { creature(mesh, mut s) } else if mesh < 64 { shapes.model(mesh, mut s) } else { scenery(mesh, mut s) }
     told[0usize] = 0
     told[1usize] = 0
     if s.corners.len() > corners.len() || s.indices.len() > indices.len() { return }
@@ -19,34 +26,26 @@ pub fn model(mesh: i32, mut corners: [u32], mut indices: [u32], mut told: [i32])
     told[0usize] = s.count()
     told[1usize] = s.indices.len().to_i32()
 }
-fn effects(mesh: i32, mut s: Shape) {
-    let g = glaze(0x7d8a80u32, M_PLAIN, 0)
-    if mesh == MESH_DISC || mesh == MESH_LANE { grid(mut s, vec2(1.0, 1.0), 24, 24, g) } else { ball(mut s, vec3(0.0), vec3(1.0), g, 24, 16) }
-}
 /// Paints texture `id` into `words`. Answers in `told`: format, width, height, levels, traits.
 @export("picture")
 pub fn picture(id: i32, mut words: [u32], mut told: [i32]) {
-    let n = 64
-    told[0usize] = F_RGBA8
-    told[1usize] = n
-    told[2usize] = n
-    told[3usize] = 1
-    told[4usize] = T_LINEAR + T_REPEAT
-    for i in 0usize..(n * n).to_usize() { words[i] = 0xffffffffu32 }
+    let a = match id { 4 => pigment.about(), 5 => letters.about(), 6 => signs.about(), 7 => sprites.about(), 8 => ground.about(), _ => ground.chart_about() }
+    for i in 0usize..5usize { told[i] = a[i] }
+    match id { 4 => pigment.paint(mut words), 5 => letters.paint(mut words), 6 => signs.paint(mut words), 7 => sprites.paint(mut words), 8 => ground.paint(mut words), _ => ground.chart(mut words) }
 }
-/// The work list: models first, then pictures as `1000 + id`. Returns how many there are.
+/// The work list: models first, then pictures as `1000 + id`. Returns how many there are. The heaviest come last, because workers take from the end.
 @export("jobs")
 pub fn jobs(mut list: [i32]) -> i32 {
     let mut n = 0usize
+    for t in 4..11 { if t != X_FACES { list[n] = 1000 + t
+        n += 1usize } }
     for m in 0..52 { list[n] = m
         n += 1usize }
-    for m in 56..66 { list[n] = m
+    for m in 55..66 { list[n] = m
         n += 1usize }
-    list[n] = 70
-    n += 1usize
-    for m in 110..113 { list[n] = m
+    for m in 0..PROPS { list[n] = mesh_prop(m)
         n += 1usize }
-    for t in 4..9 { list[n] = 1000 + t
+    for m in 0..FLORAS { list[n] = mesh_flora(m)
         n += 1usize }
     n.to_i32()
 }
