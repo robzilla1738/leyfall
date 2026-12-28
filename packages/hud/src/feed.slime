@@ -151,6 +151,9 @@ fn under(mut pen: Pen, x: f32, y: f32, words: str) { pen.text(x, y + 31.0, plain
 // ---------------------------------------------------------------- hurt and fallen
 pub fn edge(d: Desk, w: World, mut pen: Pen, seat: i32) {
     let u = w.units[seat.to_usize()]
+    // the world dims for someone who has fallen, the glass does not
+    let gone = pen.warm(ID_BLOCK + 9001, w.seats[seat.to_usize()].back_in > 0.0 && w.winner < 0, 3.0)
+    if gone > 0.01 { pen.verge(vec4(0.03, 0.02, 0.10, 0.92), 0.95 * gone, 0.62) }
     if u.act == A_DEATH || w.seats[seat.to_usize()].back_in > 0.0 { return }
     let share = u.hp / max(u.hp_max, 1.0)
     let beat = 0.5 + 0.5 * sine(pen.time * 5.2)
@@ -164,10 +167,8 @@ pub fn fallen(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let on = s.back_in > 0.0 && w.winner < 0
     let up = pen.warm(ID_BLOCK + 9000, on, 5.0)
     if up < 0.01 { return }
+    if d.page != PAGE_NONE || d.scores { return }
     pen.fade = up
-    pen.verge(vec4(0.03, 0.02, 0.10, 0.92), 0.85, 0.55)
-    if d.page != PAGE_NONE || d.scores { pen.fade = 1.0
-        return }
     // whose blows they were, the hardest first
     let mut sum = 0.0
     for i in 0usize..12usize { sum += d.fallen[i] }

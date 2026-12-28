@@ -8,11 +8,12 @@ use crate.board.{group_ink}
 use crate.plan.*
 
 const WIDE: f32 = 1120.0
-const ROW: f32 = 54.0
 pub fn scores(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let up = pen.warm(ID_SCORE, d.scores, 16.0)
     if up < 0.01 { return }
-    let high = 96.0 + 10.0 * ROW + 62.0
+    // rows draw together on a low screen, so that the hand stays in sight
+    let row = clamp((p.low - 128.0 - 140.0) / 10.0, 43.0, 54.0)
+    let high = 140.0 + 10.0 * row
     let r = rect(pen.w * 0.5 - WIDE * 0.5, max(min((pen.h - high) * 0.38, p.low - 46.0 - high), 82.0) - 14.0 * (1.0 - up), WIDE, high)
     pen.fade = up
     pen.panel(r, tint(0xa890ffu32, 1.0))
@@ -43,8 +44,8 @@ pub fn scores(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
         for m in 0..6 { if w.gifts[t.to_usize()][m.to_usize()] > 0 { pen.sign(around(gx, y + 15.0, 24.0, 24.0), SG_MAGIC + m, WHITE)
             gx += 24.0 } }
         y += 33.0
-        for j in 0..5 { line(mut d, w, mut pen, rect(r.x + 16.0, y, r.w - 32.0, ROW - 4.0), t * 5 + j, seat, col)
-            y += ROW }
+        for j in 0..5 { line(mut d, w, mut pen, rect(r.x + 16.0, y, r.w - 32.0, row - 4.0), t * 5 + j, seat, col)
+            y += row }
         y += 8.0 }
     pen.fade = 1.0
 }
@@ -60,9 +61,10 @@ fn line(mut d: Desk, w: World, mut pen: Pen, r: Rect, i: i32, seat: i32, col: [f
     let y = r.mid_y()
     let down = s.back_in > 0.0
     let x = r.x + 32.0
-    pen.fill(around(x, y, 44.0, 44.0), 22.0, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
-    pen.face(around(x, y, 40.0, 40.0), s.champ, 20.0, all_corners(C_ROUND), magic_deep(main_magic(s.champ)), if down { vec4(0.5, 0.5, 0.6, 1.0) } else { WHITE }, if down { 1.0 } else { 0.0 }, 0.0)
-    pen.hoop(x, y, 22.0, 2.2, 0.0, 1.0, mingle(c, WHITE, 0.2), side_deep(i / 5), CLEAR, CLEAR)
+    let big = min(r.h - 6.0, 44.0)
+    pen.fill(around(x, y, big, big), big * 0.5, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+    pen.face(around(x, y, big - 4.0, big - 4.0), s.champ, big * 0.5 - 2.0, all_corners(C_ROUND), magic_deep(main_magic(s.champ)), if down { vec4(0.5, 0.5, 0.6, 1.0) } else { WHITE }, if down { 1.0 } else { 0.0 }, 0.0)
+    pen.hoop(x, y, big * 0.5, 2.2, 0.0, 1.0, mingle(c, WHITE, 0.2), side_deep(i / 5), CLEAR, CLEAR)
     if down { pen.text(x, y + 7.0, strong(19.0, WHITE).middle().edged(), wait_text(s.back_in)) }
     let level = s.level
     pen.text(r.x + 72.0, y + 7.0, strong(20.0, CREAM).middle(), "{level}")
@@ -71,7 +73,7 @@ fn line(mut d: Desk, w: World, mut pen: Pen, r: Rect, i: i32, seat: i32, col: [f
     pen.text(r.x + 94.0, y + 17.0, plain(13.5, FAINT), role)
     pen.sign(around(r.x + 218.0, y, 24.0, 24.0), SG_MAGIC + main_magic(s.champ), WHITE)
     pen.sign(around(r.x + 242.0, y, 24.0, 24.0), SG_MAGIC + second_magic(s.champ), WHITE)
-    pen.sign(around(r.x + 274.0, y, 26.0, 26.0), SG_SPELL + s.spell, WHITE)
+    pen.token(r.x + 276.0, y, 30.0, SG_SPELL + s.spell, GOLD_DEEP)
     for k in 0..6 { let cell = around(col[1] + (k.to_f32() - 2.5) * 36.0, y, 33.0, 33.0)
         let has = s.relics[k.to_usize()]
         if has < 0 { pen.fill(cell, 7.0, all_corners(C_CUT), thin(ENAMEL_PIT, 0.8), thin(ENAMEL_PIT, 0.8))
