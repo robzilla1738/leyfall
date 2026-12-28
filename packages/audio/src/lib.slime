@@ -33,6 +33,8 @@ pub mod azhur
 pub mod tock
 pub mod halvard
 pub mod oolo
+pub mod places
+pub mod orchestra
 
 /// What sound `kind` is like. `takes` 0 means there is none.
 pub fn about(kind: i32) -> Card {
@@ -40,7 +42,9 @@ pub fn about(kind: i32) -> Card {
     if kind < 96 { return battle.about(kind) }
     if kind < 140 { return others.about(kind) }
     if kind < 168 { return moments.about(kind) }
-    if kind < N_CHAMPIONS { return feet.about(kind) }
+    if kind < N_AIR { return feet.about(kind) }
+    if kind < N_CHAMPIONS { return places.about(kind) }
+    if kind >= N_ORCHESTRA { return orchestra.about(kind) }
     let what = (kind - N_CHAMPIONS) % 16
     match (kind - N_CHAMPIONS) / 16 {
         0 => kessa.about(what), 1 => mossgar.about(what), 2 => ysmere.about(what), 3 => veyra.about(what), 4 => kindle.about(what),
@@ -51,12 +55,13 @@ pub fn about(kind: i32) -> Card {
 pub fn make(kind: i32, take: i32) -> Tape {
     let c = about(kind)
     let mut t = tape(c.long, (kind * 53 + take * 7919 + 11).to_u32())
-    if kind < 40 { glass.make(kind, take, mut t) } else if kind < 96 { battle.make(kind, take, mut t) } else if kind < 140 { others.make(kind, take, mut t) } else if kind < 168 { moments.make(kind, take, mut t) } else if kind < N_CHAMPIONS { feet.make(kind, take, mut t) } else {
+    if kind < 40 { glass.make(kind, take, mut t) } else if kind < 96 { battle.make(kind, take, mut t) } else if kind < 140 { others.make(kind, take, mut t) } else if kind < 168 { moments.make(kind, take, mut t) } else if kind < N_AIR { feet.make(kind, take, mut t) } else if kind < N_CHAMPIONS { places.make(kind, take, mut t) } else if kind >= N_ORCHESTRA { orchestra.make(kind, take, mut t) } else {
         let what = (kind - N_CHAMPIONS) % 16
         match (kind - N_CHAMPIONS) / 16 {
             0 => kessa.make(what, take, mut t), 1 => mossgar.make(what, take, mut t), 2 => ysmere.make(what, take, mut t), 3 => veyra.make(what, take, mut t), 4 => kindle.make(what, take, mut t),
             5 => thimble.make(what, take, mut t), 6 => azhur.make(what, take, mut t), 7 => tock.make(what, take, mut t), 8 => halvard.make(what, take, mut t), _ => oolo.make(what, take, mut t),
         } }
-    t.finish(c.loud)
+    // Whatever is held has seen to its own ends.
+    if t.back < 0 && kind < N_ORCHESTRA { t.finish(c.loud) }
     t
 }

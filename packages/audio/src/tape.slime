@@ -15,6 +15,8 @@ pub struct Tape {
     pub d: Dice, pub z: u32,
     /// The brush: where (-1 left, 1 right), how wide (0 a point, 1 all around), and how unsteady at what speed.
     pub pan: f32, pub wide: f32, pub rough: f32, pub rough_hz: f32,
+    /// Where it goes on from when it reaches its end; -1 for a sound that is over then.
+    pub back: i32,
 }
 pub fn tape(t: f32, seed: u32) -> Tape {
     let n = frames(t)
@@ -24,7 +26,7 @@ pub fn tape(t: f32, seed: u32) -> Tape {
         r.push(0.0) }
     let mut d = dice(seed)
     let z = d.bits() | 1u32
-    Tape { l: l, r: r, n: n, d: d, z: z, pan: 0.0, wide: 0.0, rough: 0.0, rough_hz: 20.0 }
+    Tape { l: l, r: r, n: n, d: d, z: z, pan: 0.0, wide: 0.0, rough: 0.0, rough_hz: 20.0, back: -1 }
 }
 
 // ---------------------------------------------------------------- what things are made of
@@ -773,16 +775,49 @@ impl Tape {
             self.r[i] = high(mut b, self.r[i], set)
             top = max(top, max(abs(self.l[i]), abs(self.r[i]))) }
         let mut n = self.n
-        while n > 900usize && abs(self.l[n - 1usize]) < top * 0.0012 && abs(self.r[n - 1usize]) < top * 0.0012 { n -= 1usize }
+        while n > 900usize && abs(self.l[n - 1usize]) < top * 0.0028 && abs(self.r[n - 1usize]) < top * 0.0028 { n -= 1usize }
         self.n = n
         self.close(min(0.045, n.to_f32() * PERIOD * 0.3))
         for i in 0usize..min(n, 20usize) { let g = i.to_f32() / 20.0
             self.l[i] *= g
             self.r[i] *= g }
-        // Peaks are rounded, not turned down, so it takes a few goes to come out as loud as asked.
-        for _ in 0..3 { let g = db(clamp(target - self.loudness(0.2), -60.0, 60.0))
-            for i in 0usize..n { self.l[i] = cap(self.l[i] * g)
+        self.level(target, 0.2)
+    }
+    /// Peaks are rounded, not turned down, so it takes a few goes to come out as loud as asked.
+    fn level(mut self, target: f32, span: f32) {
+        for _ in 0..3 { let g = db(clamp(target - self.loudness(span), -60.0, 60.0))
+            for i in 0usize..self.n { self.l[i] = cap(self.l[i] * g)
                 self.r[i] = cap(self.r[i] * g) } }
+    }
+    /// Makes a sound that never ends: it plays to its end and goes on from `from` seconds. The seam takes `cross` seconds.
+    pub fn round(mut self, from: f32, cross: f32, target: f32) {
+        let set = knob(24.0, 0.7)
+        let mut a = sieve()
+        let mut b = sieve()
+        for i in 0usize..self.n { self.l[i] = high(mut a, self.l[i], set)
+            self.r[i] = high(mut b, self.r[i], set) }
+        let m = frames(cross) & 0xfffffffeusize
+        let start = frames(from) & 0xfffffffeusize
+        let end = (self.n - m) & 0xfffffffeusize
+        if start == 0usize {
+            for i in 0usize..m { let u = i.to_f32() / m.to_f32()
+                let x = sqrt(u)
+                let y = sqrt(1.0 - u)
+                self.l[i] = self.l[i] * x + self.l[end + i] * y
+                self.r[i] = self.r[i] * x + self.r[end + i] * y }
+        } else {
+            for i in 0usize..m { let u = i.to_f32() / m.to_f32()
+                let x = sqrt(u)
+                let y = sqrt(1.0 - u)
+                self.l[end - m + i] = self.l[end - m + i] * y + self.l[start - m + i] * x
+                self.r[end - m + i] = self.r[end - m + i] * y + self.r[start - m + i] * x }
+            for i in 0usize..20usize { let g = i.to_f32() / 20.0
+                self.l[i] *= g
+                self.r[i] *= g }
+        }
+        self.n = end
+        self.back = start.to_i32()
+        self.level(target, 1.5)
     }
 }
 @no_alloc
