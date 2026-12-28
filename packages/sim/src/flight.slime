@@ -1,0 +1,142 @@
+//! Bolts on their way and zones on the ground, whoever sent them. What they do beyond plain harm is up to the kit of the champion they belong to.
+use kit.*
+use crate.types.*
+use crate.relics.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.verbs.*
+use crate.kits.{bolt, zone}
+use crate.deeds.*
+
+fn hero_of(w: World, i: i32) -> bool { i >= 0 && i < SEATS }
+/// Priming harm unless the bolt or zone is a calm one.
+fn slot_of(slot: i32, calm: bool) -> i32 { if calm && slot >= 0 { ASIDE } else { slot } }
+
+pub fn fly(mut w: World) {
+    for k in 0..BOLTS { if !w.bolts[k].live { continue }
+        w.bolts[k].old = w.bolts[k].pos
+        w.bolts[k].age += DT
+        if w.bolts[k].arc > 0.0 { fall_down(mut w, k) } else if w.bolts[k].target >= 0 { follow(mut w, k) } else { go_straight(mut w, k) } }
+}
+fn end(mut w: World, k: i32) {
+    let me = w.bolts[k].owner
+    if hero_of(w, me) { bolt(mut w, me, k, -1) }
+    w.bolts[k].live = false
+}
+fn fall_down(mut w: World, k: i32) {
+    let b = w.bolts[k]
+    let step = min(b.speed * DT, b.left)
+    w.bolts[k].pos = b.pos + b.dir * step
+    w.bolts[k].left = b.left - step
+    let x = sat(b.age / b.arc)
+    w.bolts[k].lift = 1.0 * (1.0 - x) + 4.0 * x * (1.0 - x) * (1.2 + b.speed * b.arc * 0.22)
+    if b.age >= b.arc - 0.001 { w.bolts[k].pos = b.pos + b.dir * b.left
+        end(mut w, k) }
+}
+fn follow(mut w: World, k: i32) {
+    let b = w.bolts[k]
+    let t = b.target
+    if !live(w, t) || b.age > 4.0 { end(mut w, k)
+        return }
+    let d = w.units[t].pos - b.pos
+    let l = len2(d)
+    let step = b.speed * DT
+    if l > step + w.units[t].radius * 0.5 { w.bolts[k].dir = d * (1.0 / l)
+        w.bolts[k].pos = b.pos + d * (step / l)
+        return }
+    w.bolts[k].pos = w.units[t].pos
+    if b.slot == -1 { strike_home(mut w, k, t)
+        return }
+    mark(mut w.bolts[k].hit, t)
+    if b.harm > 0.0 && w.units[t].team != b.team { harm(mut w, b.owner, t, b.harm, b.kind, slot_of(b.slot, b.calm), 0) }
+    if hero_of(w, b.owner) { bolt(mut w, b.owner, k, t) }
+    if w.bolts[k].pierce <= 0 { w.bolts[k].live = false } else { w.bolts[k].pierce -= 1 }
+}
+/// An attack from afar arrives.
+fn strike_home(mut w: World, k: i32, t: i32) {
+    let b = w.bolts[k]
+    w.bolts[k].live = false
+    if hero_of(w, b.owner) { arrive(mut w, b.owner, t, Blow { harm: b.harm, crit: b.crit, more: b.a, look: b.look, mark: b.b }) } else { let _ = harm(mut w, b.owner, t, b.harm, b.kind, -1, 0) }
+}
+fn go_straight(mut w: World, k: i32) {
+    let b = w.bolts[k]
+    let step = min(b.speed * DT, b.left)
+    let to = b.pos + b.dir * step
+    let reach = step * 0.5 + b.radius
+    // everyone on this stretch, the first first
+    let f = if b.friends { around(w, b.pos + b.dir * (step * 0.5), reach, 9, F_BODIES) } else { foes(w, b.team, b.pos + b.dir * (step * 0.5), reach, F_BODIES) }
+    let mut met = b.hit
+    for n in 0..f.n { let mut j = -1
+        let mut low = 999.0
+        for q in 0..f.n { let i = f.id[q]
+            if marked(met, i) || i == b.owner || w.units[i].team == b.team && w.units[i].kind != K_CHAMP { continue }
+            if seg_dist(w.units[i].pos, b.pos, to) > b.radius + w.units[i].radius { continue }
+            let d = dot2(w.units[i].pos - b.pos, b.dir)
+            if d < low { low = d
+                j = i } }
+        if j < 0 { break }
+        mark(mut met, j)
+        // another bolt of the same volley may have met it meanwhile
+        if marked(w.bolts[k].hit, j) || !live(w, j) { continue }
+        mark(mut w.bolts[k].hit, j)
+        w.bolts[k].pos = b.pos + b.dir * clamp(low, 0.0, step)
+        if w.units[j].team != b.team { harm(mut w, b.owner, j, b.harm, b.kind, slot_of(b.slot, b.calm), 0) }
+        if hero_of(w, b.owner) { bolt(mut w, b.owner, k, j) }
+        if w.bolts[k].pierce <= 0 { w.bolts[k].live = false
+            return }
+        w.bolts[k].pierce -= 1 }
+    if !w.bolts[k].live { return }
+    w.bolts[k].pos = to
+    w.bolts[k].left = b.left - step
+    if w.bolts[k].left <= 0.001 { end(mut w, k) }
+}
+
+// ---------------------------------------------------------------- zones
+pub fn smoulder(mut w: World) {
+    for k in 0..ZONES { if !w.zones[k].live { continue }
+        w.zones[k].age += DT
+        let f = w.zones[k].follow
+        if f >= 0 { if live(w, f) { w.zones[k].pos = w.units[f].pos } else { w.zones[k].follow = -1 } }
+        let z = w.zones[k]
+        if !z.done && z.age >= z.fuse - 0.001 { w.zones[k].done = true
+            w.zones[k].beat_t = z.beat
+            go_off(mut w, k) } else if z.done && z.beat > 0.0 { w.zones[k].beat_t -= DT
+            if w.zones[k].beat_t <= 0.001 { w.zones[k].beat_t += z.beat
+                w.zones[k].beats += 1
+                beat(mut w, k) } }
+        if w.zones[k].live && w.zones[k].age >= w.zones[k].life - 0.001 {
+            if hero_of(w, w.zones[k].owner) { let me = w.zones[k].owner
+                zone(mut w, me, k, -1) }
+            w.zones[k].live = false } }
+}
+fn go_off(mut w: World, k: i32) {
+    let z = w.zones[k]
+    note(mut w, event(E_FIRE, z.owner, -1, z.look, z.slot, z.radius, z.pos, z.dir))
+    if z.harm > 0.0 { let f = foes_in(w, k)
+        for q in 0..f.n { let j = f.id[q]
+            if marked(z.hit, j) { continue }
+            mark(mut w.zones[k].hit, j)
+            harm(mut w, z.owner, j, z.harm, z.kind, slot_of(z.slot, z.calm), 0)
+            if !hero_of(w, z.owner) { rough(mut w, z, j) } } }
+    if hero_of(w, z.owner) { zone(mut w, z.owner, k, 0) }
+}
+/// Zones of monsters: `a` slows, `b` tosses, a lane shoves aside.
+fn rough(mut w: World, z: Zone, j: i32) {
+    if z.a > 0.0 { give(mut w, j, S_SLOW, 1.5, z.a, z.owner) }
+    if z.b > 0.0 { toss(mut w, z.owner, j, z.b, 1.6) }
+}
+fn beat(mut w: World, k: i32) {
+    let z = w.zones[k]
+    if !hero_of(w, z.owner) { return }
+    if z.look == L_RAIN { let f = pals_in(w, k)
+        for q in 0..f.n { heal(mut w, z.owner, f.id[q], z.a) }
+        return }
+    zone(mut w, z.owner, k, w.zones[k].beats)
+}
+/// The maker is gone and its place may be taken by somebody else: what it sent belongs to `heir` from now on.
+pub fn inherit(mut w: World, gone: i32, heir: i32) {
+    for k in 0..BOLTS { if w.bolts[k].live && w.bolts[k].owner == gone { w.bolts[k].owner = heir } }
+    for k in 0..BOLTS { if w.bolts[k].live && w.bolts[k].target == gone { w.bolts[k].live = false } }
+    for k in 0..ZONES { if w.zones[k].live && w.zones[k].owner == gone { w.zones[k].live = false } }
+}

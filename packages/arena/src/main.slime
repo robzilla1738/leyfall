@@ -1,0 +1,152 @@
+//! Plays whole matches between bots without a picture, for balance, speed and stability.
+//! `arena`: matches with changing champions. `arena <seed> <matches> <minutes> <mode>`; mode 0 a line for each match and a summary, 1 also every champion, 2 plays each match twice and compares, 3 a report every minute.
+use kit.*
+use field.*
+use sim.*
+
+extern "c" fn memmove(data: [World], n: usize) -> usize
+extern "c" fn memcpy(data: [Vec<World>], n: usize) -> usize
+extern "c" fn memset(at: usize, byte: i32, n: usize) -> usize
+extern "c" fn malloc_usable_size(at: usize) -> usize
+extern "c" fn slime_peek8(address: usize) -> u8
+extern "c" fn slime_peek64(address: usize) -> u64
+
+/// The n-th number on the command line, or `other`.
+fn number(argc: i32, argv: usize, n: i32, other: i32) -> i32 {
+    if n >= argc { return other }
+    let at = slime_peek64(argv + n.to_usize() * 8usize).to_usize()
+    let mut v = 0
+    let mut k = 0usize
+    while slime_peek8(at + k) >= 48u8 && slime_peek8(at + k) <= 57u8 { v = v * 10 + slime_peek8(at + k).to_i32() - 48
+        k += 1usize }
+    v
+}
+fn whole(v: i32) -> String { "{v}" }
+fn even(v: f32) -> String { "{v:.0}" }
+fn tenth(v: f32) -> String { "{v:.1}" }
+fn right(n: i32, s: str) -> String { let mut t: String = "{s}"
+    while t.len().to_i32() < n { t = " {t}" }
+    t }
+fn left(n: i32, s: str) -> String { let mut t: String = "{s}"
+    while t.len().to_i32() < n { t = "{t} " }
+    t }
+fn name(c: i32) -> str { match c { 0 => "Kessa", 1 => "Mossgar", 2 => "Ysmere", 3 => "Veyra", 4 => "Kindle", 5 => "Thimble", 6 => "Azhur", 7 => "Tock", 8 => "Halvard", _ => "Oolo" } }
+fn part_name(p: i32) -> str { match p { 0 => "top", 1 => "mid", 2 => "low", _ => "wild" } }
+/// Everyone once, shuffled over the ten seats; or the same five on both sides.
+fn draw(seed: i32, mirror: bool, skill: i32) -> Setup {
+    let mut d = dice((seed * 7919 + 17).to_u32())
+    let mut s = setup()
+    s.seed = seed.to_u32()
+    for i in 0..10 { s.champs[i] = i
+        s.spells[i] = d.below(4)
+        s.bots[i] = skill }
+    for i in 0..9 { let j = i + d.below(10 - i)
+        let t = s.champs[i]
+        s.champs[i] = s.champs[j]
+        s.champs[j] = t }
+    if mirror { for i in 0..5 { s.champs[i + 5] = s.champs[i]
+        s.spells[i + 5] = s.spells[i] } }
+    s
+}
+/// What is wrong with the world right now, 0 when all is well.
+fn ill(w: World) -> i32 {
+    for i in 0..UNITS { if w.units[i].kind == K_NONE { continue }
+        let p = w.units[i].pos
+        if !(p.x > -60.0 && p.x < 60.0 && p.y > -60.0 && p.y < 60.0) { return 1 }
+        if !(w.units[i].hp > -100000.0 && w.units[i].hp < 100000.0) { return 2 }
+        if !(w.units[i].mana > -1.0 && w.units[i].mana < 100000.0) { return 3 } }
+    0
+}
+@copy
+struct Sums { played: i32, won: [i32; 2], secs: f32, kills: [f32; 10], deaths: [f32; 10], helps: [f32; 10], dealt: [f32; 10], gold: [f32; 10], surges: [f32; 10], games: [f32; 10], wins: [f32; 10], healed: [f32; 10], ticks: f32, spent: f32, worst: f32, late: i32 }
+
+fn mmss(t: f32) -> String { let m = (t / 60.0).trunc_i32()
+    let s = t.trunc_i32() % 60
+    if s < 10 { "{m}:0{s}" } else { "{m}:{s}" } }
+fn report(w: World) {
+    let (a, b) = (w.share[0] * 100.0, w.share[1] * 100.0)
+    let mut lv = [0; 2]
+    let mut gold = [0.0; 2]
+    for i in 0..10 { lv[i / 5] += w.seats[i].level
+        gold[i / 5] += w.seats[i].earned }
+    let mut down = [0; 2]
+    for t in 0..2 { for k in 0..8 { if w.down[t][k] { down[t] += 1 } } }
+    let mut folk = 0
+    for i in 0..UNITS { if w.units[i].kind == K_MINION { folk += 1 } }
+    println("  {mmss(w.clock)}  takedowns {w.score[0]}-{w.score[1]}  levels {lv[0]}-{lv[1]}  gold {gold[0]:.0}-{gold[1]:.0}  towers lost {down[0]}-{down[1]}  land {a:.0}%-{b:.0}%  minions {folk}")
+}
+/// Plays one match to its end and returns its digest.
+fn play(mut w: World, s: Setup, most: i32, mode: i32, mut sum: Sums) -> u32 uses { Clock } {
+    open_match(mut w, s)
+    let none: Vec<Order> = []
+    let from = Clock.now_ns()
+    let mut last = from
+    let mut worst = 0.0
+    let mut n = 0
+    while w.winner < 0 && w.tick < most * 60 * RATE { step(mut w, none)
+        n += 1
+        if n % 30 == 0 { let now = Clock.now_ns()
+            worst = max(worst, (now - last).to_f32() / 30.0)
+            last = now
+            let bad = ill(w)
+            if bad > 0 { println("  something is wrong ({bad}) at {mmss(w.clock)}")
+                break } }
+        if mode == 3 && w.tick % (60 * RATE) == 0 { report(w) } }
+    let spent = (Clock.now_ns() - from).to_f32()
+    sum.ticks += n.to_f32()
+    sum.spent += spent
+    sum.worst = max(sum.worst, worst)
+    sum.played += 1
+    sum.secs += w.clock
+    if w.winner >= 0 { sum.won[w.winner] += 1 } else { sum.late += 1 }
+    for i in 0..10 { let q = w.seats[i]
+        let c = q.champ
+        sum.games[c] += 1.0
+        sum.kills[c] += q.kills.to_f32()
+        sum.deaths[c] += q.deaths.to_f32()
+        sum.helps[c] += q.assists.to_f32()
+        sum.dealt[c] += q.dealt / w.clock * 60.0
+        sum.gold[c] += q.earned / w.clock * 60.0
+        sum.surges[c] += q.surges.to_f32()
+        sum.healed[c] += q.healed / w.clock * 60.0
+        if w.winner == i / 5 { sum.wins[c] += 1.0 } }
+    hash(w)
+}
+fn table(w: World) {
+    println("  seat  champion  part  lv  k/d/a      last hits  gold    dealt   taken   healed  surges  land won")
+    for i in 0..10 { let q = w.seats[i]
+        let kda = "{q.kills}/{q.deaths}/{q.assists}"
+        println("  {right(4, whole(i))}  {left(8, name(q.champ))}  {left(4, part_name(q.plan[0]))}  {right(2, whole(q.level))}  {left(9, kda)}  {right(9, whole(q.hits))}  {right(6, even(q.earned))}  {right(6, even(q.dealt))}  {right(6, even(q.taken_dmg))}  {right(6, even(q.healed))}  {right(6, whole(q.surges))}  {right(7, even(q.claimed))}") }
+}
+fn main(argc: i32, argv: usize) -> i32 uses { Clock } {
+    let seed = number(argc, argv, 1, 1)
+    let matches = number(argc, argv, 2, 8)
+    let minutes = number(argc, argv, 3, 40)
+    let mode = number(argc, argv, 4, 0)
+    let skill = number(argc, argv, 5, 3)
+    let mirror = number(argc, argv, 6, 0) == 1
+    // the world is far too big to be passed by value: a place for one is taken and filled with zeros
+    let mut pool: [Vec<World>; 1] = [Vec.with_capacity(1usize)]
+    let at = memmove(pool[0], 0usize)
+    let _ = memset(at, 0, malloc_usable_size(at))
+    let head = memcpy(pool, 0usize)
+    let _ = memset(head + 8usize, 1, 1usize)
+    let mut sum = Sums { played: 0, won: [0; 2], secs: 0.0, kills: [0.0; 10], deaths: [0.0; 10], helps: [0.0; 10], dealt: [0.0; 10], gold: [0.0; 10], surges: [0.0; 10], games: [0.0; 10], wins: [0.0; 10], healed: [0.0; 10], ticks: 0.0, spent: 0.0, worst: 0.0, late: 0 }
+    let mut wrong = 0
+    for m in 0..matches { let s = draw(seed + m, mirror, skill)
+        let h = play(mut pool[0][0], s, minutes, mode, mut sum)
+        let win = if pool[0][0].winner == 0 { "Dawn" } else if pool[0][0].winner == 1 { "Dusk" } else { "nobody" }
+        println("match {seed + m}: {mmss(pool[0][0].clock)}  {win} wins  {pool[0][0].score[0]}-{pool[0][0].score[1]}  digest {h}")
+        if mode == 1 || mode == 3 { table(pool[0][0]) }
+        if mode == 2 { let again = play(mut pool[0][0], s, minutes, 0, mut sum)
+            if again != h { wrong += 1
+                println("  the second time it came out as {again}") } } }
+    println("\nchampion  games  wins   k/d/a per match    dealt/min  healed/min  gold/min  surges")
+    for c in 0..10 { let g = max(sum.games[c], 1.0)
+        println("{left(8, name(c))}  {right(5, even(sum.games[c]))}  {right(3, even(sum.wins[c] / g * 100.0))}%  {right(5, tenth(sum.kills[c] / g))} {right(5, tenth(sum.deaths[c] / g))} {right(5, tenth(sum.helps[c] / g))}  {right(9, even(sum.dealt[c] / g))}  {right(10, even(sum.healed[c] / g))}  {right(8, even(sum.gold[c] / g))}  {right(6, tenth(sum.surges[c] / g))}") }
+    let n = max(sum.played, 1).to_f32()
+    println("\n{sum.played} matches, Dawn {sum.won[0]} Dusk {sum.won[1]} unfinished {sum.late}, {mmss(sum.secs / n)} on average")
+    println("{sum.spent / max(sum.ticks, 1.0) / 1000000.0:.3} ms a tick, slowest second {sum.worst / 1000000.0:.3} ms a tick, {sum.ticks / (sum.spent / 1000000000.0):.0} ticks a second")
+    if mode == 2 { println(if wrong == 0 { "every match came out the same twice" } else { "matches came out differently" }) }
+    if wrong > 0 { 1 } else { 0 }
+}

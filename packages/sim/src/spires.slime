@@ -1,0 +1,129 @@
+//! Towers, the Heartwells, and the guardian light at the springs.
+//! Feel: HURT and STEP set how long one can dare to stand under a tower.
+use kit.*
+use field.*
+use crate.types.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.bloom.*
+use crate.verbs.*
+
+pub const TOWER_REACH: f32 = 8.2
+const HURT: f32 = 140.0            // of one shot at the start
+const HURT_UP: f32 = 9.0           // for each minute
+const STEP: f32 = 0.40             // more for each shot in a row at the same champion
+const STEP_MOST: i32 = 4
+const EVERY: f32 = 0.95
+const CHARGE: f32 = 0.30           // the runes climb the stem before it fires
+const LONELY: f32 = 0.65           // how little harm gets through while no minion of the attackers is near
+pub const LIGHT_R: f32 = 9.5       // the guardian light reaches this far from the spring
+
+pub fn stone_new(team: i32, form: i32) -> Unit {
+    let mut u = unit_new()
+    u.kind = if form == 8 { K_WELL } else { K_TOWER }
+    u.form = if form == 8 { 0 } else { form }
+    u.team = team
+    u.radius = if form == 8 { 2.6 } else { 1.1 }
+    u.hp = if form == 8 { 4200.0 } else if form < 3 { 2500.0 } else if form < 6 { 2900.0 } else { 2500.0 }
+    u.hp_max = u.hp
+    u.armor = if form < 3 { 45.0 } else { 55.0 }
+    u.ward = 45.0
+    u.reach = TOWER_REACH
+    u.attack = HURT
+    u.mana = 0.0
+    u.mana_max = 0.0
+    u.regen = if form == 8 { 4.0 } else { 0.0 }
+    u.pos = if form == 8 { seat(HEART, team) } else { tower(team, form) }
+    u.old = u.pos
+    u.face = if team == 0 { 2.35 } else { -0.79 }
+    u.old_face = u.face
+    u
+}
+/// Whom it shoots: whoever strikes a champion of ours here, then minions, then champions. It stays with one until that one falls or leaves.
+fn choose_foe(w: World, i: i32) -> i32 {
+    let p = w.units[i].pos
+    let team = w.units[i].team
+    let f = foes(w, team, p, TOWER_REACH, F_CHAMP + F_MINION + F_CHILD)
+    let now = w.units[i].target
+    let mut best = -1
+    let mut low = 9999.0
+    let mut stays = false
+    for k in 0..f.n { let j = f.id[k]
+        if !shown(w, j, team) || w.units[j].team > 1 { continue }
+        let mut rank = match w.units[j].kind { 2 => match w.units[j].form { 2 => 9.0, 3 => 8.0, 0 => 10.0, _ => 12.0 }, 6 => 7.0, _ => 40.0 }
+        if w.units[j].kind == K_CHAMP && w.units[j].anger > 0.0 { let v = w.units[j].prey
+            if v >= 0 && w.units[v].team == team && dist(w.units[v].pos, p) < TOWER_REACH + 1.5 { rank = 0.0 } }
+        if j == now { stays = true
+            if rank > 0.0 && w.units[j].kind != K_CHAMP { rank = 1.0 } else if rank > 0.0 { rank = 30.0 } }
+        let sum = rank * 10.0 + dist(w.units[j].pos, p)
+        if sum < low { low = sum
+            best = j } }
+    if stays && best >= 0 && w.units[now].kind == K_CHAMP && w.units[now].anger > 0.0 { let v = w.units[now].prey
+        if v >= 0 && w.units[v].team == team { return now } }
+    best
+}
+pub fn guard(mut w: World, i: i32) {
+    let p = w.units[i].pos
+    let team = w.units[i].team
+    w.units[i].cool -= DT
+    if w.units[i].kind == K_WELL { let up = w.units[i].regen * DT
+        if w.units[i].quiet > 8.0 { w.units[i].hp = min(w.units[i].hp + up, w.units[i].hp_max) }
+        light(mut w, i, team)
+        return }
+    if (w.tick + i % 9) % 15 == 0 {
+        // stone gives way to a siege, not to one champion alone
+        if friends(w, 1 - team, p, 10.0, F_MINION).n == 0 { give(mut w, i, S_TOUGH, 0.7, LONELY, i) }
+        // after the Leyfall towers wear thin
+        let late = max(w.clock - LEYFALL, 0.0) / 60.0
+        w.units[i].armor = max((if w.units[i].form < 3 { 45.0 } else { 55.0 }) - 12.0 * late, -20.0)
+        w.units[i].ward = w.units[i].armor
+        w.units[i].attack = HURT + HURT_UP * w.clock / 60.0 }
+    // a shot on its way out
+    if w.units[i].wind > 0.0 { w.units[i].wind -= DT
+        let t = w.units[i].target
+        if !shown(w, t, team) || !within(w, i, t, TOWER_REACH + 1.0) { w.units[i].wind = 0.0
+            w.units[i].cool = 0.15
+            return }
+        if w.units[i].wind <= 0.0 { w.units[i].wind = 0.0
+            shot(mut w, i, t) }
+        return }
+    if w.units[i].cool > 0.0 { return }
+    let t = choose_foe(w, i)
+    if t < 0 { w.units[i].blow_n = 0
+        w.units[i].prey = -1
+        w.units[i].target = -1
+        return }
+    w.units[i].target = t
+    w.units[i].wind = CHARGE
+    w.units[i].cool = EVERY
+    w.units[i].act_n += 1
+    show(mut w, i, A_ATTACK, CHARGE + 0.25)
+    let d = dir2(w.units[t].pos - p)
+    let e = event(E_ATTACK, i, t, w.units[i].blow_n, 0, CHARGE, p, d)
+    note(mut w, e)
+}
+fn shot(mut w: World, i: i32, t: i32) {
+    let mut x = w.units[i].attack
+    if is_champ(w, t) { w.units[i].blow_n = if w.units[i].prey == t { min(w.units[i].blow_n + 1, STEP_MOST) } else { 0 }
+        w.units[i].prey = t
+        x *= 1.0 + STEP * w.units[i].blow_n.to_f32() } else { w.units[i].blow_n = 0
+        w.units[i].prey = -1
+        // so many shots for each kind, however long the match is
+        x = match w.units[t].kind { 2 => w.units[t].hp_max * (match w.units[t].form { 0 => 0.46, 1 => 0.70, 2 => 0.16, _ => 0.13 }) / through(w.units[t].armor), _ => x } }
+    let k = shoot_at(mut w, i, -1, L_TOWER, t, 17.0, x)
+    w.bolts[k].kind = H_BODY
+    w.bolts[k].a = w.units[i].blow_n.to_f32()
+}
+/// Whoever steps into the other side's spring is burned out of it.
+fn light(mut w: World, i: i32, team: i32) {
+    if w.tick % 9 != 0 { return }
+    let at = seat(SPRING, team)
+    let f = champs_near(w, 1 - team, at, LIGHT_R)
+    for k in 0..f.n { let j = f.id[k]
+        let x = 90.0 + w.units[j].hp_max * 0.12
+        let q = shoot_at(mut w, i, ASIDE, L_WELL, j, 30.0, x)
+        w.bolts[q].kind = H_TRUE
+        w.bolts[q].pos = at
+        w.bolts[q].old = at }
+}

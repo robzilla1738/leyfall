@@ -23,6 +23,7 @@ const WIND_FAR: f32 = 0.20         // at range
 const WIND_MOST: f32 = 0.38        // seconds
 const PATIENCE: f32 = 0.35         // seconds a press waits for its moment
 pub const STRIKE: f32 = 0.35       // share of an act at which its strike falls
+const STONE_MAGIC: f32 = 0.45     // share of magic an attack on a tower adds
 const HOMEWARD: f32 = 6.0          // seconds to go home
 const WATCHFUL: f32 = 2.5          // how much further than its reach it looks for a foe when told to prowl
 
@@ -272,7 +273,9 @@ fn let_go(mut w: World, i: i32) {
 /// An attack of champion `i` lands on `t`.
 pub fn arrive(mut w: World, i: i32, t: i32, b: Blow) {
     if !live(w, t) { return }
-    harm(mut w, i, t, b.harm, H_BODY, -1, if b.crit { B_CRIT } else { 0 })
+    // magic breaks stone as well as muscle does
+    let more = if stone(w, t) { w.units[i].magic * STONE_MAGIC } else { 0.0 }
+    harm(mut w, i, t, b.harm + more, H_BODY, -1, if b.crit { B_CRIT } else { 0 })
     if b.more > 0.0 && !stone(w, t) { harm(mut w, i, t, b.more, H_MAGIC, ASIDE, 0) }
     on_attack(mut w, i, t)
     landed(mut w, i, t, b)
@@ -298,6 +301,7 @@ pub fn live_on(mut w: World, i: i32) {
     for q in 0..4 { w.seats[i].armed[q] = max(w.seats[i].armed[q] - DT, 0.0) }
     w.units[i].cool = max(w.units[i].cool - DT, 0.0)
     let was = w.units[i].pos
+    if w.units[i].dash_t <= 0.0 { w.units[i].dash_kind = w.units[i].dash_kind & (D_FORCED + D_WALL) }
     if held(w, i) { if w.units[i].act != A_HELD { show(mut w, i, A_HELD, 0.0) }
         if w.units[i].dash_t > 0.0 { glide(mut w, i) }
         return }
@@ -307,7 +311,6 @@ pub fn live_on(mut w: World, i: i32) {
         if w.units[i].dash_t <= 0.0 && w.units[i].want == W_GO { let goal = w.units[i].goal
             seek(mut w, i, goal) }
         return }
-    w.units[i].dash_kind = w.units[i].dash_kind & (D_FORCED + D_WALL)
     if w.units[i].job >= 0 { w.units[i].job_t -= DT
         let d = w.units[i].job_at - w.units[i].pos
         if w.units[i].job_t <= 0.0 { release(mut w, i) } else if dot2(d, d) > 0.04 { look(mut w, i, d) }

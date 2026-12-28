@@ -1,0 +1,262 @@
+//! Health at zero: who falls, who did it, who helped, and what that is worth.
+//! Feel: BOUNTY and the numbers beside it say how much a takedown gives, RESPAWN how long the fallen wait.
+use kit.*
+use field.*
+use crate.types.*
+use crate.relics.*
+use crate.magic.*
+use crate.body.*
+use crate.ground.*
+use crate.state.*
+use crate.fight.*
+use crate.walk.*
+use crate.bloom.*
+use crate.verbs.*
+use crate.kits.{fall, takedown, hit, hurt}
+use crate.growth.*
+use crate.flight.inherit
+
+const BOUNTY: f32 = 300.0          // gold for taking down a champion
+const STREAK_UP: f32 = 100.0       // more for each takedown of its streak after the first
+const BOUNTY_MOST: f32 = 700.0
+const FIRST: f32 = 100.0           // more for the first of the match
+const HELP: f32 = 0.5              // the helpers share this part of it
+const TOWER_ALL: f32 = 100.0       // to everyone on the side
+const TOWER_NEAR: f32 = 250.0      // shared by those who stood there
+const RESPAWN: f32 = 5.0
+const RESPAWN_UP: f32 = 1.55       // for each level
+
+/// Tells the kits what their champions did and suffered since the last time.
+pub fn hearken(mut w: World) {
+    while w.heard < w.event_n { let e = w.events[w.heard]
+        w.heard += 1
+        if e.kind != E_HIT { continue }
+        let s = seat_of(w, e.who)
+        if s >= 0 && w.units[s].hp > 0.0 && w.units[e.target].kind != K_NONE { hit(mut w, s, e.target, e.amount, e.a) }
+        if is_champ(w, e.target) && w.units[e.target].hp > 0.0 { hurt(mut w, e.target, e.who, e.amount, e.a) } }
+}
+/// Seconds a champion of this level waits at this moment of the match.
+pub fn respawn_time(level: i32, clock: f32) -> f32 {
+    let late = 1.0 + 0.35 * sat((clock - 480.0) / 360.0) + 0.55 * sat((clock - LEYFALL) / 360.0)
+    (RESPAWN + RESPAWN_UP * level.to_f32()) * late
+}
+pub fn reckon(mut w: World) {
+    hearken(mut w)
+    for i in 0..UNITS { if w.units[i].kind == K_NONE || w.units[i].hp > 0.0 { continue }
+        if w.units[i].kind == K_CHAMP { if w.seats[i].back_in <= 0.0 && w.units[i].act != A_DEATH { fell(mut w, i) } } else if w.units[i].act != A_DEATH { end_of(mut w, i) } }
+    hearken(mut w)
+}
+fn lie_down(mut w: World, i: i32, by: i32) {
+    w.units[i].hp = 0.0
+    show(mut w, i, A_DEATH, 1.0)
+    halt(mut w, i)
+    for s in 0..S_KINDS { lose(mut w, i, s) }
+    w.units[i].prime = -1
+    w.units[i].prime_t = 0.0
+    w.units[i].want = W_NONE
+    w.units[i].target = -1
+    w.units[i].job = -1
+    w.units[i].next = -1
+    w.units[i].wind = 0.0
+    w.units[i].busy = 0.0
+    w.units[i].dash_t = 0.0
+    let p = w.units[i].pos
+    let kind = w.units[i].kind
+    let e = event(E_DEATH, i, by, kind, w.units[i].form, 0.0, p, vec2(0.0, 0.0))
+    note(mut w, e)
+}
+
+// ---------------------------------------------------------------- champions
+fn fell(mut w: World, i: i32) {
+    if fall(mut w, i) { return }
+    if power_on(w, i, Z_SECOND_DAWN) && w.seats[i].power[Z_SECOND_DAWN] <= 0.0 { w.seats[i].power[Z_SECOND_DAWN] = 240.0
+        w.seats[i].power_n[Z_SECOND_DAWN] = 1
+        w.units[i].hp = 1.0
+        break_off(mut w, i)
+        free(mut w, i)
+        give(mut w, i, S_STUN, 3.0, 1.0, i)
+        give(mut w, i, S_SAFE, 3.0, 1.0, i)
+        show(mut w, i, A_DEATH, 1.0)
+        woke(mut w, i, Z_SECOND_DAWN)
+        return }
+    let team = w.units[i].team
+    let p = w.units[i].pos
+    let lv = w.seats[i].level
+    // who did it: the one who struck last, or else whoever hurt it most recently
+    let mut by = seat_of(w, w.units[i].killer)
+    if by >= 0 && (side_of(by) == team || w.seats[i].credit[by] >= AID_T) { by = -1 }
+    if by < 0 { let mut low = AID_T
+        for s in 0..SEATS { if side_of(s) != team && w.seats[i].credit[s] < low { low = w.seats[i].credit[s]
+            by = s } } }
+    let struck_by = if by >= 0 { by } else { w.units[i].killer }
+    if sign_on(w, i, SIG_DEATHBURST) { let x = w.units[i].hp_max * 0.25
+        let f = in_ring(w, i, p, 3.6)
+        for k in 0..f.n { harm(mut w, i, f.id[k], x, H_MAGIC, ASIDE, 0) }
+        burst(mut w, i, p, 6.0, 1.2) }
+    lie_down(mut w, i, struck_by)
+    w.seats[i].back_in = respawn_time(lv, w.clock)
+    w.seats[i].deaths += 1
+    w.seats[i].going_home = 0.0
+    w.seats[i].armed = [0.0; 4]
+    let streak = w.seats[i].streak
+    w.seats[i].streak = 0
+    w.seats[i].slump += 1
+    // its runes go to whoever took it down
+    if by >= 0 && live(w, by) { for r in 0..2 { if w.seats[i].runes[r] > 0.0 { w.seats[by].runes[r] = max(w.seats[by].runes[r], 60.0) } } }
+    w.seats[i].runes = [0.0; 2]
+    if by >= 0 { taken_down(mut w, i, by, streak, lv) }
+    for s in 0..SEATS { w.seats[i].credit[s] = 99.0 }
+    let mut all = true
+    for s in team * 5..team * 5 + 5 { if w.units[s].hp > 0.0 { all = false } }
+    if all { say(mut w, SAY_ALL_DOWN, by, team, 0.0) }
+}
+fn taken_down(mut w: World, i: i32, by: i32, streak: i32, lv: i32) {
+    let p = w.units[i].pos
+    let team = side_of(by)
+    w.score[team] += 1
+    w.seats[i].bane = by
+    // what it was worth: more on a streak, less after falling again and again
+    let mut gold = min(BOUNTY + STREAK_UP * max(streak - 1, 0).to_f32(), BOUNTY_MOST)
+    if streak == 0 { gold = max(BOUNTY - 35.0 * max(w.seats[i].slump - 2, 0).to_f32(), 120.0) }
+    let base = gold
+    if !w.first { w.first = true
+        gold += FIRST
+        say(mut w, SAY_FIRST, by, team, 0.0) }
+    let mut helped = 0
+    for s in team * 5..team * 5 + 5 { if s != by && w.seats[i].credit[s] < AID_T { helped += 1 } }
+    earn(mut w, by, gold)
+    w.seats[by].kills += 1
+    w.seats[by].streak += 1
+    w.seats[by].slump = 0
+    w.seats[by].multi = if w.seats[by].multi_t > 0.0 { w.seats[by].multi + 1 } else { 1 }
+    w.seats[by].multi_t = 10.0
+    let multi = w.seats[by].multi
+    let run = w.seats[by].streak
+    note(mut w, event(E_TAKEDOWN, by, i, multi, run, gold, p, vec2(0.0, 0.0)))
+    burst(mut w, by, p, 3.2, 0.8)
+    // the level of the fallen teaches everyone near
+    teach(mut w, team, p, 90.0 + 55.0 * lv.to_f32())
+    credit_to(mut w, by, i)
+    for s in team * 5..team * 5 + 5 { if s != by && w.seats[i].credit[s] < AID_T { earn(mut w, s, base * HELP / helped.to_f32())
+        note(mut w, event(E_GOLD, s, i, 0, 0, base * HELP / helped.to_f32(), p, vec2(0.0, 0.0)))
+        w.seats[s].assists += 1
+        credit_to(mut w, s, i) } }
+    // friends near with the pouch share in it
+    for s in team * 5..team * 5 + 5 { if s != by && power_on(w, s, Z_SHARE) && dist(w.units[s].pos, p) < 14.0 { earn(mut w, s, 40.0) } }
+    if multi >= 2 { say(mut w, min(SAY_DOUBLE + multi - 2, SAY_FIVE), by, team, multi.to_f32()) }
+    if run == 3 || run >= 5 { say(mut w, SAY_STREAK, by, team, run.to_f32()) }
+    if streak >= 3 { say(mut w, SAY_STREAK_ENDS, by, team, streak.to_f32()) }
+}
+/// What a takedown wakes in one who had a hand in it.
+fn credit_to(mut w: World, s: i32, foe: i32) {
+    if sign_on(w, s, SIG_SPRINGHEEL) { w.seats[s].cool[BLINK_SLOT] = 0.0 }
+    if sign_on(w, s, SIG_CONQUEST) { hasten(mut w, s, R, 0.4) }
+    if live(w, s) { takedown(mut w, s, foe) }
+}
+/// Back at the spring.
+pub fn return_to_life(mut w: World, i: i32) {
+    let to = open_spot(w, seat(SPRING + vec2(2.0 * (i % 5).to_f32() - 4.0, 0.0), w.units[i].team), w.units[i].radius)
+    w.units[i].pos = to
+    w.units[i].old = to
+    w.units[i].hp = w.units[i].hp_max
+    w.units[i].mana = w.units[i].mana_max
+    w.units[i].quiet = 99.0
+    w.units[i].struck = 99.0
+    w.units[i].killer = -1
+    w.units[i].face = if w.units[i].team == 0 { 2.35 } else { -0.79 }
+    w.units[i].cool = 0.0
+    w.units[i].lift = 0.0
+    show(mut w, i, A_SPAWN, 0.8)
+    note(mut w, event(E_SPAWN, i, -1, 0, 0, 0.0, to, vec2(0.0, 0.0)))
+}
+
+// ---------------------------------------------------------------- everyone else
+fn end_of(mut w: World, i: i32) {
+    let by = w.units[i].killer
+    let s = seat_of(w, by)
+    let p = w.units[i].pos
+    let team = w.units[i].team
+    let kind = w.units[i].kind
+    lie_down(mut w, i, by)
+    match kind {
+        2 => { let lore = w.units[i].lore
+            teach(mut w, 1 - team, p, lore)
+            if s >= 0 { last_hit(mut w, s, i) } }
+        3 => { if s >= 0 { last_hit(mut w, s, i) }
+            beast_taken(mut w, i, s) }
+        4 => { tower_falls(mut w, i, s) }
+        5 => { w.winner = 1 - team
+            note(mut w, event(E_END, i, by, 1 - team, 0, 0.0, p, vec2(0.0, 0.0))) }
+        _ => { if s >= 0 && side_of(s) != team { earn(mut w, s, w.units[i].worth)
+            let e = event(E_LAST, s, i, 0, 0, w.units[i].worth, p, vec2(0.0, 0.0))
+            note(mut w, e) } }
+    }
+}
+fn last_hit(mut w: World, s: i32, i: i32) {
+    let p = w.units[i].pos
+    let gold = w.units[i].worth
+    earn(mut w, s, gold)
+    w.seats[s].hits += 1
+    note(mut w, event(E_LAST, s, i, 0, 0, gold, p, vec2(0.0, 0.0)))
+    if power_on(w, s, Z_LITTLE_STEAL) { mend(mut w, s, 6.0, s) }
+    if power_on(w, s, Z_LITTLE_INK) { w.units[s].mana = min(w.units[s].mana + 8.0, w.units[s].mana_max) }
+    if sign_on(w, s, SIG_GREEN_THUMB) { let part = w.units[s].hp_max * 0.02
+        mend(mut w, s, part, s) }
+    burst(mut w, s, p, 1.8, 0.25)
+}
+fn beast_taken(mut w: World, i: i32, s: i32) {
+    let c = w.units[i].home
+    let form = w.units[i].form
+    let p = w.units[i].pos
+    w.camp_live[c] -= 1
+    if s < 0 { return }
+    let team = side_of(s)
+    teach(mut w, team, p, w.units[i].lore)
+    if w.camp_live[c] > 0 { return }
+    note(mut w, event(E_BEAST, s, i, team, form, 0.0, p, vec2(0.0, 0.0)))
+    burst(mut w, s, p, 3.5, 0.6)
+    if form == 0 { w.seats[s].runes[0] = 90.0 }
+    if form == 1 { w.seats[s].runes[1] = 90.0 }
+    if form < 4 { return }
+    // the great ones are for everybody
+    for q in team * 5..team * 5 + 5 { earn(mut w, q, if form == 4 { 120.0 } else { 200.0 })
+        if w.units[q].hp > 0.0 { learn(mut w, q, 100.0) } }
+    burst(mut w, s, p, 8.0, 1.2)
+    if form == 4 { let m = w.wyrm_magic
+        w.gifts[team][m] += 1
+        w.wyrm_magic = (m + 1 + w.dice.below(MAGICS - 1)) % MAGICS
+        say(mut w, SAY_WYRM_TAKEN, s, team, m.to_f32()) } else { w.crown[team] = 120.0
+        say(mut w, SAY_HORN_TAKEN, s, team, 0.0) }
+}
+fn tower_falls(mut w: World, i: i32, s: i32) {
+    let team = w.units[i].team
+    let form = w.units[i].form
+    let p = w.units[i].pos
+    w.down[team][form] = true
+    clear_stone(mut w, p)
+    note(mut w, event(E_TOWER, i, s, team, form, 0.0, p, vec2(0.0, 0.0)))
+    say(mut w, SAY_TOWER, s, team, form.to_f32())
+    if w.down[team][6] && w.down[team][7] { say(mut w, SAY_HEART, -1, team, 0.0) }
+    let foe = 1 - team
+    let near_by = champs_near(w, foe, p, 13.0)
+    for k in 0..near_by.n { let g = TOWER_NEAR / near_by.n.to_f32()
+        earn(mut w, near_by.id[k], g)
+        note(mut w, event(E_GOLD, near_by.id[k], i, 0, 0, g, p, vec2(0.0, 0.0))) }
+    for q in foe * 5..foe * 5 + 5 { earn(mut w, q, TOWER_ALL) }
+    // the ground lets go of its keeper
+    if near_by.n > 0 { burst(mut w, near_by.id[0], p, 7.0, 1.6) }
+}
+/// Takes the fallen off the field after a while.
+pub fn clear_fallen(mut w: World) {
+    for i in OTHERS..UNITS { if w.units[i].kind == K_NONE { if w.units[i].home == -9 { continue }
+            // dismissed by its maker
+            inherit(mut w, i, w.units[i].owner)
+            w.units[i].home = -9
+            continue }
+        if w.units[i].act == A_DEATH && w.units[i].hp <= 0.0 && w.units[i].act_t > (if epic(w, i) { 3.0 } else { 1.5 }) { let heir = if w.units[i].kind == K_CHILD { w.units[i].owner } else { -1 }
+            inherit(mut w, i, heir)
+            w.units[i] = unit_new()
+            w.units[i].home = -9
+            for u in 0..UNITS { if w.units[u].target == i { w.units[u].target = -1 }
+                if w.units[u].killer == i { w.units[u].killer = heir } } } }
+}

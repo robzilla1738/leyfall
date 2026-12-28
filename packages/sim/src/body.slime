@@ -77,7 +77,8 @@ pub const F_TOWER: i32 = 16
 pub const F_WELL: i32 = 32
 pub const F_CHILD: i32 = 64
 pub const F_BODIES: i32 = 78       // all an ability can hurt: everything but stone
-pub const F_ALL: i32 = 126
+pub const F_EYE: i32 = 128
+pub const F_ALL: i32 = 254        // Watchers too, which only attacks can hurt
 
 @copy
 pub struct Found { pub n: i32, pub id: [i32; 48] }
@@ -107,7 +108,8 @@ pub fn around(w: World, p: vec2, r: f32, team: i32, kinds: i32) -> Found {
         let i = w.cell_id[k]
         let t = w.units[i].team
         if team != 9 && (if team >= 0 { t != team } else { t == -1 - team }) { continue }
-        if (kinds >> w.units[i].kind.to_u32()) & 1 == 0 || w.units[i].hp <= 0.0 || w.units[i].state[S_SAFE] > 0.0 { continue }
+        let kind = if w.units[i].kind == K_CHILD && w.units[i].form == CHILD_EYE { 7u32 } else { w.units[i].kind.to_u32() }
+        if (kinds >> kind) & 1 == 0 || w.units[i].hp <= 0.0 || w.units[i].state[S_SAFE] > 0.0 { continue }
         let d = r + w.units[i].radius
         if dist_sq(w.units[i].pos, p) > d * d { continue }
         if f.n < 48 { f.id[f.n] = i
