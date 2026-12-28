@@ -3,7 +3,7 @@
 //! green how much it is blossom rather than leaf.
 use kit.*
 use wire.*
-use sculpt.*
+use sculpt.{Shape, Glaze, glaze, ball}
 use crate.carve.*
 use crate.meadow.*
 
@@ -24,19 +24,19 @@ fn spray(mut s: Shape, at: vec3, r: vec3, o: vec3, wide: f32, roll: f32, tint_of
     let b = cross3(a, o)
     let u = a * cosine(roll) + b * sine(roll)
     let v = b * cosine(roll) - a * sine(roll)
-    let g = Glaze { ink: tone(tint_of, bloom), gloss: 0.1, glow: 0.0, thin: 0.5, mat: M_PETAL, bone: 0 }
+    let g = glaze(tone(tint_of, bloom), M_PETAL, 0).glossy(0.1).sheer(0.5)
     let mid = at + o * r
-    let c = s.joined(mid + o * (wide * 0.16), dir3(o + vec3(0.0, 0.25, 0.0)), g, shade, bend, vec4(0.0), vec4(0.5, 0.5, 1.0, 0.0))
+    let c = s.leaf(mid + o * (wide * 0.16), dir3(o + vec3(0.0, 0.25, 0.0)), g, shade, bend, vec2(0.5, 0.5))
     let mut k = [0; 4]
     for i in 0..4 { let x = if i == 1 || i == 2 { 1.0 } else { -1.0 }
         let y = if i > 1 { 1.0 } else { -1.0 }
         let p = mid + u * (x * wide * 0.5) + v * (y * wide * 0.5) - o * (wide * 0.14)
-        k[i.to_usize()] = s.joined(p, dir3((p - at) + vec3(0.0, 0.3 * r.y, 0.0)), g, shade * 0.92, bend + 0.1, vec4(0.0), vec4(x * 0.5 + 0.5, y * 0.5 + 0.5, 1.0, 0.0)) }
+        k[i.to_usize()] = s.leaf(p, dir3((p - at) + vec3(0.0, 0.3 * r.y, 0.0)), g, shade * 0.92, bend + 0.1, vec2(x * 0.5 + 0.5, y * 0.5 + 0.5)) }
     for i in 0usize..4usize { s.face(c, k[i], k[(i + 1usize) % 4usize]) }
 }
 /// A cloud of leaves round a dark heart: `n` sprays `wide` across over a ball at `at`.
 fn puff(mut s: Shape, at: vec3, r: vec3, n: i32, wide: f32, bloom: f32, mut d: Dice) {
-    ball(mut s, at, r * 0.90, Glaze { ink: tone(0.33, bloom), gloss: 0.0, glow: 0.0, thin: 0.2, mat: M_PETAL, bone: 0 }, 8, 5)
+    ball(mut s, at, r * 0.90, glaze(tone(0.33, bloom), M_PETAL, 0).glossy(0.0).sheer(0.2), 8, 5)
     for i in 0..n { let y = 1.0 - (i.to_f32() + 0.5) / n.to_f32() * 1.62
         let a = i.to_f32() * 2.399963 + d.span(-0.25, 0.25)
         let w = sqrt(max(1.0 - y * y, 0.0))
@@ -90,7 +90,7 @@ fn blade(mut s: Shape, at: vec3, lean: vec2, tip: f32, wide: f32, foot: Glaze, t
     s.quad(a, b, e, c)
     s.face(c, e, t)
 }
-fn paint(ink: u32, glow: f32) -> Glaze { Glaze { ink: ink, gloss: 0.1, glow: glow, thin: 0.6, mat: M_PETAL, bone: 0 } }
+fn paint(ink: u32, glow: f32) -> Glaze { glaze(ink, M_PETAL, 0).glossy(0.1).lit(glow).sheer(0.6) }
 /// A tuft of `n` blades within `r` of its middle.
 fn tuft(mut s: Shape, n: i32, r: f32, high: f32, wide: f32, spread: f32, foot: Glaze, top: Glaze, seed: u32) {
     let mut d = dice(seed)
@@ -126,9 +126,9 @@ fn spire(mut s: Shape, foot: vec3, way: vec3, long: f32, r: f32, n: i32, flat: G
         let o = dir3(p + q)
         let waist = 0.62 + 0.16 * hash1(i, 9u32)
         let next = 0.62 + 0.16 * hash1((i + 1) % n, 9u32)
-        let deep = Glaze { ink: 0xff0000u32, gloss: flat.gloss, glow: flat.glow, thin: flat.thin, mat: flat.mat, bone: 0 }
-        let half = Glaze { ink: tone(0.42 + 0.3 * hash1(i, 4u32), 0.0), gloss: flat.gloss, glow: flat.glow, thin: flat.thin, mat: flat.mat, bone: 0 }
-        let keen = Glaze { ink: tone(0.30, 0.75), gloss: flat.gloss, glow: flat.glow, thin: flat.thin, mat: flat.mat, bone: 0 }
+        let deep = glaze(0xff0000u32, flat.mat, 0).glossy(flat.gloss).lit(flat.glow).sheer(flat.thin)
+        let half = glaze(tone(0.42 + 0.3 * hash1(i, 4u32), 0.0), flat.mat, 0).glossy(flat.gloss).lit(flat.glow).sheer(flat.thin)
+        let keen = glaze(tone(0.30, 0.75), flat.mat, 0).glossy(flat.gloss).lit(flat.glow).sheer(flat.thin)
         let n1 = dir3(o + way * 0.08)
         let c0 = s.corner(foot + p * (r * 0.72), n1, deep, 0.6, 0.0)
         let c1 = s.corner(foot + q * (r * 0.72), n1, deep, 0.6, 0.0)
@@ -142,7 +142,7 @@ fn spire(mut s: Shape, foot: vec3, way: vec3, long: f32, r: f32, n: i32, flat: G
         s.face(d0, d1, d2) }
 }
 fn cluster(mut s: Shape, n: i32, high: f32, r: f32, spread: f32, seed: u32) {
-    let g = Glaze { ink: 0u32, gloss: 0.9, glow: 0.0, thin: 0.0, mat: M_CRYSTAL, bone: 0 }
+    let g = glaze(0u32, M_CRYSTAL, 0).glossy(0.9)
     let mut d = dice(seed)
     for i in 0..n { let a = i.to_f32() * 2.399963 + d.span(-0.4, 0.4)
         let q = if i == 0 { 0.0 } else { d.span(0.55, 1.0) }
@@ -231,38 +231,38 @@ fn starflowers(mut s: Shape) {
 }
 /// Reeds as high as a chest: broad blades that arch over, plumes among them.
 fn reed_bed(mut s: Shape) {
-    let leafy = Glaze { ink: tone(0.10, 0.0), gloss: 0.1, glow: 0.0, thin: 0.6, mat: M_PETAL, bone: 0 }
-    let tips = Glaze { ink: tone(0.72, 0.0), gloss: 0.1, glow: 0.0, thin: 0.6, mat: M_PETAL, bone: 0 }
+    let leafy = glaze(tone(0.10, 0.0), M_PETAL, 0).glossy(0.1).sheer(0.6)
+    let tips = glaze(tone(0.72, 0.0), M_PETAL, 0).glossy(0.1).sheer(0.6)
     tuft(mut s, 11, 0.30, 1.22, 0.058, 0.42, leafy, tips, 771u32)
     let mut d = dice(772u32)
     for i in 0..2 { let o = from_heading(i.to_f32() * 2.6 + 0.8) * 0.16
         blade(mut s, vec3(o.x, 0.0, o.y), o * 0.8, 1.34, 0.016, leafy, tips)
         let at = vec3(o.x * 1.5, 1.05, o.y * 1.5)
         for k in 0..3 { let u = from_heading(k.to_f32() / 3.0 * TAU + d.unit())
-            leaf(mut s, at, dir3(vec3(u.x * 0.22 + o.x, 1.0, u.y * 0.22 + o.y)), vec3(u.x, 0.2, u.y), 0.42, 0.06, vec3(u.x * 0.4, 0.9, u.y * 0.4), Glaze { ink: tone(0.95, 1.0), gloss: 0.1, glow: 0.04, thin: 0.6, mat: M_PETAL, bone: 0 }, 1.0, 1.0) } }
+            leaf(mut s, at, dir3(vec3(u.x * 0.22 + o.x, 1.0, u.y * 0.22 + o.y)), vec3(u.x, 0.2, u.y), 0.42, 0.06, vec3(u.x * 0.4, 0.9, u.y * 0.4), glaze(tone(0.95, 1.0), M_PETAL, 0).glossy(0.1).lit(0.04).sheer(0.6), 1.0, 1.0) } }
 }
 /// Low growth that hides where a wall meets the path.
 fn fringe(mut s: Shape) {
-    let dark = Glaze { ink: tone(0.12, 0.2), gloss: 0.1, glow: 0.0, thin: 0.6, mat: M_PETAL, bone: 0 }
-    let light = Glaze { ink: tone(0.62, 0.2), gloss: 0.1, glow: 0.0, thin: 0.6, mat: M_PETAL, bone: 0 }
+    let dark = glaze(tone(0.12, 0.2), M_PETAL, 0).glossy(0.1).sheer(0.6)
+    let light = glaze(tone(0.62, 0.2), M_PETAL, 0).glossy(0.1).sheer(0.6)
     let mut d = dice(780u32)
     for i in 0..13 { let x = (i.to_f32() - 6.0) * 0.085 + d.span(-0.03, 0.03)
         blade(mut s, vec3(x, 0.0, d.span(-0.10, 0.06)), vec2(d.span(-0.12, 0.12), d.span(0.08, 0.26)), d.span(0.20, 0.42), 0.032, dark, light) }
     for i in 0..5 { let x = d.span(-0.5, 0.5)
-        leaf(mut s, vec3(x, 0.10, 0.02), dir3(vec3(d.span(-0.5, 0.5), 0.35, 1.0)), vec3(0.0, 1.0, 0.0), 0.24, 0.085, vec3(0.0, 0.9, 0.3), Glaze { ink: tone(d.span(0.35, 0.75), 0.9), gloss: 0.2, glow: 0.0, thin: 0.6, mat: M_PETAL, bone: 0 }, 0.9, 0.4) }
+        leaf(mut s, vec3(x, 0.10, 0.02), dir3(vec3(d.span(-0.5, 0.5), 0.35, 1.0)), vec3(0.0, 1.0, 0.0), 0.24, 0.085, vec3(0.0, 0.9, 0.3), glaze(tone(d.span(0.35, 0.75), 0.9), M_PETAL, 0).glossy(0.2).sheer(0.6), 0.9, 0.4) }
 }
 /// Round leaves that lie on the water, a flower on one of them.
 fn pads(mut s: Shape) {
     let mut d = dice(790u32)
     for i in 0..4 { let o = from_heading(i.to_f32() * 2.3) * (0.42 * flag(i > 0))
         let r = d.span(0.16, 0.30)
-        let c = s.corner(vec3(o.x, 0.012, o.y), vec3(0.0, 1.0, 0.0), Glaze { ink: tone(0.62, 0.0), gloss: 0.5, glow: 0.0, thin: 0.3, mat: M_PETAL, bone: 0 }, 1.0, 0.1)
+        let c = s.corner(vec3(o.x, 0.012, o.y), vec3(0.0, 1.0, 0.0), glaze(tone(0.62, 0.0), M_PETAL, 0).glossy(0.5).sheer(0.3), 1.0, 0.1)
         let mut last = 0
         for k in 0..9 { let u = from_heading(k.to_f32() / 8.6 * TAU + i.to_f32() * 1.7)
-            let p = s.corner(vec3(o.x + u.x * r, 0.028, o.y + u.y * r), vec3(u.x * 0.2, 0.98, u.y * 0.2), Glaze { ink: tone(0.40 + 0.25 * flag(k % 2 == 0), 0.1), gloss: 0.5, glow: 0.0, thin: 0.3, mat: M_PETAL, bone: 0 }, 0.95, 0.1)
+            let p = s.corner(vec3(o.x + u.x * r, 0.028, o.y + u.y * r), vec3(u.x * 0.2, 0.98, u.y * 0.2), glaze(tone(0.40 + 0.25 * flag(k % 2 == 0), 0.1), M_PETAL, 0).glossy(0.5).sheer(0.3), 0.95, 0.1)
             if k > 0 { s.face(c, last, p) }
             last = p } }
-    let petal = Glaze { ink: tone(1.0, 1.0), gloss: 0.2, glow: 0.10, thin: 0.6, mat: M_PETAL, bone: 0 }
+    let petal = glaze(tone(1.0, 1.0), M_PETAL, 0).glossy(0.2).lit(0.10).sheer(0.6)
     for ring in 0..2 { for k in 0..5 { let u = from_heading((k.to_f32() + 0.5 * ring.to_f32()) / 5.0 * TAU)
         let up = 0.35 + 0.8 * ring.to_f32()
         leaf(mut s, vec3(0.05, 0.03, 0.02), dir3(vec3(u.x, up, u.y)), dir3(vec3(0.0 - u.x * up, 1.0, 0.0 - u.y * up)), 0.17, 0.055, dir3(vec3(u.x * 0.4, 1.0, u.y * 0.4)), petal, 1.0, 0.1) } }

@@ -1,0 +1,565 @@
+//! Forms: the lumps clay is made of. A form knows how far any point is from its surface; `clay` joins them.
+//! Make one with a function (`egg`, `limb`, `tube`...), refine it by chaining (`.melt(0.05).cracked(...)`), hand it to a `Clay`.
+use kit.*
+
+pub const ORB: i32 = 0
+pub const EGG: i32 = 1
+pub const LIMB: i32 = 2
+pub const CONE: i32 = 3
+pub const BRICK: i32 = 4
+pub const HOOP: i32 = 5
+pub const LATHE: i32 = 6
+pub const PATH: i32 = 7
+pub const SLAB: i32 = 8
+pub const GEM: i32 = 9
+pub const HALF: i32 = 10
+
+pub const SMOOTH: i32 = 0
+pub const CRACKED: i32 = 1
+pub const PLATED: i32 = 2
+pub const RIBBED: i32 = 3
+pub const LUMPY: i32 = 4
+pub const CHIPPED: i32 = 5
+pub const HEWN: i32 = 6
+pub const FOLDED: i32 = 7
+pub const PEBBLED: i32 = 8
+
+/// Everything about a form that is not a list of points.
+@copy
+pub struct Core {
+    pub kind: i32,
+    pub at: vec3, pub turn: vec4,
+    pub a: vec3, pub b: vec3,
+    pub n: vec4, pub m: vec4,
+    pub up: vec3,
+    pub first: i32, pub count: i32,
+    pub crisp: bool,
+    pub melt: f32, pub grip: f32, pub bleed: f32, pub fine: f32,
+    pub wall: f32,
+    pub rough: i32, pub size: f32, pub deep: f32, pub wide: f32, pub seed: u32,
+    pub flute: vec4, pub twist: f32,
+    pub mid: vec3, pub reach: f32,   // a ball that holds it
+}
+pub struct Form { pub core: Core, pub pts: Vec<vec4> }
+
+fn core(kind: i32, at: vec3) -> Core {
+    Core { kind: kind, at: at, turn: no_turn(), a: vec3(0.0), b: vec3(0.0), n: vec4(0.0), m: vec4(0.0), up: vec3(0.0, 0.0, 1.0), first: 0, count: 0, crisp: false,
+        melt: 0.0, grip: -1.0, bleed: 0.2, fine: 1.0, wall: 0.0, rough: SMOOTH, size: 0.2, deep: 0.0, wide: 0.12, seed: 1u32,
+        flute: vec4(0.0), twist: 0.0, mid: at, reach: 0.0 }
+}
+fn plain(c: Core) -> Form { Form { core: c, pts: Vec.new() } }
+
+// ---------------------------------------------------------------- the forms
+/// A round ball.
+pub fn orb(at: vec3, r: f32) -> Form { let mut c = core(ORB, at)
+    c.n.x = r
+    plain(c) }
+/// A ball with three radii. Turn it with `.turned`, make it pear shaped with `.pinched`.
+pub fn egg(at: vec3, r: vec3) -> Form { let mut c = core(EGG, at)
+    c.a = r
+    plain(c) }
+/// A straight limb from `a` to `b` with a radius at each end and round ends.
+pub fn limb(a: vec3, b: vec3, ra: f32, rb: f32) -> Form { let mut c = core(LIMB, a)
+    c.a = a
+    c.b = b
+    c.n = vec4(ra, rb, 0.0, 0.0)
+    plain(c) }
+/// A cone, drum or disc from `a` to `b` with flat ends, a radius at each end and edges rounded by `edge`.
+pub fn cone(a: vec3, b: vec3, ra: f32, rb: f32, edge: f32) -> Form { let mut c = core(CONE, a)
+    c.a = a
+    c.b = b
+    c.n = vec4(ra, rb, edge, 0.0)
+    plain(c) }
+/// A flat coin of radius `r` facing `face`, `thick` through, edges rounded by a third of that.
+pub fn disc(at: vec3, face: vec3, r: f32, thick: f32) -> Form { let f = dir3(face) * (thick * 0.5)
+    cone(at - f, at + f, r, r, thick * 0.3) }
+/// A box of half sizes `half`, edges rounded by `edge`. `.tapered` narrows its top.
+pub fn brick(at: vec3, half: vec3, edge: f32) -> Form { let mut c = core(BRICK, at)
+    c.a = half
+    c.n = vec4(edge, 1.0, 1.0, 0.0)
+    plain(c) }
+/// A box whose top (+y) narrows to an edge along x: axe heads, roofs, teeth, noses.
+pub fn wedge(at: vec3, half: vec3, edge: f32) -> Form { brick(at, half, edge).tapered(1.0, 0.04) }
+/// A ring around y of radius `r`; its band is `out` thick outward and `tall` high (half sizes).
+pub fn hoop(at: vec3, r: f32, out: f32, tall: f32) -> Form { let mut c = core(HOOP, at)
+    c.n = vec4(r, out, tall, 1.0)
+    plain(c) }
+/// A turned shape: `profile` lists (radius, height) from bottom to top, spun round y. Smooth, or `.crisp()`. With `.walled(t)` only the wall is there.
+pub fn lathe(at: vec3, profile: [vec2]) -> Form { let mut f = plain(core(LATHE, at))
+    for i in 0usize..profile.len() { f.pts.push(vec4(profile[i].x, profile[i].y, 0.0, 0.0)) }
+    f }
+/// A tube through `nodes` (place and radius), smoothly bent. `.oval` flattens it, `.fluted` and `.ringed` carve it. A glaze that is `.chained(n)` hangs it on n bones.
+pub fn tube(nodes: [vec4]) -> Form { let mut f = plain(core(PATH, nodes[0usize].xyz))
+    f.core.n = vec4(1.0, 1.0, 0.0, 0.0)
+    for i in 0usize..nodes.len() { f.pts.push(nodes[i]) }
+    f }
+/// A coil round y that grows outward from `r0` to `r1` while climbing `rise`, tube radius `t0` to `t1`: snail shells, curled horns and tails.
+pub fn coil(at: vec3, turns: f32, r0: f32, r1: f32, rise: f32, t0: f32, t1: f32) -> Form { let mut f = plain(core(PATH, at))
+    f.core.n = vec4(1.0, 1.0, 0.0, 0.0)
+    let n = max((turns * 8.0).ceil_i32(), 3)
+    for i in 0..n + 1 { let u = i.to_f32() / n.to_f32()
+        let r = r0 * pow(r1 / r0, u)
+        f.pts.push(vec4(at.x + sine(u * turns * TAU) * r, at.y + rise * u, at.z + cosine(u * turns * TAU) * r, t0 * pow(t1 / t0, u))) }
+    f }
+/// A curved plate: `outline` in its own plane (x sideways, y up), facing `face`, `thick` through. Corners stay sharp unless `.soft_edge()`.
+/// `.bowed(x, y)` bends it back at the sides and ends, `.beveled(w)` thins it toward the rim over a width `w`.
+pub fn plate(at: vec3, face: vec3, up: vec3, thick: f32, outline: [vec2]) -> Form { let mut f = plain(core(SLAB, at))
+    f.core.turn = facing(face, up)
+    f.core.n = vec4(thick * 0.5, 0.0, 0.0, 0.0)
+    f.core.crisp = true
+    for i in 0usize..outline.len() { f.pts.push(vec4(outline[i].x, outline[i].y, 0.0, 0.0)) }
+    f }
+/// A leaf or petal growing from `at` along `up`, its upper side toward `face`. `curl` bends the tip back.
+pub fn petal(at: vec3, up: vec3, face: vec3, long: f32, wide: f32, thick: f32, curl: f32) -> Form { let w = wide * 0.5
+    let mut f = plate(at, face, up, thick, [vec2(0.0, 0.0), vec2(w * 0.55, long * 0.12), vec2(w, long * 0.42), vec2(w * 0.72, long * 0.74), vec2(0.0, long), vec2(w * -0.72, long * 0.74), vec2(w * -1.0, long * 0.42), vec2(w * -0.55, long * 0.12)])
+    f.core.crisp = false
+    f.core.m = vec4(0.6 / wide, 0.0, curl / (long * long * long), 0.0)
+    f.core.n.y = w * 0.8
+    f }
+/// A boulder: an egg cut by `facets` flat faces, edges worn by `edge`. Every `seed` gives another.
+pub fn rock(at: vec3, r: vec3, facets: i32, edge: f32, seed: u32) -> Form { let mut f = plain(core(GEM, at))
+    f.core.n.x = edge
+    f.core.b = r
+    let mut d = dice(seed)
+    for i in 0..facets { let y = 1.0 - 2.0 * (i.to_f32() + 0.5) / facets.to_f32()
+        let a = i.to_f32() * 2.3999632 + d.span(-0.35, 0.35)
+        let w = sqrt(1.0 - y * y)
+        let n = dir3(vec3(w * sine(a), y, w * cosine(a)) + vec3(d.span(-0.22, 0.22), d.span(-0.22, 0.22), d.span(-0.22, 0.22)))
+        let e = vec3(n.x * r.x, n.y * r.y, n.z * r.z)
+        f.pts.push(vec4(n.x, n.y, n.z, sqrt(dot3(e, e)) * d.span(0.80, 1.0))) }
+    f }
+/// A crystal from its root `a` to its point `b`: `sides` flat faces, `tip` is the share of its length that comes to the point.
+pub fn crystal(a: vec3, b: vec3, r: f32, sides: i32, tip: f32, seed: u32) -> Form { let mut f = plain(core(GEM, a))
+    let axis = b - a
+    let l = sqrt(dot3(axis, axis))
+    let t = axis * (1.0 / l)
+    let q = arc(vec3(0.0, 1.0, 0.0), t)
+    f.core.b = vec3(l * 0.5 + r)
+    let mut d = dice(seed)
+    let base = d.unit() * TAU
+    f.pts.push(vec4(0.0 - t.x, 0.0 - t.y, 0.0 - t.z, 0.0))
+    for i in 0..sides { let g = base + (i.to_f32() + d.span(-0.18, 0.18)) / sides.to_f32() * TAU
+        let w = r * d.span(0.78, 1.0)
+        let s = qrot(q, dir3(vec3(sine(g), 0.06, cosine(g))))
+        f.pts.push(vec4(s.x, s.y, s.z, w))
+        // the faces of the point pass near `b`
+        let long = l * tip * d.span(0.75, 1.1)
+        let e = qrot(q, dir3(vec3(sine(g) * long, w, cosine(g) * long)))
+        f.pts.push(vec4(e.x, e.y, e.z, dot3(e, axis))) }
+    f.core.mid = a + axis * 0.5
+    f }
+/// Everything below a plane through `at` whose upper side faces `up`. For `keep` and `carve`.
+pub fn half(at: vec3, up: vec3) -> Form { let mut c = core(HALF, at)
+    c.a = dir3(up)
+    plain(c) }
+
+/// The turn that brings +z to `face` and +y as near as it can to `up`.
+pub fn facing(face: vec3, up: vec3) -> vec4 { let z = dir3(face)
+    let y0 = up - z * dot3(up, z)
+    let y = if dot3(y0, y0) < 0.000001 { dir3(cross3(z, vec3(1.0, 0.001, 0.0))) } else { dir3(y0) }
+    let q = arc(vec3(0.0, 0.0, 1.0), z)
+    let v = qrot(q, vec3(0.0, 1.0, 0.0))
+    let s = dot3(cross3(v, y), z)
+    qmul(turn(z, atan2(s, dot3(v, y))), q) }
+
+// ---------------------------------------------------------------- refining a form
+impl Form {
+    pub fn again(self) -> Form { Form { core: self.core, pts: self.pts.clone() } }
+    /// How far it melts into what is already there. 0 leaves a hard crease.
+    pub fn melt(take self, k: f32) -> Form { let mut f = self
+        f.core.melt = k
+        f }
+    /// How wide bones share the joint where it melts in (usual: one and a half times `melt`).
+    pub fn grip(take self, k: f32) -> Form { let mut f = self
+        f.core.grip = k
+        f }
+    /// How softly its colour runs into its neighbour's, 0 a clean line to 1 all the way across the melt.
+    pub fn bleed(take self, k: f32) -> Form { let mut f = self
+        f.core.bleed = k
+        f }
+    /// More than 1 keeps more triangles here: faces, hands.
+    pub fn fine(take self, k: f32) -> Form { let mut f = self
+        f.core.fine = k
+        f }
+    /// Turned in place: pitch, yaw, roll in radians.
+    pub fn turned(take self, pitch: f32, yaw: f32, roll: f32) -> Form { let mut f = self
+        f.core.turn = qmul(euler(pitch, yaw, roll), f.core.turn)
+        f }
+    /// Its own +y brought to `axis`.
+    pub fn along(take self, axis: vec3) -> Form { let mut f = self
+        f.core.turn = arc(vec3(0.0, 1.0, 0.0), dir3(axis))
+        f }
+    /// Its own +z brought to `face`, its +y toward `up`.
+    pub fn facing(take self, face: vec3, up: vec3) -> Form { let mut f = self
+        f.core.turn = facing(face, up)
+        f }
+    /// Egg: wider toward +y for positive, toward -y for negative (-0.6 to 0.6).
+    pub fn pinched(take self, k: f32) -> Form { let mut f = self
+        f.core.n.x = k
+        f }
+    /// Brick: the size of its top compared to its foot.
+    pub fn tapered(take self, x: f32, z: f32) -> Form { let mut f = self
+        f.core.n.y = x
+        f.core.n.z = z
+        f }
+    /// Hoop: its z reach compared to its x reach. Tube and limb: width across and thickness along `up`, as shares of the radius.
+    pub fn oval(take self, wide: f32, high: f32, up: vec3) -> Form { let mut f = self
+        if f.core.kind == LIMB { let a = f.core.a
+            let b = f.core.b
+            f.core.kind = PATH
+            f.pts.push(vec4(a.x, a.y, a.z, f.core.n.x))
+            f.pts.push(vec4(b.x, b.y, b.z, f.core.n.y)) }
+        if f.core.kind == HOOP { f.core.n.w = high / wide } else { f.core.n = vec4(wide, high, 0.0, 0.0) }
+        f.core.up = up
+        f }
+    /// Tube: `n` grooves along it, `deep` as a share of the radius, turning by `twist` radians from end to end.
+    pub fn fluted(take self, n: f32, deep: f32, twist: f32) -> Form { let mut f = self
+        f.core.flute.x = n
+        f.core.flute.y = deep
+        f.core.twist = twist
+        f }
+    /// Tube: `n` rings along it, each swelling then dropping sharply, like horn.
+    pub fn ringed(take self, n: f32, deep: f32) -> Form { let mut f = self
+        f.core.flute.z = n
+        f.core.flute.w = deep
+        f }
+    /// Only a wall of thickness `t` around the surface. It is never made thinner than two cells of the clay.
+    pub fn walled(take self, t: f32) -> Form { let mut f = self
+        f.core.wall = t * 0.5
+        f }
+    pub fn crisp(take self) -> Form { let mut f = self
+        f.core.crisp = true
+        f }
+    /// Plate: the outline runs smoothly through its points.
+    pub fn soft_edge(take self) -> Form { let mut f = self
+        f.core.crisp = false
+        f }
+    /// Plate: bends back at the sides (`x`) and ends (`y`), as one over the radius of the bend.
+    pub fn bowed(take self, x: f32, y: f32) -> Form { let mut f = self
+        f.core.m.x = x
+        f.core.m.y = y
+        f }
+    /// Plate: from full thickness to nothing at the rim over a width `w`.
+    pub fn beveled(take self, w: f32) -> Form { let mut f = self
+        f.core.n.y = w
+        f }
+    fn worn(take self, kind: i32, size: f32, deep: f32, wide: f32, seed: u32) -> Form { let mut f = self
+        f.core.rough = kind
+        f.core.size = size
+        f.core.deep = deep
+        f.core.wide = wide
+        f.core.seed = seed
+        f }
+    /// A net of grooves, `size` apart and `deep`, taking up a share `wide` of the surface.
+    pub fn cracked(take self, size: f32, deep: f32, wide: f32, seed: u32) -> Form { self.worn(CRACKED, size, deep, wide, seed) }
+    /// Broken into plates that stand unevenly, `size` across.
+    pub fn plated(take self, size: f32, deep: f32, seed: u32) -> Form { self.worn(PLATED, size, deep, 0.16, seed) }
+    /// Ribs across its length (its own y, or along a tube), one every `size`.
+    pub fn ribbed(take self, size: f32, deep: f32) -> Form { self.worn(RIBBED, size, deep, 0.0, 1u32) }
+    /// Soft bumps.
+    pub fn lumpy(take self, size: f32, deep: f32, seed: u32) -> Form { self.worn(LUMPY, size, deep, 0.0, seed) }
+    /// Bites broken out of it.
+    pub fn chipped(take self, size: f32, deep: f32, seed: u32) -> Form { self.worn(CHIPPED, size, deep, 0.0, seed) }
+    /// Round scales or cobbles standing out, `size` across.
+    pub fn pebbled(take self, size: f32, deep: f32, seed: u32) -> Form { self.worn(PEBBLED, size, deep, 0.0, seed) }
+    /// Scooped with a chisel: shallow hollows with sharp ridges between.
+    pub fn hewn(take self, size: f32, deep: f32, seed: u32) -> Form { self.worn(HEWN, size, deep, 0.0, seed) }
+    /// Folds of cloth or bark hanging along its own y.
+    pub fn folded(take self, size: f32, deep: f32, seed: u32) -> Form { self.worn(FOLDED, size, deep, 0.0, seed) }
+}
+
+// ---------------------------------------------------------------- curves
+/// A smooth curve through points a, b, c, d at `t` between b and c.
+fn through(a: vec4, b: vec4, c: vec4, d: vec4, t: f32) -> vec4 {
+    let m = (c - a) * 0.5
+    let n = (d - b) * 0.5
+    let e = c - b
+    b + m * t + (e * 3.0 - m * 2.0 - n) * (t * t) + (m + n - e * 2.0) * (t * t * t)
+}
+/// A point (place and radius) of the smooth curve through `nodes`, `u` from 0 to 1 by node number.
+pub fn curve(nodes: [vec4], u: f32) -> vec4 {
+    let n = nodes.len().to_i32()
+    if n == 1 { return nodes[0usize] }
+    let x = sat(u) * (n - 1).to_f32()
+    let i = min(floor(x).trunc_i32(), n - 2)
+    let b = nodes[i.to_usize()]
+    let c = nodes[(i + 1).to_usize()]
+    let a = if i > 0 { nodes[(i - 1).to_usize()] } else { b * 2.0 - c }
+    let d = if i < n - 2 { nodes[(i + 2).to_usize()] } else { c * 2.0 - b }
+    through(a, b, c, d, x - i.to_f32())
+}
+/// `count` points spread evenly by length along the smooth curve through `nodes`.
+pub fn evenly(nodes: [vec4], count: i32, mut out: Vec<vec4>) {
+    let fine = nodes.len().to_i32() * 24
+    let mut total = 0.0
+    let mut last = nodes[0usize]
+    for i in 1..fine + 1 { let q = curve(nodes, i.to_f32() / fine.to_f32())
+        total += (q.xyz - last.xyz).len()
+        last = q }
+    out.push(nodes[0usize])
+    let step = total / (count - 1).to_f32()
+    let mut gone = 0.0
+    let mut next = step
+    last = nodes[0usize]
+    let mut made = 1
+    for i in 1..fine + 1 { let q = curve(nodes, i.to_f32() / fine.to_f32())
+        let l = (q.xyz - last.xyz).len()
+        while made < count - 1 && gone + l >= next { let k = (next - gone) / max(l, 0.0000001)
+            out.push(last + (q - last) * k)
+            made += 1
+            next += step }
+        gone += l
+        last = q }
+    while made < count { out.push(nodes[nodes.len() - 1usize])
+        made += 1 }
+}
+/// A closed smooth outline through `pts`, four steps between each two.
+pub fn rounded(pts: [vec4], mut out: Vec<vec4>) {
+    let n = pts.len().to_i32()
+    for i in 0..n { for j in 0..4 {
+        out.push(through(pts[wrap_i(i - 1, n).to_usize()], pts[i.to_usize()], pts[wrap_i(i + 1, n).to_usize()], pts[wrap_i(i + 2, n).to_usize()], j.to_f32() * 0.25)) } }
+}
+
+// ---------------------------------------------------------------- how far a point is
+fn len3(v: vec3) -> f32 { sqrt(v.x * v.x + v.y * v.y + v.z * v.z) }
+/// Close to the distance from an egg's surface; right on the surface and in direction.
+fn egg_far(q: vec3, r: vec3) -> f32 {
+    let a = vec3(q.x / r.x, q.y / r.y, q.z / r.z)
+    let k0 = len3(a)
+    let k1 = len3(vec3(a.x / r.x, a.y / r.y, a.z / r.z))
+    if k1 < 0.0001 { return 0.0 - min(r.x, min(r.y, r.z)) }
+    k0 * (k0 - 1.0) / k1
+}
+/// Signed distance of `p` from a closed outline, and the nearest edge's number.
+fn outline_far(p: vec2, pts: [vec4], first: usize, count: usize) -> f32 {
+    let mut best = 1000000.0
+    let mut s = 1.0
+    let mut j = first + count - 1usize
+    for i in first..first + count {
+        let a = vec2(pts[i].x, pts[i].y)
+        let b = vec2(pts[j].x, pts[j].y)
+        let e = b - a
+        let w = p - a
+        let t = sat((w.x * e.x + w.y * e.y) / max(e.x * e.x + e.y * e.y, 0.0000001))
+        let q = w - e * t
+        best = min(best, q.x * q.x + q.y * q.y)
+        let c0 = p.y >= a.y
+        let c1 = p.y < b.y
+        let c2 = e.x * w.y > e.y * w.x
+        if (c0 && c1 && c2) || (!c0 && !c1 && !c2) { s = 0.0 - s }
+        j = i
+    }
+    s * sqrt(best)
+}
+/// Distance to the surface of `f` (negative inside), and how far along the form the point is, 0..1.
+pub fn far(f: Core, p: vec3, pts: [vec4]) -> vec2 {
+    let r = bare(f, p, pts)
+    let mut d = r.x
+    if f.wall > 0.0 { d = abs(d) - f.wall }
+    if f.rough != SMOOTH && abs(d) < f.deep * 3.0 + 0.03 { d += wear(f, p, r.y).x }
+    vec2(d, r.y)
+}
+fn bare(f: Core, p: vec3, pts: [vec4]) -> vec2 {
+    match f.kind {
+        0 => { let q = p - f.at
+            vec2(len3(q) - f.n.x, sat(q.y / f.n.x * 0.5 + 0.5)) }
+        1 => { let mut q = qrot(qinv(f.turn), p - f.at)
+            let y = clamp(q.y / f.a.y, -1.0, 1.0)
+            if f.n.x == 0.0 { vec2(egg_far(q, f.a), y * 0.5 + 0.5) } else { let s = 1.0 + f.n.x * y
+                q.x = q.x / s
+                q.z = q.z / s
+                vec2(egg_far(q, f.a) * min(s, 1.0), y * 0.5 + 0.5) } }
+        2 => limb_far(p, f.a, f.b, f.n.x, f.n.y)
+        3 => cone_far(p, f.a, f.b, f.n.x, f.n.y, f.n.z)
+        4 => { let q = qrot(qinv(f.turn), p - f.at)
+            let v = clamp(q.y / f.a.y, -1.0, 1.0) * 0.5 + 0.5
+            let sx = blend(1.0, f.n.y, v)
+            let sz = blend(1.0, f.n.z, v)
+            let e = f.n.x
+            let w = vec3(abs(q.x) - (f.a.x * sx - e), abs(q.y) - (f.a.y - e), abs(q.z) - (f.a.z * sz - e))
+            let lean = min(1.0 / sqrt(1.0 + sq1(f.a.x * (f.n.y - 1.0) / (2.0 * f.a.y))), 1.0 / sqrt(1.0 + sq1(f.a.z * (f.n.z - 1.0) / (2.0 * f.a.y))))
+            vec2((len3(vec3(max(w.x, 0.0), max(w.y, 0.0), max(w.z, 0.0))) + min(max(w.x, max(w.y, w.z)), 0.0)) * lean - e, v) }
+        5 => { let q = qrot(qinv(f.turn), p - f.at)
+            let z = q.z / f.n.w
+            let l = sqrt(q.x * q.x + z * z)
+            let lean = if f.n.w == 1.0 { 1.0 } else { l / max(sqrt(q.x * q.x + sq1(z / f.n.w)), 0.0001) }
+            let c = vec2((l - f.n.x) * lean, q.y)
+            let u = atan2(q.x, q.z) / TAU + 0.5
+            if f.n.y == f.n.z { vec2(sqrt(c.x * c.x + c.y * c.y) - f.n.y, u) } else { vec2(egg_far(vec3(c.x, c.y, 0.0), vec3(f.n.y, f.n.z, 1.0)), u) } }
+        6 => { let q = qrot(qinv(f.turn), p - f.at)
+            let c = vec2(sqrt(q.x * q.x + q.z * q.z), q.y)
+            let lo = f.m.x
+            vec2(outline_far(c, pts, f.first.to_usize(), f.count.to_usize()), sat((q.y - lo) / (f.m.y - lo))) }
+        7 => path_far(f, p, pts)
+        8 => { let q = qrot(qinv(f.turn), p - f.at)
+            let up = max(q.y, 0.0)
+            let sx = f.m.x * q.x
+            let sy = f.m.y * q.y + 3.0 * f.m.z * up * up
+            let z = abs(q.z + 0.5 * f.m.x * q.x * q.x + 0.5 * f.m.y * q.y * q.y + f.m.z * up * up * up)
+            let e = outline_far(vec2(q.x, q.y), pts, f.first.to_usize(), f.count.to_usize())
+            let lean = 1.0 / sqrt(1.0 + sx * sx + sy * sy)
+            let v = sat((q.y - f.n.z) / (f.n.w - f.n.z))
+            if f.n.y > 0.0 { if e >= 0.0 { vec2(sqrt(e * e + z * z * lean * lean), v) } else { let k = f.n.x / f.n.y
+                vec2(max(e, (z - max(f.m.w, f.n.x * min(1.0, (0.0 - e) / f.n.y))) * lean / sqrt(1.0 + k * k)), v) } } else {
+                let w = vec2(e, (z - f.n.x) * lean)
+                vec2(min(max(w.x, w.y), 0.0) + sqrt(sq1(max(w.x, 0.0)) + sq1(max(w.y, 0.0))), v) } }
+        9 => { let q = qrot(qinv(f.turn), p - f.at)
+            let mut d = -1000.0
+            let k = f.n.x
+            for i in f.first.to_usize()..(f.first + f.count).to_usize() { let n = pts[i]
+                let e = n.x * q.x + n.y * q.y + n.z * q.z - n.w
+                if k > 0.0 { let h = max(k - abs(d - e), 0.0) / k
+                    d = max(d, e) + h * h * k * 0.25 } else { d = max(d, e) } }
+            vec2(d, sat(q.y / max(f.b.y, 0.001) * 0.5 + 0.5)) }
+        _ => vec2(dot3(p - f.at, f.a), 0.5)
+    }
+}
+fn sq1(x: f32) -> f32 { x * x }
+fn limb_far(p: vec3, a: vec3, b: vec3, r1: f32, r2: f32) -> vec2 {
+    let ba = b - a
+    let l2 = max(dot3(ba, ba), 0.0000001)
+    let rr = r1 - r2
+    let a2 = l2 - rr * rr
+    let il2 = 1.0 / l2
+    let pa = p - a
+    let y = dot3(pa, ba)
+    let z = y - l2
+    let x = pa * l2 - ba * y
+    let x2 = dot3(x, x)
+    let y2 = y * y * l2
+    let z2 = z * z * l2
+    let k = if rr < 0.0 { 0.0 - rr * rr * x2 } else { rr * rr * x2 }
+    let u = sat(y * il2)
+    if (if z < 0.0 { 0.0 - a2 * z2 } else { a2 * z2 }) > k { return vec2(sqrt(x2 + z2) * il2 - r2, u) }
+    if (if y < 0.0 { 0.0 - a2 * y2 } else { a2 * y2 }) < k { return vec2(sqrt(x2 + y2) * il2 - r1, u) }
+    vec2((sqrt(x2 * a2 * il2) + y * rr) * il2 - r1, u)
+}
+fn cone_far(p: vec3, a0: vec3, b0: vec3, ra0: f32, rb0: f32, edge: f32) -> vec2 {
+    let t = dir3(b0 - a0) * edge
+    let a = a0 + t
+    let b = b0 - t
+    let ra = max(ra0 - edge, 0.0001)
+    let rb = max(rb0 - edge, 0.0001)
+    let ba = b - a
+    let l2 = max(dot3(ba, ba), 0.0000001)
+    let pa = p - a
+    let v = dot3(pa, ba) / l2
+    let x = sqrt(max(dot3(pa, pa) - v * v * l2, 0.0))
+    let cx = max(0.0, x - (if v < 0.5 { ra } else { rb }))
+    let cy = abs(v - 0.5) - 0.5
+    let rba = rb - ra
+    let f = sat((rba * (x - ra) + v * l2) / (rba * rba + l2))
+    let dx = x - ra - f * rba
+    let dy = v - f
+    let s = if dx < 0.0 && cy < 0.0 { -1.0 } else { 1.0 }
+    vec2(s * sqrt(min(cx * cx + cy * cy * l2, dx * dx + dy * dy * l2)) - edge, sat(v))
+}
+fn path_far(f: Core, p: vec3, pts: [vec4]) -> vec2 {
+    let first = f.first.to_usize()
+    let mut best = 1000000.0
+    let mut at = 0
+    for i in 0..f.count { let q = pts[first + i.to_usize()]
+        let dx = p.x - q.x
+        let dy = p.y - q.y
+        let dz = p.z - q.z
+        let d = dx * dx + dy * dy + dz * dz - q.w * q.w
+        if d < best { best = d
+            at = i } }
+    // a parabola through three points in a row and the nearest point on it, walking along until that lies in its middle part
+    let mut mid = clamp(at, 1, f.count - 2)
+    let mut t = clamp((at - mid).to_f32(), -1.0, 1.0)
+    let mut b = pts[first + mid.to_usize()]
+    let mut v = vec4(0.0)
+    let mut w = vec4(0.0)
+    for walk in 0..6 { let k = first + mid.to_usize()
+        let a = pts[k - 1usize]
+        let c = pts[k + 1usize]
+        b = pts[k]
+        v = (c - a) * 0.5
+        w = (a + c) * 0.5 - b
+        for i in 0..3 { let q = b.xyz + v.xyz * t + w.xyz * (t * t) - p
+            let g = v.xyz + w.xyz * (2.0 * t)
+            t = clamp(t - dot3(q, g) / max(dot3(g, g) + 2.0 * dot3(q, w.xyz), 0.0000001), -1.0, 1.0) }
+        if t > 0.51 && mid < f.count - 2 { mid += 1
+            t -= 1.0 } else if t < -0.51 && mid > 1 { mid -= 1
+            t += 1.0 } else { break } }
+    let q = p - (b.xyz + v.xyz * t + w.xyz * (t * t))
+    let u = (mid.to_f32() + t) / (f.count - 1).to_f32()
+    let mut r = max(b.w + v.w * t + w.w * t * t, 0.0005)
+    if f.flute.z > 0.0 { let s = fract1(u * f.flute.z)
+        r = r * (1.0 + f.flute.w * (if s < 0.78 { ease(s / 0.78) } else { ease((1.0 - s) / 0.22) } - 0.5)) }
+    if f.n.x == 1.0 && f.n.y == 1.0 && f.flute.x == 0.0 { return vec2(len3(q) - r, u) }
+    let g = dir3(v.xyz + w.xyz * (2.0 * t))
+    let n0 = f.up - g * dot3(f.up, g)
+    let n = if dot3(n0, n0) < 0.00001 { dir3(cross3(g, vec3(0.31, 0.2, 0.93))) } else { dir3(n0) }
+    let e = cross3(n, g)
+    let x = dot3(q, e)
+    let y = dot3(q, n)
+    let z = dot3(q, g)
+    if f.flute.x > 0.0 { let a = atan2(x, y) + f.twist * u
+        r = r * (1.0 - f.flute.y * (1.0 - abs(sine(a * f.flute.x * 0.5)))) }
+    vec2(egg_far(vec3(x, y, z), vec3(r * f.n.x, r * f.n.y, r)), u)
+}
+fn fract1(x: f32) -> f32 { x - floor(x) }
+
+// ---------------------------------------------------------------- worn surfaces
+/// The two nearest of scattered points: distance to the edge between them, a number of its own for the nearest cell, and the way to its middle.
+@copy
+struct Cell { edge: f32, own: u32, off: vec3 }
+fn cell(p: vec3, seed: u32) -> Cell {
+    let fx = floor(p.x)
+    let fy = floor(p.y)
+    let fz = floor(p.z)
+    let ix = fx.trunc_i32()
+    let iy = fy.trunc_i32()
+    let iz = fz.trunc_i32()
+    let mut a = 100.0
+    let mut b = 100.0
+    let mut own = 0u32
+    let mut off = vec3(0.0)
+    for k in -1..2 { for j in -1..2 { for i in -1..2 {
+        let h = scramble(ix + i, iy + j, iz + k, seed)
+        let q = vec3(fx + i.to_f32() + 0.1 + (h & 255u32).to_f32() * 0.00313, fy + j.to_f32() + 0.1 + ((h >> 8u32) & 255u32).to_f32() * 0.00313, fz + k.to_f32() + 0.1 + ((h >> 16u32) & 255u32).to_f32() * 0.00313) - p
+        let d = dot3(q, q)
+        if d < a { b = a
+            a = d
+            own = h
+            off = q } else if d < b { b = d } } } }
+    Cell { edge: sqrt(b) - sqrt(a), own: own, off: off }
+}
+fn scramble(x: i32, y: i32, z: i32, seed: u32) -> u32 {
+    let mut h = x.wrapping_to_u32().wrapping_mul(374761393u32) ^ y.wrapping_to_u32().wrapping_mul(668265263u32) ^ z.wrapping_to_u32().wrapping_mul(2147483647u32) ^ seed.wrapping_mul(1274126177u32)
+    h = (h ^ (h >> 13u32)).wrapping_mul(1274126177u32)
+    h = (h ^ (h >> 16u32)).wrapping_mul(2246822519u32)
+    h ^ (h >> 13u32)
+}
+/// How much a worn surface moves in (positive) at `p`, and how deep in a groove that is, 0..1.
+pub fn wear(f: Core, p: vec3, u: f32) -> vec2 {
+    let k = 1.0 / f.size
+    match f.rough {
+        1 => { let q = p * k
+            let w = vec3(noise3(q * 1.7, f.seed + 7u32), noise3(q * 1.7, f.seed + 8u32), noise3(q * 1.7, f.seed + 9u32)) * 0.5
+            let g = 1.0 - ramp(0.0, f.wide * 2.0, cell(q + w, f.seed).edge)
+            vec2(f.deep * g, g) }
+        2 => { let c = cell(p * k, f.seed)
+            let g = 1.0 - ramp(0.0, f.wide, c.edge)
+            vec2(f.deep * (g * 0.8 + ((c.own >> 24u32) & 255u32).to_f32() / 255.0 * 0.7 * ramp(0.0, f.wide * 1.4, c.edge)), g) }
+        3 => { let y = if f.kind == EGG || f.kind == BRICK || f.kind == LATHE { qrot(qinv(f.turn), p - f.at).y } else if f.kind == LIMB { u * len3(f.b - f.a) } else { u * f.reach * 2.0 }
+            let s = abs(sine(y * k * PI))
+            vec2(f.deep * (1.0 - s) * (1.0 - s), 1.0 - s) }
+        4 => { let n = noise3(p * k, f.seed) + 0.5 * noise3(p * (k * 2.1), f.seed + 5u32)
+            vec2(f.deep * (0.75 - n), 0.0) }
+        5 => { let n = noise3(p * k, f.seed)
+            let g = ramp(0.60, 0.68, n + 0.12 * noise3(p * (k * 3.3), f.seed + 3u32))
+            vec2(f.deep * g, g) }
+        6 => { let c = cell(p * k, f.seed)
+            vec2(f.deep * (1.0 - dot3(c.off, c.off) * 1.6), 0.0) }
+        8 => { let c = cell(p * k, f.seed)
+            let e = min(dot3(c.off, c.off) * 1.5, 1.0)
+            vec2(f.deep * e, ramp(0.5, 0.9, e)) }
+        _ => { let q = qrot(qinv(f.turn), p - f.at)
+            let a = noise3(vec3(q.x * k, q.y * k * 0.22, q.z * k), f.seed)
+            let s = abs(sine((a * 2.2 + noise3(vec3(q.x * k * 2.0, q.y * k * 0.3, q.z * k * 2.0), f.seed + 2u32) * 0.5) * TAU))
+            vec2(f.deep * (1.0 - s), 1.0 - s) }
+    }
+}

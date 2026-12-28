@@ -1,0 +1,275 @@
+//! Runelings: little golems woken from old paving, each with one glowing rune for a face. Dawn's are round shouldered sandstone and gold
+//! leaf with a sun, Dusk's are cut slate and crystal with a moon. Here the two small ones: Scrapper (kind 0) and Sparker (kind 1).
+use kit.*
+use wire.*
+use sculpt.*
+use crate.rig.*
+
+/// What the two teams' stone is made of.
+struct Quarry { stone: u32, pale: u32, dark: u32, trim: Glaze }
+fn quarry(team: i32) -> Quarry {
+    if team == 0 { Quarry { stone: 0xd9a066u32, pale: 0xf2cf98u32, dark: 0x8a5638u32, trim: glaze(0xffc64au32, M_GOLD, 0).glossy(0.85) } }
+    else { Quarry { stone: 0x56617eu32, pale: 0x8792b4u32, dark: 0x2c3148u32, trim: glaze(0x8f7bffu32, M_CRYSTAL, 0).glossy(0.9).sheer(0.6) } } }
+
+// ---------------------------------------------------------------- both
+/// The rune that is a face: a sun with eight rays, or a moon with a star in its arm. Drawn on a plane through `at`.
+fn face(mut s: Shape, team: i32, at: vec3, front: vec3, size: f32, bone: i32) {
+    let g = glaze(0xffffffu32, M_CORE, bone).lit(1.0)
+    let up = vec3(0.0, 1.0, 0.0)
+    if team == 0 { s.stud(at, front, size * 0.44, size * 0.16, g, 10)
+        for i in 0..8 { let a = i.to_f32() / 8.0 * TAU
+            let d = vec2(sine(a), cosine(a))
+            let far = if i % 2 == 0 { 1.0 } else { 0.84 }
+            s.sign(at, front, up, size, 0.15, [vec4(d.x * 0.56, d.y * 0.56, d.x * far, d.y * far)], g) } }
+    else { let q = facing(front, up)
+        // a crescent open to one side
+        s.sheet(2, 9, |u, v| { let a = 0.75 + (TAU - 1.5) * (1.0 - v)
+                let w = sine(v * PI)
+                let r = 0.95 - (0.03 + 0.52 * w) * u
+                at + qrot(q, vec3((sine(a + 0.55) * r) * size, (cosine(a + 0.55) * r) * size, 0.006)) }, 0.008, g, g, 1)
+        s.sign(at + qrot(q, vec3(0.28, 0.16, 0.0) * size), front, up, size * 0.30, 0.42, [vec4(0.0, -1.0, 0.0, 1.0), vec4(-0.8, 0.0, 0.8, 0.0)], g) }
+}
+pub fn runeling_rig(kind: i32) -> Rig { if kind == 0 { scrapper_rig() } else { sparker_rig() } }
+pub fn runeling_body(kind: i32, team: i32, mut s: Shape) { if kind == 0 { scrapper(team, mut s) } else { sparker(team, mut s) } }
+pub fn runeling_pose(kind: i32, c: Cue, mut p: Pose) { if kind == 0 { scrap(c, mut p) } else { spark(c, mut p) } }
+/// Both stand this tall.
+pub const RUNELING_TALL: f32 = 0.95
+
+// ---------------------------------------------------------------- the Scrapper
+const BODY: i32 = 1
+const TOP: i32 = 2      // what stands on its head
+const LEG: i32 = 3
+const ARM: i32 = 5
+const FIST: i32 = 7
+const SLAB: i32 = 9
+fn scrapper_rig() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(0, 0.0, 0.42, 0.0)
+    r.joint(BODY, 0.0, 0.66, -0.04)
+    r.pair(0, 0.125, 0.16, 0.0)
+    r.pair(BODY, 0.24, 0.55, 0.0)
+    r.pair(ARM, 0.36, 0.30, 0.10)
+    r.joint(FIST, 0.40, 0.32, 0.22)
+    r }
+fn scrapper(team: i32, mut s: Shape) {
+    let q = quarry(team)
+    let mut c = clay(0.0165, LEG)
+    let edge = if team == 0 { 0.075 } else { 0.022 }
+    let stone = glaze(q.stone, M_STONE, BODY)
+    // one paving stone for a body, wider at the shoulders, a dark hollow for a face
+    c.add(brick(vec3(0.0, 0.445, 0.0), vec3(0.215, 0.225, 0.155), edge).tapered(1.22, 1.12).chipped(0.20, 0.018, 3u32 + team.to_u32()), stone.fade(q.pale, 0.2, 1.0))
+    // broken once, and mended with gold leaf or crystal
+    c.wear(orb(vec3(0.0, 0.44, 0.0), 0.5).cracked(0.27, 0.012, 0.085, if team == 0 { 8u32 } else { 5u32 }), q.trim.on(BODY), 1.0)
+    c.carve(egg(vec3(0.0, 0.490, 0.205), vec3(0.182, 0.165, 0.080)).melt(0.012), glaze(0x1d1626u32, M_STONE, BODY))
+    // a girdle of the team's metal or crystal
+    c.add(brick(vec3(0.0, 0.285, 0.0), vec3(0.205, 0.028, 0.148), 0.02), q.trim.on(BODY))
+    c.twin = true
+    c.add(brick(vec3(0.125, 0.085, 0.015), vec3(0.082, 0.085, 0.105), if team == 0 { 0.045 } else { 0.018 }).tapered(0.82, 0.80), stone.on(LEG).inked(q.dark))
+    c.add(limb(vec3(0.125, 0.12, 0.0), vec3(0.120, 0.27, 0.0), 0.050, 0.050), stone.on(LEG).inked(q.dark))
+    c.add(rock(vec3(0.285, 0.575, 0.0), vec3(0.115, 0.095, 0.115), 9, 0.02, 5u32), stone.on(ARM).inked(q.pale))
+    c.add(limb(vec3(0.285, 0.55, 0.0), vec3(0.36, 0.34, 0.08), 0.048, 0.050), stone.on(ARM).inked(q.dark))
+    c.add(rock(vec3(0.375, 0.260, 0.115), vec3(0.155, 0.142, 0.155), 10, if team == 0 { 0.035 } else { 0.012 }, 8u32), stone.on(FIST))
+    // knuckles
+    for i in 0..3 { c.add(brick(vec3(0.365 + (i.to_f32() - 1.0) * 0.078, 0.240, 0.248), vec3(0.033, 0.054, 0.032), 0.012), stone.on(FIST).inked(q.pale)) }
+    c.twin = false
+    c.fire(mut s, 1000)
+    face(mut s, team, vec3(0.0, 0.490, 0.140), vec3(0.0, 0.0, 1.0), 0.142, BODY)
+    crest(mut s, team, vec3(0.0, 0.665, -0.045), 1.0, TOP)
+    // the shield: a paving slab, still with its border and a chip out of it
+    let way = dir3(vec3(0.38, 0.08, 1.0))
+    s.slab(vec3(0.415, 0.33, 0.265), way, vec3(0.08, 1.0, 0.0), if team == 0 { [vec2(-0.17, -0.20), vec2(0.0, -0.25), vec2(0.17, -0.20), vec2(0.19, 0.0), vec2(0.17, 0.19), vec2(0.0, 0.24), vec2(-0.17, 0.19), vec2(-0.19, 0.0)] } else { [vec2(-0.13, -0.17), vec2(0.0, -0.29), vec2(0.13, -0.17), vec2(0.19, 0.02), vec2(0.17, 0.21), vec2(0.03, 0.17), vec2(-0.17, 0.23), vec2(-0.19, 0.02)] },
+        0.055, 0.6, 0.02, 0.045, stone.on(SLAB).inked(q.pale), q.trim.on(SLAB))
+    s.stud(vec3(0.415, 0.33, 0.265) + way * 0.075, way, 0.055, 0.035, glaze(0xffffffu32, M_TEAM, SLAB), 8)
+}
+/// What tells the teams apart by their outline: half a sun of gold leaf, or horns and splinters of crystal.
+fn crest(mut s: Shape, team: i32, at: vec3, size: f32, bone: i32) {
+    let q = quarry(team)
+    if team == 0 { for i in 0..7 { let a = (i.to_f32() - 3.0) * 0.46
+            let long = (if i % 2 == 1 { 0.215 } else { 0.155 }) * size
+            let d = vec3(sine(a), cosine(a), -0.10)
+            s.vane(V_LEAF, at + d * (0.02 * size), d, vec3(0.0, 0.1, 1.0), long, 0.095 * size, 0.0, q.trim.on(bone).fade(0xffe9a0u32, 0.4, 1.0), 2) }
+        s.stud(at + vec3(0.0, 0.03, 0.02) * size, vec3(0.0, 0.0, 1.0), 0.065 * size, 0.03 * size, glaze(0xffffffu32, M_TEAM, bone), 9) }
+    else { let shards = [vec4(-0.62, 1.0, 0.0, 0.20), vec4(0.62, 1.0, 0.0, 0.20), vec4(-0.20, 1.0, -0.25, 0.27), vec4(0.24, 1.0, -0.35, 0.23), vec4(0.0, 0.8, -0.9, 0.17)]
+        for i in 0..5 { let k = shards[i.to_usize()]
+            let d = dir3(k.xyz)
+            let from = at + vec3(k.x * 0.16, -0.03, k.z * 0.05) * size
+            s.gem(from, from + d * (k.w * size), 0.038 * size, 5, 0.55, (if i == 2 { glaze(0xffffffu32, M_TEAM, bone).glossy(0.8) } else { q.trim.on(bone).fade(0xd8ccffu32, 0.3, 1.0) }), 40u32 + i.to_u32()) } }
+}
+const TODDLE: f32 = 0.95       // ground covered in one full step cycle
+fn scrap(c: Cue, mut p: Pose) { let r = scrapper_rig()
+    let k = c.pace
+    let phase = c.stride * RUNELING_TALL / TODDLE
+    let turn = phase * TAU
+    let w = beats(c.t, HIT, 0.14)
+    let right = c.n % 2 == 0
+    let hit = c.act == 2
+    let wind = if hit { w.x } else { 0.0 }
+    let blow = if hit { w.y } else { 0.0 }
+    let b = breath(c, 0.55)
+    // the body waddles, leans into its walk and throws itself into a blow
+    let mut at = vec3(0.0, -0.012 * b + 0.045 * abs(sine(turn)) * k, 0.0)
+    let mut lean = vec3(0.10 * k, 0.10 * sine(turn) * k, 0.14 * cosine(turn) * k)
+    let x = if right { -1.0 } else { 1.0 }
+    at = at + vec3(0.0, -0.05 * wind + 0.02 * blow, -0.07 * wind + 0.13 * blow)
+    lean = lean + vec3(-0.16 * wind + 0.30 * blow, x * (0.55 * wind - 0.60 * blow), 0.0)
+    let mut fists = [vec3(0.02, 0.05 + 0.012 * b, 0.02), vec3(-0.01, 0.0 + 0.012 * b, 0.02)]
+    fists[0usize] = fists[0usize] + vec3(0.0, 0.03 * sine(turn), 0.07 * sine(turn)) * k
+    fists[1usize] = fists[1usize] + vec3(0.0, 0.03 * sine(turn), -0.11 * sine(turn)) * k
+    let me = if right { 1usize } else { 0usize }
+    fists[me] = fists[me] + vec3(0.06 * x, 0.26, -0.18) * wind + vec3(-0.26 * x, 0.18, 0.26) * blow
+    let mut feet = [vec3(0.0), vec3(0.0)]
+    let mut tips = [0.0, 0.0]
+    for i in 0usize..2usize { let t = tread(phase + 0.5 * i.to_i32().to_f32(), TODDLE, 0.46)
+        feet[i] = vec3(0.0, t.up * 0.11, t.ahead) * k
+        tips[i] = t.tip * k }
+    feet[1usize - me] = feet[1usize - me] + vec3(0.0, 0.0, 0.10) * blow
+    let mut spread = 0.0
+    let mut sink = 0.0
+    if c.act == 7 { lean = lean + vec3(0.1 * sine(c.time * 6.0), 0.0, 0.16 * cosine(c.time * 6.0)) * ramp(0.0, 0.12, c.since) }
+    if c.act == 11 { // climbs out of the ground
+        let up = ease_over(c.t * 1.2)
+        at.y -= 0.62 * (1.0 - up)
+        p.squash(BODY, 0.25 * ring(c.t, 2.0)) }
+    if c.act == 8 { // the light goes out of the stones: they jump apart and fall
+        let f = c.t
+        spread = ease_out(f / 0.5)
+        let fall = sat((f - 0.12) / 0.33)
+        let y = 0.22 * sine(sat(f / 0.30) * PI)
+        at = at + vec3(0.0, y - 0.235 * ease_in(fall), -0.05 * spread)
+        lean = lean + vec3(-1.25 * ease(f / 0.42), 0.25 * spread, 0.35 * spread)
+        fists[0usize] = fists[0usize] * (1.0 - spread) + vec3(0.07 * spread, 0.26 * sine(sat(f / 0.40) * PI) - 0.115 * ease_in(sat(f / 0.42)), -0.03 * spread)
+        fists[1usize] = fists[1usize] * (1.0 - spread) + vec3(-0.09 * spread, 0.32 * sine(sat(f / 0.46) * PI) - 0.115 * ease_in(sat(f / 0.48)), -0.06 * spread)
+        feet[0usize] = vec3(0.10, 0.0, 0.08) * spread
+        feet[1usize] = vec3(-0.08, 0.0, -0.06) * spread
+        sink = 0.42 * ramp(0.72, 1.0, f)
+        p.slide(0, vec3(0.0, 0.0 - sink, 0.0)) }
+    lean = lean + vec3(-0.22, 0.12, 0.0) * c.flinch
+    p.slide(BODY, at)
+    p.tilt(BODY, lean)
+    // the crest shakes after every step
+    p.bend(TOP, 0.10 * sine(turn * 2.0 - 1.0) * k - 0.25 * blow + 0.2 * wind, 0.0, 0.0)
+    for i in 0..2 { let j = i.to_usize()
+        let side = 1.0 - 2.0 * i.to_f32()
+        p.slide(LEG + i, feet[j])
+        p.bend(LEG + i, tips[j], 0.0, 0.0)
+        let rest = r.at[(FIST + i).to_usize()] + fists[j]
+        let goal = blend3(r.carry(p, BODY, rest), rest - vec3(0.0, sink, 0.0), spread)
+        r.put(mut p, FIST + i, goal)
+        // the arm points at its fist; stones need no elbow
+        let q = arc(dir3(r.at[(FIST + i).to_usize()] - r.at[(ARM + i).to_usize()]), dir3(goal - r.stand(p, ARM + i).at))
+        let turned = qmix(q, r.stand(p, BODY).turn, 0.25)
+        r.face(mut p, ARM + i, turned)
+        r.put(mut p, FIST + i, goal)
+        let open = euler(-0.35 * wind * flag(j == me) + 0.9 * spread * side, 0.0, 0.5 * spread * side)
+        let held = qmul(open, r.stand(p, BODY).turn)
+        r.face(mut p, FIST + i, held) }
+    // the slab comes up to guard while the other fist works
+    p.bend(SLAB, -0.10 * k + 1.1 * spread, (if right { -0.35 * wind } else { 0.4 * blow }), 0.0)
+}
+
+// ---------------------------------------------------------------- the Sparker
+const HOOD: i32 = 1
+const TIP: i32 = 2
+const CHIP: i32 = 3      // three stones that hang below it
+const HAND: i32 = 6
+const WAND: i32 = 8
+fn sparker_rig() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(0, 0.0, 0.56, 0.0)
+    r.joint(HOOD, 0.0, 0.80, -0.08)
+    r.string(HOOD, [vec4(0.0, 0.36, -0.01, 0.0), vec4(0.0, 0.25, -0.03, 0.0), vec4(0.0, 0.14, -0.06, 0.0), vec4(0.0, 0.05, -0.10, 0.0)], 3)
+    r.pair(0, 0.27, 0.42, 0.13)
+    r.joint(HAND + 1, -0.27, 0.42, 0.13)
+    r }
+fn sparker(team: i32, mut s: Shape) {
+    let q = quarry(team)
+    let mut c = clay(0.0165, HAND)
+    let stone = glaze(q.stone, M_STONE, HOOD)
+    // a hood of stone, its peak bent back, hollow in front
+    if team == 0 { c.add(tube([vec4(0.0, 0.42, 0.01, 0.200), vec4(0.0, 0.56, 0.0, 0.225), vec4(0.0, 0.73, -0.02, 0.165), vec4(0.0, 0.87, -0.10, 0.085), vec4(0.0, 0.93, -0.22, 0.020)]).chipped(0.18, 0.016, 4u32), stone.chained(2, 1).fade(q.pale, 0.1, 0.7)) }
+    else { c.add(crystal(vec3(0.0, 0.36, 0.03), vec3(0.0, 0.98, -0.16), 0.235, 7, 0.62, 9u32).chipped(0.18, 0.018, 4u32), stone.chained(2, 1).fade(q.pale, 0.1, 0.8)) }
+    c.wear(orb(vec3(0.0, 0.62, 0.0), 0.6).cracked(0.25, 0.012, 0.085, 21u32), q.trim.on(HOOD), 1.0)
+    c.carve(egg(vec3(0.0, 0.565, 0.225), vec3(0.158, 0.182, 0.165)).turned(-0.10, 0.0, 0.0).melt(0.010), glaze(0x1d1626u32, M_STONE, HOOD))
+    c.carve(half(vec3(0.0, 0.395, 0.0), vec3(0.0, 1.0, 0.25)), glaze(q.dark, M_STONE, HOOD))
+    c.add(rock(vec3(0.0, 0.345, -0.01), vec3(0.135, 0.060, 0.115), 8, 0.012, 11u32), stone.on(CHIP).inked(q.dark))
+    c.add(rock(vec3(0.0, 0.235, -0.03), vec3(0.092, 0.050, 0.080), 8, 0.010, 12u32), stone.on(CHIP + 1))
+    c.add(rock(vec3(0.0, 0.135, -0.06), vec3(0.055, 0.045, 0.050), 7, 0.008, 13u32), stone.on(CHIP + 2).inked(q.dark))
+    c.twin = true
+    c.add(rock(vec3(0.27, 0.42, 0.13), vec3(0.068, 0.062, 0.075), 9, 0.014, 14u32), stone.on(HAND).inked(q.pale))
+    c.add(tube([vec4(0.255, 0.44, 0.17, 0.026), vec4(0.235, 0.445, 0.215, 0.022), vec4(0.225, 0.41, 0.225, 0.016)]), stone.on(HAND).inked(q.pale))
+    c.twin = false
+    c.fire(mut s, 950)
+    // a rim round the hollow
+    let rim = |u: f32| { let a = u * TAU
+        vec4(sine(a) * 0.158, 0.565 + cosine(a) * 0.188, 0.158 - 0.05 * cosine(a) - 0.10 * abs(sine(a)) * abs(sine(a)), 0.020) }
+    s.rod([rim(-0.36), rim(-0.27), rim(-0.18), rim(-0.09), rim(0.0), rim(0.09), rim(0.18), rim(0.27), rim(0.36)], q.trim.on(HOOD), 5, 16)
+    face(mut s, team, vec3(0.0, 0.570, 0.128), vec3(0.0, 0.05, 1.0), 0.122, HOOD)
+    // the wand
+    let w = vec3(-0.27, 0.42, 0.16)
+    s.rod([vec4(w.x, w.y - 0.17, w.z - 0.02, 0.010), vec4(w.x, w.y, w.z, 0.019), vec4(w.x, w.y + 0.22, w.z + 0.015, 0.015)], glaze(q.dark, M_WOOD, WAND), 6, 4)
+    s.gem(w + vec3(0.0, 0.21, 0.015), w + vec3(0.0, 0.42, 0.03), 0.052, 6, -0.4, glaze(0xffffffu32, M_CORE, WAND).lit(1.0), 3u32)
+    if team == 0 { for i in 0..4 { let a = i.to_f32() / 4.0 * TAU + 0.4
+            let d = vec3(sine(a), 0.0, cosine(a))
+            s.vane(V_LEAF, w + vec3(0.0, 0.20, 0.015) + d * 0.012, d * 0.8 + vec3(0.0, 1.0, 0.0), d, 0.15, 0.055, -0.20, q.trim.on(WAND), 3) } }
+    else { for i in 0..3 { let a = i.to_f32() / 3.0 * TAU
+            let d = vec3(sine(a), 0.0, cosine(a))
+            s.gem(w + vec3(0.0, 0.19, 0.015) + d * 0.015, w + vec3(0.0, 0.31, 0.02) + d * 0.075, 0.018, 4, 0.7, q.trim.on(WAND), 5u32 + i.to_u32()) } }
+    // cloth on its shoulders in the team's colour, and what stands on its head
+    let cloth = glaze(0xffffffu32, M_TEAM, HOOD).swaying(0.8)
+    s.sheet(8, 4, |u, v| { let a = PI + (u - 0.5) * 3.0
+            let r = 0.205 + 0.13 * v + 0.012 * sine(u * 25.0) * v
+            let point = abs(fract(u * 4.0) - 0.5) * 0.16 * v * v
+            vec3(sine(a) * r, 0.475 - (0.22 + 0.10 * sine(u * PI)) * v + point, cosine(a) * r * 0.85 - 0.05 * v) }, 0.010, cloth, cloth, 1)
+    if team == 0 { for i in 0..7 { let a = (i.to_f32() - 3.0) * 0.50
+            let d = vec3(sine(a), cosine(a), 0.0)
+            s.vane(V_LEAF, vec3(0.0, 0.66, -0.13) + d * 0.17, d + vec3(0.0, 0.0, -0.25), vec3(0.0, 0.3, 1.0), if i % 2 == 1 { 0.23 } else { 0.16 }, 0.100, 0.0, q.trim.on(HOOD).fade(0xffe9a0u32, 0.4, 1.0), 2) } }
+    else { for i in 0..4 { let x = (i.to_f32() - 1.5) / 1.5
+            s.gem(vec3(0.12 * x, 0.70 - 0.05 * abs(x), -0.10), vec3(0.26 * x, 0.94 - 0.16 * abs(x), -0.19), 0.030, 5, 0.6, q.trim.on(HOOD).fade(0xd8ccffu32, 0.3, 1.0), 60u32 + i.to_u32()) } }
+}
+fn spark(c: Cue, mut p: Pose) { let r = sparker_rig()
+    let k = c.pace
+    let hit = c.act == 2
+    let w = beats(c.t, HIT, 0.10)
+    let wind = if hit { w.x } else { 0.0 }
+    let blow = if hit { w.y } else { 0.0 }
+    let f = c.time * 2.4 + c.seed * TAU
+    let mut at = vec3(0.015 * sine(f * 0.6), 0.035 * sine(f), 0.0) + vec3(0.0, 0.07 * wind + 0.01 * blow, -0.07 * wind + 0.10 * blow)
+    let mut lean = vec3(0.17 * k - 0.22 * wind + 0.26 * blow, 0.08 * sine(f * 0.7), 0.05 * sine(f * 0.5))
+    let mut left = vec3(0.0, 0.03 * sine(f + 1.0), 0.0) + vec3(0.05, 0.07, 0.02) * wind + vec3(0.06, 0.02, -0.12) * blow + vec3(0.04, 0.0, -0.12) * k
+    let mut right = vec3(0.0, 0.03 * sine(f + 2.4), 0.0) + vec3(0.02, 0.30, -0.12) * wind + vec3(0.15, 0.10, 0.30) * blow + vec3(-0.02, 0.05, -0.02) * k
+    let mut tilt = vec3(-0.65 * wind + 1.25 * blow + 0.25 * k, 0.0, 0.0)
+    let mut loose = 0.0
+    if c.act == 7 { let dizzy = ramp(0.0, 0.12, c.since)
+        lean = lean + vec3(0.0, 0.5 * sine(c.time * 5.0), 0.22 * cosine(c.time * 5.0)) * dizzy
+        at.y -= 0.06 * dizzy }
+    if c.act == 11 { let up = ease_over(c.t * 1.2)
+        at.y -= 0.75 * (1.0 - up)
+        lean.y += 5.0 * (1.0 - ease_out(c.t))
+        loose = 0.5 * (1.0 - up) }
+    if c.act == 8 { // held up a moment longer than it should be, then everything drops
+        let t = c.t
+        loose = ease_in(sat((t - 0.10) / 0.32))
+        at.y += 0.10 * sine(sat(t / 0.28) * PI) - 0.375 * loose
+        lean = lean * (1.0 - loose) + vec3(-0.35 * ease(t / 0.2) + 1.55 * loose, 0.4 * loose, 0.30 * loose)
+        let drop = ease_in(sat((t - 0.05) / 0.35))
+        left = left * (1.0 - drop) + vec3(0.14, -0.37, 0.06) * drop
+        right = right * (1.0 - drop) + vec3(-0.16, -0.37, 0.10) * drop
+        tilt = vec3(1.4 * drop, 0.0, 0.7 * drop)
+        let sink = 0.45 * ramp(0.72, 1.0, t)
+        left.y -= sink
+        right.y -= sink
+        p.slide(0, vec3(0.0, 0.0 - sink, 0.0)) }
+    lean = lean + vec3(-0.28, 0.15, 0.0) * c.flinch
+    p.slide(HOOD, at)
+    p.tilt(HOOD, lean)
+    p.bend(TIP, 0.10 * sine(f * 1.3), 0.0, 0.10 * sine(f * 0.9))
+    r.trail(mut p, c, TIP, 1, 1, 0.5)
+    // the stones below hang on nothing and come after
+    r.trail(mut p, c, CHIP, 3, 1, 1.2)
+    for i in 0..3 { p.bend(CHIP + i, 0.0, 0.35 * sine(f * 0.7 + i.to_f32()), 0.05 * sine(f - i.to_f32()))
+        if loose > 0.0 { p.slide(CHIP + i, vec3(0.06 * (i.to_f32() - 1.0), 0.02, 0.05 * i.to_f32()) * loose) } }
+    r.put(mut p, HAND, r.at[HAND.to_usize()] + vec3(at.x, at.y * (1.0 - loose), at.z) + left)
+    r.put(mut p, HAND + 1, r.at[(HAND + 1).to_usize()] + vec3(at.x, at.y * (1.0 - loose), at.z) + right)
+    p.bend(HAND, -0.4 * wind, 0.0, 0.5 * blow)
+    p.tilt(HAND + 1, tilt)
+}

@@ -1,0 +1,297 @@
+//! Firing: from clay to a mesh. The clay is measured on a fine grid near its surface only, a corner is set in every cell the
+//! surface crosses (right on creases and colour lines where there are any), needless triangles are taken out, and every corner
+//! gets its colour, direction, crease shade and bones from the clay itself.
+use kit.*
+use wire.*
+use crate.shape.*
+use crate.form.*
+use crate.clay.*
+use crate.trim.*
+
+const FAR: f32 = 1000.0
+/// Planes that cross a cell, summed up, and the middle of where the surface cuts it.
+@copy
+struct Cut { xx: f32, xy: f32, xz: f32, yy: f32, yz: f32, zz: f32, b: vec3, m: vec3, n: f32 }
+struct Grid { lo: vec3, cell: f32, nx: i32, ny: i32, nz: i32, bx: i32, by: i32, bz: i32,
+    far: Vec<f32>, slot: Vec<i32>, near: Vec<i32>, list: Vec<i32>, end: Vec<i32> }
+impl Grid {
+    fn corner(self, i: i32, j: i32, k: i32) -> usize { ((k * self.ny + j) * self.nx + i).to_usize() }
+    /// The list of forms near a point: where it begins in `near`, or -1 far from the surface.
+    fn block(self, p: vec3) -> i32 {
+        let q = (p - self.lo) * (0.125 / self.cell)
+        let i = floor(q.x).trunc_i32()
+        let j = floor(q.y).trunc_i32()
+        let k = floor(q.z).trunc_i32()
+        if i < 0 || j < 0 || k < 0 || i >= self.bx || j >= self.by || k >= self.bz { -1 } else { (k * self.by + j) * self.bx + i }
+    }
+}
+
+impl Clay {
+    /// Makes the mesh and adds it to `s`, with at most `budget` triangles. Returns the number of its first corner.
+    pub fn fire(self, mut s: Shape, budget: i32) -> i32 {
+        let first = s.count()
+        // ---- the box it fills
+        let mut lo = vec3(FAR)
+        let mut hi = vec3(-FAR)
+        for i in 0usize..self.lumps.len() { if self.lumps[i].op != JOIN { continue }
+            let r = self.lumps[i].f.reach + self.lumps[i].f.melt * 0.3
+            let mut m = self.lumps[i].f.mid
+            if self.lumps[i].flip { m.x = 0.0 - m.x }
+            lo = vec3(min(lo.x, m.x - r), min(lo.y, m.y - r), min(lo.z, m.z - r))
+            hi = vec3(max(hi.x, m.x + r), max(hi.y, m.y + r), max(hi.z, m.z + r)) }
+        if hi.x < lo.x { return first }
+        let mut cell = self.cell
+        let room = (hi.x - lo.x) * (hi.y - lo.y) * (hi.z - lo.z)
+        cell = max(cell, pow(room / 9000000.0, 0.3333333))
+        lo = lo - vec3(cell * 1.37)
+        let bx = ((hi.x - lo.x) / cell / 8.0).ceil_i32() + 1
+        let by = ((hi.y - lo.y) / cell / 8.0).ceil_i32() + 1
+        let bz = ((hi.z - lo.z) / cell / 8.0).ceil_i32() + 1
+        let mut g = Grid { lo: lo, cell: cell, nx: bx * 8 + 1, ny: by * 8 + 1, nz: bz * 8 + 1, bx: bx, by: by, bz: bz,
+            far: Vec.new(), slot: Vec.new(), near: Vec.new(), list: Vec.new(), end: Vec.new() }
+        let total = (g.nx * g.ny * g.nz).to_usize()
+        g.far.reserve(total)
+        g.slot.reserve(total)
+        for i in 0usize..total { g.far.push(FAR)
+            g.slot.push(-1) }
+        // ---- measure, block by block, near the surface only
+        let wide = cell * 8.0 * 0.8661
+        let mut some: Vec<i32> = Vec.new()
+        for k in 0..bz { for j in 0..by { for i in 0..bx {
+            let mid = lo + vec3(i.to_f32() + 0.5, j.to_f32() + 0.5, k.to_f32() + 0.5) * (cell * 8.0)
+            some.clear()
+            self.around(mid, wide, mut some)
+            let d = if some.len() == 0usize { FAR } else { self.gauge(mid, some, 0usize, some.len(), false) }
+            if abs(d) > wide * 1.6 { g.list.push(-1)
+                g.end.push(-1)
+                continue }
+            g.list.push(g.near.len().to_i32())
+            for n in 0usize..some.len() { g.near.push(some[n]) }
+            g.end.push(g.near.len().to_i32())
+            // every second point first, the ones between only where the surface may pass
+            for z in 0..5 { for y in 0..5 { for x in 0..5 {
+                let c = g.corner(i * 8 + x * 2, j * 8 + y * 2, k * 8 + z * 2)
+                if g.far[c] == FAR { g.far[c] = self.gauge(lo + vec3((i * 8 + x * 2).to_f32(), (j * 8 + y * 2).to_f32(), (k * 8 + z * 2).to_f32()) * cell, some, 0usize, some.len(), false) } } } }
+            for z in 0..9 { for y in 0..9 { for x in 0..9 {
+                if (x | y | z) & 1 == 0 { continue }
+                let c = g.corner(i * 8 + x, j * 8 + y, k * 8 + z)
+                if g.far[c] != FAR { continue }
+                let mut least = FAR
+                for q in 0..8 { let e = g.far[g.corner(i * 8 + x + (if q & 1 == 0 { 0 - (x & 1) } else { x & 1 }), j * 8 + y + (if q & 2 == 0 { 0 - (y & 1) } else { y & 1 }), k * 8 + z + (if q & 4 == 0 { 0 - (z & 1) } else { z & 1 }))]
+                    if abs(e) < abs(least) { least = e } }
+                g.far[c] = if abs(least) > cell * 2.6 { least } else { self.gauge(lo + vec3((i * 8 + x).to_f32(), (j * 8 + y).to_f32(), (k * 8 + z).to_f32()) * cell, some, 0usize, some.len(), false) } } } } } } }
+        // ---- where the surface crosses the grid
+        let mut cuts: Vec<Cut> = Vec.new()
+        let mut where_: Vec<vec3> = Vec.new()           // middle of the cell
+        let mut edges: Vec<i32> = Vec.new()              // corner, axis, which side is inside
+        let stride = [1, g.nx, g.nx * g.ny]
+        for b in 0..bx * by * bz { if g.list[b.to_usize()] < 0 { continue }
+            let from = g.list[b.to_usize()].to_usize()
+            let to = g.end[b.to_usize()].to_usize()
+            let i0 = b % bx * 8
+            let j0 = b / bx % by * 8
+            let k0 = b / bx / by * 8
+            for z in 0..8 { for y in 0..8 { for x in 0..8 {
+                let c = g.corner(i0 + x, j0 + y, k0 + z)
+                let d0 = g.far[c]
+                for a in 0..3 { let d1 = g.far[c + stride[a.to_usize()].to_usize()]
+                    if (d0 < 0.0) == (d1 < 0.0) || d1 == FAR { continue }
+                    let step = vec3(flag(a == 0), flag(a == 1), flag(a == 2)) * cell
+                    let base = lo + vec3((i0 + x).to_f32(), (j0 + y).to_f32(), (k0 + z).to_f32()) * cell
+                    let mut t = d0 / (d0 - d1)
+                    let dm = self.gauge(base + step * t, g.near, from, to, false)
+                    t = if (dm < 0.0) == (d0 < 0.0) { t + (1.0 - t) * dm / (dm - d1 + (if d1 > 0.0 { -0.00001 } else { 0.00001 })) } else { t * d0 / (d0 - dm) }
+                    let p = base + step * clamp(t, 0.02, 0.98)
+                    let n = dir3(self.slope(p, cell * 0.12, g.near, from, to))
+                    edges.push(c.to_i32())
+                    edges.push(if d0 < 0.0 { a } else { a + 4 })
+                    // the four cells round this edge
+                    let u = stride[((a + 1) % 3).to_usize()]
+                    let v = stride[((a + 2) % 3).to_usize()]
+                    let us = vec3(flag(a == 2), flag(a == 0), flag(a == 1)) * cell
+                    let vs = vec3(flag(a == 1), flag(a == 2), flag(a == 0)) * cell
+                    for q in 0..4 { let du = q & 1
+                        let dv = q >> 1u32
+                        let at = c.to_i32() - du * u - dv * v
+                        if at < 0 { continue }
+                        let mid = base + vec3(cell * 0.5) - us * du.to_f32() - vs * dv.to_f32()
+                        let mut s0 = g.slot[at.to_usize()]
+                        if s0 < 0 { s0 = cuts.len().to_i32()
+                            g.slot[at.to_usize()] = s0
+                            cuts.push(Cut { xx: 0.0, xy: 0.0, xz: 0.0, yy: 0.0, yz: 0.0, zz: 0.0, b: vec3(0.0), m: vec3(0.0), n: 0.0 })
+                            where_.push(mid) }
+                        let w = s0.to_usize()
+                        let r = p - mid
+                        let e = dot3(n, r)
+                        cuts[w].xx += n.x * n.x
+                        cuts[w].xy += n.x * n.y
+                        cuts[w].xz += n.x * n.z
+                        cuts[w].yy += n.y * n.y
+                        cuts[w].yz += n.y * n.z
+                        cuts[w].zz += n.z * n.z
+                        cuts[w].b = cuts[w].b + n * e
+                        cuts[w].m = cuts[w].m + r
+                        cuts[w].n += 1.0 } } } } } }
+        // ---- one corner to a cell
+        let mut at: Vec<vec3> = Vec.with_capacity(cuts.len())
+        let mut care: Vec<f32> = Vec.with_capacity(cuts.len())
+        for i in 0usize..cuts.len() { let mut p = where_[i] + settle(cuts[i], cell)
+            let b = g.block(p)
+            let far_out = b < 0 || g.list[b.to_usize()] < 0
+            let from = if far_out { 0usize } else { g.list[b.to_usize()].to_usize() }
+            let to = if far_out { 0usize } else { g.end[b.to_usize()].to_usize() }
+            let mut fine = 1.0
+            if !far_out { let sp = self.spot(p, g.near, from, to)
+                fine = sp.fine
+                if abs(sp.seam) < cell * 1.1 { p = self.to_seam(p, sp.seam, cell, g.near, from, to) } else if abs(sp.d) > cell * 0.04 { p = self.to_skin(p, sp.d, cell, g.near, from, to) } }
+            at.push(p)
+            care.push(fine) }
+        // ---- faces
+        let mut faces: Vec<i32> = Vec.with_capacity(edges.len() * 3usize)
+        for i in 0usize..edges.len() / 2usize { let c = edges[i * 2usize]
+            let a = edges[i * 2usize + 1usize]
+            let u = stride[((a % 4 + 1) % 3).to_usize()]
+            let v = stride[((a % 4 + 2) % 3).to_usize()]
+            if c - u - v < 0 { continue }
+            let p0 = g.slot[c.to_usize()]
+            let mut p1 = g.slot[(c - u).to_usize()]
+            let p2 = g.slot[(c - u - v).to_usize()]
+            let mut p3 = g.slot[(c - v).to_usize()]
+            if p0 < 0 || p1 < 0 || p2 < 0 || p3 < 0 { continue }
+            if a >= 4 { let w = p1
+                p1 = p3
+                p3 = w }
+            let e = at[p0.to_usize()] - at[p2.to_usize()]
+            let f = at[p1.to_usize()] - at[p3.to_usize()]
+            if dot3(e, e) <= dot3(f, f) { face(mut faces, p0, p1, p2)
+                face(mut faces, p0, p2, p3) } else { face(mut faces, p0, p1, p3)
+                face(mut faces, p1, p2, p3) } }
+        // ---- how each face looks, so lines between looks survive
+        let mut kind: Vec<i32> = Vec.with_capacity(faces.len() / 3usize)
+        for f in 0usize..faces.len() / 3usize { let m = (at[faces[f * 3usize].to_usize()] + at[faces[f * 3usize + 1usize].to_usize()] + at[faces[f * 3usize + 2usize].to_usize()]) * 0.33333334
+            let b = g.block(m)
+            if b < 0 || g.list[b.to_usize()] < 0 { kind.push(0)
+                continue }
+            let l = self.spot(m, g.near, g.list[b.to_usize()].to_usize(), g.end[b.to_usize()].to_usize()).look
+            kind.push(l.mat * 4096 + (l.ink.x * 7.0 + 0.5).trunc_i32() * 256 + (l.ink.y * 7.0 + 0.5).trunc_i32() * 16 + (l.ink.z * 7.0 + 0.5).trunc_i32()) }
+        trim(mut at, mut faces, kind, care, budget, cell * 0.035)
+        self.dress(mut s, g, at, faces)
+        first
+    }
+    /// Gives every face its corners, splitting them where the surface or its look breaks.
+    fn dress(self, mut s: Shape, g: Grid, at: Vec<vec3>, faces: Vec<i32>) {
+        let mut head: Vec<i32> = Vec.with_capacity(at.len())
+        for i in 0usize..at.len() { head.push(-1) }
+        let mut n_: Vec<vec3> = Vec.new()
+        let mut look: Vec<Look> = Vec.new()
+        let mut count: Vec<f32> = Vec.new()
+        let mut next: Vec<i32> = Vec.new()
+        let mut owner: Vec<i32> = Vec.new()
+        let base = s.count()
+        for f in 0usize..faces.len() / 3usize { let i = f * 3usize
+            if faces[i] < 0 || faces[i] == faces[i + 1usize] { continue }
+            let p = [at[faces[i].to_usize()], at[faces[i + 1usize].to_usize()], at[faces[i + 2usize].to_usize()]]
+            let m = (p[0] + p[1] + p[2]) * 0.33333334
+            let flat = dir3(cross3(p[1] - p[0], p[2] - p[0]))
+            let bm = g.block(m)
+            let whole = bm < 0 || g.list[bm.to_usize()] < 0
+            let l = if whole { self.spot(m, self.all, 0usize, self.all.len()).look } else { self.spot(m, g.near, g.list[bm.to_usize()].to_usize(), g.end[bm.to_usize()].to_usize()).look }
+            for k in 0usize..3usize { let v = faces[i + k].to_usize()
+                let e = m - p[k]
+                let q = p[k] + e * min(0.3, g.cell * 0.6 / max(sqrt(dot3(e, e)), 0.00001))
+                let b = g.block(q)
+                let all = b < 0 || g.list[b.to_usize()] < 0
+                let from = if all { 0usize } else { g.list[b.to_usize()].to_usize() }
+                let to = if all { self.all.len() } else { g.end[b.to_usize()].to_usize() }
+                let mut n = dir3(if all { self.slope(q, g.cell * 0.12, self.all, from, to) } else { self.slope(q, g.cell * 0.12, g.near, from, to) })
+                if dot3(n, flat) < 0.45 { n = flat }
+                let mut o = if all { self.spot(q, self.all, from, to).look } else { self.spot(q, g.near, from, to).look }
+                if o.mat != l.mat || unlike(o, l) > 0.45 { o = l }
+                // is there a corner here already that looks and faces the same way?
+                let mut c = head[v]
+                while c >= 0 { let w = c.to_usize()
+                    if dot3(dir3(n_[w]), n) > 0.80 && look[w].mat == o.mat && unlike(look[w], o) < 0.09 { break }
+                    c = next[w] }
+                if c < 0 { c = n_.len().to_i32()
+                    n_.push(n)
+                    look.push(o)
+                    count.push(1.0)
+                    next.push(head[v])
+                    owner.push(v.to_i32())
+                    head[v] = c } else { n_[c.to_usize()] = n_[c.to_usize()] + n }
+                s.indices.push((base + c).to_u32()) } }
+        for c in 0usize..n_.len() { let p = at[owner[c].to_usize()]
+            let n = dir3(n_[c])
+            let b = g.block(p)
+            let all = b < 0 || g.list[b.to_usize()] < 0
+            let sp = if all { self.spot(p, self.all, 0usize, self.all.len()) } else { self.spot(p, g.near, g.list[b.to_usize()].to_usize(), g.end[b.to_usize()].to_usize()) }
+            s.stand(p, n, look[c], self.open_air(p, n), 0.0, sp.bones, sp.shares) }
+    }
+    /// Which forms matter within `wide` of `mid`.
+    fn around(self, mid: vec3, wide: f32, mut out: Vec<i32>) {
+        let q = vec3(0.0 - mid.x, mid.y, mid.z)
+        let mut opens = [0usize; 5]
+        let mut full = [false; 5]
+        let mut top = 0usize
+        for i in 0usize..self.lumps.len() { let op = self.lumps[i].op
+            if op == OPEN { opens[top] = out.len()
+                full[top] = false
+                top += 1usize
+                out.push(i.to_i32())
+                continue }
+            if op == CLOSE { top -= 1usize
+                if full[top] { out.push(i.to_i32())
+                    if top > 0usize { full[top - 1usize] = true } } else { out.truncate(opens[top]) }
+                continue }
+            if op == SHADOW { continue }
+            let p = if self.lumps[i].flip { q } else { mid }
+            let e = p - self.lumps[i].f.mid
+            let slack = max(self.lumps[i].f.melt, if op == JOIN { self.lumps[i].f.grip } else { 0.0 }) + wide + 0.01
+            if sqrt(dot3(e, e)) - self.lumps[i].f.reach > slack && op != KEEP { continue }
+            if (op == JOIN || op == CARVE || op == PAINT) && self.lumps[i].f.kind != HALF && far(self.lumps[i].f, p, self.pts).x > slack + wide * 0.6 { continue }
+            if op == JOIN && top > 0usize { full[top - 1usize] = true }
+            out.push(i.to_i32()) }
+    }
+    fn to_skin(self, p: vec3, d: f32, cell: f32, near: [i32], from: usize, to: usize) -> vec3 {
+        let n = self.slope(p, cell * 0.12, near, from, to)
+        p - n * clamp(d / max(dot3(n, n), 0.2), 0.0 - cell * 0.5, cell * 0.5) }
+    /// Slides a corner along the surface onto the nearest colour line.
+    fn to_seam(self, p: vec3, seam: f32, cell: f32, near: [i32], from: usize, to: usize) -> vec3 {
+        let h = cell * 0.2
+        let e = 0.25 / h
+        let a = self.spot(p + vec3(h, 0.0 - h, 0.0 - h), near, from, to)
+        let b = self.spot(p + vec3(0.0 - h, 0.0 - h, h), near, from, to)
+        let c = self.spot(p + vec3(0.0 - h, h, 0.0 - h), near, from, to)
+        let f = self.spot(p + vec3(h, h, h), near, from, to)
+        let n = dir3(vec3(a.d - b.d - c.d + f.d, 0.0 - a.d - b.d + c.d + f.d, 0.0 - a.d + b.d - c.d + f.d))
+        let g0 = vec3(a.seam - b.seam - c.seam + f.seam, 0.0 - a.seam - b.seam + c.seam + f.seam, 0.0 - a.seam + b.seam - c.seam + f.seam) * e
+        let g = g0 - n * dot3(g0, n)
+        let gg = dot3(g, g)
+        let along = abs(seam) / max(sqrt(gg), 0.05)
+        // only the corners that are nearest to the line move onto it
+        let moved = if along < cell * 0.62 && gg < 9.0 { p - g * (seam / max(gg, 0.05)) } else { p }
+        let d = self.gauge(moved, near, from, to, false)
+        if abs(d) > cell * 0.04 { moved - n * clamp(d, 0.0 - cell * 0.6, cell * 0.6) } else { moved } }
+}
+fn unlike(a: Look, b: Look) -> f32 { abs(a.ink.x - b.ink.x) + abs(a.ink.y - b.ink.y) + abs(a.ink.z - b.ink.z) + abs(a.glow - b.glow) + abs(a.gloss - b.gloss) * 0.5 + abs(a.thin - b.thin) * 0.5 }
+fn face(mut f: Vec<i32>, a: i32, b: i32, c: i32) { f.push(a)
+    f.push(b)
+    f.push(c) }
+/// The spot in a cell that lies on all planes at once, or as near as can be, from the cell's middle.
+fn settle(c: Cut, cell: f32) -> vec3 {
+    let m = c.m * (1.0 / c.n)
+    let k = 0.06 * c.n / 4.0
+    let r = c.b - vec3(c.xx * m.x + c.xy * m.y + c.xz * m.z, c.xy * m.x + c.yy * m.y + c.yz * m.z, c.xz * m.x + c.yz * m.y + c.zz * m.z)
+    let xx = c.xx + k
+    let yy = c.yy + k
+    let zz = c.zz + k
+    let det = xx * (yy * zz - c.yz * c.yz) - c.xy * (c.xy * zz - c.yz * c.xz) + c.xz * (c.xy * c.yz - yy * c.xz)
+    if abs(det) < 0.0000001 { return m }
+    let i = 1.0 / det
+    let y = vec3((r.x * (yy * zz - c.yz * c.yz) - c.xy * (r.y * zz - c.yz * r.z) + c.xz * (r.y * c.yz - yy * r.z)) * i,
+        (xx * (r.y * zz - c.yz * r.z) - r.x * (c.xy * zz - c.yz * c.xz) + c.xz * (c.xy * r.z - r.y * c.xz)) * i,
+        (xx * (yy * r.z - r.y * c.yz) - c.xy * (c.xy * r.z - r.y * c.xz) + r.x * (c.xy * c.yz - yy * c.xz)) * i)
+    let p = m + y
+    let h = cell * 0.52
+    vec3(clamp(p.x, 0.0 - h, h), clamp(p.y, 0.0 - h, h), clamp(p.z, 0.0 - h, h))
+}

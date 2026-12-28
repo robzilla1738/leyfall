@@ -1,0 +1,335 @@
+//! Clay: forms joined, carved, worn and painted, one after the other. Later forms act on everything before them.
+//! `fire` (see fire.slime) turns the result into a mesh.
+use kit.*
+use wire.*
+use crate.shape.*
+use crate.form.*
+
+pub const JOIN: i32 = 0
+pub const CARVE: i32 = 1
+pub const KEEP: i32 = 2
+pub const PAINT: i32 = 3
+pub const WEAR: i32 = 4
+pub const OPEN: i32 = 5
+pub const CLOSE: i32 = 6
+pub const SHADOW: i32 = 7
+const NONE: f32 = 1000.0
+
+/// One form in the clay with everything that belongs to it.
+@copy
+pub struct Lump {
+    pub f: Core, pub op: i32, pub flip: bool, pub amount: f32,
+    pub look: Look, pub tip: vec3, pub tip_from: f32, pub tip_to: f32,
+    pub bone: i32, pub chain: i32, pub step: i32,
+    pub from: i32,      // CLOSE: where its group opened
+}
+/// Everything about one spot. `seam` is how far the nearest clean colour line is (its sign says which side), in clay units.
+@copy
+pub struct Spot { pub d: f32, pub look: Look, pub bones: vec4, pub shares: vec4, pub fine: f32, pub seam: f32 }
+
+pub struct Clay {
+    pub lumps: Vec<Lump>, pub pts: Vec<vec4>, pub all: Vec<i32>,
+    /// Size of the grid the clay is first measured on. Fine things need about three cells.
+    pub cell: f32,
+    /// While true, every form is also added mirrored to the other side (-x).
+    pub twin: bool,
+    /// The first of the bones that come in pairs, left then right (see cast.Rig.pair). Mirrored forms take the other of the pair.
+    pub pairs: i32,
+    /// How far apart things darken each other in the creases, and how much.
+    pub hush: f32, pub hushed: f32,
+}
+pub fn clay(cell: f32, pairs: i32) -> Clay { Clay { lumps: Vec.new(), pts: Vec.new(), all: Vec.new(), cell: cell, twin: false, pairs: pairs, hush: 0.22, hushed: 0.85 } }
+/// The other bone of a pair, or the same if it has none.
+pub fn twin_bone(b: i32, pairs: i32) -> i32 { if pairs < 0 || b < pairs { b } else { pairs + (((b - pairs).to_u32() ^ 1u32).to_i32()) } }
+
+fn len3(v: vec3) -> f32 { sqrt(v.x * v.x + v.y * v.y + v.z * v.z) }
+
+impl Clay {
+    /// Joins a form to the clay.
+    pub fn add(mut self, take f: Form, g: Glaze) { self.put(JOIN, take f, g, 1.0) }
+    /// Cuts a form out of everything so far. The cut face looks like `g`.
+    pub fn carve(mut self, take f: Form, g: Glaze) { self.put(CARVE, take f, g, 1.0) }
+    /// Cuts a form out without changing how the surface looks.
+    pub fn cut(mut self, take f: Form) { self.put(CARVE, take f, bare_glaze(), 0.0) }
+    /// Leaves only what lies inside the form.
+    pub fn keep(mut self, take f: Form) { self.put(KEEP, take f, bare_glaze(), 0.0) }
+    /// Paints whatever surface lies inside the form, with a clean edge. `amount` below 1 lets the old colour through.
+    pub fn paint(mut self, take f: Form, g: Glaze, amount: f32) { self.put(PAINT, take f, g, amount) }
+    /// Wears the surface inside the form with the form's own relief (`.cracked(...)` and so on), fading over its `melt`. Grooves take on the look of `g` by `amount`.
+    pub fn wear(mut self, take f: Form, g: Glaze, amount: f32) { self.put(WEAR, take f, g, amount) }
+    /// A form that is not there but darkens the clay near it: for capes, hats and wings made as thin meshes.
+    pub fn shadow(mut self, take f: Form) { self.put(SHADOW, take f, bare_glaze(), 0.0) }
+    /// Begins a piece of its own: carving and wearing after this touch only what is added after it, until `close`.
+    pub fn open(mut self) { let mut f = orb(vec3(0.0), 0.0)
+        self.lay(OPEN, take f, bare_glaze(), 0.0, false) }
+    /// Joins the piece to the rest. A mirrored piece must be opened, filled and closed with `twin` off, then use `flip_since`.
+    pub fn close(mut self, melt: f32) { let f = orb(vec3(0.0), 0.0).melt(melt)
+        let mut deep = 0
+        let mut i = self.lumps.len()
+        while i > 0usize { i -= 1usize
+            if self.lumps[i].op == CLOSE { deep += 1 }
+            if self.lumps[i].op == OPEN { if deep == 0 { break }
+                deep -= 1 } }
+        self.lay(CLOSE, take f, bare_glaze(), 1.0, false)
+        let n = self.lumps.len() - 1usize
+        self.lumps[n].from = i.to_i32() }
+    /// How many forms there are, to remember a place for `flip_since`.
+    pub fn mark(self) -> usize { self.lumps.len() }
+    /// Adds a mirrored copy of everything since `mark`.
+    pub fn flip_since(mut self, mark: usize) { let n = self.lumps.len()
+        for i in mark..n { let mut l = self.lumps[i]
+            l.flip = !l.flip
+            l.bone = twin_bone(l.bone, self.pairs)
+            if l.op == CLOSE { l.from += (n - mark).to_i32() }
+            self.all.push(self.lumps.len().to_i32())
+            self.lumps.push(l) } }
+
+    fn put(mut self, op: i32, take f: Form, g: Glaze, amount: f32) {
+        self.lay(op, take f, g, amount, false)
+        if self.twin { let mut l = self.lumps[self.lumps.len() - 1usize]
+            l.flip = true
+            l.bone = twin_bone(l.bone, self.pairs)
+            self.all.push(self.lumps.len().to_i32())
+            self.lumps.push(l) } }
+    fn lay(mut self, op: i32, take f: Form, g: Glaze, amount: f32, flip: bool) {
+        let mut c = f.core
+        let first = self.pts.len()
+        c.first = first.to_i32()
+        match c.kind {
+            7 => { let n = f.pts.len().to_i32()
+                let count = clamp((n - 1) * 6 + 1, 7, 90)
+                evenly(f.pts, count, mut self.pts) }
+            6 => { if c.crisp { for i in 0usize..f.pts.len() { self.pts.push(f.pts[i]) } } else { let k = (f.pts.len().to_i32() - 1) * 4
+                    for i in 0..k + 1 { self.pts.push(curve(f.pts, i.to_f32() / k.to_f32())) } }
+                // close it along the axis
+                let a = self.pts[first]
+                let b = self.pts[self.pts.len() - 1usize]
+                self.pts.push(vec4(-0.02, b.y, 0.0, 0.0))
+                self.pts.push(vec4(-0.02, a.y, 0.0, 0.0)) }
+            8 => { if c.crisp { for i in 0usize..f.pts.len() { self.pts.push(f.pts[i]) } } else { rounded(f.pts, mut self.pts) } }
+            _ => { for i in 0usize..f.pts.len() { self.pts.push(f.pts[i]) } }
+        }
+        c.count = (self.pts.len() - first).to_i32()
+        // the ball that holds it
+        let mut lo = vec3(NONE)
+        let mut hi = vec3(-NONE)
+        for i in first..self.pts.len() { let q = self.pts[i]
+            if c.kind == PATH { let r = q.w * max(1.0, max(c.n.x, c.n.y)) * (1.0 + c.flute.w)
+                lo = vec3(min(lo.x, q.x - r), min(lo.y, q.y - r), min(lo.z, q.z - r))
+                hi = vec3(max(hi.x, q.x + r), max(hi.y, q.y + r), max(hi.z, q.z + r)) } else {
+                lo = vec3(min(lo.x, q.x), min(lo.y, q.y), 0.0)
+                hi = vec3(max(hi.x, q.x), max(hi.y, q.y), 0.0) } }
+        match c.kind {
+            0 => { c.reach = c.n.x }
+            1 => { c.reach = max(c.a.x, max(c.a.y, c.a.z)) * (1.0 + abs(c.n.x)) }
+            2 => { c.mid = (c.a + c.b) * 0.5
+                c.reach = len3(c.b - c.a) * 0.5 + max(c.n.x, c.n.y) }
+            3 => { c.mid = (c.a + c.b) * 0.5
+                let l = len3(c.b - c.a) * 0.5
+                c.reach = sqrt(l * l + sq(max(c.n.x, c.n.y))) }
+            4 => { c.reach = len3(vec3(c.a.x * max(c.n.y, 1.0), c.a.y, c.a.z * max(c.n.z, 1.0))) }
+            5 => { c.reach = len3(vec3((c.n.x + c.n.y) * max(1.0, c.n.w), c.n.z, 0.0)) }
+            6 => { c.m = vec4(lo.y, hi.y, 0.0, 0.0)
+                let y = (lo.y + hi.y) * 0.5
+                c.mid = c.at + qrot(c.turn, vec3(0.0, y, 0.0))
+                c.reach = len3(vec3(max(hi.x, 0.0), hi.y - y, 0.0)) }
+            7 => { c.mid = (lo + hi) * 0.5
+                c.reach = len3(hi - c.mid)
+                c.at = c.mid }
+            8 => { if c.n.y > 0.0 { c.m.w = self.cell * 0.55 }
+                c.n.z = lo.y
+                c.n.w = hi.y
+                let m = (lo + hi) * 0.5
+                let w = (hi.x - lo.x) * 0.5
+                let bow = 0.5 * abs(c.m.x) * sq(max(abs(lo.x), abs(hi.x))) + 0.5 * abs(c.m.y) * sq(max(abs(lo.y), abs(hi.y))) + abs(c.m.z) * max(hi.y, 0.0) * sq(hi.y)
+                c.mid = c.at + qrot(c.turn, vec3(m.x, m.y, 0.0))
+                c.reach = len3(vec3(w, (hi.y - lo.y) * 0.5, bow)) + c.n.x }
+            9 => { c.reach = max(c.b.x, max(c.b.y, c.b.z)) * 1.35 }
+            _ => { c.reach = NONE }
+        }
+        if c.kind != HALF && c.rough != SMOOTH { c.reach += c.deep }
+        // a wall thinner than two cells would come out full of holes
+        if c.wall > 0.0 { c.wall = max(c.wall, self.cell)
+            c.reach += c.wall }
+        c.reach += c.wall
+        if c.grip < 0.0 { c.grip = max(c.melt * 1.5, 0.0005) }
+        self.all.push(self.lumps.len().to_i32())
+        self.lumps.push(Lump { f: c, op: op, flip: flip, amount: amount, look: look_of(g), tip: ink3(g.tip), tip_from: g.tip_from, tip_to: g.tip_to, bone: g.bone, chain: g.chain, step: g.step, from: 0 })
+    }
+
+    // ------------------------------------------------------------ asking the clay
+    /// How far `p` is from the surface, looking only at the forms numbered in `near[from..to]`.
+    pub fn gauge(self, p: vec3, near: [i32], from: usize, to: usize, ghosts: bool) -> f32 {
+        let mut d = NONE
+        let mut kept = [NONE; 5]
+        let mut top = 0usize
+        let q = vec3(0.0 - p.x, p.y, p.z)
+        for i in from..to { let n = near[i].to_usize()
+            let op = self.lumps[n].op
+            if op == PAINT || op == SHADOW && !ghosts { continue }
+            if op == OPEN { kept[top] = d
+                top += 1usize
+                d = NONE
+                continue }
+            let k = self.lumps[n].f.melt
+            if op == CLOSE { top -= 1usize
+                d = soft_min(kept[top], d, k)
+                continue }
+            let s = if self.lumps[n].flip { q } else { p }
+            let away = len3(s - self.lumps[n].f.mid) - self.lumps[n].f.reach
+            if op == JOIN || op == SHADOW { if away - k < d { d = soft_min(d, far(self.lumps[n].f, s, self.pts).x, k) } }
+            else if op == CARVE { if d + away < k { d = 0.0 - soft_min(0.0 - d, far(self.lumps[n].f, s, self.pts).x, k) } }
+            else if op == KEEP { d = 0.0 - soft_min(0.0 - d, 0.0 - far(self.lumps[n].f, s, self.pts).x, k) }
+            else if away < 0.0 && abs(d) < self.lumps[n].f.deep * 3.0 + 0.04 { d += worn(self.lumps[n], s, self.pts).x }
+        }
+        d
+    }
+    /// The direction the surface faces near `p`.
+    pub fn slope(self, p: vec3, h: f32, near: [i32], from: usize, to: usize) -> vec3 {
+        let a = self.gauge(p + vec3(h, 0.0 - h, 0.0 - h), near, from, to, false)
+        let b = self.gauge(p + vec3(0.0 - h, 0.0 - h, h), near, from, to, false)
+        let c = self.gauge(p + vec3(0.0 - h, h, 0.0 - h), near, from, to, false)
+        let e = self.gauge(p + vec3(h, h, h), near, from, to, false)
+        vec3(a - b - c + e, 0.0 - a - b + c + e, 0.0 - a + b - c + e) * (0.25 / h)
+    }
+    /// Everything about the clay at `p`.
+    pub fn spot(self, p: vec3, near: [i32], from: usize, to: usize) -> Spot {
+        let blank = Spot { d: NONE, look: Look { ink: vec3(0.5), gloss: 0.3, glow: 0.0, thin: 0.0, mat: 0 }, bones: vec4(0.0), shares: vec4(1.0, 0.0, 0.0, 0.0), fine: 1.0, seam: NONE }
+        let mut s = blank
+        let mut kept = [blank; 5]
+        let mut top = 0usize
+        let q = vec3(0.0 - p.x, p.y, p.z)
+        for i in from..to { let n = near[i].to_usize()
+            let op = self.lumps[n].op
+            if op == SHADOW { continue }
+            if op == OPEN { kept[top] = s
+                top += 1usize
+                s = blank
+                continue }
+            let k = self.lumps[n].f.melt
+            if op == CLOSE { top -= 1usize
+                let mut t = s
+                s = kept[top]
+                marry(mut s, t, k, max(k * 1.5, 0.0005), 0.2)
+                continue }
+            let r = if self.lumps[n].flip { q } else { p }
+            let away = len3(r - self.lumps[n].f.mid) - self.lumps[n].f.reach
+            if op == JOIN { if away - max(k, self.lumps[n].f.grip) < s.d { let e = far(self.lumps[n].f, r, self.pts)
+                    let t = self.own(n, e)
+                    marry(mut s, t, k, self.lumps[n].f.grip, self.lumps[n].f.bleed) } }
+            else if op == CARVE { if s.d + away < k + 0.05 { let e = far(self.lumps[n].f, r, self.pts)
+                    let edge = 0.0 - s.d - e.x           // above zero: on the cut face
+                    if self.lumps[n].amount > 0.0 { let t = self.own(n, e)
+                        let under = if edge > 0.0 { NONE } else { s.seam }
+                        s.seam = if differ(s.look, t.look) { closer(under, edge) } else { under }
+                        s.look = mixed(s.look, t.look, crossing(edge, k, self.lumps[n].f.bleed) * self.lumps[n].amount) }
+                    s.d = 0.0 - soft_min(0.0 - s.d, e.x, k) } }
+            else if op == KEEP { s.d = 0.0 - soft_min(0.0 - s.d, 0.0 - far(self.lumps[n].f, r, self.pts).x, k) }
+            else if op == PAINT { if away < 0.05 { let e = far(self.lumps[n].f, r, self.pts)
+                    let t = self.own(n, e)
+                    let h = if k > 0.0 { ramp(k, 0.0 - k, e.x) } else { flag(e.x < 0.0) }
+                    if k <= 0.0 && differ(s.look, t.look) { s.seam = closer(s.seam, 0.0 - e.x) }
+                    if h > 0.0 { s.look = mixed(s.look, t.look, h * self.lumps[n].amount) } } }
+            else if away < 0.0 && abs(s.d) < self.lumps[n].f.deep * 3.0 + 0.04 { let w = worn(self.lumps[n], r, self.pts)
+                s.d += w.x
+                if self.lumps[n].amount > 0.0 { let t = self.own(n, vec2(0.0, 0.0))
+                    // the line runs half way down the groove
+                    if differ(s.look, t.look) { s.seam = closer(s.seam, (w.y - 0.5) * self.lumps[n].f.wide * self.lumps[n].f.size) }
+                    s.look = mixed(s.look, t.look, flag(w.y > 0.5) * self.lumps[n].amount) } }
+        }
+        s
+    }
+    /// A form alone: its look at `e` (distance and place along it) and the bones that carry it.
+    fn own(self, n: usize, e: vec2) -> Spot {
+        let look = self.lumps[n].look
+        let u = e.y
+        let ink = if self.lumps[n].tip_to != self.lumps[n].tip_from { blend3(look.ink, self.lumps[n].tip, ramp(self.lumps[n].tip_from, self.lumps[n].tip_to, u)) } else { look.ink }
+        let c = carried(self.lumps[n].bone, self.lumps[n].chain, self.lumps[n].step, u)
+        Spot { d: e.x, look: Look { ink: ink, ..look }, bones: c.bones, shares: c.shares, fine: self.lumps[n].f.fine, seam: NONE }
+    }
+    /// How open the clay is around a spot on its surface: 1 in the open, less in creases.
+    pub fn open_air(self, p: vec3, n: vec3) -> f32 {
+        let mut hid = 0.0
+        let mut w = 1.0
+        let mut total = 0.0
+        for i in 1..6 { let h = self.hush * i.to_f32() * i.to_f32() * 0.04
+            let d = self.gauge(p + n * h, self.all, 0usize, self.all.len(), true)
+            hid += w * sat((h - d) / h)
+            total += w
+            w *= 0.85 }
+        clamp(1.0 - self.hushed * 1.25 * hid / total, 0.12, 1.0)
+    }
+    /// Walks from `p` along `way` until it meets the surface. Tells where, and which way the surface faces there. For setting rivets, leaves and feathers.
+    pub fn touch(self, p: vec3, way: vec3) -> Touch {
+        let w = dir3(way)
+        let mut at = p
+        let mut gone = 0.0
+        for i in 0..80 { let d = self.gauge(at, self.all, 0usize, self.all.len(), false)
+            if abs(d) < 0.0006 || gone > 20.0 { break }
+            at = at + w * (d * 0.85)
+            gone += abs(d) }
+        let n = dir3(self.slope(at, 0.003, self.all, 0usize, self.all.len()))
+        let s = self.spot(at, self.all, 0usize, self.all.len())
+        Touch { at: at, n: n, bones: s.bones, shares: s.shares, hit: gone <= 20.0 }
+    }
+}
+@copy
+pub struct Touch { pub at: vec3, pub n: vec3, pub bones: vec4, pub shares: vec4, pub hit: bool }
+
+fn bare_glaze() -> Glaze { glaze(0u32, 0, 0) }
+fn sq(x: f32) -> f32 { x * x }
+fn soft_min(a: f32, b: f32, k: f32) -> f32 {
+    if k <= 0.0 { return min(a, b) }
+    let h = max(k - abs(a - b), 0.0) / k
+    min(a, b) - h * h * k * 0.25
+}
+/// Of two signed distances to colour lines, the nearer one.
+fn closer(a: f32, b: f32) -> f32 { if abs(b) < abs(a) { b } else { a } }
+fn differ(a: Look, b: Look) -> bool { a.mat != b.mat || abs(a.ink.x - b.ink.x) + abs(a.ink.y - b.ink.y) + abs(a.ink.z - b.ink.z) > 0.08 || abs(a.glow - b.glow) > 0.1 }
+/// How much of the second look shows where `edge` runs from -k to k across a melt.
+fn crossing(edge: f32, k: f32, bleed: f32) -> f32 { let w = k * bleed
+    if w < 0.0001 { flag(edge > 0.0) } else { ramp(0.0 - w, w, edge) } }
+fn mixed(a: Look, b: Look, h: f32) -> Look {
+    if h <= 0.0 { a } else if h >= 1.0 { b } else { Look { ink: blend3(a.ink, b.ink, h), gloss: blend(a.gloss, b.gloss, h), glow: blend(a.glow, b.glow, h), thin: blend(a.thin, b.thin, h), mat: if h > 0.5 { b.mat } else { a.mat } } }
+}
+/// How deep in worn grooves a spot is, faded toward the edge of the form that wears it.
+fn worn(l: Lump, p: vec3, pts: [vec4]) -> vec2 { let e = bare_far(l.f, p, pts)
+    let k = if l.f.melt > 0.0 { ramp(0.0, 0.0 - l.f.melt, e.x) } else { flag(e.x < 0.0) }
+    if k <= 0.0 { vec2(0.0, 0.0) } else { wear(l.f, p, e.y) * k } }
+fn bare_far(f: Core, p: vec3, pts: [vec4]) -> vec2 { let mut c = f
+    c.rough = SMOOTH
+    far(c, p, pts) }
+/// Joins spot `t` to `s`: distance, look and bones each blend over their own width.
+fn marry(mut s: Spot, t: Spot, k: f32, grip: f32, bleed: f32) {
+    let edge = s.d - t.d
+    if s.d >= NONE { s = t
+        return }
+    let h = crossing(edge, k, bleed)
+    let under = if edge > 0.0 { t.seam } else { s.seam }
+    s.seam = if k * bleed < 0.012 && differ(s.look, t.look) { closer(under, edge) } else { under }
+    s.look = mixed(s.look, t.look, h)
+    s.fine = if edge > 0.0 { t.fine } else { s.fine }
+    let w = sat(0.5 + 0.5 * edge / grip)
+    if w >= 1.0 { s.bones = t.bones
+        s.shares = t.shares } else if w > 0.0 { share(mut s, t, w) }
+    s.d = soft_min(s.d, t.d, k)
+}
+/// Lets the bones of `t` carry a share `w` of spot `s`.
+fn share(mut s: Spot, t: Spot, w: f32) {
+    s.shares = s.shares * (1.0 - w)
+    lend(mut s, t.bones.x, t.shares.x * w)
+    lend(mut s, t.bones.y, t.shares.y * w)
+    lend(mut s, t.bones.z, t.shares.z * w)
+    lend(mut s, t.bones.w, t.shares.w * w)
+}
+fn lend(mut s: Spot, b: f32, w: f32) {
+    if w <= 0.0 { return }
+    if s.bones.x == b { s.shares.x += w } else if s.bones.y == b && s.shares.y > 0.0 { s.shares.y += w } else if s.bones.z == b && s.shares.z > 0.0 { s.shares.z += w } else if s.bones.w == b && s.shares.w > 0.0 { s.shares.w += w } else {
+        let least = min(min(s.shares.x, s.shares.y), min(s.shares.z, s.shares.w))
+        if least >= w { return }
+        if s.shares.w == least { s.bones.w = b
+            s.shares.w = w } else if s.shares.z == least { s.bones.z = b
+            s.shares.z = w } else if s.shares.y == least { s.bones.y = b
+            s.shares.y = w } else { s.bones.x = b
+            s.shares.x = w } }
+}

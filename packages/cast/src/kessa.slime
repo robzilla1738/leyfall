@@ -1,17 +1,592 @@
-//! Placeholder: a small marker body until the real one is sculpted.
+//! 0 · Kessa, the Stormstring. A lean hawk-folk archer: a carved bird skull with a swept crest, a mantle of feathers that opens
+//! like wings, raptor legs, and an antler bow taller than she is, strung with lightning.
 use kit.*
 use wire.*
 use sculpt.*
 use crate.rig.*
+
+// singles
+const ROOT: i32 = 0
+const HIPS: i32 = 1
+const CHEST: i32 = 2
+const NECK: i32 = 3
+const HEAD: i32 = 4
+const CREST: i32 = 5     // three in a row
+const SASH: i32 = 8      // two
+const TAIL: i32 = 10
+// pairs, left first
+const THIGH: i32 = 11
+const SHIN: i32 = 13
+const ANKLE: i32 = 15
+const TOE: i32 = 17
+const SHOULDER: i32 = 19
+const ARM: i32 = 21
+const FORE: i32 = 23
+const HAND: i32 = 25
+const WING: i32 = 27     // inner feathers of the mantle
+const FAN: i32 = 29      // outer feathers
+const PLUME: i32 = 31    // their tips
+// held
+const BOW: i32 = 33
+const UPPER: i32 = 34    // limbs of the bow
+const LOWER: i32 = 35
+const NOCK: i32 = 36
+const ARROW: i32 = 37
+
+const GRIP: vec3 = vec3(0.58, 1.04, 0.14)     // where the left hand holds the bow at rest
+
 pub fn rig() -> Rig { let mut r = rig_new()
-    let root = r.joint(-1, 0.0, 0.0, 0.0)
-    r.joint(root, 0.0, 0.9, 0.0)
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(ROOT, 0.0, 1.10, -0.02)
+    r.joint(HIPS, 0.0, 1.27, 0.0)
+    r.joint(CHEST, 0.0, 1.58, 0.0)
+    r.joint(NECK, 0.0, 1.76, 0.05)
+    r.string(HEAD, [vec4(0.0, 1.98, -0.02, 0.0), vec4(0.0, 2.10, -0.28, 0.0), vec4(0.0, 2.04, -0.66, 0.0)], 3)
+    r.string(HIPS, [vec4(0.13, 1.12, 0.04, 0.0), vec4(0.17, 0.86, 0.05, 0.0), vec4(0.18, 0.55, 0.02, 0.0)], 2)
+    r.joint(HIPS, 0.0, 1.08, -0.12)
+    r.pair(HIPS, 0.095, 1.08, 0.0)
+    r.pair(THIGH, 0.135, 0.79, 0.17)
+    r.pair(SHIN, 0.135, 0.42, -0.13)
+    r.pair(ANKLE, 0.145, 0.055, 0.03)
+    r.pair(CHEST, 0.06, 1.53, 0.0)
+    r.pair(SHOULDER, 0.19, 1.55, 0.0)
+    r.pair(ARM, 0.41, 1.30, -0.05)
+    r.pair(FORE, GRIP.x, GRIP.y, GRIP.z)
+    r.pair(CHEST, 0.10, 1.60, -0.06)
+    r.pair(WING, 0.24, 1.56, -0.05)
+    r.pair(FAN, 0.34, 1.12, -0.26)
+    let bow = r.joint(HAND, GRIP.x, GRIP.y, GRIP.z)
+    r.joint(bow, GRIP.x, GRIP.y + 0.16, GRIP.z)
+    r.joint(bow, GRIP.x, GRIP.y - 0.16, GRIP.z)
+    r.joint(bow, GRIP.x, GRIP.y, GRIP.z - 0.24)
+    r.joint(NOCK, GRIP.x, GRIP.y, GRIP.z - 0.24)
     r }
-pub fn body(mut s: Shape) { ball(mut s, vec3(0.0, 0.6, 0.0), vec3(0.45, 0.6, 0.45), glaze(0xd8c8a8u32, M_BONE, 0), 20, 12)
-    ball(mut s, vec3(0.0, 1.35, 0.1), vec3(0.28, 0.28, 0.3), glaze(0xffffffu32, M_CORE, 1), 16, 10) }
-/// Its two other shapes, if it has any (see wire.extra).
-pub fn other(k: i32, mut s: Shape) { ball(mut s, vec3(0.0, 0.3, 0.0), vec3(0.3, 0.3, 0.3), glaze(0xffffffu32, M_CORE, 0), 12, 8) }
-pub fn pose(c: Cue, mut p: Pose) { p.bend(1, 0.1 * sine(c.time * 2.0), 0.0, 0.0)
-    p.slide(0, vec3(0.0, 0.08 * abs(sine(c.stride * PI)) * c.pace, 0.0)) }
+
+const NIGHT: u32 = 0x1f2c3bu32    // the suit
+const SLATE: u32 = 0x35506au32
+const TEAL: u32 = 0x1f8a8cu32
+const FOAM: u32 = 0x7fe0cfu32     // feather tips
+const BONE: u32 = 0xf1e6ccu32
+const GOLD: u32 = 0xe8b04au32
+const CRIMSON: u32 = 0xd0304au32
+
+pub fn body(mut s: Shape) {
+    let mut c = clay(0.0125, THIGH)
+    let suit = glaze(NIGHT, M_CLOTH, CHEST)
+    let down = glaze(SLATE, M_FEATHER, CHEST)
+    let gold = glaze(GOLD, M_GOLD, CHEST).glossy(0.8)
+    let bone = glaze(BONE, M_BONE, HEAD).glossy(0.45)
+    let leg = glaze(0x4a3440u32, M_PLAIN, SHIN).glossy(0.4)
+    let claw = glaze(0x17141cu32, M_BONE, TOE).glossy(0.8)
+
+    // ---- trunk: a deep keel of a chest over a waist one hand could close round
+    c.add(egg(vec3(0.0, 1.11, -0.01), vec3(0.135, 0.115, 0.115)).melt(0.05), down.on(HIPS))
+    c.add(limb(vec3(0.0, 1.14, 0.0), vec3(0.0, 1.32, 0.015), 0.085, 0.082).melt(0.05), suit.on(HIPS))
+    c.add(egg(vec3(0.0, 1.45, 0.025), vec3(0.165, 0.185, 0.145)).pinched(0.22).turned(-0.12, 0.0, 0.0).melt(0.07).grip(0.14), suit)
+    c.add(limb(vec3(0.0, 1.56, 0.0), vec3(0.0, 1.76, 0.03), 0.075, 0.062).melt(0.06).grip(0.12), down.on(NECK))
+    // ---- a harness of gilded straps that cross on the breast
+    for k in 0..2 { let x = 1.0 - 2.0 * k.to_f32()
+        c.add(tube([vec4(0.125 * x, 1.590, 0.080, 0.013), vec4(0.060 * x, 1.500, 0.158, 0.013), vec4(-0.045 * x, 1.395, 0.150, 0.013), vec4(-0.088 * x, 1.270, 0.045, 0.012)]).oval(1.7, 0.75, vec3(0.0, 0.1, 1.0)), glaze(0x6b3a34u32, M_CLOTH, CHEST)) }
+    // ---- the belt and the crimson sash
+    c.add(hoop(vec3(0.0, 1.185, 0.004), 0.092, 0.022, 0.052).oval(1.0, 0.95, vec3(0.0)), glaze(CRIMSON, M_CLOTH, HIPS))
+    c.add(hoop(vec3(0.0, 1.245, 0.006), 0.088, 0.012, 0.010).oval(1.0, 0.95, vec3(0.0)), gold.on(HIPS))
+    c.add(hoop(vec3(0.0, 1.125, 0.0), 0.118, 0.014, 0.011).oval(1.0, 0.9, vec3(0.0)), gold.on(HIPS))
+    c.add(egg(vec3(0.115, 1.175, 0.055), vec3(0.045, 0.04, 0.04)).melt(0.01).lumpy(0.05, 0.01, 3u32), glaze(CRIMSON, M_CLOTH, HIPS))
+
+    c.twin = true
+    // ---- legs: feathered thighs, thin scaled shins, great talons
+    c.add(tube([vec4(0.085, 1.10, -0.01, 0.105), vec4(0.125, 0.95, 0.07, 0.115), vec4(0.137, 0.80, 0.15, 0.062)]).oval(0.9, 1.1, vec3(0.0, 0.0, 1.0)).melt(0.05), down.on(THIGH).fade(TEAL, 0.35, 0.95))
+    c.add(limb(vec3(0.135, 0.79, 0.165), vec3(0.135, 0.43, -0.125), 0.056, 0.027).melt(0.025).grip(0.06), leg)
+    c.add(limb(vec3(0.135, 0.42, -0.13), vec3(0.145, 0.065, 0.025), 0.031, 0.027).melt(0.02).grip(0.05), leg.on(ANKLE))
+    c.add(cone(vec3(0.1358, 0.375, -0.108), vec3(0.1378, 0.305, -0.078), 0.040, 0.043, 0.008), gold.on(ANKLE))
+    c.add(cone(vec3(0.1410, 0.185, -0.028), vec3(0.1425, 0.150, -0.012), 0.040, 0.042, 0.008), gold.on(ANKLE))
+    c.add(egg(vec3(0.145, 0.05, 0.035), vec3(0.042, 0.036, 0.05)).melt(0.02), leg.on(TOE))
+    for i in 0..3 { let a = (i.to_f32() - 1.0) * 0.5 + 0.06
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let l = if i == 1 { 0.21 } else { 0.17 }
+        let at = vec3(0.145, 0.0, 0.035)
+        c.add(tube([on3(at + d * 0.02, 0.045, 0.028), on3(at + d * (l * 0.55), 0.052, 0.025), on3(at + d * l, 0.026, 0.019)]).melt(0.012), leg.on(TOE))
+        c.add(tube([on3(at + d * (l - 0.012), 0.030, 0.023), on3(at + d * (l + 0.055), 0.042, 0.015), on3(at + d * (l + 0.095), 0.006, 0.003)]), claw) }
+    c.add(tube([vec4(0.140, 0.05, 0.0, 0.026), vec4(0.130, 0.05, -0.07, 0.022), vec4(0.127, 0.024, -0.10, 0.018)]).melt(0.012), leg.on(TOE))
+    c.add(tube([vec4(0.128, 0.026, -0.095, 0.021), vec4(0.122, 0.038, -0.14, 0.012), vec4(0.120, 0.004, -0.17, 0.002)]), claw)
+    // ---- arms: wiry, bracers of bone and gold, big hands
+    c.add(orb(vec3(0.18, 1.545, 0.0), 0.062).melt(0.05), suit.on(ARM))
+    c.add(limb(vec3(0.185, 1.55, 0.0), vec3(0.41, 1.30, -0.05), 0.052, 0.038).melt(0.03).grip(0.08), suit.on(ARM))
+    c.add(limb(vec3(0.41, 1.30, -0.05), vec3(0.55, 1.08, 0.10), 0.040, 0.030).melt(0.02).grip(0.07), leg.on(FORE))
+    c.add(cone(vec3(0.437, 1.258, -0.021), vec3(0.523, 1.123, 0.071), 0.050, 0.043, 0.010).melt(0.0), glaze(SLATE, M_FEATHER, FORE))
+    c.add(cone(vec3(0.434, 1.262, -0.024), vec3(0.444, 1.246, -0.013), 0.057, 0.056, 0.006), gold.on(FORE))
+    c.add(cone(vec3(0.513, 1.139, 0.060), vec3(0.527, 1.117, 0.075), 0.051, 0.050, 0.006), gold.on(FORE))
+    // a fist round something as thick as the bow's grip
+    c.add(egg(vec3(0.595, 1.055, 0.125), vec3(0.036, 0.056, 0.050)).melt(0.02), leg.on(HAND))
+    for i in 0..3 { let y = 1.082 - i.to_f32() * 0.036
+        c.add(tube([vec4(0.603, y, 0.150, 0.0185), vec4(0.585, y - 0.004, 0.188, 0.0175), vec4(0.550, y - 0.008, 0.172, 0.0145)]).melt(0.008), leg.on(HAND))
+        c.add(tube([vec4(0.556, y - 0.006, 0.176, 0.0150), vec4(0.536, y - 0.010, 0.160, 0.009), vec4(0.530, y - 0.016, 0.138, 0.002)]), claw.on(HAND)) }
+    c.add(tube([vec4(0.590, 1.085, 0.105, 0.020), vec4(0.556, 1.098, 0.112, 0.017), vec4(0.535, 1.090, 0.142, 0.011)]).melt(0.012), leg.on(HAND))
+    c.twin = false
+
+    // ---- the mask: a raptor's skull, cut from bone, larger than any head behind it
+    c.add(egg(vec3(0.0, 1.865, 0.02), vec3(0.108, 0.115, 0.125)).melt(0.02), down.on(HEAD))
+    c.open()
+    c.add(egg(vec3(0.0, 1.885, 0.055), vec3(0.128, 0.118, 0.135)).fine(1.6), bone)
+    c.add(tube([vec4(0.0, 1.895, 0.10, 0.092), vec4(0.0, 1.885, 0.23, 0.067), vec4(0.0, 1.835, 0.35, 0.044), vec4(0.0, 1.735, 0.405, 0.020), vec4(0.0, 1.675, 0.392, 0.003)]).oval(0.72, 1.0, vec3(0.0, 1.0, 0.0)).melt(0.05).fine(1.6), bone.fade(0x6a4a3au32, 0.55, 1.0))
+    c.twin = true
+    // brows that sweep back into points
+    c.add(tube([vec4(0.018, 1.925, 0.205, 0.020), vec4(0.082, 1.955, 0.130, 0.027), vec4(0.135, 1.975, 0.005, 0.022), vec4(0.165, 2.015, -0.12, 0.003)]).melt(0.03).fine(1.6), bone)
+    // cheek plates that come down to points beside the jaw
+    c.add(tube([vec4(0.105, 1.87, 0.05, 0.030), vec4(0.110, 1.80, 0.08, 0.026), vec4(0.092, 1.71, 0.12, 0.004)]).oval(0.6, 1.3, vec3(0.0, 0.0, 1.0)).melt(0.03), bone)
+    // eye sockets, deep and slanted
+    c.carve(egg(vec3(0.092, 1.886, 0.128), vec3(0.046, 0.036, 0.066)).turned(0.0, 0.70, 0.38).melt(0.014).fine(3.0), glaze(0x140c12u32, M_PLAIN, HEAD))
+    c.carve(egg(vec3(0.045, 1.868, 0.290), vec3(0.020, 0.010, 0.034)).turned(0.25, 0.1, 0.3).melt(0.008), glaze(0x3a2028u32, M_PLAIN, HEAD))
+    c.twin = false
+    // the beak is split below, hollow behind
+    c.carve(egg(vec3(0.0, 1.765, 0.175), vec3(0.052, 0.060, 0.155)).turned(0.18, 0.0, 0.0).melt(0.015), glaze(0x1a1016u32, M_PLAIN, HEAD))
+    // a gold inlay down the brow
+    c.paint(plate(vec3(0.0, 1.99, 0.12), vec3(0.0, 1.0, 0.1), vec3(0.0, 0.0, 1.0), 0.3, [vec2(-0.018, -0.10), vec2(0.018, -0.10), vec2(0.010, 0.10), vec2(0.0, 0.20), vec2(-0.010, 0.10)]), gold.on(HEAD), 1.0)
+    c.close(0.0)
+    // the clasp where the straps meet
+    c.add(disc(vec3(0.0, 1.448, 0.172), vec3(0.0, 0.12, 1.0), 0.047, 0.034), gold)
+    c.add(orb(vec3(0.0, 1.450, 0.186), 0.029), glaze(0xffffffu32, M_CORE, CHEST).lit(0.9))
+    c.shadow(egg(vec3(0.0, 1.30, -0.16), vec3(0.34, 0.34, 0.06)))
+    c.fire(mut s, 7000)
+
+    // ---- feathers
+    let half = s.mark()
+    mantle(mut s)
+    // carved bone over the roots of the mantle, edged with gold thread
+    s.slab(vec3(0.226, 1.618, 0.012), vec3(0.74, 0.72, 0.16), vec3(-0.72, 0.70, 0.0), [vec2(-0.080, 0.070), vec2(-0.092, -0.015), vec2(-0.052, -0.105), vec2(0.0, -0.170), vec2(0.052, -0.105), vec2(0.092, -0.015), vec2(0.080, 0.070), vec2(0.0, 0.105)], 0.020, 3.2, 0.034, 0.017, bone.on(SHOULDER), gold.on(SHOULDER))
+    // trailing feathers behind each knee and along each forearm
+    let quill = glaze(TEAL, M_FEATHER, THIGH)
+    for i in 0..4 { let u = i.to_f32() / 3.0
+        s.vane(V_FEATHER, vec3(0.135 + 0.028 * (u - 0.5), 0.96 - 0.12 * u, 0.02 + 0.06 * u), vec3(0.10 * (u - 0.4), -0.9, -0.62 + 0.25 * u), vec3(0.45, 0.35, -0.8), 0.23, 0.075, 0.25, quill.fade(FOAM, 0.6, 1.0).swaying(0.2), 4) }
+    for i in 0..4 { let u = i.to_f32() / 3.0
+        s.vane(V_FEATHER, vec3(0.447 + 0.055 * u, 1.235 - 0.10 * u, -0.035 + 0.075 * u), vec3(0.42, 0.10 - 0.25 * u, -0.85), vec3(0.65, 0.70, 0.35), 0.30 - 0.06 * u, 0.080, 0.12, glaze(SLATE, M_FEATHER, FORE).fade(TEAL, 0.3, 0.9).swaying(0.25), 4) }
+    s.mirror(half, THIGH)
+    let one = s.mark()
+    ruff(mut s)
+    crest(mut s)
+    tail(mut s)
+    s.hush(one, c)
+    bow(mut s)
+    arrow(mut s, vec3(GRIP.x, GRIP.y, GRIP.z - 0.24), 0.86, ARROW)
+    // two eyes deep in the sockets
+    let eyes = s.mark()
+    ball(mut s, vec3(0.0), vec3(0.030, 0.0185, 0.022), glaze(0xffffffu32, M_CORE, HEAD).lit(1.0), 10, 8)
+    s.place(eyes, vec3(0.080, 1.884, 0.116), euler(0.0, 0.70, 0.42), 1.0)
+    s.mirror(eyes, THIGH)
+}
+fn on3(p: vec3, y: f32, r: f32) -> vec4 { vec4(p.x, y, p.z, r) }
+
+/// The left half of the feather cloak: three layers that hang from the shoulder line and fan out from two joints.
+fn mantle(mut s: Shape) {
+    // the shoulder line runs from behind the neck, over the shoulder, to its front
+    let edge = [vec4(0.012, 1.650, -0.100, 0.0), vec4(0.120, 1.650, -0.092, 0.0), vec4(0.225, 1.595, -0.035, 0.0), vec4(0.262, 1.530, 0.055, 0.0)]
+    for row in 0..3 {
+        let n = match row { 0 => 7, 1 => 7, _ => 6 }
+        for i in 0..n { let f = (i.to_f32() + (if row == 1 { 0.45 } else { 0.0 })) / (n.to_f32() - 0.55)
+            let q = curve(edge, f)
+            let long = match row { 0 => 0.95 - 0.30 * f * f, 1 => 0.62 - 0.14 * f, _ => 0.33 - 0.05 * f }
+            let wide = match row { 0 => 0.185, 1 => 0.165, _ => 0.145 }
+            // inner ones fall straight down the back, outer ones sweep out to the side
+            let way = vec3(0.04 + 0.72 * f, -1.0 + 0.20 * f, -0.46 + 0.38 * f)
+            let face = vec3(0.10 + 0.90 * f, 0.40, -0.95 + 1.05 * f)
+            let lift = dir3(face) * (0.010 + 0.017 * row.to_f32())
+            let odd = (i % 2).to_f32()
+            let g = match row { 0 => glaze(0x1c3042u32, M_FEATHER, WING).fade(if i % 2 == 0 { 0x1f7f8au32 } else { 0x2a93a0u32 }, 0.35, 0.95), 1 => glaze(0x23485cu32, M_FEATHER, WING).fade(TEAL, 0.25, 0.8), _ => glaze(0x2f6a78u32, M_FEATHER, WING).fade(FOAM, 0.45, 1.0) }
+            let hung = if f > 0.45 { g.on(FAN).chained(2, PLUME - FAN) } else { g.on(WING).chained(2, PLUME - WING) }
+            s.vane(V_FEATHER, q.xyz + lift + vec3(0.0, 0.028 * row.to_f32(), 0.0), way, face, long * (1.0 - 0.06 * odd), wide, 0.12 - 0.20 * f, hung.swaying(0.35), if row == 0 { 6 } else { 5 }) } }
+}
+/// A collar of small pale feathers under the mask, with a point on the breast.
+fn ruff(mut s: Shape) {
+    for row in 0..3 { let n = 12 - row
+        for i in 0..n { let a = (i.to_f32() + 0.5 * (row % 2).to_f32()) / n.to_f32() * TAU
+            let d = vec3(sine(a), 0.0, cosine(a))
+            let r = 0.060 + 0.013 * row.to_f32()
+            let front = max(cosine(a), 0.0)
+            let g = match row { 0 => glaze(SLATE, M_FEATHER, NECK).fade(0x5f9aa2u32, 0.4, 1.0), 1 => glaze(0xb9d2d2u32, M_FEATHER, NECK).fade(0xf4f1e4u32, 0.3, 0.9), _ => glaze(0xf4f1e4u32, M_FEATHER, NECK).fade(0x9fc6c6u32, 0.45, 1.0) }
+            s.vane(V_FEATHER, vec3(0.0, 1.755 - 0.045 * row.to_f32(), 0.030) + d * r, d * (0.62 - 0.22 * front) + vec3(0.0, -0.72, 0.0), d * 0.7 + vec3(0.0, 0.7, 0.0), 0.150 + 0.022 * row.to_f32() + 0.022 * front * row.to_f32(), 0.092, 0.16, g, 4) } }
+}
+/// The crest: long blades of feather that stream back from the brow like a pennant, over a mane that covers the back of the head.
+fn crest(mut s: Shape) {
+    for row in 0..3 { let n = 5
+        for i in 0..n { let k = (i.to_f32() + 0.5 * (row % 2).to_f32() - 2.0) / 2.0
+            let y = 1.93 - 0.055 * row.to_f32()
+            s.vane(V_FEATHER, vec3(0.092 * k, y - 0.03 * k * k, -0.075 + 0.04 * k * k), vec3(0.55 * k, -0.30 - 0.15 * row.to_f32(), -0.85), vec3(0.8 * k, 0.75, -0.55), 0.24 + 0.03 * row.to_f32(), 0.095, 0.10, glaze(0x23485cu32, M_FEATHER, HEAD).fade(TEAL, 0.3, 0.9).swaying(0.2), 4) } }
+    let g = glaze(0x176f78u32, M_FEATHER, CREST).chained(3, 1).swaying(0.5)
+    for i in 0..9 { let k = (i.to_f32() - 4.0) / 4.0
+        let a = abs(k)
+        // the middle ones stand on edge so the crest reads from the side too
+        s.vane(V_FEATHER, vec3(0.080 * k, 1.985 - 0.050 * a * a, 0.0 - 0.035 * a), vec3(0.50 * k, 0.52 - 0.66 * a, -0.92), vec3(0.8 * k, 0.75, 0.25), 0.80 - 0.32 * a, 0.150 - 0.035 * a, 0.26 - 0.16 * a, g.fade(CRIMSON, 0.52, 0.80), 6) }
+    // three stand on edge, so it reads from the side too
+    for i in 0..3 { let k = i.to_f32()
+        s.vane(V_FEATHER, vec3(0.0, 1.992 - 0.012 * k, 0.03 - 0.045 * k), vec3(0.0, 1.05 - 0.42 * k, -0.95), vec3(1.0, 0.0, 0.0), 0.60 + 0.15 * k, 0.135, 0.02, g.fade(CRIMSON, 0.50, 0.80), 6) }
+    // two team ribbons tied where it begins
+    for k in 0..2 { let x = 0.055 - 0.11 * k.to_f32()
+        s.vane(V_TONGUE, vec3(x, 1.985, -0.03), vec3(x * 6.0, 0.42, -0.86), vec3(x * 14.0, 0.9, 0.2), 0.72, 0.085, 0.30, glaze(0xffffffu32, M_TEAM, CREST).chained(3, 1).swaying(0.8), 5) }
+}
+/// A short fan of tail feathers and the loose ends of the sash.
+fn tail(mut s: Shape) {
+    for i in 0..5 { let k = (i.to_f32() - 2.0) / 2.0
+        s.vane(V_FEATHER, vec3(0.045 * k, 1.09, -0.105), vec3(0.42 * k, -0.62, -0.80), vec3(0.35 * k, 0.75, -0.55), 0.46 - 0.08 * abs(k), 0.115, -0.10, glaze(SLATE, M_FEATHER, TAIL).fade(FOAM, 0.55, 1.0).swaying(0.3), 4) }
+    // two long ends of the sash, cut to swallow tails
+    let red = glaze(CRIMSON, M_CLOTH, SASH).chained(2, 1).swaying(0.7)
+    for k in 0..2 { let x = k.to_f32()
+        s.sheet(4, 7, |u, v| { let w = (u - 0.5) * (0.075 + 0.075 * v)
+                let notch = abs(u - 0.5) * 0.16 * v * v
+                vec3(0.140 + 0.055 * v - 0.020 * x + 0.014 * sine(v * 6.0 + u * 5.0 + x * 2.0), 1.165 - (0.60 - 0.16 * x) * v - notch, 0.060 - 0.065 * x + w * (1.0 - 0.4 * x) - 0.04 * v * x) }, 0.010, red.fade(0x7a1838u32, 0.35, 1.0), red.inked(0x9a2440u32), 1) }
+}
+/// The bow: one living antler, its string a line of lightning.
+fn bow(mut s: Shape) {
+    let g = GRIP
+    let wood = glaze(0x6a4a34u32, M_WOOD, BOW)
+    let horn = glaze(0x8a6a48u32, M_BONE, BOW).glossy(0.45)
+    s.rod([vec4(g.x, g.y - 0.17, g.z - 0.005, 0.030), vec4(g.x, g.y, g.z + 0.012, 0.032), vec4(g.x, g.y + 0.17, g.z - 0.005, 0.030)], wood, 8, 6)
+    for e in 0..2 { let k = 1.0 - 2.0 * e.to_f32()
+        let b = if e == 0 { UPPER } else { LOWER }
+        let long = if e == 0 { 1.0 } else { 0.86 }
+        let limb = horn.on(b).fade(BONE, 0.15, 0.8)
+        let at = |y: f32, z: f32, r: f32| vec4(g.x, g.y + k * y * long, g.z + z, r)
+        s.rod([at(0.14, 0.0, 0.036), at(0.36, 0.075, 0.046), at(0.66, 0.060, 0.040), at(0.98, -0.10, 0.029), at(1.22, -0.235, 0.017), at(1.38, -0.19, 0.0)], limb, 7, 14)
+        // tines grow forward and curl up
+        s.rod([at(0.34, 0.085, 0.033), at(0.46, 0.22, 0.025), at(0.64, 0.275, 0.0)], limb, 6, 6)
+        s.rod([at(0.60, 0.065, 0.029), at(0.74, 0.18, 0.022), at(0.94, 0.205, 0.0)], limb, 6, 6)
+        s.rod([at(0.90, -0.05, 0.022), at(1.03, 0.04, 0.016), at(1.18, 0.05, 0.0)], limb, 5, 5)
+        // gold where grip and horn meet, a leaf still growing
+        s.turned(vec3(g.x, g.y + k * 0.125, g.z - 0.004), vec3(0.0, k, 0.0), [vec2(0.034, 0.0), vec2(0.048, 0.008), vec2(0.048, 0.036), vec2(0.036, 0.044)], 8, glaze(GOLD, M_GOLD, BOW).glossy(0.8))
+        let q = at(0.38, 0.09, 0.0)
+        s.vane(V_LEAF, q.xyz, vec3(0.5, k * 0.5, 0.5), vec3(0.5, 0.3, -0.7), 0.16, 0.075, 0.3, glaze(0x5fb83au32, M_PETAL, b).fade(0xc8f07au32, 0.4, 1.0).sheer(0.6), 4)
+        s.vane(V_LEAF, at(0.70, 0.085, 0.0).xyz, vec3(-0.5, k * 0.6, 0.4), vec3(-0.5, 0.3, -0.7), 0.13, 0.06, 0.3, glaze(0x5fb83au32, M_PETAL, b).fade(0xc8f07au32, 0.4, 1.0).sheer(0.6), 4)
+        // lightning from the tip to the nock, in jags
+        let from = at(1.22, -0.235, 0.0).xyz
+        let to = vec3(g.x, g.y, g.z - 0.24)
+        let mut d = dice(41u32 + e.to_u32())
+        for i in 0..7 { let u = i.to_f32() / 7.0
+            let v = (i + 1).to_f32() / 7.0
+            let p = from + (to - from) * u + vec3(d.span(-0.022, 0.022), 0.0, d.span(-0.03, 0.03)) * flag(i > 0)
+            let o = from + (to - from) * v
+            spark(mut s, p, o, b, u, v) } }
+}
+/// The arrow on the string, there only while she draws.
+fn arrow(mut s: Shape, at: vec3, long: f32, bone: i32) {
+    let light = glaze(0xcfe6ffu32, M_RUNE, bone).lit(0.9)
+    s.rod([on3(at, 0.0, 0.008) + vec4(0.0, at.y, 0.0, 0.0), vec4(at.x, at.y, at.z + long * 0.9, 0.009)], glaze(0x5a4038u32, M_WOOD, bone), 6, 2)
+    s.gem(vec3(at.x, at.y, at.z + long * 0.80), vec3(at.x, at.y, at.z + long * 1.06), 0.026, 4, -0.35, light, 3u32)
+    for i in 0..3 { let a = i.to_f32() / 3.0 * TAU + 0.5
+        s.vane(V_FEATHER, vec3(at.x + 0.02 * sine(a), at.y + 0.02 * cosine(a), at.z + 0.20), vec3(0.10 * sine(a), 0.10 * cosine(a), -1.0), vec3(cosine(a), 0.0 - sine(a), 0.0), 0.20, 0.07, 0.0, glaze(CRIMSON, M_FEATHER, bone).fade(FOAM, 0.3, 0.8), 3) }
+}
+/// A piece of the string: carried partly by the bow's limb, partly by the nock.
+fn spark(mut s: Shape, a: vec3, b: vec3, limb: i32, u: f32, v: f32) {
+    let first = s.count()
+    let look = Look { ink: vec3(0.72, 0.86, 1.0), gloss: 0.0, glow: 1.0, thin: 0.0, mat: M_RUNE }
+    for e in 0..2 { let p = if e == 0 { a } else { b }
+        let w = if e == 0 { u } else { v }
+        for i in 0..4 { let t = i.to_f32() * 1.5707964
+            let n = vec3(cosine(t), 0.0, sine(t))
+            s.stand(p + n * 0.0105, n, look, 1.0, 0.0, vec4(limb.to_f32(), NOCK.to_f32(), 0.0, 0.0), vec4(1.0 - w, w, 0.0, 0.0)) } }
+    let down = b.y < a.y
+    for i in 0..4 { let j = (i + 1) % 4
+        if down { s.quad(first + i, first + j, first + 4 + j, first + 4 + i) } else { s.quad(first + i, first + 4 + i, first + 4 + j, first + j) } }
+}
+
+/// 0: her arrow, flying along +z from the origin.
+pub fn other(k: i32, mut s: Shape) {
+    if k == 0 { arrow(mut s, vec3(0.0, 0.0, -0.45), 0.95, 0) }
+}
+// ---------------------------------------------------------------- movement
+const LOPE: Gait = Gait { long: 3.1, stay: 0.32, high: 0.42, bob: 0.075, crouch: 0.10, lean: 0.42, twist: 0.20, swing: 0.16, narrow: 0.10, under: 0.02 }
+// what `more` means here
+//   x: how far the string is drawn, 0..1   y: how much the right hand holds the string   z: crest raised   w: is an arrow on the string
+
+/// At rest: weight on one long leg, the bow's foot by her side, chin up.
+fn stand(c: Cue) -> Puppet {
+    let b = breath(c, 0.32)
+    let w = sway(c, 9.0) * (1.0 - c.pace)
+    let g = glance(c, 2.3)
+    let quiet = 1.0 - c.pace * 0.7
+    Puppet { hips: vec3(0.035 * w, -0.045 - 0.012 * b, 0.0), hips_turn: vec3(0.05, -0.30, 0.05 * w),
+        chest: vec3(0.05 - 0.035 * b, 0.12, -0.06 * w), neck: vec3(0.10, 0.08 + 0.15 * g.x * quiet, 0.0), head: vec3(-0.10 + 0.14 * g.y * quiet, 0.12 + 0.50 * g.x * quiet, 0.12 * g.x * quiet),
+        foot_l: vec3(0.17, 0.0, 0.13), foot_r: vec3(-0.17, 0.0, -0.10), sole_l: vec3(0.0, 0.18, 0.0), sole_r: vec3(0.0, -0.55, 0.0),
+        hand_l: vec3(0.50, 1.10 + 0.008 * b, 0.26), hand_r: vec3(-0.42, 1.12 + 0.012 * b, 0.13),
+        elbow_l: vec3(0.6, -0.1, -0.8), elbow_r: vec3(-0.75, 0.0, -0.65), held: vec3(0.16, 0.30, -0.10), steady: 0.0, open: 0.05 + 0.04 * b, more: vec4(0.0, 0.0, 0.15 * b, 0.0) }
+}
+/// Side on to the target with the bow up. `up` tips the shot, `cant` rolls the bow, `deep` sinks into the shot, `lift` raises the front foot.
+fn aiming(a: Puppet, up: f32, cant: f32, deep: f32, lift: f32) -> Puppet {
+    let s = sine(up)
+    let k = cosine(up)
+    Puppet { hips: vec3(0.0, -0.05 - 0.10 * deep, -0.10 * deep), hips_turn: vec3(-0.10 * up, -0.95, 0.0),
+        chest: vec3(-0.05, -0.42, 0.26 * up + 0.12 * deep), neck: vec3(0.05, 0.62, 0.0), head: vec3(-0.35 * up - 0.05, 0.62, 0.10),
+        foot_l: vec3(0.08, 0.46 * lift, 0.34 + 0.02 * deep - 0.10 * lift), foot_r: vec3(-0.12, 0.0, -0.30 - 0.12 * deep), sole_l: vec3(0.55 * lift, 0.15, 0.0), sole_r: vec3(0.0, -0.95, 0.0),
+        hand_l: vec3(0.02, 1.47 + 0.66 * s, 0.12 + 0.70 * k), hand_r: vec3(-0.10, 1.52 - 0.06 * s, -0.20),
+        elbow_l: vec3(0.5, -0.75, 0.0), elbow_r: vec3(-0.75, 0.35 + 0.2 * up, -0.75), held: vec3(0.0 - up, 0.0, cant), steady: 1.0, open: 0.34 + 0.3 * deep, more: vec4(1.0, 1.0, 0.6, 1.0), ..a }
+}
+/// The string has gone: the bow leaps forward, the right hand flies open behind her.
+fn loosed(a: Puppet, kick: f32) -> Puppet { let mut b = a
+    b.hand_r = a.hand_r + vec3(-0.30, 0.06, -0.26) * kick
+    b.hand_l = a.hand_l + vec3(0.03, -0.03, 0.10)
+    b.held = a.held + vec3(0.42 * kick, 0.0, 0.10)
+    b.hips = a.hips + vec3(0.0, 0.03, -0.05) * kick
+    b.chest = a.chest + vec3(0.0, -0.16, 0.10) * kick
+    b.head = a.head + vec3(-0.10, 0.0, 0.0) * kick
+    b.open = a.open + 0.35 * kick
+    b.more = vec4(-0.06, 0.0, 1.0, 0.0)
+    b }
+/// Draw until `HIT`, loose, settle. The hand reaches the string before it pulls.
+fn shot(a: Puppet, full: Puppet, kick: f32, t: f32, hold: f32) -> Puppet {
+    let w = beats(t, HIT, hold)
+    let mut b = a.play(full, loosed(full, kick), w)
+    let on = ramp(0.0, 0.07, t) * (1.0 - ramp(HIT - 0.035, HIT - 0.02, t))
+    let pull = ramp(0.06, 0.24, t) * (1.0 - ramp(HIT - 0.035, HIT - 0.01, t))
+    b.more = vec4(pull * full.more.x - 0.12 * jolt(t, HIT - 0.01), on, b.more.z, on)
+    b }
+
+pub fn pose(c: Cue, mut p: Pose) { let r = rig()
+    let base = stand(c)
+    let mut a = base
+    let mut hop = 0.0
+    match c.act {
+        1 => { a = run(base, c) }
+        2 => { let full = if c.n % 2 == 0 { aiming(base, 0.0, -0.10, 0.2, 0.0) } else { aiming(base, 0.0, -0.75, 0.9, 0.0) }
+            a = shot(base, full, 0.8, c.t, 0.10) }
+        3 => { let mut full = aiming(base, 0.05, -0.06, 0.25, 1.0)       // Skyshot: on one leg, leaning back into the longest draw
+            full.hips_turn = full.hips_turn + vec3(0.0, 0.0, -0.10)
+            full.chest = full.chest + vec3(-0.10, 0.0, 0.16)
+            full.more.x = 1.22
+            full.open = 0.95
+            a = shot(base, full, 1.35, c.t, 0.14) }
+        4 => { let mut full = aiming(base, 1.0, -0.15, 0.55, 0.0)        // Thornfall: high into the air
+            full.open = 0.5
+            a = shot(base, full, 0.9, c.t, 0.12) }
+        5 => { a = downdraft(base, c.t)
+            hop = 0.55 * sine(sat((c.t - 0.12) / 0.62) * PI) }
+        6 => { a = volley(base, c)
+            hop = 0.16 * ramp(0.0, 0.10, c.t) * (1.0 - ramp(0.93, 1.0, c.t)) * (1.0 + 0.2 * sine(c.time * 3.0)) }
+        7 => { a = stunned(base, c) }
+        8 => { a = fallen(base, c.t) }
+        9 => { a = homeward(base, c) }
+        10 => { a = joyful(base, c) }
+        11 => { let k = ease_over(c.t * 1.15)                            // unfolds from a crouch with the mantle shut
+            let mut b = crouched(base)
+            b.open = -0.1
+            a = b.toward(base, k)
+            a.open += 1.1 * pulse(c.t, 0.45)
+            a.more.z += pulse(c.t, 0.5) }
+        12 => { let mut b = crouched(base)
+            b.open = 0.2
+            a = base.toward(b, pulse(c.t, 0.3))
+            a.open += 0.9 * pulse(c.t, 0.45) }
+        _ => {}
+    }
+    if c.act != A_DEATH && c.act != A_HELD { a.chest = a.chest + vec3(0.22, 0.10, 0.0) * c.flinch
+        a.head = a.head + vec3(0.20, -0.15, 0.0) * c.flinch }
+    p.slide(ROOT, vec3(0.0, hop, 0.0))
+    settle(r, c, a, mut p)
+}
+const A_HELD: i32 = 7
+const A_DEATH: i32 = 8
+
+/// Long springing strides. The bow trails low at her side, the mantle rides half open on the wind.
+fn run(base: Puppet, c: Cue) -> Puppet {
+    let mut a = base
+    let k = c.pace
+    a.hips_turn = blend3(a.hips_turn, vec3(0.0, 0.0, 0.0), k)
+    a.chest = blend3(a.chest, vec3(0.0, 0.0, 0.0), k)
+    a.neck = blend3(a.neck, vec3(0.12, 0.0, 0.0), k)
+    a.head = blend3(a.head, vec3(0.02, 0.0, 0.0), k)
+    a.hand_l = blend3(a.hand_l, vec3(0.50, 1.22, -0.10), k)
+    a.hand_r = blend3(a.hand_r, vec3(-0.36, 1.26, 0.16), k)
+    a.held = blend3(a.held, vec3(1.25, 0.18, 0.0), k)
+    a.open = blend(a.open, 0.50 + 0.10 * sine(c.stride * TALL / LOPE.long * TAU * 2.0), k)
+    a.more.z = blend(a.more.z, 0.1, k)
+    a.walk(c, TALL, LOPE)
+}
+fn crouched(a: Puppet) -> Puppet { let mut b = a
+    b.hips = vec3(0.0, -0.46, -0.06)
+    b.hips_turn = vec3(0.55, 0.0, 0.0)
+    b.chest = vec3(0.45, 0.0, 0.0)
+    b.neck = vec3(-0.15, 0.0, 0.0)
+    b.head = vec3(-0.35, 0.0, 0.0)
+    b.foot_l = vec3(0.20, 0.0, 0.16)
+    b.foot_r = vec3(-0.20, 0.0, -0.10)
+    b.hand_l = vec3(0.48, 1.20, 0.36)
+    b.hand_r = vec3(-0.40, 1.18, 0.30)
+    b.held = vec3(1.0, 0.25, 0.0)
+    b }
+/// Downdraft: drops, then one great beat of the mantle throws her up.
+fn downdraft(base: Puppet, t: f32) -> Puppet {
+    let low = crouched(base)
+    let mut air = base
+    air.hips = vec3(0.0, 0.05, 0.0)
+    air.hips_turn = vec3(0.30, 0.0, 0.0)
+    air.chest = vec3(-0.30, 0.0, 0.0)
+    air.head = vec3(0.10, 0.0, 0.0)
+    air.foot_l = vec3(0.13, 0.52, 0.16)
+    air.foot_r = vec3(-0.13, 0.34, -0.26)
+    air.sole_l = vec3(0.7, 0.0, 0.0)
+    air.sole_r = vec3(1.0, 0.0, 0.0)
+    air.hand_l = vec3(0.66, 1.52, 0.10)
+    air.hand_r = vec3(-0.68, 1.55, 0.05)
+    air.held = vec3(0.2, 0.0, 0.55)
+    air.more.z = 1.0
+    let up = ramp(0.10, 0.22, t)
+    let land = ramp(0.62, 0.76, t)
+    let mut a = base.toward(low, ease_out(t / 0.10)).toward(air, up).toward(low, land).toward(base, ramp(0.80, 1.0, t))
+    // wings high, then the beat down
+    a.open = blend(base.open, 1.75, ramp(0.02, 0.14, t)) + (-1.35) * ramp(0.16, 0.30, t) + 0.9 * ramp(0.32, 0.55, t) - 1.2 * ramp(0.70, 1.0, t)
+    a }
+/// Tempest Volley: hangs in her own storm and looses five times.
+fn volley(base: Puppet, c: Cue) -> Puppet {
+    let k = c.t * 5.0
+    let f = k - floor(k)
+    let mut full = aiming(base, 0.10, -0.08 + 0.35 * sine(floor(k) * 2.4), 0.25, 1.0)
+    full.foot_r = vec3(-0.06, 0.10, -0.24)
+    full.sole_r = vec3(0.8, -0.3, 0.0)
+    full.open = 1.25 + 0.18 * sine(c.time * 9.0)
+    full.more.x = 1.15
+    let gone = loosed(full, 0.9)
+    let go = ramp(0.60, 0.66, f)
+    let mut a = full.toward(gone, go * (1.0 - ramp(0.80, 1.0, f)))
+    let on = ramp(0.0, 0.12, f) * (1.0 - ramp(0.57, 0.60, f))
+    a.more = vec4(1.15 * ramp(0.10, 0.55, f) * (1.0 - ramp(0.58, 0.62, f)) - 0.12 * jolt(f, 0.61), on, 1.0, on)
+    base.toward(a, ramp(0.0, 0.07, c.t) * (1.0 - ramp(0.92, 1.0, c.t))) }
+fn stunned(base: Puppet, c: Cue) -> Puppet {
+    let s = sine(c.time * 5.0)
+    let mut b = base
+    b.hips = vec3(0.03 * s, -0.12, 0.0)
+    b.hips_turn = vec3(-0.12, 0.0, 0.06 * s)
+    b.chest = vec3(-0.18, 0.12 * s, 0.10 * s)
+    b.neck = vec3(-0.25, 0.0, 0.0)
+    b.head = vec3(-0.45, 0.30 * s, 0.28 * cosine(c.time * 5.0))
+    b.foot_l = vec3(0.20, 0.0, 0.05)
+    b.foot_r = vec3(-0.20, 0.0, 0.0)
+    b.hand_l = vec3(0.62, 1.10, -0.08)
+    b.hand_r = vec3(-0.60, 1.14, -0.12)
+    b.held = vec3(0.5, 0.0, -0.5)
+    b.open = 0.45 + 0.1 * s
+    base.toward(b, ramp(0.0, 0.10, c.since)) }
+/// Falls to her knees, then forward; the mantle comes down over her like a tent.
+fn fallen(base: Puppet, t: f32) -> Puppet {
+    let mut hit = base
+    hit.hips = vec3(0.0, 0.02, -0.14)
+    hit.chest = vec3(-0.50, 0.2, 0.0)
+    hit.neck = vec3(-0.30, 0.0, 0.0)
+    hit.head = vec3(-0.40, 0.2, 0.0)
+    hit.hand_l = vec3(0.70, 1.45, 0.05)
+    hit.hand_r = vec3(-0.70, 1.50, 0.0)
+    hit.held = vec3(-0.3, 0.0, -0.6)
+    hit.open = 0.9
+    let mut knees = base
+    knees.hips = vec3(0.0, -0.66, -0.02)
+    knees.hips_turn = vec3(0.10, 0.0, 0.0)
+    knees.chest = vec3(0.35, 0.0, 0.1)
+    knees.neck = vec3(0.35, 0.0, 0.0)
+    knees.head = vec3(0.45, 0.0, 0.2)
+    knees.foot_l = vec3(0.15, 0.05, -0.46)
+    knees.foot_r = vec3(-0.15, 0.05, -0.50)
+    knees.sole_l = vec3(1.3, 0.0, 0.0)
+    knees.sole_r = vec3(1.3, 0.0, 0.0)
+    knees.hand_l = vec3(0.40, 1.02, 0.28)
+    knees.hand_r = vec3(-0.40, 1.00, 0.24)
+    knees.held = vec3(0.7, 0.3, -0.5)
+    knees.open = 0.30
+    let mut down = knees
+    down.hips = vec3(0.0, -0.88, 0.06)
+    down.hips_turn = vec3(1.22, 0.0, 0.0)
+    down.chest = vec3(0.30, 0.0, 0.0)
+    down.neck = vec3(-0.25, 0.25, 0.0)
+    down.head = vec3(-0.35, 0.55, 0.0)
+    down.hand_l = vec3(0.56, 1.36, 0.10)
+    down.hand_r = vec3(-0.52, 1.60, 0.16)
+    down.held = vec3(1.48, 0.45, 0.0)
+    down.open = 0.62
+    base.toward(hit, ease_out(t / 0.14)).toward(knees, ramp(0.16, 0.42, t)).toward(down, ease_in(sat((t - 0.48) / 0.24))) }
+/// Going home: down on one knee, the bow planted before her, the mantle drawn round.
+fn homeward(base: Puppet, c: Cue) -> Puppet {
+    let b0 = breath(c, 0.3)
+    let mut b = base
+    b.hips = vec3(0.0, -0.52, -0.05)
+    b.hips_turn = vec3(0.12, 0.0, 0.0)
+    b.chest = vec3(0.26 - 0.05 * b0, 0.0, 0.0)
+    b.neck = vec3(0.20, 0.0, 0.0)
+    b.head = vec3(0.42, 0.0, 0.0)
+    b.foot_l = vec3(0.15, 0.0, 0.24)
+    b.sole_l = vec3(0.0, 0.1, 0.0)
+    b.foot_r = vec3(-0.15, 0.04, -0.34)
+    b.sole_r = vec3(1.0, 0.0, 0.0)
+    b.hand_l = vec3(0.05, 1.18, 0.46)
+    b.hand_r = vec3(-0.03, 0.98, 0.46)
+    b.elbow_l = vec3(0.9, -0.4, 0.0)
+    b.elbow_r = vec3(-0.9, -0.4, 0.0)
+    b.held = vec3(0.0, 1.57, 0.0)
+    b.steady = 1.0
+    b.open = -0.12 + 0.03 * b0
+    b.more = vec4(0.0, 0.0, 0.3 + 0.2 * b0, 0.0)
+    base.toward(b, ease(c.since / 0.45)) }
+/// Throws the mantle wide, spins the bow and cries out.
+fn joyful(base: Puppet, c: Cue) -> Puppet {
+    let k = ease(c.since / 0.3)
+    let s = sine(c.time * 4.6)
+    let mut b = base
+    b.hips = vec3(0.02 * s, 0.03 + 0.03 * abs(s), 0.0)
+    b.hips_turn = vec3(-0.12, 0.15 * s, 0.0)
+    b.chest = vec3(-0.28, 0.10 * s, 0.0)
+    b.neck = vec3(-0.18, 0.0, 0.0)
+    b.head = vec3(-0.42 + 0.10 * s, 0.0, 0.0)
+    b.foot_l = vec3(0.13, 0.36, 0.20)
+    b.sole_l = vec3(0.5, 0.0, 0.0)
+    b.foot_r = vec3(-0.05, 0.0, 0.0)
+    b.hand_l = vec3(0.60, 1.86, 0.14)
+    b.hand_r = vec3(-0.66, 1.62, 0.05)
+    b.elbow_l = vec3(0.8, -0.5, -0.2)
+    b.held = vec3(0.0, 0.3, -0.35 + 0.25 * s)
+    b.open = 1.30 + 0.22 * s
+    b.more.z = 1.0
+    base.toward(b, k) }
+
+/// From strings to joints.
+fn settle(r: Rig, c: Cue, a: Puppet, mut p: Pose) {
+    p.slide(HIPS, a.hips)
+    p.tilt(HIPS, a.hips_turn)
+    p.tilt(CHEST, a.chest)
+    p.tilt(NECK, a.neck)
+    p.tilt(HEAD, a.head)
+    // legs, solved from where the feet are
+    for side in 0..2 { let x = 1.0 - 2.0 * side.to_f32()
+        let foot = if side == 0 { a.foot_l } else { a.foot_r }
+        let sole = if side == 0 { a.sole_l } else { a.sole_r }
+        let q = euler(sole.x, sole.y, sole.z)
+        // the ball of the foot stays put while the heel lifts
+        let ball = vec3(0.0, 0.055, -0.05)
+        let goal = foot + vec3(0.0, 0.0, 0.08) + qrot(q, ball)
+        r.tread_on(mut p, THIGH + side, SHIN + side, ANKLE + side, TOE + side, goal, 0.42 + sole.x * 0.55, vec3(0.16 * x, 0.1, 1.0))
+        r.face(mut p, TOE + side, q) }
+    // the bow hand and the bow
+    let held = euler(a.held.x, a.held.y, a.held.z)
+    let near = blend3(r.carry(p, CHEST, a.hand_l), a.hand_l, a.steady)
+    r.reach(mut p, ARM, FORE, HAND, near, a.elbow_l)
+    r.face(mut p, HAND, held)
+    // the string, and the hand on it
+    let draw = a.more.x
+    p.slide(NOCK, vec3(0.0, 0.0, -0.56 * draw))
+    p.bend(UPPER, -0.24 * draw, 0.0, 0.0)
+    p.bend(LOWER, 0.24 * draw, 0.0, 0.0)
+    let free = blend3(r.carry(p, CHEST, a.hand_r), a.hand_r, a.steady)
+    let string = r.carry(p, NOCK, r.at[NOCK.to_usize()]) + qrot(held, vec3(-0.02, 0.0, -0.05))
+    r.reach(mut p, ARM + 1, FORE + 1, HAND + 1, blend3(free, string, a.more.y), a.elbow_r)
+    p.grow[ARROW.to_usize()] = vec3(max(ramp(0.55, 0.95, a.more.w), 0.001))
+    // the mantle: up and out from the shoulders, tips last
+    let flap = a.open
+    for side in 0..2 { let x = 1.0 - 2.0 * side.to_f32()
+        let beat = 0.03 * sine(c.time * 2.1 + side.to_f32())
+        p.bend(WING + side, 0.10 * flap, 0.10 * x * flap, x * (0.42 * flap + beat))
+        p.bend(FAN + side, -0.20 * flap, 0.0, x * (0.80 * flap + beat))
+        p.bend(PLUME + side, -0.10 * flap, 0.0, x * (0.22 * flap - beat * 2.0))
+        r.trail(mut p, c, WING + side, 3, 2, 0.55) }
+    // crest, sash and tail follow late
+    p.curl(CREST, 3, 1, -0.55 * a.more.z + 0.12, 0.0, 0.0)
+    r.trail(mut p, c, CREST, 3, 1, 0.5)
+    r.wave(mut p, c.time, CREST, 3, 1, 0.05, 0.05, 0.45, 0.4)
+    r.trail(mut p, c, SASH, 2, 1, 1.1)
+    r.wave(mut p, c.time, SASH, 2, 1, 0.10, 0.06, 0.6, 0.4)
+    p.bend(TAIL, -0.25 * flap - 0.15 * c.pace, 0.10 * sine(c.time * 1.3), 0.0)
+}
 /// How tall it stands, for the health bar, and how wide a shadow it needs.
-pub const TALL: f32 = 1.8
+pub const TALL: f32 = 2.2

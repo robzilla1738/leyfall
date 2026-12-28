@@ -1,17 +1,610 @@
-//! Placeholder: a small marker body until the real one is sculpted.
+//! 1 · Mossgar, the Walking Hill. A tortoise-bear of boulders laid round a molten heart. A forest grows on his shell, his face is a
+//! cave with two fires in it, and three small birds live on him.
 use kit.*
 use wire.*
 use sculpt.*
 use crate.rig.*
+
+// singles
+const ROOT: i32 = 0
+const BODY: i32 = 1
+const SHELL: i32 = 2
+const NECK: i32 = 3
+const HEAD: i32 = 4
+const JAW: i32 = 5
+const BEARD: i32 = 6     // two
+const TREE: i32 = 8      // three
+const TAIL: i32 = 11
+const BIRD: i32 = 12     // three birds, each a body and two wings
+// pairs, left first
+const THIGH: i32 = 21
+const SHIN: i32 = 23
+const FOOT: i32 = 25
+const ARM: i32 = 27
+const FORE: i32 = 29
+const PAW: i32 = 31
+
+const PERCH: [vec3; 3] = [vec3(0.67, 2.50, -0.49), vec3(-0.12, 2.06, 0.16), vec3(0.10, 1.60, 1.06)]
+
 pub fn rig() -> Rig { let mut r = rig_new()
-    let root = r.joint(-1, 0.0, 0.0, 0.0)
-    r.joint(root, 0.0, 0.9, 0.0)
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(ROOT, 0.0, 1.05, -0.10)
+    r.joint(BODY, 0.0, 1.25, -0.25)
+    r.joint(BODY, 0.0, 1.12, 0.52)
+    r.joint(NECK, 0.0, 1.10, 0.86)
+    r.joint(HEAD, 0.0, 0.90, 0.98)
+    r.string(JAW, [vec4(0.0, 0.76, 1.24, 0.0), vec4(0.0, 0.56, 1.25, 0.0), vec4(0.0, 0.34, 1.22, 0.0)], 2)
+    r.string(SHELL, [vec4(-0.34, 1.92, -0.42, 0.0), vec4(-0.52, 2.24, -0.44, 0.0), vec4(-0.34, 2.56, -0.34, 0.0), vec4(-0.44, 2.86, -0.32, 0.0)], 3)
+    r.joint(BODY, 0.0, 0.95, -1.08)
+    for i in 0..3 { let q = PERCH[i.to_usize()]
+        let b = r.joint(if i == 2 { HEAD } else { SHELL }, q.x, q.y, q.z)
+        r.joint(b, q.x + 0.035, q.y + 0.10, q.z)
+        r.joint(b, q.x - 0.035, q.y + 0.10, q.z) }
+    r.pair(BODY, 0.46, 0.92, -0.62)
+    r.pair(THIGH, 0.66, 0.60, -0.42)
+    r.pair(SHIN, 0.62, 0.20, -0.66)
+    r.pair(BODY, 0.60, 1.20, 0.34)
+    r.pair(ARM, 0.94, 0.80, 0.20)
+    r.pair(FORE, 0.82, 0.26, 0.52)
     r }
-pub fn body(mut s: Shape) { ball(mut s, vec3(0.0, 0.6, 0.0), vec3(0.45, 0.6, 0.45), glaze(0xd8c8a8u32, M_BONE, 0), 20, 12)
-    ball(mut s, vec3(0.0, 1.35, 0.1), vec3(0.28, 0.28, 0.3), glaze(0xffffffu32, M_CORE, 1), 16, 10) }
-/// Its two other shapes, if it has any (see wire.extra).
-pub fn other(k: i32, mut s: Shape) { ball(mut s, vec3(0.0, 0.3, 0.0), vec3(0.3, 0.3, 0.3), glaze(0xffffffu32, M_CORE, 0), 12, 8) }
-pub fn pose(c: Cue, mut p: Pose) { p.bend(1, 0.1 * sine(c.time * 2.0), 0.0, 0.0)
-    p.slide(0, vec3(0.0, 0.08 * abs(sine(c.stride * PI)) * c.pace, 0.0)) }
+
+const ROCK: u32 = 0x6d6a78u32      // stones: warm grey with violet in it
+const PALE: u32 = 0x9a95a0u32
+const DEEP: u32 = 0x3b3646u32
+const LAVA: u32 = 0xe8400cu32
+const FIRE: u32 = 0xffc23au32
+const MOSS: u32 = 0x3a7429u32
+const LIME: u32 = 0x9ed23fu32
+const ROOTS: u32 = 0x6b4630u32
+const PINK: u32 = 0xff9dc0u32
+
+pub fn body(mut s: Shape) {
+    let mut c = clay(0.031, THIGH)
+    let stone = glaze(ROCK, M_STONE, SHELL)
+    let deep = glaze(DEEP, M_STONE, BODY)
+    let lava = glaze(LAVA, M_EMBER, BODY).lit(0.55)
+    let moss = glaze(MOSS, M_MOSS, SHELL)
+    let root = glaze(ROOTS, M_WOOD, ARM)
+
+    // ---- the molten heart, seen only where stones do not meet
+    c.add(egg(vec3(0.0, 1.20, -0.20), vec3(0.76, 0.62, 0.92)), lava)
+    c.add(egg(vec3(0.0, 0.88, -0.18), vec3(0.68, 0.40, 0.88)).hewn(0.3, 0.06, 5u32).melt(0.02), deep)
+    // ---- the shell: a hill of boulders, a crown, seven below it, a rim all round
+    c.add(rock(vec3(-0.02, 1.80, -0.30), vec3(0.50, 0.27, 0.54), 9, 0.04, 3u32), stone)
+    for i in 0..7 { let a = i.to_f32() / 7.0 * TAU + 0.45
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let k = hash1(i, 7u32)
+        c.add(rock(vec3(d.x * 0.62, 1.545 + 0.04 * k, -0.28 + d.z * 0.76), vec3(0.35, 0.20, 0.38), 10, 0.05, 220u32 + i.to_u32()).turned(d.z * 0.72, 0.0, 0.0 - d.x * 0.72), if i % 2 == 0 { stone } else { stone.inked(0x7b7684u32) }) }
+    for i in 0..11 { let a = i.to_f32() / 11.0 * TAU + 0.28
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let k = hash1(i, 9u32)
+        c.add(rock(vec3(d.x * 0.88, 1.20 + 0.05 * k + 0.05 * d.z, -0.28 + d.z * 1.02), vec3(0.275, 0.20 + 0.03 * k, 0.24), 7, 0.032, 40u32 + i.to_u32()).turned(d.z * 0.30, a, 0.0 - d.x * 0.30), if i % 3 == 0 { stone.inked(PALE) } else { stone.inked(0x625e6eu32) }) }
+    // ---- moss covers the top like snow and runs down over the stones
+    c.paint(egg(vec3(0.0, 1.98, -0.30), vec3(0.92, 0.44, 1.02)).lumpy(0.30, 0.13, 12u32), moss, 1.0)
+    c.add(egg(vec3(0.0, 1.875, -0.31), vec3(0.62, 0.21, 0.66)).lumpy(0.22, 0.05, 11u32).melt(0.03), moss)
+    c.paint(egg(vec3(0.0, 2.02, -0.30), vec3(0.60, 0.20, 0.64)).lumpy(0.26, 0.16, 15u32), moss.inked(0x78b234u32), 0.8)
+    for i in 0..9 { let a = i.to_f32() / 9.0 * TAU + 0.35
+        let k = hash1(i, 13u32)
+        let o = vec3(sine(a), 0.0, cosine(a) * 1.13)
+        let w = 0.105 + 0.045 * k
+        let on = |r: f32, y: f32, w: f32| vec4(o.x * r, y, -0.29 + o.z * r, w)
+        if cosine(a) < 0.80 { c.add(tube([on(0.45, 1.93, w * 1.3), on(0.76, 1.72, w * 1.15), on(0.96 + 0.03 * k, 1.44 - 0.06 * k, w), on(1.06, 1.20 - 0.16 * k, w * 0.45)]).oval(1.35, 0.62, vec3(o.x, 0.55, o.z)).lumpy(0.13, 0.03, 60u32 + i.to_u32()).melt(0.03), moss.fade(0x74ab33u32, 0.35, 1.0)) } }
+
+    // ---- the head: an arch of stones like a cave mouth, and in it the face
+    c.add(limb(vec3(0.0, 1.15, 0.45), vec3(0.0, 1.10, 0.90), 0.34, 0.30).melt(0.02), deep.on(NECK))
+    let mut h = clay(0.021, THIGH)
+    let face = glaze(0x57515fu32, M_STONE, HEAD)
+    h.add(egg(vec3(0.0, 1.10, 0.98), vec3(0.30, 0.29, 0.28)), deep.on(HEAD))
+    // muzzle and nose
+    h.add(brick(vec3(0.0, 1.015, 1.20), vec3(0.165, 0.115, 0.17), 0.05).tapered(0.78, 0.86).hewn(0.16, 0.02, 4u32).melt(0.05).fine(1.4), face)
+    h.add(rock(vec3(0.0, 1.105, 1.345), vec3(0.085, 0.052, 0.055), 7, 0.012, 3u32).fine(1.5), glaze(0x1f1b26u32, M_STONE, HEAD).glossy(0.6))
+    h.twin = true
+    // a frown of two slabs, and the pits under it
+    h.add(brick(vec3(0.15, 1.262, 1.155), vec3(0.155, 0.062, 0.13), 0.028).turned(0.10, 0.22, -0.30).chipped(0.12, 0.015, 6u32).melt(0.01).fine(1.5), stone.on(HEAD))
+    h.add(rock(vec3(0.225, 1.00, 1.09), vec3(0.10, 0.13, 0.14), 8, 0.02, 71u32).melt(0.01), face)
+    h.carve(egg(vec3(0.135, 1.150, 1.245), vec3(0.082, 0.062, 0.12)).turned(-0.1, 0.35, -0.28).melt(0.012).fine(1.8), glaze(0x1d1420u32, M_STONE, HEAD))
+    // the arch
+    for i in 0..4 { let a = 0.30 + i.to_f32() * 0.62
+        let k = hash1(i, 17u32)
+        h.add(rock(vec3(sine(a) * 0.36, 1.13 + cosine(a) * 0.36, 0.93 + 0.03 * k), vec3(0.165, 0.155 + 0.02 * k, 0.21), 9, 0.024, 80u32 + i.to_u32()).turned(0.12, 0.0, 0.0 - a).chipped(0.16, 0.02, 90u32 + i.to_u32()), if i % 2 == 0 { stone.on(HEAD).inked(PALE) } else { stone.on(HEAD) }) }
+    // two broken horns of stone
+    h.add(tube([vec4(0.30, 1.38, 0.88, 0.100), vec4(0.52, 1.54, 0.88, 0.088), vec4(0.66, 1.76, 1.02, 0.060), vec4(0.60, 1.96, 1.22, 0.008)]).ringed(6.0, 0.22).melt(0.02), glaze(0x8a7f86u32, M_STONE, HEAD).fade(0xe6dcc6u32, 0.3, 1.0))
+    h.twin = false
+    // the lower jaw, with fire behind the teeth
+    h.add(brick(vec3(0.0, 0.795, 1.15), vec3(0.205, 0.065, 0.205), 0.035).tapered(1.08, 1.0).turned(0.06, 0.0, 0.0).hewn(0.15, 0.018, 9u32), stone.on(JAW))
+    h.add(egg(vec3(0.0, 0.88, 1.10), vec3(0.155, 0.055, 0.17)), lava.on(JAW).inked(FIRE))
+
+    // a forked crack in his brow, with the fire behind it: painted straight down through whatever stones lie there
+    let split = glaze(0xff7a1au32, M_EMBER, HEAD).lit(0.9)
+    let down = vec3(0.0, 1.0, 0.55)
+    let back = vec3(0.0, 0.55, -1.0)
+    h.paint(plate(vec3(0.0, 1.50, 1.00), down, back, 0.40, [vec2(-0.004, -0.30), vec2(0.036, -0.12), vec2(0.014, 0.0), vec2(0.046, 0.14), vec2(0.0, 0.34), vec2(0.012, 0.14), vec2(-0.026, 0.0), vec2(0.004, -0.12)]).fine(1.5), split, 1.0)
+    h.paint(plate(vec3(0.0, 1.50, 1.00), down, back, 0.40, [vec2(0.012, -0.02), vec2(0.105, 0.09), vec2(0.215, 0.11), vec2(0.100, 0.13), vec2(0.010, 0.05)]).fine(1.5), split, 1.0)
+    h.paint(plate(vec3(0.0, 1.50, 1.00), down, back, 0.40, [vec2(0.020, -0.14), vec2(0.008, -0.075), vec2(-0.090, 0.03), vec2(-0.190, 0.04), vec2(-0.095, -0.02)]).fine(1.5), split, 1.0)
+    h.shadow(egg(vec3(0.0, 1.34, 0.42), vec3(0.75, 0.42, 0.30)))
+    h.fire(mut s, 2260)
+
+    // ---- forelegs: a glowing bone, stones around it, roots that tie them
+    c.twin = true
+    c.add(limb(vec3(0.60, 1.20, 0.34), vec3(0.94, 0.80, 0.20), 0.17, 0.15), lava.on(ARM))
+    c.add(limb(vec3(0.94, 0.80, 0.20), vec3(0.82, 0.26, 0.52), 0.15, 0.16), lava.on(FORE))
+    c.add(rock(vec3(0.76, 1.16, 0.30), vec3(0.30, 0.30, 0.32), 11, 0.035, 101u32).turned(0.0, 0.0, -0.5).hewn(0.28, 0.028, 7u32), stone.on(ARM).inked(0x7b7684u32))
+    c.add(rock(vec3(0.945, 0.79, 0.17), vec3(0.20, 0.185, 0.20), 9, 0.03, 102u32), deep.on(ARM))
+    c.add(rock(vec3(0.90, 0.53, 0.36), vec3(0.285, 0.225, 0.275), 10, 0.035, 104u32).along(vec3(-0.12, -0.54, 0.32)).hewn(0.26, 0.028, 17u32), stone.on(FORE))
+    // the paw: a slab with four toes of its own
+    c.add(rock(vec3(0.82, 0.185, 0.58), vec3(0.31, 0.205, 0.32), 11, 0.035, 106u32).hewn(0.26, 0.025, 27u32), stone.on(PAW).inked(PALE))
+    for i in 0..4 { let k = i.to_f32() - 1.5
+        c.add(brick(vec3(0.82 + 0.142 * k, 0.125 - 0.012 * abs(k), 0.895 - 0.045 * k * k), vec3(0.060, 0.092, 0.115), 0.028).turned(0.10, 0.13 * k, 0.0).chipped(0.1, 0.012, 110u32 + i.to_u32()), stone.on(PAW).inked(0x625e6eu32))
+        c.add(tube([vec4(0.82 + 0.148 * k, 0.125, 0.985 - 0.045 * k * k, 0.044), vec4(0.82 + 0.160 * k, 0.110, 1.060 - 0.045 * k * k, 0.030), vec4(0.82 + 0.166 * k, 0.030, 1.115 - 0.045 * k * k, 0.004)]), glaze(0x2a2430u32, M_STONE, PAW).glossy(0.5)) }
+    // ---- hind legs
+    c.add(limb(vec3(0.46, 0.92, -0.62), vec3(0.66, 0.60, -0.42), 0.17, 0.14), lava.on(THIGH))
+    c.add(limb(vec3(0.66, 0.60, -0.42), vec3(0.62, 0.20, -0.66), 0.13, 0.13), lava.on(SHIN))
+    c.add(rock(vec3(0.58, 0.80, -0.54), vec3(0.26, 0.27, 0.29), 10, 0.035, 120u32).hewn(0.26, 0.026, 37u32), stone.on(THIGH).inked(0x625e6eu32))
+    c.add(rock(vec3(0.665, 0.43, -0.53), vec3(0.195, 0.175, 0.20), 9, 0.03, 121u32), stone.on(SHIN))
+    c.add(rock(vec3(0.62, 0.135, -0.58), vec3(0.235, 0.155, 0.28), 10, 0.03, 122u32).hewn(0.22, 0.02, 47u32), stone.on(FOOT).inked(PALE))
+    for i in 0..3 { let k = i.to_f32() - 1.0
+        c.add(tube([vec4(0.62 + 0.125 * k, 0.095, -0.355 - 0.03 * k * k, 0.052), vec4(0.62 + 0.140 * k, 0.085, -0.27 - 0.03 * k * k, 0.036), vec4(0.62 + 0.145 * k, 0.022, -0.21 - 0.03 * k * k, 0.004)]), glaze(0x2a2430u32, M_STONE, FOOT).glossy(0.5)) }
+    // moss on the shoulders
+    c.add(egg(vec3(0.80, 1.40, 0.30), vec3(0.23, 0.085, 0.25)).turned(0.0, 0.0, -0.52).lumpy(0.12, 0.035, 31u32).melt(0.02), moss.on(ARM))
+    c.add(egg(vec3(0.62, 1.035, -0.56), vec3(0.17, 0.06, 0.19)).turned(0.0, 0.0, -0.5).lumpy(0.11, 0.03, 33u32).melt(0.02), moss.on(THIGH))
+    c.twin = false
+    c.add(rock(vec3(0.0, 0.98, -1.16), vec3(0.15, 0.13, 0.20), 8, 0.03, 130u32).turned(-0.4, 0.0, 0.0), stone.on(TAIL))
+    c.add(rock(vec3(0.0, 0.90, -1.36), vec3(0.09, 0.08, 0.13), 8, 0.02, 131u32).turned(-0.2, 0.0, 0.0), stone.on(TAIL).inked(PALE))
+
+    // ---- the toppled rune-stone
+    c.open()
+    c.add(brick(vec3(0.46, 2.06, -0.42), vec3(0.20, 0.50, 0.095), 0.026).tapered(0.72, 0.85).turned(0.16, 0.30, -0.42).chipped(0.16, 0.028, 141u32), glaze(0xb9b2b4u32, M_STONE, SHELL))
+    c.close(0.0)
+    // ---- the crooked tree
+    c.add(tube([vec4(-0.30, 1.86, -0.42, 0.150), vec4(-0.40, 2.02, -0.44, 0.100), vec4(-0.53, 2.22, -0.44, 0.082), vec4(-0.42, 2.44, -0.38, 0.068), vec4(-0.34, 2.58, -0.34, 0.052), vec4(-0.44, 2.80, -0.32, 0.035)]).fluted(5.0, 0.22, 2.2).melt(0.05), glaze(0x5a3b2cu32, M_WOOD, TREE).chained(3, 1))
+    c.shadow(egg(vec3(-0.42, 2.72, -0.34), vec3(0.42, 0.18, 0.40)))
+    c.fire(mut s, 4080)
+
+    // ---- small growing things
+    let all = s.mark()
+    teeth(mut s)
+    garden(mut s, c)
+    bindings(mut s)
+    crown(mut s)
+    s.hush(all, c)
+    let bright = s.mark()
+    for i in 0..3 { bird(mut s, i) }
+    // the fires in the cave
+    for e in 0..2 { let x = 0.135 * (1.0 - 2.0 * e.to_f32())
+        ball(mut s, vec3(x, 1.142, 1.198), vec3(0.052, 0.040, 0.040), glaze(FIRE, M_EMBER, HEAD).lit(1.0), 8, 5) }
+    // runes that glow in his team's light
+    let q = euler(0.16, 0.30, -0.42)
+    for i in 0..3 { let y = 0.30 - 0.25 * i.to_f32()
+        let f = 0.099
+        for e in 0..2 { let k = 1.0 - 2.0 * e.to_f32()
+            rune(mut s, i, vec3(0.46, 2.06, -0.42) + qrot(q, vec3(0.0, y, f * k * (1.0 - 0.14 * (y + 0.5)))), qrot(q, vec3(0.0, 0.0, k)), qrot(q, vec3(0.0, 1.0, 0.0)), 0.110, glaze(0xffffffu32, M_CORE, SHELL).lit(1.0)) } }
+}
+/// Stalactites above, stalagmites below, and two great tusks.
+fn teeth(mut s: Shape) {
+    let from = s.mark()
+    let ivory = glaze(0xc9b48eu32, M_BONE, JAW).fade(0xfbf3dfu32, 0.1, 0.8).glossy(0.5)
+    s.rod([vec4(0.180, 0.80, 1.27, 0.050), vec4(0.232, 0.94, 1.325, 0.041), vec4(0.240, 1.05, 1.335, 0.026), vec4(0.205, 1.15, 1.330, 0.0)], ivory, 7, 6)
+    s.rod([vec4(0.112, 0.82, 1.315, 0.030), vec4(0.120, 0.88, 1.335, 0.021), vec4(0.116, 0.945, 1.340, 0.0)], ivory, 6, 3)
+    s.rod([vec4(0.045, 0.82, 1.330, 0.027), vec4(0.046, 0.87, 1.350, 0.018), vec4(0.045, 0.915, 1.350, 0.0)], ivory, 6, 3)
+    s.rod([vec4(0.135, 0.98, 1.270, 0.040), vec4(0.138, 0.87, 1.330, 0.027), vec4(0.132, 0.785, 1.325, 0.0)], ivory.on(HEAD), 6, 3)
+    s.rod([vec4(0.060, 0.98, 1.300, 0.028), vec4(0.062, 0.89, 1.360, 0.019), vec4(0.060, 0.835, 1.360, 0.0)], ivory.on(HEAD), 6, 3)
+    s.mirror(from, THIGH)
+}
+/// One of three old signs: a hill, a seed, a flame.
+fn rune(mut s: Shape, i: i32, at: vec3, face: vec3, up: vec3, size: f32, g: Glaze) {
+    match i {
+        0 => { s.sign(at, face, up, size, 0.16, [vec4(-0.9, -0.7, 0.0, 0.8), vec4(0.0, 0.8, 0.9, -0.7), vec4(-0.45, -0.1, 0.45, -0.1)], g) }
+        1 => { s.sign(at, face, up, size, 0.16, [vec4(0.0, -0.9, 0.0, 0.9), vec4(0.0, 0.1, 0.8, 0.8), vec4(0.0, 0.1, -0.8, 0.8)], g) }
+        _ => { s.sign(at, face, up, size, 0.16, [vec4(0.0, 0.9, -0.7, 0.0), vec4(-0.7, 0.0, 0.0, -0.9), vec4(0.0, -0.9, 0.7, 0.0), vec4(0.7, 0.0, 0.0, 0.9)], g) }
+    }
+}
+/// Ferns, grass and hanging moss.
+fn garden(mut s: Shape, c: Clay) {
+    // moss that hangs from the rim of the shell and from his jaw
+    let mut d = dice(5u32)
+    for i in 0..25 { let a = i.to_f32() / 25.0 * TAU + d.span(-0.08, 0.08)
+        let o = vec3(sine(a), 0.0, cosine(a))
+        if o.z > 0.72 { continue }
+        let t = c.touch(vec3(o.x * 1.6, 1.24 + d.span(-0.04, 0.10), -0.28 + o.z * 1.8), vec3(0.0 - o.x, 0.0, 0.0 - o.z))
+        if !t.hit { continue }
+        let side = vec3(o.z, 0.0, 0.0 - o.x)
+        for k in 0..2 { let j = k.to_f32() - 0.5
+            s.vane(V_TONGUE, t.at + side * (0.10 * j) - o * 0.03, vec3(o.x * 0.22, -1.0, o.z * 0.22) + side * (0.25 * j), o + vec3(0.0, 0.3, 0.0) + side * j, d.span(0.20, 0.42), d.span(0.15, 0.22), -0.06, glaze(MOSS, M_MOSS, SHELL).fade(LIME, 0.30, 1.0).swaying(0.5), 2) } }
+    for i in 0..7 { let k = (i.to_f32() - 3.0) / 3.0
+        s.vane(V_TONGUE, vec3(0.17 * k, 0.77, 1.31 - 0.05 * k * k), vec3(0.12 * k, -1.0, 0.10), vec3(0.4 * k, 0.1, 1.0), 0.44 - 0.17 * abs(k) + 0.04 * hash1(i, 3u32), 0.115, 0.06, glaze(0x5d9a34u32, M_MOSS, BEARD).chained(2, 1).fade(LIME, 0.35, 1.0).swaying(0.5), 4) }
+    // ferns: rosettes of arching leaves
+    let ferns = [vec4(0.30, 1.0, 0.18, 0.34), vec4(-0.52, 1.0, 0.10, 0.28), vec4(-0.05, 1.0, -0.86, 0.36), vec4(0.62, 1.0, -0.72, 0.26), vec4(0.70, 1.0, -0.10, 0.25)]
+    for k in 0..5 { let f = ferns[k.to_usize()]
+        let t = c.touch(vec3(f.x, 2.8, f.z), vec3(0.0, -1.0, 0.0))
+        for i in 0..6 { let a = i.to_f32() / 6.0 * TAU + k.to_f32()
+            let o = vec3(sine(a), 0.0, cosine(a))
+            s.vane(V_LEAF, t.at - t.n * 0.02, o + t.n * 1.25, t.n - o * 0.6, f.w * d.span(0.8, 1.15), f.w * 0.30, 0.42, glaze(0x2f7a3au32, M_PETAL, SHELL).fade(0xb7e04au32, 0.3, 1.0).sheer(0.5).swaying(0.5), 3) } }
+    // tufts of grass and a few white flowers
+    for i in 0..17 { let a = d.unit() * TAU
+        let r = sqrt(d.unit()) * 0.66
+        let t = c.touch(vec3(sine(a) * r, 2.7, -0.30 + cosine(a) * r * 1.1), vec3(0.0, -1.0, 0.0))
+        if t.n.y < 0.5 { continue }
+        if i % 4 == 0 { let g = glaze(0xfff4d8u32, M_PETAL, SHELL).swaying(0.3)
+            for p in 0..5 { let b = p.to_f32() / 5.0 * TAU
+                s.vane(V_PETAL, t.at + t.n * 0.075, vec3(sine(b), 0.35, cosine(b)), vec3(0.0, 1.0, 0.0), 0.062, 0.052, 0.0, g, 2) }
+            s.stud(t.at + t.n * 0.075, t.n, 0.020, 0.018, glaze(0xffb52eu32, M_PETAL, SHELL), 6) } else {
+            for p in 0..3 { let b = p.to_f32() * 2.1 + a
+                s.vane(V_TONGUE, t.at - t.n * 0.02, t.n + vec3(sine(b), 0.0, cosine(b)) * 0.55, vec3(sine(b), 0.2, cosine(b)), d.span(0.12, 0.20), 0.034, 0.25, glaze(0x5f9e30u32, M_MOSS, SHELL).fade(LIME, 0.2, 1.0).swaying(0.6), 2) } } }
+    // a line of pennants in his team's colour, strung from the tree to the stone long ago
+    let from = vec3(-0.47, 2.42, -0.38)
+    let to = vec3(0.64, 2.48, -0.40)
+    let line = [vec4(from.x, from.y, from.z, 0.011), vec4(-0.12, 2.32, -0.34, 0.011), vec4(0.24, 2.34, -0.34, 0.011), vec4(to.x, to.y, to.z, 0.011)]
+    s.rod(line, glaze(0xd8c49au32, M_CLOTH, SHELL), 4, 8)
+    for i in 0..5 { let q = curve(line, (i.to_f32() + 0.7) / 5.4)
+        s.vane(V_LEAF, q.xyz + vec3(0.0, 0.01, 0.0), vec3(0.10, -1.0, 0.30), vec3(0.0, 0.3, 1.0), 0.27, 0.15, -0.10, glaze(0xffffffu32, M_TEAM, SHELL).swaying(0.8), 3) }
+    s.sheet(3, 5, |u, v| vec3(-0.50 + (u - 0.5) * 0.12, 2.24 - 0.52 * v, -0.30 + 0.05 * sine(v * 3.0) + 0.12 * v), 0.012, glaze(0xffffffu32, M_TEAM, TREE), glaze(0xffffffu32, M_TEAM, TREE), 1)
+}
+/// Living roots that tie his joints together.
+fn bindings(mut s: Shape) {
+    let from = s.mark()
+    let g = glaze(ROOTS, M_WOOD, ARM)
+    // round the elbow
+    for k in 0..3 { let a0 = k.to_f32() * 2.1
+        let at = |u: f32, r: f32| { let a = a0 + u * 4.4
+            let y = 0.94 - 0.30 * u
+            let mid = vec3(0.885 + 0.04 * sine(u * PI), y, 0.23 + 0.02 * u)
+            let p = mid + vec3(cosine(a), 0.25 * sine(a), sine(a)) * (0.205 + 0.03 * sine(u * 9.0))
+            vec4(p.x, p.y, p.z, r) }
+        s.rod([at(0.0, 0.012), at(0.2, 0.030), at(0.4, 0.034), at(0.6, 0.032), at(0.8, 0.028), at(1.0, 0.008)], g.fade(0x8a6242u32, 0.3, 1.0), 4, 8) }
+    // round the wrist
+    for k in 0..2 { let a0 = k.to_f32() * 3.0 + 1.0
+        let at = |u: f32, r: f32| { let a = a0 + u * 5.2
+            let p = vec3(0.835, 0.40 - 0.09 * u, 0.48) + vec3(cosine(a), -0.45 * sine(a), sine(a)) * 0.245
+            vec4(p.x, p.y, p.z, r) }
+        s.rod([at(0.0, 0.010), at(0.25, 0.028), at(0.5, 0.030), at(0.75, 0.026), at(1.0, 0.007)], g.on(FORE), 4, 7) }
+    // and the ankle
+    for k in 0..2 { let a0 = k.to_f32() * 3.0
+        let at = |u: f32, r: f32| { let a = a0 + u * 5.0
+            let p = vec3(0.635, 0.32 - 0.07 * u, -0.60) + vec3(cosine(a), -0.2 * sine(a), sine(a)) * 0.180
+            vec4(p.x, p.y, p.z, r) }
+        s.rod([at(0.0, 0.010), at(0.25, 0.026), at(0.5, 0.028), at(0.75, 0.024), at(1.0, 0.007)], g.on(SHIN), 4, 6) }
+    s.mirror(from, THIGH)
+}
+/// Boughs and blossom: clouds of petals at the ends of bent branches.
+fn crown(mut s: Shape) {
+    let bark = glaze(0x5a3b2cu32, M_WOOD, TREE + 1)
+    let puffs = [vec4(-0.46, 2.92, -0.30, 0.25), vec4(-0.80, 2.60, -0.40, 0.21), vec4(-0.10, 2.70, -0.20, 0.20), vec4(-0.44, 2.62, -0.74, 0.18), vec4(-0.52, 2.58, 0.06, 0.16)]
+    let boughs = [vec4(-0.44, 2.76, -0.32, 2.0), vec4(-0.52, 2.30, -0.43, 1.0), vec4(-0.36, 2.54, -0.35, 1.0), vec4(-0.42, 2.44, -0.38, 1.0), vec4(-0.46, 2.38, -0.40, 1.0)]
+    for i in 0..5 { let p = puffs[i.to_usize()]
+        let b = boughs[i.to_usize()]
+        let bone = TREE + b.w.trunc_i32()
+        let mid = (b.xyz + p.xyz) * 0.5 + vec3(0.0, -0.05, 0.0)
+        s.rod([vec4(b.x, b.y, b.z, 0.034), vec4(mid.x, mid.y, mid.z, 0.026), vec4(p.x, p.y, p.z, 0.010)], bark.on(bone), 5, 5)
+        // a soft heart, petals standing out of it
+        let from = s.mark()
+        ball(mut s, p.xyz, vec3(p.w * 0.92, p.w * 0.58, p.w * 0.92), glaze(PINK, M_PETAL, bone).swaying(0.25), 8, 6)
+        let n = 20
+        for k in 0..n { let y = 1.0 - (k.to_f32() + 0.5) / n.to_f32() * 1.75
+            let r = sqrt(max(1.0 - y * y, 0.0))
+            let a = k.to_f32() * 2.39996
+            let o = vec3(cosine(a) * r, y, sine(a) * r)
+            let at = p.xyz + vec3(o.x * p.w * 0.84, o.y * p.w * 0.56, o.z * p.w * 0.84)
+            let h = hash1(k, i.to_u32())
+            let along = dir3(vec3(o.x, 0.0, o.z) + vec3(sine(a * 3.0), 0.0, cosine(a * 5.0)) * 0.5)
+            s.vane(V_PETAL, at, along * (0.35 + 0.75 * max(y, 0.0)) + o * 0.42 - vec3(0.0, 0.30, 0.0), o + vec3(0.0, 0.7, 0.0), 0.150 + 0.05 * h, 0.190, 0.18, glaze(if h > 0.6 { 0xffd9e6u32 } else { PINK }, M_PETAL, bone).fade(0xfff2f4u32, 0.35, 1.0).sheer(0.5).swaying(0.35), 2) }
+        // darker and redder below
+        let low = p.y
+        let deep = p.w
+        s.brush(from, |d| { let k = ramp(0.25, -0.75, (d.at.y - low) / deep)
+            Dab { look: Look { ink: blend3(d.look.ink, vec3(0.80, 0.26, 0.48), k * 0.75), ..d.look }, ..d } }) }
+}
+/// A small yellow bird that lives here.
+fn bird(mut s: Shape, i: i32) {
+    let b = BIRD + i * 3
+    let at = PERCH[i.to_usize()]
+    let gold = glaze(0xffcf3au32, M_FEATHER, b)
+    ball(mut s, at + vec3(0.0, 0.085, 0.0), vec3(0.058, 0.062, 0.082), gold, 7, 5)
+    ball(mut s, at + vec3(0.0, 0.160, 0.055), vec3(0.044, 0.044, 0.046), gold.inked(0xfff0b0u32), 7, 5)
+    s.gem(at + vec3(0.0, 0.156, 0.090), at + vec3(0.0, 0.148, 0.145), 0.018, 4, 1.0, glaze(0xff6a2au32, M_BONE, b), 1u32)
+    s.vane(V_FEATHER, at + vec3(0.0, 0.085, -0.06), vec3(0.0, 0.28, -1.0), vec3(0.0, 1.0, 0.2), 0.16, 0.075, 0.0, gold.fade(0x2c5f8au32, 0.3, 0.9), 2)
+    for e in 0..2 { let k = 1.0 - 2.0 * e.to_f32()
+        s.stud(at + vec3(0.040 * k, 0.170, 0.070), vec3(k, 0.2, 0.3), 0.010, 0.008, glaze(0x120e18u32, M_PLAIN, b).glossy(1.0), 5)
+        s.vane(V_FEATHER, at + vec3(0.050 * k, 0.105, 0.045), vec3(0.42 * k, 0.10, -1.0), vec3(1.0 * k, 0.6, 0.2), 0.20, 0.085, 0.0, gold.on(b + 1 + e).fade(0x2c5f8au32, 0.35, 0.95), 3) }
+}
+/// 0: a standing stone that he calls out of the ground, runes alight.
+pub fn other(k: i32, mut s: Shape) {
+    if k != 0 { return }
+    let mut c = clay(0.034, -1)
+    let stone = glaze(ROCK, M_STONE, 0)
+    c.add(brick(vec3(0.0, 0.95, 0.0), vec3(0.40, 1.20, 0.25), 0.05).tapered(0.62, 0.70).turned(0.03, 0.0, 0.06).hewn(0.42, 0.05, 5u32).chipped(0.42, 0.05, 6u32), stone.fade(PALE, 0.2, 1.0))
+    // broken ground round its foot, still hot
+    for i in 0..7 { let a = i.to_f32() / 7.0 * TAU
+        let k = hash1(i, 3u32)
+        c.add(rock(vec3(sine(a) * 0.46, 0.06, cosine(a) * 0.38), vec3(0.20, 0.17 + 0.10 * k, 0.17), 7, 0.03, 200u32 + i.to_u32()).turned(cosine(a) * 0.5, a, 0.0 - sine(a) * 0.5), stone.inked(DEEP)) }
+    c.add(egg(vec3(0.0, 0.02, 0.0), vec3(0.50, 0.10, 0.44)), glaze(LAVA, M_EMBER, 0).lit(0.6))
+    c.paint(egg(vec3(0.05, 2.18, 0.0), vec3(0.46, 0.26, 0.40)).lumpy(0.18, 0.10, 4u32), glaze(MOSS, M_MOSS, 0).inked(0x5f9e30u32), 1.0)
+    c.add(egg(vec3(-0.02, 2.09, 0.0), vec3(0.27, 0.085, 0.19)).lumpy(0.12, 0.04, 8u32).melt(0.02), glaze(0x5f9e30u32, M_MOSS, 0))
+    c.fire(mut s, 1900)
+    for e in 0..2 { let f = 1.0 - 2.0 * e.to_f32()
+        for i in 0..3 { let y = 0.72 + 0.46 * i.to_f32()
+            let t = c.touch(vec3(-0.06 * (y - 0.95), y, 0.8 * f), vec3(0.0, 0.0, 0.0 - f))
+            rune(mut s, i, t.at + vec3(0.0, 0.0, 0.012 * f), vec3(0.0, 0.03 * f, f), vec3(0.0, 1.0, 0.0), 0.19, glaze(0xffffffu32, M_CORE, 0).lit(1.0)) } }
+    for i in 0..6 { let x = (i.to_f32() - 2.5) * 0.085
+        s.vane(V_TONGUE, vec3(x, 2.06, 0.15), vec3(0.2 * x, -1.0, 0.18), vec3(0.0, 0.2, 1.0), 0.26 + 0.16 * hash1(i, 5u32), 0.11, -0.04, glaze(MOSS, M_MOSS, 0).fade(LIME, 0.3, 1.0).swaying(0.4), 3) }
+}
+
+// ---------------------------------------------------------------- movement
+const PLOD: Gait = Gait { long: 2.5, stay: 0.44, high: 0.34, bob: 0.075, crouch: 0.05, lean: 0.03, twist: 0.05, swing: 0.0, narrow: -0.04, under: 0.0 }
+const A_HELD: i32 = 7
+const A_DEATH: i32 = 8
+// what `more` means here
+//   x: head and neck drawn in   y: birds on the wing 0..1   z: tree bends over   w: shaking
+// `open` swells the shell.
+
+/// At rest: breathing like a hill in the sun, head up, watching one thing after another.
+fn stand(c: Cue) -> Beast { let mut a = beast()
+    let b = breath(c, 0.20)
+    let w = sway(c, 11.0) * (1.0 - c.pace)
+    let g = glance(c, 4.2)
+    let quiet = 1.0 - c.pace * 0.6
+    a.body = vec3(0.03 * w, 0.028 * b - 0.02, 0.0)
+    a.body_turn = vec3(-0.02 * b, 0.0, 0.025 * w)
+    a.neck = vec3(-0.14 + 0.05 * g.y * quiet, 0.34 * g.x * quiet, 0.0)
+    a.head = vec3(-0.16 + 0.10 * g.y * quiet, 0.26 * g.x * quiet, 0.10 * g.x * quiet)
+    a.jaw = 0.05 + 0.05 * b
+    a.open = 0.25 * b
+    a }
+/// One paw high, then all his weight on it. `x` is 1 for the left paw.
+fn swipe(base: Beast, x: f32, t: f32) -> Beast {
+    let i = if x > 0.0 { 2usize } else { 3usize }
+    let mut up = base
+    up.body = vec3(-0.14 * x, 0.10, -0.16)
+    up.body_turn = vec3(-0.30, 0.20 * x, 0.24 * x)
+    up.neck = vec3(-0.10, -0.15 * x, 0.0)
+    up.head = vec3(-0.10, -0.10 * x, -0.12 * x)
+    up.jaw = 0.25
+    up.feet[i] = vec3(0.10 * x, 1.12, 0.06)
+    up.soles[i] = vec3(-0.75, 0.0, 0.25 * x)
+    let mut down = base
+    down.body = vec3(0.10 * x, -0.17, 0.20)
+    down.body_turn = vec3(0.20, -0.16 * x, -0.13 * x)
+    down.neck = vec3(-0.24, 0.12 * x, 0.0)
+    down.head = vec3(-0.26, 0.10 * x, 0.0)
+    down.jaw = 0.62
+    down.feet[i] = vec3(-0.24 * x, 0.0, 0.62)
+    down.soles[i] = vec3(0.0, -0.22 * x, 0.0)
+    let mut a = base.play(up, down, beats(t, HIT, 0.16))
+    a.body.y += -0.07 * jolt(t, HIT)
+    a }
+/// Up on his hind legs, forepaws over his head. `high` 1 for the slam, more for the great call.
+fn reared(base: Beast, high: f32, wide: f32) -> Beast { let mut a = base
+    a.body = vec3(0.0, 0.40 * high, -0.30)
+    a.body_turn = vec3(-0.78 * high, 0.0, 0.0)
+    a.neck = vec3(0.10, 0.0, 0.0)
+    a.head = vec3(0.12, 0.0, 0.0)
+    a.jaw = 0.45
+    a.feet[0usize] = vec3(0.08, 0.0, 0.05)
+    a.feet[1usize] = vec3(-0.08, 0.0, 0.05)
+    a.feet[2usize] = vec3(wide, 1.75 * high, 0.05)
+    a.feet[3usize] = vec3(0.0 - wide, 1.75 * high, 0.05)
+    a.soles[2usize] = vec3(-0.9, 0.0, 0.2)
+    a.soles[3usize] = vec3(-0.9, 0.0, -0.2)
+    a.more.y = 1.0
+    a }
+fn slammed(base: Beast) -> Beast { let mut a = base
+    a.body = vec3(0.0, -0.24, 0.22)
+    a.body_turn = vec3(0.24, 0.0, 0.0)
+    a.neck = vec3(-0.30, 0.0, 0.0)
+    a.head = vec3(-0.34, 0.0, 0.0)
+    a.jaw = 0.75
+    a.feet[2usize] = vec3(-0.18, 0.0, 0.50)
+    a.feet[3usize] = vec3(0.18, 0.0, 0.50)
+    a.more.y = 1.0
+    a }
+/// Head and legs drawn in under the shell.
+fn hidden(base: Beast) -> Beast { let mut a = base
+    a.body = vec3(0.0, -0.44, -0.04)
+    a.body_turn = vec3(0.0)
+    a.neck = vec3(0.30, 0.0, 0.0)
+    a.head = vec3(0.45, 0.0, 0.0)
+    a.jaw = 0.0
+    a.feet[0usize] = vec3(-0.12, 0.0, 0.12)
+    a.feet[1usize] = vec3(0.12, 0.0, 0.12)
+    a.feet[2usize] = vec3(-0.26, 0.0, -0.22)
+    a.feet[3usize] = vec3(0.26, 0.0, -0.22)
+    a.more.x = 1.0
+    a }
+
+pub fn pose(c: Cue, mut p: Pose) { let r = rig()
+    let base = stand(c)
+    let mut a = base
+    let mut roll = 0.0
+    let mut gone = 0.0
+    match c.act {
+        1 => { a = base.walk(c, TALL, PLOD, AMBLE) }
+        2 => { a = swipe(base, if c.n % 2 == 0 { 1.0 } else { -1.0 }, c.t)
+            a.more.y = pulse(c.t, 0.55) }
+        3 => { a = base.play(reared(base, 0.85, -0.10), slammed(base), beats(c.t, HIT, 0.20))
+            a.body.y += -0.12 * jolt(c.t, HIT) }
+        4 => { // Magma Shell: shut in, shaking harder and harder, then it all comes out
+            let shut = ramp(0.0, 0.10, c.t) * (1.0 - ramp(0.86, 0.90, c.t))
+            let burst = ramp(0.86, 0.90, c.t) * (1.0 - ramp(0.93, 1.0, c.t))
+            let mut out = slammed(base)
+            out.body = vec3(0.0, 0.12, 0.0)
+            out.body_turn = vec3(-0.10, 0.0, 0.0)
+            out.open = 2.2
+            a = base.toward(hidden(base), shut).toward(out, burst)
+            a.more.w = shut * (0.25 + 0.75 * c.t)
+            a.more.y = ramp(0.76, 0.88, c.t) * (1.0 - ramp(0.90, 1.0, c.t))
+            a.open += shut * (0.3 + 0.9 * c.t) }
+        5 => { // Landslide: a ball of rock, twice over
+            let tuck = ramp(0.0, 0.12, c.t) * (1.0 - ramp(0.84, 0.96, c.t))
+            let mut ball = hidden(base)
+            ball.body = vec3(0.0, 0.16, 0.0)
+            ball.steady = 0.0
+            ball.feet[0usize] = vec3(-0.10, 0.28, 0.20)
+            ball.feet[1usize] = vec3(0.10, 0.28, 0.20)
+            ball.feet[2usize] = vec3(-0.22, 0.32, -0.12)
+            ball.feet[3usize] = vec3(0.22, 0.32, -0.12)
+            ball.more = vec4(1.0, 1.0, 1.0, 0.0)
+            a = base.toward(ball, tuck)
+            let k = sat((c.t - 0.09) / 0.77)
+            roll = (k * 0.85 + ease(k) * 0.15) * 2.0 * TAU
+            a.body.y += 0.12 * abs(sine(roll)) * tuck
+            if c.t > 0.86 { let k = pulse((c.t - 0.86) / 0.14, 0.3)
+                a.body.y -= 0.18 * k
+                a.jaw += 0.5 * k } }
+        6 => { // Wake the Valley: as tall as he can stand, a roar, and the ground answers
+            a = base.play(reared(base, 1.12, 0.42), slammed(base), beats(c.t, HIT, 0.34))
+            let w = beats(c.t, HIT, 0.34)
+            a.head.x += -0.55 * w.x
+            a.jaw = max(a.jaw, 0.95 * w.x)
+            a.more.w = 0.5 * (w.x + w.y * (1.0 - ramp(HIT, HIT + 0.34, c.t)))
+            a.body.y += -0.16 * jolt(c.t, HIT) }
+        7 => { a = dazed(base, c) }
+        8 => { a = fallen(base, c.t)
+            gone = c.t }
+        9 => { a = base.toward(asleep(base, c), ease(c.since / 0.8)) }
+        10 => { a = merry(base, c) }
+        11 => { let k = ease_over(c.t * 1.1)
+            a = hidden(base).toward(base, k)
+            a.body.y += -0.55 * (1.0 - ease(c.t * 1.4))
+            a.more.y = 1.0 - ramp(0.55, 0.95, c.t)
+            a.more.w = pulse(c.t, 0.4) * 0.5 }
+        12 => { a = base.toward(hidden(base), pulse(c.t, 0.35)) }
+        _ => {}
+    }
+    if c.act != A_DEATH && c.act != A_HELD { a.head = a.head + vec3(0.10, 0.16, 0.0) * c.flinch
+        a.body.y -= 0.04 * c.flinch }
+    settle(r, c, a, roll, gone, mut p)
+}
+/// His head swims, and his own birds circle round it.
+fn dazed(base: Beast, c: Cue) -> Beast { let s = sine(c.time * 3.4)
+    let q = cosine(c.time * 3.4)
+    let mut b = base
+    b.body = vec3(0.07 * s, -0.10, 0.0)
+    b.body_turn = vec3(0.02, 0.0, -0.07 * s)
+    b.neck = vec3(0.10 + 0.10 * q, 0.25 * s, 0.0)
+    b.head = vec3(0.10, 0.10 * s, 0.35 * q)
+    b.jaw = 0.35
+    b.more.y = 1.0
+    base.toward(b, ramp(0.0, 0.15, c.since)) }
+/// Forelegs give way, then hind legs. What is left is a hill.
+fn fallen(base: Beast, t: f32) -> Beast {
+    let mut hit = base
+    hit.body = vec3(0.0, 0.10, -0.14)
+    hit.body_turn = vec3(-0.22, 0.0, 0.06)
+    hit.neck = vec3(-0.30, 0.0, 0.0)
+    hit.head = vec3(-0.45, 0.0, 0.1)
+    hit.jaw = 0.9
+    hit.more.y = 0.6
+    let mut bow = base
+    bow.body = vec3(0.0, -0.40, 0.10)
+    bow.body_turn = vec3(0.36, 0.0, 0.06)
+    bow.neck = vec3(0.0, 0.15, 0.0)
+    bow.head = vec3(-0.15, 0.1, 0.1)
+    bow.jaw = 0.5
+    bow.feet[2usize] = vec3(0.18, 0.0, 0.18)
+    bow.feet[3usize] = vec3(-0.20, 0.0, -0.10)
+    bow.more = vec4(0.0, 1.0, 0.3, 0.0)
+    let mut hill = bow
+    hill.body = vec3(0.0, -0.66, 0.02)
+    hill.body_turn = vec3(0.04, 0.0, -0.05)
+    hill.neck = vec3(0.34, 0.30, 0.0)
+    hill.head = vec3(-0.10, 0.35, 0.28)
+    hill.jaw = 0.18
+    hill.feet[0usize] = vec3(0.26, 0.0, 0.05)
+    hill.feet[1usize] = vec3(-0.30, 0.0, 0.0)
+    hill.feet[2usize] = vec3(0.24, 0.0, 0.24)
+    hill.feet[3usize] = vec3(-0.30, 0.0, 0.12)
+    hill.more = vec4(0.0, 1.0, 0.45, 0.0)
+    let mut a = base.toward(hit, ease_out(t / 0.16)).toward(bow, ease_in(sat((t - 0.20) / 0.20))).toward(hill, ease_in(sat((t - 0.46) / 0.20)))
+    a.body.y += -0.05 * jolt(t, 0.40) - 0.06 * jolt(t, 0.66)
+    a }
+/// On the way home he lies down and looks like any other hill.
+fn asleep(base: Beast, c: Cue) -> Beast { let b = breath(c, 0.24)
+    let mut a = base
+    a.body = vec3(0.0, -0.56 + 0.035 * b, 0.0)
+    a.body_turn = vec3(0.0)
+    a.neck = vec3(0.26, 0.0, 0.0)
+    a.head = vec3(0.02 - 0.05 * b, 0.0, 0.0)
+    a.jaw = 0.08 * b
+    a.feet[0usize] = vec3(0.10, 0.0, 0.22)
+    a.feet[1usize] = vec3(-0.10, 0.0, 0.22)
+    a.feet[2usize] = vec3(-0.12, 0.0, 0.40)
+    a.feet[3usize] = vec3(0.12, 0.0, 0.40)
+    a.open = 0.5 * b
+    a.more.x = 0.15
+    a }
+/// Stamps from one side to the other and laughs with his whole belly.
+fn merry(base: Beast, c: Cue) -> Beast { let turn = c.time * 5.2
+    let s = sine(turn)
+    let l = max(s, 0.0)
+    let q = max(0.0 - s, 0.0)
+    let mut a = base
+    a.body = vec3(-0.12 * s, 0.10 + 0.05 * abs(s), -0.10)
+    a.body_turn = vec3(-0.30, 0.0, 0.16 * s)
+    a.neck = vec3(-0.10, 0.0, -0.10 * s)
+    a.head = vec3(-0.30 + 0.12 * sine(turn * 2.0), 0.0, 0.18 * s)
+    a.jaw = 0.55 + 0.20 * sine(turn * 2.0)
+    a.feet[2usize] = vec3(0.05, 0.85 * l + 0.06, 0.10)
+    a.feet[3usize] = vec3(-0.05, 0.85 * q + 0.06, 0.10)
+    a.soles[2usize] = vec3(-0.7 * l, 0.0, 0.0)
+    a.soles[3usize] = vec3(-0.7 * q, 0.0, 0.0)
+    a.open = 0.6 + 0.6 * sine(turn * 2.0)
+    a.more.y = 1.0
+    base.toward(a, ease(c.since / 0.35)) }
+
+/// From strings to joints.
+fn settle(r: Rig, c: Cue, a: Beast, roll: f32, gone: f32, mut p: Pose) {
+    let quake = vec3(sine(c.time * 71.0), sine(c.time * 83.0 + 1.0), sine(c.time * 77.0 + 2.0)) * (0.022 * a.more.w)
+    p.slide(BODY, a.body + quake)
+    p.bend(BODY, roll, 0.0, 0.0)
+    p.tilt(BODY, a.body_turn)
+    // the shell rides on him a little loose and answers late
+    let step = c.stride * TALL / PLOD.long * TAU
+    p.bend(SHELL, 0.02 * sine(step * 4.0 - 0.9) * c.pace, 0.0, 0.045 * sine(step - 0.7) * c.pace - a.body_turn.z * 0.25)
+    p.swell(SHELL, vec3(1.0 + 0.022 * a.open, 1.0 + 0.032 * a.open, 1.0 + 0.022 * a.open))
+    p.tilt(NECK, a.neck)
+    p.tilt(HEAD, a.head)
+    p.slide(NECK, vec3(0.0, -0.16, -0.40) * a.more.x)
+    p.bend(JAW, a.jaw * 0.75, 0.0, 0.0)
+    a.plant(r, mut p, BODY, [THIGH, SHIN, FOOT], [ARM, FORE, PAW], vec3(0.9, 0.2, 0.9), vec3(1.0, 0.1, -0.5))
+    r.trail(mut p, c, BEARD, 2, 1, 0.8)
+    r.wave(mut p, c.time, BEARD, 2, 1, 0.06, 0.08, 0.5, 0.4)
+    // the tree lags behind the body, and blooms when he is near his end
+    r.trail(mut p, c, TREE, 3, 1, 0.55)
+    r.wave(mut p, c.time, TREE, 3, 1, 0.0, 0.03, 0.22, 0.3)
+    p.curl(TREE, 3, 1, 0.14 * sine(step * 4.0 - 1.8) * c.pace - a.body_turn.x * 0.35 - 1.1 * a.more.z, 0.0, 0.12 * sine(step - 1.3) * c.pace - a.body_turn.z * 0.5)
+    let bloom = (1.0 - ramp(0.30, 0.38, c.hp)) * (1.0 - ramp(0.2, 0.6, gone))
+    p.swell(TREE + 1, vec3(1.0 + 0.30 * bloom) * (1.0 - 0.45 * a.more.z * (1.0 - ramp(0.0, 0.1, gone))))
+    p.bend(TAIL, 0.05 * sine(c.time * 1.1), 0.16 * sine(c.time * 0.9) + 0.14 * sine(step) * c.pace, 0.0)
+    birds(r, c, a.more.y, gone, if c.act == A_HELD { vec4(0.0, 2.05, 0.95, 0.60) } else { vec4(0.0, 2.80, 0.10, 0.95) }, mut p)
+}
+/// Three birds: they hop about on him, scatter when he strikes, and leave for good when he falls. On the wing they circle round `ring`
+/// (its middle, and how wide).
+fn birds(r: Rig, c: Cue, up: f32, gone: f32, ring: vec4, mut p: Pose) {
+    for i in 0..3 { let b = BIRD + i * 3
+        let f = i.to_f32()
+        let home = r.stand(p, r.parent[b.to_usize()])
+        let perch = r.carry(p, b, r.at[b.to_usize()])
+        // now and then a hop, and a look to the side
+        let x = c.time * (0.45 + 0.07 * f) + f * 0.37 + c.seed
+        let n = floor(x).trunc_i32()
+        let hop = pulse(sat((x - floor(x)) * 6.0), 0.5) * (1.0 - up)
+        let face = (hash1(n, 31u32 + i.to_u32()) - 0.5) * 3.4
+        let last = (hash1(n - 1, 31u32 + i.to_u32()) - 0.5) * 3.4
+        let look = blend(last, face, ease((x - floor(x)) * 6.0))
+        // on the wing: a loose ring over his head, wider and higher when he is gone
+        let k = ease(up * 1.15 - 0.075 * f)
+        let a = c.time * 3.1 + f * 2.15
+        let wide = ring.w + 0.12 * f + 3.4 * gone * gone
+        let sky = ring.xyz + vec3(sine(a) * wide, 0.12 * sine(a * 2.0 + f) + 0.12 * f + 3.2 * gone * gone, cosine(a) * wide)
+        let at = blend3(perch, sky, k) + vec3(0.0, 0.10 * hop + 0.35 * sine(k * PI), 0.0)
+        r.put(mut p, b, at)
+        let way = qmix(qmul(home.turn, euler(0.0, look, 0.0)), euler(-0.15, a + 1.5708, 0.35), k)
+        r.face(mut p, b, way)
+        let beat = sine(c.time * 34.0 + f * 1.9)
+        let air = max(k, hop)
+        p.bend(b + 1, 0.35 * air, 0.95 * air, (0.55 + 0.95 * beat) * air)
+        p.bend(b + 2, 0.35 * air, -0.95 * air, (-0.55 - 0.95 * beat) * air)
+        let s = max(1.0 - ramp(0.75, 1.0, gone), 0.001)
+        p.grow[b.to_usize()] = vec3(s) }
+}
 /// How tall it stands, for the health bar, and how wide a shadow it needs.
-pub const TALL: f32 = 1.8
+pub const TALL: f32 = 2.6

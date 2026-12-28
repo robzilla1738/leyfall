@@ -1,61 +1,18 @@
-//! The potter's bench: everything solid in the game is made here from numbers.
-//! `Shape` is the finished form (packed corners and triangles). `clay` grows soft bodies.
+//! The potter's bench: everything solid in the game is made here from numbers. How to use it: docs/SCULPTING.md.
+//! `Shape` is the finished model (packed corners and triangles). `Clay` grows soft and carved bodies out of forms.
+//! `wares` makes thin and hard things directly: blades, feathers, capes, crystals, chains.
 use kit.*
 use wire.*
+mod shape
+mod form
+mod clay
+mod trim
+mod fire
+mod wares
+mod proof
+pub use shape.{Glaze, glaze, Look, look_of, ink3, Carry, carried, Shape, shape, pack_shares, ball, grid}
+pub use form.{Form, orb, egg, limb, cone, disc, brick, wedge, hoop, lathe, tube, coil, plate, petal, rock, crystal, half, facing, curve, evenly}
+pub use wares.{Mark, Dab, V_FEATHER, V_LEAF, V_PETAL, V_SCALE, V_TONGUE}
+pub use proof.{inspect, Report}
+pub use clay.{Clay, clay, Touch, twin_bone}
 
-/// How one corner looks and what carries it.
-@copy
-pub struct Glaze {
-    pub ink: u32,            // 0xrrggbb as painted
-    pub gloss: f32, pub glow: f32, pub thin: f32,   // 0..1 each
-    pub mat: i32,            // wire.M_*
-    pub bone: i32,
-}
-pub fn glaze(ink: u32, mat: i32, bone: i32) -> Glaze { Glaze { ink: ink, gloss: 0.3, glow: 0.0, thin: 0.0, mat: mat, bone: bone } }
-
-/// A finished model. Triangles wind counterclockwise seen from outside.
-pub struct Shape { pub corners: Vec<u32>, pub indices: Vec<u32> }
-pub fn shape() -> Shape { Shape { corners: Vec.new(), indices: Vec.new() } }
-impl Shape {
-    pub fn count(self) -> i32 { (self.corners.len() / 8usize).to_i32() }
-    /// Adds a corner and returns its number. `shade` darkens creases, `bend` is how far wind or springs move it.
-    pub fn corner(mut self, p: vec3, n: vec3, g: Glaze, shade: f32, bend: f32) -> i32 {
-        self.joined(p, n, g, shade, bend, vec4(g.bone.to_f32(), 0.0, 0.0, 0.0), vec4(1.0, 0.0, 0.0, 0.0))
-    }
-    /// The same, carried by up to four bones. `bones` holds their numbers, `shares` adds up to 1.
-    pub fn joined(mut self, p: vec3, n: vec3, g: Glaze, shade: f32, bend: f32, bones: vec4, shares: vec4) -> i32 {
-        let i = self.count()
-        self.corners.push(p.x.to_bits())
-        self.corners.push(p.y.to_bits())
-        self.corners.push(p.z.to_bits())
-        self.corners.push(pack_normal(n, bend))
-        self.corners.push(paint(g.ink, shade))
-        self.corners.push(pack4(g.gloss, g.glow, g.thin, g.mat.to_f32() / 255.0))
-        self.corners.push(pack4(bones.x / 255.0, bones.y / 255.0, bones.z / 255.0, bones.w / 255.0))
-        self.corners.push(pack4(shares.x, shares.y, shares.z, shares.w))
-        i
-    }
-    pub fn face(mut self, a: i32, b: i32, c: i32) { self.indices.push(a.to_u32())
-        self.indices.push(b.to_u32())
-        self.indices.push(c.to_u32()) }
-    pub fn quad(mut self, a: i32, b: i32, c: i32, d: i32) { self.face(a, b, c)
-        self.face(a, c, d) }
-}
-/// A ball squashed to `r`.
-pub fn ball(mut s: Shape, at: vec3, r: vec3, g: Glaze, round: i32, rings: i32) {
-    let first = s.count()
-    for j in 0..rings + 1 { let v = j.to_f32() / rings.to_f32() * PI
-        for i in 0..round + 1 { let u = i.to_f32() / round.to_f32() * TAU
-            let n = vec3(sine(v) * sine(u), cosine(v), sine(v) * cosine(u))
-            s.corner(at + n * r, dir3(vec3(n.x / r.x, n.y / r.y, n.z / r.z)), g, 0.7 + 0.3 * n.y, 0.0) } }
-    for j in 0..rings { for i in 0..round { let a = first + j * (round + 1) + i
-        s.quad(a, a + round + 1, a + round + 2, a + 1) } }
-}
-/// A flat grid of `nx` by `nz` cells from corner (-1, -1) to (1, 1) scaled by `half`, facing up.
-pub fn grid(mut s: Shape, half: vec2, nx: i32, nz: i32, g: Glaze) {
-    let first = s.count()
-    for j in 0..nz + 1 { for i in 0..nx + 1 {
-        s.corner(vec3((i.to_f32() / nx.to_f32() * 2.0 - 1.0) * half.x, 0.0, (j.to_f32() / nz.to_f32() * 2.0 - 1.0) * half.y), vec3(0.0, 1.0, 0.0), g, 1.0, 0.0) } }
-    for j in 0..nz { for i in 0..nx { let a = first + j * (nx + 1) + i
-        s.quad(a, a + nx + 1, a + nx + 2, a + 1) } }
-}
