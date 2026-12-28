@@ -55,6 +55,7 @@ Look at the pictures you make. Software rendering here is slow (about a second f
 ## Slime 0.0.9, what bites
 
 - **Never build or return a big array by value** (`Fx { spark: [0.0; 65536] }`): the C compiler eats all memory. Take `mut x: Thing` and set fields in place. A few hundred elements are fine.
+- **No `[u8; N]` in state.** The compiler gives each cell four bytes, `slime inspect layout` counts one, so the page allocates too little for `Game` and other buffers overlap it. Use `[i32; N]`: it costs the same.
 - `use pkg.*` brings names in flat; there is no `pkg.name(...)` for another package. Clashing names are an error: `use cast.{pose as move_body}`. Inside a package `module.name(...)` works.
 - Array indices are `usize`: `a[i.to_usize()]`, `for i in 0usize..10usize`. Shifts take `u32`. No `as`; use `.to_i32() .to_u32() .to_f32() .trunc_i32() .to_bits()`. Whole-number overflow stops the program: use `wrapping_add`, `wrapping_mul`.
 - `mut` parameters are written `f(mut x)` when called. A `mut` parameter changes the caller's value; a plain one is read only. Fields can be passed: `f(mut s.fx)`.

@@ -23,17 +23,17 @@ fn as_room(r: f32) -> i32 { clamp(r * FINE + ZERO, 0.0, 255.0).trunc_i32() }
 pub fn lay_ground(mut w: World) {
     for k in 0..28800 { let p = nav_mid(k)
         let o = open(p)
-        let v = as_room(o).to_u8()
+        let v = as_room(o)
         w.room[k] = v
         w.room[57599 - k] = v
         let b = if o < -0.4 { ROCK } else { reeds(p) }
-        w.reed[k] = b.to_u8()
-        w.reed[57599 - k] = (if b == 0 || b == ROCK { b } else if b > REEDS { b - REEDS } else { b + REEDS }).to_u8() }
+        w.reed[k] = b
+        w.reed[57599 - k] = if b == 0 || b == ROCK { b } else if b > REEDS { b - REEDS } else { b + REEDS } }
     for t in 0..2 { for i in 0..TOWERS { stamp(mut w, tower(t, i), TOWER_R) }
         stamp(mut w, seat(HEART, t), WELL_R) }
     tidy(mut w, 0, 0, NAV - 1, NAV - 1)
     for c in 0..LAND * LAND { let p = vec2((c % LAND).to_f32() * 1.25 - 59.375, (c / LAND).to_f32() * 1.25 - 59.375)
-        w.soil[c] = if open(p) > 0.1 { 1u8 } else { 0u8 } }
+        w.soil[c] = if open(p) > 0.1 { 1 } else { 0 } }
 }
 /// A round thing one cannot walk through.
 fn stamp(mut w: World, at: vec2, r: f32) {
@@ -42,14 +42,14 @@ fn stamp(mut w: World, at: vec2, r: f32) {
     let n = (far * 4.0).trunc_i32() + 2
     for y in c / NAV..min(c / NAV + n, NAV) { for x in c % NAV..min(c % NAV + n, NAV) { let k = y * NAV + x
         let v = as_room(dist(nav_mid(k), at) - r)
-        if v < w.room[k].to_i32() { w.room[k] = v.to_u8() } } }
+        if v < w.room[k] { w.room[k] = v } } }
 }
 /// `walk` and `wide` follow from `room`.
 fn tidy(mut w: World, x0: i32, y0: i32, x1: i32, y1: i32) {
     for y in y0..y1 + 1 { for x in x0..x1 + 1 { let k = y * NAV + x
-        w.walk[k] = if w.room[k].to_i32() > as_room(0.0) { 1u8 } else { 0u8 } } }
+        w.walk[k] = if w.room[k] > as_room(0.0) { 1 } else { 0 } } }
     for y in y0 / 2..y1 / 2 + 1 { for x in x0 / 2..x1 / 2 + 1 { let k = y * 2 * NAV + x * 2
-        w.wide[y * 120 + x] = ((w.room[k].to_i32() + w.room[k + 1].to_i32() + w.room[k + NAV].to_i32() + w.room[k + NAV + 1].to_i32()) / 4).to_u8() } }
+        w.wide[y * 120 + x] = (w.room[k] + w.room[k + 1] + w.room[k + NAV] + w.room[k + NAV + 1]) / 4 } }
 }
 /// A fallen tower no longer stands in the way.
 pub fn clear_stone(mut w: World, at: vec2) {
@@ -59,7 +59,7 @@ pub fn clear_stone(mut w: World, at: vec2) {
     let x1 = min(x0 + 25, NAV - 1)
     let y1 = min(y0 + 25, NAV - 1)
     for y in y0..y1 + 1 { for x in x0..x1 + 1 { let k = y * NAV + x
-        w.room[k] = as_room(open(nav_mid(k))).to_u8() } }
+        w.room[k] = as_room(open(nav_mid(k))) } }
     for i in STONES..OTHERS { if live(w, i) && dist(w.units[i].pos, at) < 14.0 { let p = w.units[i].pos
         let r = w.units[i].radius
         stamp(mut w, p, r) } }
@@ -91,10 +91,10 @@ pub fn slope_at(w: World, p: vec2) -> vec2 {
     vec2(blend(b - a, d - c, y - iy.to_f32()), blend(c - a, d - b, x - ix.to_f32())) * (2.0 / FINE)
 }
 /// Which bed of tall grass `p` is in, 0 none.
-pub fn reed_at(w: World, p: vec2) -> i32 { let b = w.reed[nav_at(p)].to_i32()
+pub fn reed_at(w: World, p: vec2) -> i32 { let b = w.reed[nav_at(p)]
     if b == ROCK { 0 } else { b } }
 /// The same without words for the rock: what stands in the way of a look.
-pub fn veil_at(w: World, p: vec2) -> i32 { w.reed[nav_at(p)].to_i32() }
+pub fn veil_at(w: World, p: vec2) -> i32 { w.reed[nav_at(p)] }
 /// Moves `p` out of the walls until a body of radius `r` fits: this is what makes units slide along them.
 pub fn fit(w: World, p: vec2, r: f32) -> vec2 {
     let mut q = p
@@ -125,7 +125,7 @@ pub fn open_spot(w: World, p: vec2, r: f32) -> vec2 {
             let y = cy + match e { 0 => 0 - ring, 1 => a, 2 => ring, _ => 0 - a }
             if x < 0 || y < 0 || x >= NAV || y >= NAV { continue }
             let k = y * NAV + x
-            if w.room[k].to_i32() < need { continue }
+            if w.room[k] < need { continue }
             let d = dist_sq(nav_mid(k), q)
             if d < low { low = d
                 best = k } } }
@@ -193,11 +193,11 @@ fn pull(mut f: Finder) -> i32 {
 /// The closest cell of the coarse grid a body fits in and can walk to straight away.
 fn way_in(w: World, p: vec2, need: i32) -> i32 {
     let c = wide_at(p)
-    if w.wide[c].to_i32() >= need { return c }
+    if w.wide[c] >= need { return c }
     let mut best = -1
     let mut low = 9999.0
     for y in max(c / 120 - 3, 0)..min(c / 120 + 4, 120) { for x in max(c % 120 - 3, 0)..min(c % 120 + 4, 120) { let k = y * 120 + x
-        if w.wide[k].to_i32() < need { continue }
+        if w.wide[k] < need { continue }
         let d = dist_sq(wide_mid(k), p) + if clear(w, p, wide_mid(k), 0.1) { 0.0 } else { 50.0 }
         if d < low { low = d
             best = k } } }
@@ -251,10 +251,10 @@ pub fn seek(mut w: World, i: i32, goal: vec2) -> vec2 {
             let y = cy + STEP_Y[e]
             if x < 0 || y < 0 || x > 119 || y > 119 { continue }
             let k = y * 120 + x
-            let v = w.wide[k].to_i32()
+            let v = w.wide[k]
             if v < need || w.finder.mark[k] == turn + 1 { continue }
             let slant = e % 2 == 1
-            if slant && (w.wide[cy * 120 + x].to_i32() < need || w.wide[y * 120 + cx].to_i32() < need) { continue }
+            if slant && (w.wide[cy * 120 + x] < need || w.wide[y * 120 + cx] < need) { continue }
             // two cells may both be wide enough and a narrow place lie between them
             if v < need + 60 && room_at(w, (wide_mid(c) + wide_mid(k)) * 0.5) < r - HUG { continue }
             let tight = if v < shy { SHY * (shy - v).to_f32() / FINE } else { 0.0 }

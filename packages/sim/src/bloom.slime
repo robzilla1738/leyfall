@@ -33,7 +33,7 @@ pub fn sow(mut w: World) {
     for c in 0..LAND * LAND { let p = mid(c)
         let a = 1.0 - sat((dist(p, HEART) - 9.0) / (HOME_R - 9.0))
         let b = 1.0 - sat((dist(p, half_turn(HEART)) - 9.0) / (HOME_R - 9.0))
-        w.land[c] = if w.soil[c] == 0u8 { 0.0 } else { a - b } }
+        w.land[c] = if w.soil[c] == 0 { 0.0 } else { a - b } }
     for t in 0..2 { for i in 0..TOWERS { let p = tower(t, i)
         spill(mut w, t, p, HELD_R, 0.9, HELD) } }
     count_all(mut w)
@@ -43,7 +43,7 @@ fn count_all(mut w: World) {
     for c in 0..LAND * LAND { count(mut n, w.land[c], w.soil[c]) }
     w.share = [n[0] / max(n[2], 1.0), n[1] / max(n[2], 1.0)]
 }
-fn count(mut n: [f32; 3], v: f32, soil: u8) { if soil == 1u8 { n[2] += 1.0
+fn count(mut n: [f32; 3], v: f32, soil: i32) { if soil == 1 { n[2] += 1.0
         if v > OWNED { n[0] += 1.0 } else if v < 0.0 - OWNED { n[1] += 1.0 } } }
 /// Adds `amount` for `team` in the middle of a round place, less toward its edge, up to `most`. Returns how much ground changed hands.
 fn spill(mut w: World, team: i32, p: vec2, r: f32, amount: f32, most: f32) -> f32 {
@@ -52,7 +52,7 @@ fn spill(mut w: World, team: i32, p: vec2, r: f32, amount: f32, most: f32) -> f3
     let c1 = cell(p + vec2(r, r))
     let mut won = 0.0
     for y in c0 / LAND..c1 / LAND + 1 { for x in c0 % LAND..c1 % LAND + 1 { let c = y * LAND + x
-        if w.soil[c] == 0u8 { continue }
+        if w.soil[c] == 0 { continue }
         let d = dist(mid(c), p) / r
         if d >= 1.0 { continue }
         let v = w.land[c] * s
@@ -96,22 +96,22 @@ pub fn tend_land(mut w: World) {
         creep(mut w, 9215 - c, fast) }
 }
 fn creep(mut w: World, c: i32, fast: f32) {
-    if w.soil[c] == 0u8 { return }
+    if w.soil[c] == 0 { return }
     let v = w.land[c]
     let mut sum = 0.0
     let mut n = 0.0
-    if c % LAND > 0 && w.soil[c - 1] == 1u8 { sum += w.land[c - 1]
+    if c % LAND > 0 && w.soil[c - 1] == 1 { sum += w.land[c - 1]
         n += 1.0 }
-    if c % LAND < LAND - 1 && w.soil[c + 1] == 1u8 { sum += w.land[c + 1]
+    if c % LAND < LAND - 1 && w.soil[c + 1] == 1 { sum += w.land[c + 1]
         n += 1.0 }
-    if c >= LAND && w.soil[c - LAND] == 1u8 { sum += w.land[c - LAND]
+    if c >= LAND && w.soil[c - LAND] == 1 { sum += w.land[c - LAND]
         n += 1.0 }
-    if c < LAND * (LAND - 1) && w.soil[c + LAND] == 1u8 { sum += w.land[c + LAND]
+    if c < LAND * (LAND - 1) && w.soil[c + LAND] == 1 { sum += w.land[c + LAND]
         n += 1.0 }
     let mean = if n > 0.0 { sum / n } else { v }
     let crown = if mean > 0.0 { w.crown[0] } else { w.crown[1] }
     let k = min(CREEP * fast * (if crown > 0.0 { 2.0 } else { 1.0 }), 0.45)
     let x = v + (mean - v) * k
     w.land[c] = x * (1.0 - FADE)
-    count(mut w.tides, w.land[c], 1u8)
+    count(mut w.tides, w.land[c], 1)
 }
