@@ -1,8 +1,124 @@
-//! Simple shapes for effects (meshes 56 to 63) and ground marks.
+//! Shapes for effects: domes, crowns, funnels, blades, spikes, waves (P_FXMESH), and the flat grids ground marks lie on (P_MARK).
+//! The painted colour is not a colour here: its red is the way along the shape (`u`), its green the way up or across (`v`),
+//! both 0..1, and the effect shaders lay their patterns by them. All fit a radius or a height of 1 and are stretched when drawn.
 use kit.*
 use wire.*
 use sculpt.*
 pub fn model(mesh: i32, mut s: Shape) {
-    let g = glaze(0x7d8a80u32, M_PLAIN, 0)
-    if mesh == MESH_DISC || mesh == MESH_LANE { grid(mut s, vec2(1.0, 1.0), 24, 24, g) } else { ball(mut s, vec3(0.0), vec3(1.0), g, 24, 16) }
+    match mesh {
+        56 => skin(mut s, mesh, 32, 18, 1.0),
+        57 => skin(mut s, mesh, 48, 6, 1.0),
+        58 => skin(mut s, mesh, 32, 12, 1.0),
+        59 => crystal(mut s),
+        60 => skin(mut s, mesh, 36, 6, 1.0),
+        61 => disc(mut s),
+        62 => lane(mut s),
+        63 => skin(mut s, mesh, 6, 14, 1.0),
+        66 => { skin(mut s, mesh, 44, 3, 1.0)
+            skin(mut s, mesh, 44, 3, -1.0) },
+        67 => skin(mut s, mesh, 8, 14, 1.0),
+        68 => skin(mut s, mesh, 26, 12, 1.0),
+        _ => skin(mut s, mesh, 44, 8, 1.0),
+    }
+}
+fn uv(u: f32, v: f32, b: f32) -> Glaze { let mut g = glaze(0u32, M_PLAIN, 0)
+    g.ink = (byte(u) << 16u32) | (byte(v) << 8u32) | byte(b)
+    g }
+/// Where the skin of a shape is at `u`, `v`. `way` is -1 for the second of two.
+fn place(mesh: i32, u: f32, v: f32, way: f32) -> vec3 {
+    let a = u * TAU
+    match mesh {
+        // a ball
+        56 => vec3(sine(v * PI) * sine(a), 0.0 - cosine(v * PI), sine(v * PI) * cosine(a)),
+        // a crown: a low wall that leans out
+        57 => { let r = 1.0 + 0.36 * v * v
+            vec3(sine(a) * r, v, cosine(a) * r) },
+        // a funnel, thin foot, wide lip
+        58 => { let r = 0.10 + 0.90 * pow(v, 1.5)
+            vec3(sine(a) * r, v, cosine(a) * r) },
+        // a crescent lying flat, its edge toward +z, slightly cupped
+        60 => { let b = (u - 0.5) * 2.7
+            let thick = 0.56 * pow(sat(1.0 - sq(u * 2.0 - 1.0)), 0.85)
+            let r = 1.0 - thick * (1.0 - v)
+            vec3(sine(b) * r, 0.10 * (1.0 - v) * thick * 3.0, cosine(b) * r) },
+        // a petal or blade: foot at the origin, leaning toward +z as it rises
+        63 => { let w = 0.34 * pow(sat(v * 1.02), 0.55) * pow(sat(1.0 - v), 0.62) * 1.7
+            let x = (u - 0.5) * 2.0
+            vec3(x * w, v * (1.0 - 0.10 * v), 0.42 * v * v - 0.10 * (1.0 - x * x) * sine(v * PI)) },
+        // two ribbons winding up
+        66 => { let b = u * TAU * 1.6
+            let r = 1.0 - 0.18 * u
+            vec3(sine(b) * r * way, u * 0.86 + (v - 0.5) * 0.26 * sine(u * PI), cosine(b) * r * way) },
+        // a fang: thick foot, tip bent toward +z
+        67 => { let r = 0.17 * pow(sat(1.0 - v), 0.8) * (1.0 + 0.25 * sat(1.0 - v * 6.0))
+            let mid = vec3(0.0, sine(v * 1.45) * 1.007, 0.52 * v * v)
+            mid + vec3(sine(a) * r, 0.0 - cosine(a) * r * v * 0.8, cosine(a) * r) },
+        // a wave: rises, leans and curls over; its ends lag behind
+        68 => { let x = u * 2.0 - 1.0
+            let tall = 1.0 - 0.55 * x * x
+            let t = if v < 0.4 { v / 0.4 } else { (v - 0.4) / 0.6 }
+            let b = PI - t * 3.7
+            let r = 0.27 * (1.0 - 0.35 * t)
+            let y = if v < 0.4 { 0.62 * t } else { 0.62 + sine(b) * r }
+            let z = if v < 0.4 { -0.62 + 0.35 * t * t } else { cosine(b) * r }
+            vec3(x, y * tall, z * tall - 0.5 * x * x) },
+        // a tube
+        _ => vec3(sine(a), v, cosine(a)),
+    }
+}
+fn sq(x: f32) -> f32 { x * x }
+fn skin(mut s: Shape, mesh: i32, nu: i32, nv: i32, way: f32) {
+    let first = s.count()
+    for j in 0..nv + 1 { for i in 0..nu + 1 { let u = i.to_f32() / nu.to_f32()
+        let v = j.to_f32() / nv.to_f32()
+        let e = 0.012
+        let v0 = clamp(v, e, 1.0 - e)
+        let du = place(mesh, u + e, v0, way) - place(mesh, u - e, v0, way)
+        let dv = place(mesh, u, v0 + e, way) - place(mesh, u, v0 - e, way)
+        s.corner(place(mesh, u, v, way), dir3(cross3(du, dv)), uv(u, v, 0.0), 1.0, v) } }
+    for j in 0..nv { for i in 0..nu { let a = first + j * (nu + 1) + i
+        s.quad(a, a + 1, a + nu + 2, a + nu + 1) } }
+}
+/// A spike of crystal with hard faces: six-sided, a little crooked, tip at height 1.
+fn crystal(mut s: Shape) {
+    let ring = |k: i32, i: i32| { let j = i % 6
+        let a = (j.to_f32() + 0.3 * hash1(j, 7u32)) / 6.0 * TAU
+        let r = match k { 0 => 0.20, 1 => 0.30, _ => 0.24 } * (0.86 + 0.28 * hash1(j + k * 9, 8u32))
+        let y = match k { 0 => 0.0, 1 => 0.30 + 0.10 * hash1(j, 9u32), _ => 0.62 + 0.12 * hash1(j, 10u32) }
+        vec3(sine(a) * r + 0.03 * y, y, cosine(a) * r + 0.05 * y) }
+    let tip = vec3(0.05, 1.0, 0.09)
+    for i in 0..6 { for k in 0..3 { let a = ring(k, i)
+        let b = ring(k, i + 1)
+        let c = if k == 2 { tip } else { ring(k + 1, i + 1) }
+        let d = if k == 2 { tip } else { ring(k + 1, i) }
+        let n = dir3(cross3(b - a, c - a))
+        let u = i.to_f32() / 6.0
+        // the third number tells faces apart
+        let own = hash1(i * 3 + k, 11u32)
+        let p = s.corner(a, n, uv(u, a.y, own), 1.0, 0.0)
+        let q = s.corner(b, n, uv(u + 0.166, b.y, own), 1.0, 0.0)
+        let r = s.corner(c, n, uv(u + 0.166, c.y, own), 1.0, 0.0)
+        s.face(p, q, r)
+        if k < 2 { let t = s.corner(d, n, uv(u, d.y, own), 1.0, 0.0)
+            s.face(p, r, t) } } }
+}
+/// A round grid of radius 1.06: the shaders end their drawing at 1.
+fn disc(mut s: Shape) {
+    let up = vec3(0.0, 1.0, 0.0)
+    let mid = s.corner(vec3(0.0), up, uv(0.0, 0.0, 0.0), 1.0, 0.0)
+    let rings = 9
+    let round = 40
+    for j in 1..rings + 1 { for i in 0..round { let r = j.to_f32() / rings.to_f32() * 1.06
+        let a = i.to_f32() / round.to_f32() * TAU
+        s.corner(vec3(sine(a) * r, 0.0, cosine(a) * r), up, uv(i.to_f32() / round.to_f32(), r / 1.06, 0.0), 1.0, 0.0) } }
+    for i in 0..round { let k = (i + 1) % round
+        s.face(mid, mid + 1 + i, mid + 1 + k)
+        for j in 0..rings - 1 { let a = mid + 1 + j * round
+            s.quad(a + i, a + round + i, a + round + k, a + k) } }
+}
+/// From 0 to 1 along z, -1 to 1 across x.
+fn lane(mut s: Shape) {
+    for j in 0..29 { for i in 0..7 { s.corner(vec3(i.to_f32() / 3.0 - 1.0, 0.0, j.to_f32() / 28.0), vec3(0.0, 1.0, 0.0), uv(i.to_f32() / 6.0, j.to_f32() / 28.0, 0.0), 1.0, 0.0) } }
+    for j in 0..28 { for i in 0..6 { let a = j * 7 + i
+        s.quad(a, a + 7, a + 8, a + 1) } }
 }

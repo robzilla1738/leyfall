@@ -1,42 +1,697 @@
-//! Light and paint in the air: particles, ribbons, marks on the ground. Colours leave multiplied by alpha;
-//! alpha 0 with colour is pure light.
+//! Light and paint in the air: particles, ribbons, marks on the ground, glowing shapes.
+//! Colours leave multiplied by alpha; colour with alpha 0 is pure light, so light and paint share a batch.
+//! Things fade by `wear`: 0 is whole, 1 is gone, and in between dry brushwork eats them.
+//! packages/view/src/fx/engine.slime fills the instances. Keep the two in step.
 use common.*
+
+// ---------------------------------------------------------------- the brush
+/// Bright colours arrive as one number: three bytes, each the root of its share of 6.
+fn open_ink(x: f32) -> vec3 { let b = floor(x / 65536.0)
+    let g = floor((x - b * 65536.0) / 256.0)
+    let r = x - b * 65536.0 - g * 256.0
+    let c = vec3(r, g, b) * (1.0 / 255.0)
+    c * c * 6.0 }
+/// Tiling noise from the last block of the particle sheet, once round for every whole step of `p`:
+/// x clouds, y veins, z bristles that run along y, w distance to scattered points.
+fn weave(t: texture2d<f32>, s: sampler, p: vec2) -> vec4 { t.sample_level(s, (fract(p) * 240.0 + vec2(776.0)) * (1.0 / 1024.0), 0.0) }
+/// A cell of the sheet at `u` (-1..1, up is +y).
+fn cell_uv(cell: f32, u: vec2) -> vec2 { let y = floor(cell / 8.0)
+    let k = clamp(u, vec2(-1.0), vec2(1.0)) * 0.49
+    vec2(cell - y * 8.0 + 0.5 + k.x, y + 0.5 - k.y) * 0.125 }
+fn keep(at: f32, wear: f32) -> f32 { ramp(wear * 1.12 - 0.12, wear * 1.12, at) }
+/// The rim that is just being eaten.
+fn singe(at: f32, wear: f32) -> f32 { (1.0 - ramp(wear * 1.12, wear * 1.12 + 0.20, at)) * sat(wear * 5.0) }
+/// 1 inside, 0 outside, one pixel soft.
+fn inside(d: f32, px: f32) -> f32 { sat(0.5 - d / px) }
+/// A line `w` thick on each side where `d` is 0.
+fn line(d: f32, w: f32, px: f32) -> f32 { sat(0.5 - (abs(d) - w) / px) * min(w * 2.0 / px + 0.25, 1.0) }
+fn spun(p: vec2, a: f32) -> vec2 { let s = sin(a)
+    let c = cos(a)
+    vec2(p.x * c + p.y * s, p.y * c - p.x * s) }
+fn seg(p: vec2, a: vec2, b: vec2) -> f32 { let ab = b - a
+    let q = p - a - ab * sat(dot(p - a, ab) / max(dot(ab, ab), 0.00001))
+    sqrt(dot(q, q)) }
+/// Folds the plane into one of `n` slices, the slice standing on +y.
+fn slice(p: vec2, n: f32) -> vec2 { let w = 6.2831853 / n
+    let a = atan2(p.x, p.y)
+    let b = a - floor(a / w + 0.5) * w
+    let r = sqrt(dot(p, p))
+    vec2(sin(b) * r, cos(b) * r) }
+
+// ---------------------------------------------------------------- particles
 @copy
-struct Mote { @builtin(position) clip: vec4, @location(0) uv: vec2, @location(1) ink: vec4, @location(2) kind: vec4 }
-/// `a` place and size; `b` velocity to stretch along and turn; `c` colour and cover; `d` shape number, age 0..1, spare, spare.
+struct Mote { @builtin(position) clip: vec4, @location(0) uv: vec2, @location(1) @interpolate(flat) ink: vec4, @location(2) @interpolate(flat) kind: vec4, @location(3) over: f32 }
+/// `a` place and half size; `b` stretch in the world and turn; `c` colour and cover;
+/// `d` shape + 64 x traits, wear, inner colour, height of the ground below (fades there).
+/// Traits: 1 lies flat, 2 sways like fire, 4 wear is a dial, 8 stands upright, 16 half as wide, 32 no fading at the ground.
 @gpu(vertex)
 pub fn spark(@builtin(vertex_index) i: u32, @location(0) a: vec4, @location(1) b: vec4, @location(2) c: vec4, @location(3) d: vec4, @binding(0, 0) @uniform f: Frame) -> Mote {
     let k = i % 6u32
     let x = if k == 1u32 || k == 2u32 || k == 4u32 { 1.0 } else { -1.0 }
     let y = if k == 2u32 || k == 4u32 || k == 5u32 { 1.0 } else { -1.0 }
+    let traits = floor(d.x / 64.0).trunc_i32()
+    let thin = if (traits & 16) != 0 { 0.5 } else { 1.0 }
     let s = sin(b.w)
     let co = cos(b.w)
-    let r = vec2(x * co - y * s, x * s + y * co) * a.w
-    let at = a.xyz + f.right.xyz * r.x + f.up.xyz * r.y + b.xyz * (y * 0.5)
-    Mote { clip: f.view * vec4(at, 1.0), uv: vec2(x, y), ink: c, kind: d }
+    let r = vec2(x * thin * co - y * s, x * thin * s + y * co) * a.w
+    let mut across = f.right.xyz
+    let mut along = f.up.xyz
+    if (traits & 1) != 0 { along = vec3(0.0, 0.0, -1.0) }
+    if (traits & 8) != 0 { along = vec3(0.0, 1.0, 0.0) }
+    let v = vec2(dot(b.xyz, across), dot(b.xyz, along))
+    let l = sqrt(dot(v, v))
+    let mut at = a.xyz
+    if l > 0.0001 {
+        // the cell's up is the way it flies
+        let u = v * (1.0 / l)
+        let q = across * u.x + along * u.y
+        let w = across * u.y - along * u.x
+        at = at + w * r.x + q * r.y + b.xyz * (y * 0.5)
+    } else { at = at + across * r.x + along * r.y }
+    Mote { clip: f.view * vec4(at, 1.0), uv: vec2(x, y), ink: c, kind: vec4(d.x - traits.to_f32() * 64.0, d.y, d.z, traits.to_f32()), over: if (traits & 33) != 0 { 1.0 } else { (at.y - d.w) / (a.w * 0.5 + 0.06) + 0.25 } }
 }
 @gpu(fragment)
-pub fn mote(v: Mote) -> @location(0) vec4 { let r = sat(1.0 - dot(v.uv, v.uv))
-    vec4(v.ink.xyz * (r * r), v.ink.w * r * r) }
+pub fn mote(v: Mote, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let traits = v.kind.w.trunc_i32()
+    let mut u = v.uv
+    if (traits & 2) != 0 { let h = u.y * 0.5 + 0.5
+        let t = f.eye.w
+        u.x = u.x + (sin(h * 5.0 - t * 11.0 + v.ink.x * 40.0 + v.kind.z * 0.01) * 0.13 + sin(h * 11.0 - t * 17.0 + v.kind.z * 0.03) * 0.05) * h
+        u.y = u.y - 0.05 + 0.05 * sin(t * 13.0 + v.kind.z * 0.02) * h }
+    let s = sheet.sample(soft, cell_uv(v.kind.x, u))
+    let core = open_ink(v.kind.z)
+    let wear = v.kind.y
+    if (traits & 4) != 0 { let a = fract(atan2(0.0 - v.uv.x, 0.0 - v.uv.y) / 6.2831853 + 0.5)
+        let m = s.x * (0.16 + 0.84 * ramp(wear, wear + 0.02, a))
+        return vec4(mix3(v.ink.xyz, core, s.y) * m, v.ink.w * m) }
+    let m = s.x * keep(s.w, wear) * sat(v.over)
+    let c = mix3(v.ink.xyz * (0.30 + 1.40 * s.z), core, sat(s.y + singe(s.w, wear) * 0.7))
+    vec4(c * m, v.ink.w * m)
+}
+
+// ---------------------------------------------------------------- ribbons
 @copy
 struct Trail { @builtin(position) clip: vec4, @location(0) ink: vec4, @location(1) uv: vec4 }
+/// `uv`: how far along in units, across 0..1, brightness, style + wear (0..0.99).
 @gpu(vertex)
-pub fn strip(@location(0) p: vec3, @location(1) ink: vec4, @location(2) uv: vec4, @binding(0, 0) @uniform f: Frame) -> Trail { Trail { clip: f.view * vec4(p, 1.0), ink: ink, uv: uv } }
+pub fn strip(@location(0) p: vec3, @location(1) ink: vec4, @location(2) uv: vec4, @binding(0, 0) @uniform f: Frame) -> Trail { Trail { clip: f.view * vec4(p, 1.0), ink: vec4(lin(ink.xyz), ink.w), uv: uv } }
+/// Styles: 0 brush, 1 lightning, 2 fire, 3 shadow, 4 stardust, 5 vine, 6 ice, 7 wind.
 @gpu(fragment)
-pub fn ribbon(v: Trail) -> @location(0) vec4 { let e = 1.0 - sq(v.uv.y * 2.0 - 1.0)
-    vec4(lin(v.ink.xyz) * (e * v.uv.z), v.ink.w * e) }
-/// Ground marks ride on a flat grid mesh. `b.w` picks the drawing.
+pub fn ribbon(v: Trail, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let style = floor(v.uv.w + 0.004)
+    let wear = sat(v.uv.w - style) * 1.01
+    let x = v.uv.y * 2.0 - 1.0
+    let e = 1.0 - abs(x)
+    let t = f.eye.w
+    let ink = v.ink.xyz
+    let hot = ink * 0.35 + vec3(max(ink.x, max(ink.y, ink.z))) * 0.75
+    let mut c = ink
+    let mut m = 0.0
+    let mut cover = v.ink.w
+    if style < 0.5 {
+        // bristles run along it and part toward its edges and its end
+        let h = weave(sheet, soft, vec2(v.uv.y * 0.31 + 0.13, v.uv.x * 0.055))
+        let g = weave(sheet, soft, vec2(v.uv.y * 0.72 + 0.4, v.uv.x * 0.11 + 0.3))
+        let hair = h.z * 0.6 + g.z * 0.4
+        m = ramp(0.0, 0.16, e - (1.0 - hair) * 0.42) * keep(sat(hair * 0.75 + e * 0.35), wear)
+        c = mix3(ink * (0.55 + hair * 0.9), hot, ramp(0.45, 0.95, e * 0.8 + hair * 0.35)) }
+    else if style < 1.5 {
+        m = sat(1.0 - abs(x) * 1.02)
+        let thread = ramp(0.30, 0.12, abs(x))
+        c = ink * (m * m * 0.7) + hot * (thread * 2.2)
+        m = 1.0 - wear
+        cover = cover * thread }
+    else if style < 2.5 {
+        let h = weave(sheet, soft, vec2(v.uv.y * 0.45 + 0.1, v.uv.x * 0.16 + t * 0.9))
+        let g = weave(sheet, soft, vec2(v.uv.y * 0.9 + 0.5, v.uv.x * 0.34 + t * 1.7))
+        let q = e * 1.15 + (h.x - 0.5) * 0.9 + (g.x - 0.5) * 0.5
+        m = ramp(0.30, 0.46, q - wear * 1.3)
+        c = mix3(ink * (0.6 + h.y), hot, ramp(0.62, 1.10, q - wear * 0.6)) }
+    else if style < 3.5 {
+        let h = weave(sheet, soft, vec2(v.uv.y * 0.4 + 0.1, v.uv.x * 0.12 - t * 0.12))
+        let g = weave(sheet, soft, vec2(v.uv.y * 0.8 + 0.6, v.uv.x * 0.25 + t * 0.2))
+        let q = e + (h.x - 0.5) * 0.8 + (g.y - 0.4) * 0.5 - wear * 1.35
+        m = ramp(0.24, 0.40, q)
+        // black within, colour only on the rim
+        let rim = ramp(0.66, 0.30, q)
+        c = ink * (0.06 + rim * 1.6)
+        cover = max(cover, 0.92) }
+    else if style < 4.5 {
+        let p = vec2(v.uv.x * 3.2, v.uv.y * 3.0)
+        let i = floor(p)
+        let q = fract(p) - vec2(0.5) - (vec2(hash21(i), hash21(i + vec2(7.0, 3.0))) - vec2(0.5)) * 0.6
+        let twinkle = 0.45 + 0.55 * sin(t * 9.0 + hash21(i + vec2(2.0, 9.0)) * 40.0)
+        let z = abs(q)
+        let star = sat(0.010 / (z.x * z.y * 5.0 + 0.004 + dot(q, q) * 0.24) - 0.10) * twinkle * step(0.35, hash21(i + vec2(5.0, 1.0)))
+        let h = weave(sheet, soft, vec2(v.uv.y * 0.3, v.uv.x * 0.08 - t * 0.1))
+        let veil = ramp(0.0, 0.9, e) * (0.35 + 0.5 * h.y)
+        m = keep(sat(e * 0.8 + h.x * 0.35), wear)
+        c = ink * veil + hot * (star * 1.8 * e + ramp(0.80, 0.98, e) * 0.8) }
+    else if style < 5.5 {
+        let h = weave(sheet, soft, vec2(v.uv.y * 0.3 + 0.2, v.uv.x * 0.35))
+        m = ramp(0.0, 0.10, e - (h.z - 0.5) * 0.10) * step(wear, 0.985) * keep(sat(0.3 + h.z * 0.7), wear)
+        c = ink * (0.30 + 0.75 * h.z) * (0.55 + 0.65 * ramp(0.6, -0.8, x)) }
+    else if style < 6.5 {
+        let k = v.uv.x * 2.2 + abs(x) * 0.9
+        let face = hash21(vec2(floor(k), step(0.0, x)))
+        let edge = min(fract(k), 1.0 - fract(k))
+        m = ramp(0.0, 0.06, e - 0.20 * face) * keep(0.15 + face * 0.85, wear)
+        c = mix3(ink * (0.35 + face * 0.9), hot, sat(ramp(0.10, 0.02, edge) + ramp(0.12, 0.03, abs(x)))) }
+    else {
+        let h = weave(sheet, soft, vec2(v.uv.y * 0.55, v.uv.x * 0.05 - t * 0.35))
+        m = ramp(0.52, 0.80, h.z) * ramp(0.0, 0.5, e) * keep(sat(h.z), wear)
+        c = ink * (0.7 + h.z * 0.6) }
+    vec4(c * (m * v.uv.z), sat(cover) * m)
+}
+
+// ---------------------------------------------------------------- glowing shapes
+@copy
+struct Glow { @builtin(position) clip: vec4, @location(0) at: vec3, @location(1) n: vec3, @location(2) uv: vec4, @location(3) rest: vec3, @location(4) @interpolate(flat) ink: vec4, @location(5) @interpolate(flat) kind: vec4, @location(6) @interpolate(flat) from: vec4 }
+fn turned(q: vec4, v: vec3) -> vec3 { let t = cross(q.xyz, v) * 2.0
+    v + t * q.w + cross(q.xyz, t) }
+/// `a` place and radius; `b` a turn (quaternion); `c` colour and cover; `d` pattern + seed, wear, height in units, inner colour.
+@gpu(vertex)
+pub fn conjure(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
+    @location(6) a: vec4, @location(7) b: vec4, @location(8) c: vec4, @location(9) d: vec4, @binding(0, 0) @uniform f: Frame) -> Glow {
+    let at = turned(b, p * vec3(a.w, d.z, a.w)) + a.xyz
+    let m = turned(b, n.xyz * vec3(1.0, a.w / max(d.z, 0.001), 1.0))
+    Glow { clip: f.view * vec4(at, 1.0), at: at, n: m, uv: ink, rest: p, ink: c, kind: d, from: vec4(fract(d.x), a.w, a.y, 0.0) }
+}
+/// Patterns: 0 veil, 1 ice, 2 fire, 3 stone, 4 shadow, 5 bark, 6 blade, 7 column of light, 8 storm, 9 stars, 10 plates, 11 wind.
+@gpu(fragment)
+pub fn energy(v: Glow, @builtin(front_facing) front: bool, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let kind = floor(v.kind.x)
+    let wear = v.kind.y
+    let ink = v.ink.xyz
+    let core = open_ink(v.kind.w)
+    let t = f.eye.w
+    let seed = v.from.x
+    let see = unit(f.eye.xyz - v.at)
+    let mut n = unit(v.n)
+    if dot(n, see) < 0.0 { n = n * -1.0 }
+    let facing = sat(dot(n, see))
+    let rim = 1.0 - facing
+    let u = v.uv.x
+    let h = v.uv.y
+    // solid things show only their near side
+    if !front && (kind == 1.0 || kind == 3.0 || kind == 5.0) { discard() }
+    let mut c = ink
+    let mut m = 1.0
+    let mut cover = v.ink.w
+    if kind == 0.0 {
+        let a = weave(sheet, soft, vec2(u * 2.0 + seed, h * 0.7 - t * 0.16))
+        let b = weave(sheet, soft, vec2(u * 3.0 - seed, h * 1.1 - t * 0.31))
+        let flow = ramp(0.35, 0.95, a.y * 0.7 + b.y * 0.6)
+        let edge = rim * rim * rim
+        m = sat(edge * 1.1 + flow * 0.40 * (0.25 + rim) + 0.05) * keep(sat(a.x * 0.6 + rim * 0.4), wear)
+        c = mix3(ink, core, sat(edge * 0.7 + flow * flow * 0.5)) }
+    else if kind == 1.0 {
+        let a = weave(sheet, soft, vec2(v.rest.x * 0.6 + v.rest.z * 0.4 + seed, v.rest.y * 0.55 + seed))
+        let face = fract(v.uv.z * 7.3 + 0.1)
+        let lit = sat(dot(n, f.key.xyz)) * 0.75 + 0.25 * face
+        let white = ramp(0.52, 0.80, a.y) * 0.55 + pow(sat(dot(unit(f.key.xyz + see), n)), 26.0) * 1.4 + rim * rim * 0.65
+        c = mix3(ink * (0.22 + lit * 0.95 + h * 0.25), core, sat(white))
+        m = keep(sat(a.x * 0.75 + (1.0 - h) * 0.3), wear) * ramp(-0.02, 0.05, h + 0.02)
+        c = c + core * (singe(sat(a.x * 0.75 + (1.0 - h) * 0.3), wear) * 0.6) }
+    else if kind == 2.0 {
+        let a = weave(sheet, soft, vec2(u * 2.0 + seed, h * 0.55 - t * 0.55))
+        let b = weave(sheet, soft, vec2(u * 5.0 - seed, h * 0.9 - t * 1.05))
+        let q = a.x * 0.75 + b.x * 0.45 + 0.42 - h * 1.05 - wear * 1.2
+        m = ramp(0.16, 0.30, q)
+        c = mix3(ink * (0.35 + a.y * 1.1), core, ramp(0.42, 0.95, q)) }
+    else if kind == 3.0 {
+        let p = v.rest * vec3(1.0, 1.6, 1.0)
+        let a = weave(sheet, soft, vec2(p.x + p.z * 0.6 + seed, p.y * 0.8 + seed))
+        let b = weave(sheet, soft, vec2(p.x * 1.4 - p.z + seed, p.y * 0.5 + 0.3))
+        let lit = sat(dot(n, f.key.xyz)) * 0.85 + 0.15 * fract(v.uv.z * 5.1)
+        let split = ramp(0.60, 0.74, b.y) * (0.65 + 0.35 * sin(t * 3.0 + seed * 20.0 + h * 4.0))
+        c = ink * (0.24 + lit * 0.95) * (0.70 + a.x * 0.55)
+        c = mix3(c, core * 0.9, sat(split * (1.0 - h * 0.35)))
+        c = c + ink * (rim * rim * 0.3)
+        m = keep(sat(a.x * 0.8 + (1.0 - h) * 0.25), wear)
+        c = c + core * (singe(sat(a.x * 0.8 + (1.0 - h) * 0.25), wear) * 0.7) }
+    else if kind == 4.0 {
+        let a = weave(sheet, soft, vec2(u * 2.0 + seed, h * 0.5 - t * 0.22))
+        let b = weave(sheet, soft, vec2(u * 4.0 - seed + t * 0.05, h * 0.8 - t * 0.4))
+        let q = a.x * 0.8 + b.x * 0.4 + 0.45 - h * 0.95 - wear * 1.25
+        m = ramp(0.20, 0.34, q)
+        let glow = ramp(0.60, 0.22, q) + rim * rim * 0.5
+        c = mix3(ink * 0.05, core, sat(glow * glow * 0.9))
+        cover = max(cover, 0.94) }
+    else if kind == 5.0 {
+        let a = weave(sheet, soft, vec2(u * 2.0 + seed, h * 0.9 + seed))
+        let lit = sat(dot(n, f.key.xyz)) * 0.8 + 0.2
+        c = ink * (0.30 + lit * 0.85) * (0.45 + a.z * 0.95)
+        let vein = ramp(0.62, 0.80, a.y) * (0.55 + 0.45 * sin(h * 9.0 - t * 5.0 + seed * 9.0))
+        c = mix3(c, core, sat(vein + ramp(0.88, 1.0, h) * 0.8)) + ink * (rim * rim * 0.45)
+        m = keep(sat(a.z * 0.6 + (1.0 - h) * 0.45), wear) }
+    else if kind == 6.0 {
+        // drawn from one end to the other, then eaten from the inside and the tail
+        let a = weave(sheet, soft, vec2(h * 0.5 + seed, u * 0.22 + seed))
+        let head = wear * 3.2
+        let tail = sat(head - u)
+        let hair = a.z
+        let q = h * 0.75 + hair * 0.45 - tail * 0.10 - max(wear - 0.30, 0.0) * 1.9
+        m = ramp(0.10, 0.34, q) * ramp(0.0, 0.05, head - u) * ramp(0.0, 0.06, min(u, 1.0 - u)) * ramp(1.0, 0.975, h)
+        c = mix3(ink * (0.5 + hair), core, sat(ramp(0.62, 0.98, h) + ramp(0.25, 0.0, tail) * 0.6)) }
+    else if kind == 7.0 {
+        let a = weave(sheet, soft, vec2(u * 2.0 + seed + t * 0.03, h * 0.12 - t * 0.35))
+        let b = weave(sheet, soft, vec2(u * 6.0 + seed, h * 0.10 - t * 0.6))
+        let ray = ramp(0.35, 0.95, a.z * 0.7 + b.z * 0.4)
+        m = (0.10 + ray * 0.9) * sq(1.0 - h) * (0.35 + 0.65 * rim) * (1.0 - wear)
+        c = mix3(ink, core, ray * ray * (1.0 - h)) }
+    else if kind == 8.0 {
+        let beat = floor(t * 18.0)
+        let j = vec2(hash21(vec2(beat, 3.0)), hash21(vec2(beat, 8.0)))
+        let a = weave(sheet, soft, vec2(u * 2.0, h * 0.8) + j)
+        let b = weave(sheet, soft, vec2(u * 3.0 + t * 0.10 + seed, h * 0.6 - t * 0.2))
+        let arc = ramp(0.76, 0.92, a.y)
+        let edge = rim * rim * rim
+        m = sat(arc + edge * 0.6 + b.x * 0.10) * (1.0 - wear) * keep(sat(b.x + 0.2), wear)
+        c = mix3(ink, core, sat(arc * 1.2 + edge * 0.3)) }
+    else if kind == 9.0 {
+        let p = vec2(u * 20.0, h * 9.0)
+        let i = floor(p)
+        let q = abs(fract(p) - vec2(0.5) - (vec2(hash21(i), hash21(i + vec2(3.0, 7.0))) - vec2(0.5)) * 0.6)
+        let star = sat(0.012 / (q.x * q.y * 6.0 + 0.006 + dot(q, q) * 0.3) - 0.12) * step(0.45, hash21(i + vec2(9.0, 1.0))) * (0.5 + 0.5 * sin(t * 7.0 + hash21(i) * 50.0))
+        let a = weave(sheet, soft, vec2(u * 2.0 + t * 0.03 + seed, h * 0.6))
+        let edge = rim * rim * rim
+        m = sat(edge + star + a.x * 0.22) * keep(sat(a.x * 0.7 + rim * 0.4), wear)
+        c = mix3(ink * (0.5 + a.y), core, sat(star * 1.4 + edge * 0.5)) }
+    else if kind == 10.0 {
+        let p = vec2(u * 18.0, h * 10.0)
+        let q = vec2(p.x, p.y + 0.5 * (floor(p.x) - floor(floor(p.x) / 2.0) * 2.0))
+        let i = floor(q)
+        let g = abs(fract(q) - vec2(0.5))
+        let seam = max(g.x, g.y)
+        let pulse = 0.5 + 0.5 * sin(t * 3.0 + hash21(i) * 6.0 + h * 6.0)
+        let edge = rim * rim * rim
+        m = sat(ramp(0.40, 0.48, seam) * (0.12 + rim * 0.5) + edge * 0.9 + pulse * 0.06 + 0.03) * keep(0.05 + hash21(i) * 0.95, wear)
+        c = mix3(ink, core, sat(edge * 0.8 + ramp(0.42, 0.49, seam) * 0.4)) }
+    else {
+        let a = weave(sheet, soft, vec2(h * 0.5 + seed + u * 0.3, u * 0.5 - t * 0.7))
+        let b = weave(sheet, soft, vec2(h * 1.1 - seed + u * 0.5, u * 0.8 - t * 1.1))
+        let hair = a.z * 0.6 + b.z * 0.5
+        m = ramp(0.50, 0.86, hair - wear * 0.7) * ramp(0.0, 0.15, h) * ramp(1.0, 0.72, h) * (0.35 + 0.65 * rim)
+        c = mix3(ink * (0.6 + hair * 0.6), core, ramp(0.8, 1.05, hair)) }
+    vec4(c * m, sat(cover) * m)
+}
+
+// ---------------------------------------------------------------- marks on the ground
+/// `q` is the place on the mark in units, turned with it: x across, y along (or away from the middle).
+@copy
+struct Print { @builtin(position) clip: vec4, @location(0) q: vec2, @location(1) @interpolate(flat) size: vec4, @location(2) @interpolate(flat) tint: vec4, @location(3) @interpolate(flat) fx: vec4 }
+fn lie(t: texture2d<f32>, p: vec2) -> f32 {
+    let g = clamp((p + vec2(62.0)) * 2.0, vec2(0.0), vec2(247.99))
+    let i = floor(g)
+    let k = g - i
+    let x = i.x.trunc_i32()
+    let y = i.y.trunc_i32()
+    mix(mix(t.load(vec2i(x, y), 0).x, t.load(vec2i(x + 1, y), 0).x, k.x), mix(t.load(vec2i(x, y + 1), 0).x, t.load(vec2i(x + 1, y + 1), 0).x, k.x), k.y)
+}
+/// `a` place and radius (half width of a lane); `b` sine and cosine of the heading, length of a lane (0 for a round mark), drawing;
+/// `tint` colour and strength; `fx` wear, growth 0..1, inner colour, number + seed.
 @gpu(vertex)
 pub fn mark(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
-    @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4, @binding(0, 0) @uniform f: Frame) -> Skin {
-    let q = vec3(p.x * fx.x, 0.0, p.z * fx.y)
-    let at = vec3(q.x * b.y + q.z * b.x, 0.0, q.z * b.y - q.x * b.x) * a.w + a.xyz
-    Skin { clip: f.view * vec4(at, 1.0), at: at, n: vec3(0.0, 1.0, 0.0), ink: ink, mat: vec4(b.w), rest: p, tint: tint, fx: fx }
+    @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4, @binding(0, 0) @uniform f: Frame, @binding(0, 16) lay: texture2d<f32>) -> Print {
+    let q = if b.z > 0.0 { vec2(p.x * (a.w + 0.12), p.z * (b.z + 0.24) - 0.12) } else { p.xz * a.w }
+    let g = vec2(q.x * b.y + q.y * b.x, q.y * b.y - q.x * b.x) + a.xz
+    // drawn a hand above the ground, but moved along the line of sight, so its place on the picture stays exact
+    let at = vec3(g.x, lie(lay, g) + a.y, g.y)
+    let near = at + unit(f.eye.xyz - at) * 0.16
+    Print { clip: f.view * vec4(near, 1.0), q: q, size: vec4(a.w, b.z, b.w, f.focus.w * f.up.w * 2.0 * f.size.w), tint: tint, fx: fx }
 }
+/// Distance to the nearest edge between scattered cells, and a number of the cell's own.
+fn shards(p: vec2) -> vec2 {
+    let i = floor(p)
+    let k = p - i
+    let mut one = 9.0
+    let mut two = 9.0
+    let mut own = 0.0
+    for y in -1..2 { for x in -1..2 {
+        let g = vec2(x.to_f32(), y.to_f32())
+        let c = i + g
+        let d = g + vec2(hash21(c), hash21(c + vec2(17.0, 31.0))) * 0.86 - k
+        let l = dot(d, d)
+        if l < one { two = one
+            one = l
+            own = hash21(c + vec2(5.0, 11.0)) } else { two = min(two, l) } } }
+    vec2(sqrt(two) - sqrt(one), own)
+}
+/// The figure inside a magic circle: x lines, y soft light. `p` has radius 1.
+fn figure(magic: i32, p: vec2, px: f32, t: f32) -> vec2 {
+    let r = sqrt(dot(p, p))
+    let w = 0.014
+    if magic == 0 {
+        // tongues of flame leaning round a ring, three-cornered hearth
+        let a = atan2(p.x, p.y) / 6.2831853 * 11.0 + t * 0.35
+        let k = fract(a)
+        let tip = 0.44 + 0.24 * k * k * (1.0 + 0.16 * sin(t * 7.0 + floor(a) * 2.3))
+        let q = slice(spun(p, t * 0.25), 3.0)
+        let g = slice(spun(p, 1.047 + t * 0.25), 3.0)
+        let l = line(r - tip, w, px) * step(0.03, k) + line((k - 0.985) * r * 0.5, w * 0.6, px) * inside(abs(r - 0.56) - 0.125, px)
+        return vec2(l + line(r - 0.43, w * 0.7, px) + line(q.y - 0.20, w, px) * inside(r - 0.41, px) + line(g.y - 0.20, w * 0.6, px) * inside(r - 0.41, px), ramp(tip, 0.40, r) * step(0.42, r)) }
+    if magic == 1 {
+        let q = slice(spun(p, t * 0.10), 6.0)
+        let v = vec2(abs(q.x), q.y)
+        let mut d = seg(v, vec2(0.0, 0.0), vec2(0.0, 0.76))
+        d = min(d, seg(v, vec2(0.0, 0.26), vec2(0.13, 0.42)))
+        d = min(d, seg(v, vec2(0.0, 0.42), vec2(0.18, 0.60)))
+        d = min(d, seg(v, vec2(0.0, 0.58), vec2(0.10, 0.70)))
+        let hex = max(v.x * 0.5 + v.y * 0.866, v.y)
+        return vec2(line(d, w * 0.9, px) + line(hex - 0.30, w * 0.7, px) + line(hex - 0.66, w * 0.6, px), ramp(0.05, 0.0, d) * 0.5) }
+    if magic == 2 {
+        // a ring that jumps, and three bolts
+        let beat = floor(t * 14.0)
+        let a = atan2(p.x, p.y) / 6.2831853 * 14.0
+        let z = abs(fract(a) - 0.5) * 2.0
+        let jump = (hash21(vec2(floor(a), beat)) - 0.5) * 0.07
+        let d = r - 0.62 - (z - 0.5) * 0.15 - jump
+        let q = slice(spun(p, t * 0.5), 3.0)
+        let b = min(seg(q, vec2(0.0, 0.06), vec2(0.09, 0.26)), min(seg(q, vec2(0.09, 0.26), vec2(-0.05, 0.25)), seg(q, vec2(-0.05, 0.25), vec2(0.03, 0.50))))
+        return vec2(line(d, w * 1.1, px) + line(b, w * 1.3, px) + line(r - 0.74, w * 0.5, px), ramp(0.10, 0.0, abs(d)) * 0.5 + ramp(0.08, 0.0, b) * 0.5) }
+    if magic == 3 {
+        // two vines round each other, five leaves
+        let a = atan2(p.x, p.y)
+        let s = sin(a * 9.0 + t * 0.4) * 0.045
+        let q = slice(spun(p, 0.0 - t * 0.12), 5.0)
+        let k = (q.y - 0.10) / 0.44
+        let leaf = abs(q.x) - 0.17 * sqrt(sat(k * (1.0 - k))) * (1.6 - k * 0.7)
+        let vein = abs(fract(q.y * 11.0 - abs(q.x) * 9.0) - 0.5)
+        let on = step(0.0, k) * step(k, 1.0)
+        let thorn = fract(a * 2.8647889 + 0.3)
+        return vec2(line(r - 0.68 - s, w, px) + line(r - 0.68 + s, w, px) + (line(leaf, w * 0.8, px) + line(q.x, w * 0.5, px) * inside(leaf, px)) * on + inside(abs(thorn - 0.5) * 0.3 - (0.80 - r) * 0.5, px) * step(0.735, r) * step(r, 0.80), inside(leaf, px) * on * (0.30 + 0.35 * step(vein, 0.12))) }
+    if magic == 4 {
+        // two seven-pointed courses, planets on their rings, a star in the middle
+        let q = slice(spun(p, t * 0.16), 7.0)
+        let v = vec2(abs(q.x), q.y)
+        let far = 0.74
+        let d = seg(v, vec2(0.0, far), vec2(far * 0.7818, far * 0.6235) * 0.52)
+        let g = slice(spun(p, 0.0 - t * 0.22), 4.0)
+        let z = vec2(abs(g.x), g.y)
+        let star = z.x * 3.4 + z.y - 0.24
+        let o1 = spun(p, t * 0.9) - vec2(0.0, 0.50)
+        let o2 = spun(p, 2.4 - t * 0.6) - vec2(0.0, 0.36)
+        let o3 = spun(p, 4.0 + t * 0.4) - vec2(0.0, 0.50)
+        let ball = min(sqrt(dot(o1, o1)) - 0.045, min(sqrt(dot(o2, o2)) - 0.032, sqrt(dot(o3, o3)) - 0.026))
+        return vec2(line(d, w * 0.8, px) + line(r - 0.50, w * 0.5, px) + line(r - 0.36, w * 0.5, px) + inside(star, px) + inside(ball, px), ramp(0.10, 0.0, abs(star)) * 0.5 + ramp(0.06, 0.0, ball)) }
+    // an eye that turns to look, in a ring of hooks
+    let q = spun(p, sin(t * 0.7) * 0.25)
+    let lid = abs(q.y) - 0.34 * (1.0 - (q.x / 0.62) * (q.x / 0.62))
+    let ball = sqrt(dot(q, q)) - 0.23
+    let slit = abs(q.x) - 0.060 * sqrt(sat(1.0 - (q.y / 0.21) * (q.y / 0.21)))
+    let a = atan2(p.x, p.y) / 6.2831853 * 9.0 - t * 0.25
+    let k = fract(a)
+    let hook = r - 0.66 - 0.13 * k * k
+    let thick = 0.05 * sin(k * 3.1415927)
+    vec2(line(lid, w * 1.1, px) * step(abs(q.x), 0.62) + line(ball, w, px) + inside(slit, px) * step(abs(q.y), 0.21) + inside(abs(hook) - thick, px), inside(ball, px) * inside(0.0 - slit, px) * 0.7 + ramp(0.10, 0.0, abs(hook)) * 0.3)
+}
+/// Drawings: 0 disc, 1 lane, 2 fan (warnings), 3 shock ring, 4 magic circle, 5 cracks, 6 pool, 7 stain, 8 briar, 9 star map,
+/// 10 fissure (a lane), 11 border, 12 sheen, 13 gust, 14 rime.
 @gpu(fragment)
-pub fn sigil(v: Skin) -> @location(0) vec4 { let r = sqrt(v.rest.x * v.rest.x + v.rest.z * v.rest.z)
-    let e = ramp(0.86, 0.92, r) * ramp(1.0, 0.96, r)
-    vec4(v.tint.xyz * (e * v.tint.w), e * v.tint.w * 0.5) }
-@gpu(fragment)
-pub fn energy(v: Skin, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 { let e = sq(1.0 - abs(dot(unit(v.n), unit(f.eye.xyz - v.at))))
-    vec4(v.tint.xyz * ((0.2 + e) * v.fx.w), 0.0) }
+pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let kind = v.size.z
+    let px = v.size.w
+    let q = v.q
+    let far = v.size.x
+    let long = v.size.y
+    let t = f.eye.w
+    let r = sqrt(dot(q, q))
+    let wear = v.fx.x
+    let grow = v.fx.y
+    let number = floor(v.fx.w + 0.001)
+    let seed = v.fx.w - number
+    let ink = v.tint.xyz
+    let core = open_ink(v.fx.z)
+    let mut c = vec3(0.0)
+    let mut cover = 0.0
+    if kind < 2.5 {
+        // warnings: the outer edge of the border is the edge of the blow
+        let mut d = r - far
+        let mut way = r
+        let mut end = far
+        if kind > 1.5 { let half = v.fx.w
+            let s = sin(half)
+            let co = cos(half)
+            d = max(d, if half < 1.5707 { abs(q.x) * co - q.y * s } else { 0.0 - r }) }
+        else if kind > 0.5 { let e = vec2(abs(q.x) - far, abs(q.y - long * 0.5) - long * 0.5)
+            d = max(e.x, e.y)
+            way = q.y
+            end = long }
+        if d > px { discard() }
+        let on = inside(d, px)
+        let border = line(d + 0.045, 0.045, px)
+        let hair = line(d + 0.17, 0.012, px)
+        let front = end * grow
+        let full = inside(way - front, px * 1.5)
+        let lead = line(way - front, 0.035, px) * step(0.02, grow) * step(grow, 0.995)
+        let slope = weave(sheet, soft, spun(q, 0.7) * vec2(0.42, 0.05) + vec2(seed, t * 0.03))
+        let brush = ramp(0.35, 0.75, slope.z)
+        let near_edge = ramp(-0.9, 0.0, d)
+        let mut wash = 0.10 + 0.16 * near_edge * near_edge + full * (0.16 + 0.22 * brush)
+        // a lane also says which way
+        if kind > 0.5 && kind < 1.5 { let k = fract((q.y - abs(q.x) * 0.7) * 0.55 - t * 1.6)
+            wash = wash + ramp(0.80, 0.95, k) * ramp(1.0, 0.97, k) * 0.20 * inside(abs(q.x) - far * 0.55, 0.1) }
+        let hurry = ramp(0.82, 1.0, grow)
+        c = ink * ((wash * (0.75 + hurry * 0.7)) + border * 1.1 + hair * 0.5) + core * (border * (0.35 + hurry * 0.9) + lead * 0.8 + hurry * full * 0.12)
+        cover = wash * 0.95 + border * 0.7 + lead * 0.4
+        c = c * on
+        cover = cover * on }
+    else if kind < 3.5 {
+        // one round stroke running outward: clean in front, bristles behind
+        let a = atan2(q.x, q.y) / 6.2831853
+        let front = far * grow
+        let thick = (far * 0.30 * (1.0 - grow * 0.62)) + 0.05
+        let h = weave(sheet, soft, vec2(a * 6.0 + seed, r * 0.07 + seed))
+        let g = weave(sheet, soft, vec2(a * 13.0 + seed, r * 0.10))
+        let hair = h.z * 0.6 + g.z * 0.4
+        let back = (front - r) / thick
+        let m = inside(r - front, px) * ramp(1.0, 0.72, back + (1.0 - hair) * 0.55) * keep(sat(hair * 0.8 + 0.3 - back * 0.3), wear)
+        let edge = ramp(0.30, 0.0, back)
+        c = (ink * (0.35 + hair * 0.7) + core * (edge * 0.9)) * m
+        cover = m * (0.55 + edge * 0.35) }
+    else if kind < 4.5 {
+        let magic = number.trunc_i32()
+        let n = r / far
+        if n > 1.0 { discard() }
+        let p = q * (1.0 / far)
+        let e = px / far
+        let a = fract(atan2(q.x, q.y) / 6.2831853 + seed)
+        // drawn round by a hand, the inside opening after it
+        let drawn = ramp(0.0, 0.02, grow * 1.35 - a)
+        let open = inside(n - sat(grow * 1.8 - 0.5) * 1.05, 0.05)
+        let h = weave(sheet, soft, q * 0.21 + vec2(seed))
+        let stays = keep(sat(h.x * 0.6 + h.z * 0.5), wear)
+        let wide = 0.030 / far
+        let mut l = (line(n - 0.985 + wide, wide * 1.3, e) + line(n - 0.945 + wide, wide * 0.5, e) + line(n - 0.80, wide * 0.7, e)) * drawn
+        // runes ride between the rings
+        let size = 0.066 * far
+        let many = floor(6.2831853 * 0.872 / 0.17)
+        let turn_by = atan2(q.x, q.y) / 6.2831853 * many + t * 0.22
+        let slot = floor(turn_by) - floor(floor(turn_by) / many) * many
+        let g = vec2((fract(turn_by) - 0.5) * 0.17 * far, r - 0.872 * far) * (1.0 / size)
+        if abs(g.x) < 1.0 && abs(g.y) < 1.0 { let z = sheet.sample_level(soft, cell_uv(24.0 + floor(hash21(vec2(slot, floor(seed * 50.0))) * 7.99), g), max(log2(px * 64.0 / size), 0.0))
+            l = l + z.x * (0.7 + 0.5 * z.y) * drawn * (0.75 + 0.25 * sin(t * 4.0 + slot * 1.7)) }
+        let i = figure(magic, p, e, t)
+        l = l + i.x * open
+        let glow = ramp(0.55, 1.0, n) * 0.10 + i.y * open * 0.40
+        let m = sat(l) * stays
+        c = ink * (m * 0.75 + glow * stays) + core * (m * m * 0.75)
+        cover = (m * 0.75 + glow * 0.45 + 0.10) * stays }
+    else if kind < 5.5 {
+        let p = q * (1.25 / sqrt(max(far, 0.6)))
+        let s = shards(p + vec2(seed * 40.0))
+        let n = r / far
+        let h = weave(sheet, soft, q * 0.13 + vec2(seed))
+        let reach = grow * (1.0 + (h.x - 0.5) * 0.8) - n
+        let live = ramp(0.0, 0.10, reach) * ramp(1.0, 0.86, n)
+        let w = 0.115 * sat(reach * 2.2) * (1.0 - n * 0.65)
+        let gap = inside(s.x - w, px * 1.6)
+        let glow = ramp(w * 4.0 + 0.10, w, s.x)
+        let cool = 1.0 - wear
+        let deep = gap * live
+        let beat = 0.82 + 0.18 * sin(t * 6.0 + s.y * 30.0)
+        c = (core * (deep * cool * cool * beat * (1.1 - n * 0.6)) + ink * ((glow * 0.45 + deep * 0.6) * live * cool))
+        cover = sat(deep * 0.95 + glow * live * 0.40) * ramp(1.0, 0.75, wear) }
+    else if kind < 6.5 {
+        let a = atan2(q.x, q.y)
+        let edge_noise = weave(sheet, soft, vec2(a / 6.2831853 * 3.0 + seed, 0.3 + t * 0.012))
+        let size = far * (0.90 + 0.10 * edge_noise.x) * grow
+        let d = r - size
+        if d > 0.1 { discard() }
+        let on = inside(d, px * 1.5)
+        let h = weave(sheet, soft, q * 0.12 + vec2(seed + t * 0.010, seed))
+        let g = weave(sheet, soft, q * 0.26 - vec2(t * 0.022, seed))
+        let stays = keep(sat(h.x * 0.55 + sat(0.0 - d * 0.5) * 0.5), wear)
+        let rim = ramp(-0.34, -0.02, d)
+        let lip = line(d + 0.05, 0.045, px)
+        if number < 0.5 {
+            // lava: dark crust on slow light
+            let s = shards(q * 0.95 + vec2(h.x, g.x) * 0.55 + vec2(t * 0.03, 0.0))
+            let hot = ramp(0.22, 0.02, s.x) + ramp(0.70, 0.95, g.y) * 0.4
+            c = mix3(ink * (0.06 + 0.10 * s.y), core * (0.75 + 0.25 * sin(t * 2.0 + s.y * 20.0)), sat(hot * 0.9 + lip)) + ink * (ramp(0.55, 0.0, s.x) * 0.45 + rim * 0.35)
+            cover = 0.94 }
+        else if number < 1.5 {
+            // ice: broad planes, white seams, a frosted lip
+            let s = shards(q * 0.62 + vec2(seed * 30.0))
+            let z = shards(q * 1.9 + vec2(seed * 10.0))
+            let seam = ramp(0.055, 0.0, s.x) + ramp(0.035, 0.0, z.x) * 0.28
+            c = ink * (0.26 + s.y * 0.34 + g.x * 0.16) + core * (seam * 0.34 + rim * rim * 0.34 + lip * 0.35 + ramp(0.80, 0.95, h.z) * 0.12)
+            cover = 0.62 + seam * 0.3 + rim * 0.25 }
+        else if number < 2.5 {
+            let s = h.y * 0.7 + g.y * 0.5
+            let beat = floor(t * 12.0)
+            let arc = ramp(0.80, 0.95, weave(sheet, soft, q * 0.17 + vec2(hash21(vec2(beat, 1.0)), hash21(vec2(beat, 2.0)))).y)
+            c = ink * (0.10 + ramp(0.3, 1.1, s) * 0.30 + rim * 0.4) + core * (arc * 0.9 + lip * 0.5)
+            cover = 0.55 }
+        else if number < 3.5 {
+            // moss, thick and dappled
+            let s = shards(q * 2.6 + vec2(seed * 10.0))
+            c = ink * (0.22 + 0.55 * h.x * g.x + s.y * 0.26 + ramp(0.35, 0.0, s.x) * -0.10) + core * (ramp(0.90, 0.98, s.y) * ramp(0.30, 0.6, s.x) * 0.8 + lip * 0.18)
+            cover = 0.86 }
+        else if number < 4.5 {
+            // a window into the night sky, turning slowly
+            let w = spun(q, 0.10 * t - r * 0.22)
+            let k = floor(w * 2.4)
+            let o = abs(fract(w * 2.4) - vec2(0.5) - (vec2(hash21(k), hash21(k + vec2(3.0, 7.0))) - vec2(0.5)) * 0.6)
+            let star = sat(0.010 / (o.x * o.y * 6.0 + 0.005 + dot(o, o) * 0.3) - 0.12) * step(0.40, hash21(k + vec2(9.0, 1.0))) * (0.55 + 0.45 * sin(t * 5.0 + hash21(k) * 50.0))
+            let cloud = weave(sheet, soft, w * 0.10 + vec2(seed)).y
+            c = ink * (0.05 + ramp(0.35, 1.0, cloud) * 0.55 + rim * rim * 0.9) + core * (star * 0.9 + lip * 0.9)
+            cover = 0.90 }
+        else if number < 5.5 {
+            // ink: black, threads of colour drawn to the rim
+            let z = weave(sheet, soft, vec2(a / 6.2831853 * 4.0 + seed, r * 0.16 - t * 0.10))
+            c = ink * (ramp(0.66, 0.96, z.y) * 0.55 + rim * rim * 0.65) + core * (lip * 0.8)
+            c = c + vec3(0.012, 0.004, 0.022)
+            cover = 0.94 }
+        else {
+            // slime: thick, lit from above, with bubbles
+            let s = shards(q * 1.3 + vec2(t * 0.05, seed * 9.0))
+            let shine = ramp(0.80, 0.88, h.x * 0.6 + g.x * 0.5)
+            let bubble = ramp(0.03, 0.0, abs(s.x - 0.55)) * step(0.6, s.y)
+            c = ink * (0.38 + h.x * 0.35 + rim * 0.45) + core * (shine * 0.65 + bubble * 0.4 + lip * 0.25)
+            cover = 0.82 }
+        c = c * (on * stays)
+        cover = cover * on * stays }
+    else if kind < 7.5 {
+        // thrown out from the middle and dried
+        let a = atan2(q.x, q.y) / 6.2831853
+        let h = weave(sheet, soft, vec2(a * 3.0 + seed, r / far * 0.12))
+        let g = weave(sheet, soft, vec2(a * 9.0 + seed, r / far * 0.30))
+        let hair = h.z * 0.62 + g.z * 0.42
+        let n = r / far
+        let m = ramp(0.0, 0.34, hair * 0.85 + 0.30 - n * 1.05) * keep(sat(hair * 0.7 + (1.0 - n) * 0.4), wear)
+        let spots = weave(sheet, soft, q * 0.45 + vec2(seed))
+        let glow = ramp(0.60, 0.85, spots.y) * ramp(0.75, 0.2, n) * sat(1.0 - wear * 2.2) * grow
+        c = (ink * (0.5 + hair * 0.5) + core * glow) * m
+        cover = m * 0.78 }
+    else if kind < 8.5 {
+        // thorny vines laid in rings, over and under each other
+        let a = atan2(q.x, q.y)
+        let n = r / far
+        let mut top = vec4(0.0)
+        for i in 0..4 { let k = i.to_f32()
+            let ways = 5.0 + k * 2.0
+            let way = if k == 1.0 || k == 3.0 { -1.0 } else { 1.0 }
+            let ring = 0.24 + k * 0.215 + 0.085 * sin(a * ways * way + seed * 20.0 + k * 1.9) + 0.030 * sin(a * 13.0 + k)
+            let d = (n - ring) * far
+            let thorn_at = abs(fract(a * (4.0 + k * 3.0) / 3.1415927) - 0.5)
+            let thick = 0.085 + 0.010 * k + ramp(0.16, 0.0, thorn_at) * 0.12
+            let show = ramp(0.0, 0.12, grow * 1.5 - 0.4 - fract(a / 6.2831853 + k * 0.31) * 0.5 - 0.12 * k)
+            let on = inside(abs(d) - thick * show, px) * step(0.02, show)
+            let round = sat(1.0 - abs(d) / thick)
+            let tone = 0.35 + 0.8 * round + 0.30 * sat(0.0 - d / thick)
+            if on > 0.0 { top = mix(top, vec4(ink * tone + core * (ramp(0.75, 1.0, round) * 0.12), 1.0), on) } }
+        let h = weave(sheet, soft, q * 0.22 + vec2(seed))
+        let ground = ramp(1.0, 0.72, n + (h.x - 0.5) * 0.3) * 0.55 * grow
+        let stays = keep(h.x, wear)
+        c = mix3(ink * 0.16 * ground, top.xyz, top.w) * stays
+        cover = max(ground, top.w) * stays }
+    else if kind < 9.5 {
+        // a chart of the sky: rings, marks on them, and one figure of stars joined by lines
+        let n = r / far
+        if n > 1.0 { discard() }
+        let p = spun(q * (1.0 / far), t * 0.08)
+        let e = px / far
+        let wide = 0.020 / far
+        let a = atan2(p.x, p.y) / 6.2831853
+        let mut l = line(n - 0.98, wide * 1.6, e) + line(n - 0.72, wide, e) + line(n - 0.40, wide, e)
+        let tick = abs(fract(a * 36.0) - 0.5) * n / 36.0 * 6.28
+        l = l + line(tick, wide, e) * step(0.92, n) + line(abs(fract(a * 12.0) - 0.5) * n / 12.0 * 6.28, wide, e) * step(0.68, n) * step(n, 0.72)
+        let mut last = vec2(-0.55, 0.35)
+        let mut join = 9.0
+        let mut spot = 0.0
+        for i in 0..7 { let k = i.to_f32()
+            let b = k * 2.1 + seed * 6.0
+            let m = 0.22 + 0.62 * fract(k * 0.377 + seed)
+            let s = vec2(sin(b), cos(b)) * m
+            if i > 0 { join = min(join, seg(p, last, s)) }
+            let o = abs(p - s)
+            spot = spot + sat(0.00060 / (o.x * o.y * 3.0 + 0.00018 + dot(o, o) * 0.10) - 0.10)
+            last = s }
+        let show = inside(n - grow * 1.05, 0.06)
+        l = (l * 0.55 + line(join, wide * 0.9, e) * 0.7 + sat(spot)) * show
+        let g = keep(weave(sheet, soft, q * 0.2 + vec2(seed)).x, wear)
+        c = (ink * (l * 0.7 + 0.05) + core * (sat(spot) * show + l * 0.25)) * g
+        cover = (sat(l) * 0.7 + 0.22 * show) * g }
+    else if kind < 10.5 {
+        // the ground torn open along a line
+        let h = weave(sheet, soft, vec2(0.37 + seed, q.y * 0.10 + seed))
+        let g = weave(sheet, soft, q * 0.22 + vec2(seed))
+        let mid = (h.x - 0.5) * far * 0.9 + (g.x - 0.5) * 0.35
+        let run = sat((grow * (long + 0.6) - q.y) * 1.2)
+        let ends = ramp(0.0, 0.8, q.y) * ramp(0.0, 0.10 * long + 0.3, long - q.y)
+        let w = far * 0.26 * run * ends * (0.7 + 0.6 * g.y)
+        let d = abs(q.x - mid) - w
+        let s = shards(q * 1.5 + vec2(seed * 20.0))
+        let side = ramp(0.0, 0.5, w * 3.4 - d) * inside(s.x - 0.10 * sat(1.0 - d / (w * 3.0 + 0.01)), px * 1.5) * step(0.001, w)
+        let deep = inside(d, px * 1.5) * step(0.001, w)
+        let cool = 1.0 - wear
+        let glow = ramp(w * 2.4 + 0.25, 0.0, d) * step(0.001, w)
+        let heart = ramp(0.0, 0.0 - w * 0.9, d)
+        c = core * (deep * heart * cool * cool * 1.1) + ink * ((deep * 0.35 + side * 0.55 + glow * 0.22) * cool)
+        cover = sat(deep * 0.95 + side * 0.8 + glow * 0.25) * ramp(1.0, 0.7, wear) }
+    else if kind < 11.5 {
+        // where a lasting place ends: a thin line with gaps that wander
+        let a = atan2(q.x, q.y) / 6.2831853
+        let gap = ramp(0.02, 0.06, abs(fract(a * floor(far * 5.0 + 3.0) + t * 0.12) - 0.5))
+        let m = line(r - far + 0.03, 0.03, px) * gap * (1.0 - wear)
+        c = ink * m + core * (m * 0.25)
+        cover = m * 0.7 }
+    else if kind < 12.5 {
+        let a = atan2(q.x, q.y) / 6.2831853
+        let h = weave(sheet, soft, vec2(a * 5.0 + seed, r / far * 0.10 - t * 0.05))
+        let n = sat(1.0 - r / far)
+        let m = n * n * (0.45 + 0.75 * h.z) * (1.0 - wear)
+        c = ink * m + core * (n * n * n * n * 0.6 * (1.0 - wear))
+        cover = m * 0.25 }
+    else if kind < 13.5 {
+        // wind over the ground: bent strokes that turn and open
+        let n = r / far
+        let a = atan2(q.x, q.y) / 6.2831853
+        let h = weave(sheet, soft, vec2(n * 0.8 + seed, a * 1.0 + n * 0.55 - t * 0.9))
+        let g = weave(sheet, soft, vec2(n * 1.7 + seed, a * 2.0 + n * 1.1 - t * 1.3))
+        let hair = h.z * 0.6 + g.z * 0.45
+        let m = ramp(0.58, 0.84, hair - wear * 0.8) * ramp(0.0, 0.35, n) * ramp(1.0, 0.80, n / max(grow, 0.01))
+        c = (ink * (0.6 + hair * 0.5) + core * ramp(0.85, 1.0, hair) * 0.4) * m
+        cover = m * 0.35 }
+    else {
+        // rime: ferns of frost growing from the middle
+        let n = r / far
+        let mut d = 9.0
+        for i in 0..2 { let k = i.to_f32()
+            let p = slice(spun(q, seed * 6.0 + k * 0.45), 7.0)
+            let v = vec2(abs(p.x), p.y)
+            let step_by = 0.42
+            let y = floor(v.y / step_by) * step_by
+            let w = 0.34 * (far - y) / far
+            d = min(d, min(v.x, min(seg(v, vec2(0.0, y), vec2(w, y + w * 1.1)), seg(v, vec2(0.0, y - step_by), vec2(w, y - step_by + w * 1.1)))) + k * 0.012) }
+        let h = weave(sheet, soft, q * 0.24 + vec2(seed))
+        let live = ramp(0.0, 0.14, grow * (1.0 + (h.x - 0.5) * 0.5) - n)
+        let stays = keep(sat(h.x * 0.7 + (1.0 - n) * 0.3), wear)
+        let m = line(d, 0.026, px) * live
+        let bed = live * ramp(1.0, 0.55, n) * (0.30 + 0.45 * h.x)
+        c = (ink * (bed * 0.55 + m * 0.5) + core * (m * 0.65)) * stays
+        cover = (bed * 0.62 + m * 0.6) * stays }
+    vec4(c * v.tint.w, sat(cover * v.tint.w))
+}

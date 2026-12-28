@@ -1,7 +1,699 @@
-//! Particle shapes (X_SPRITES).
+//! Particle shapes (X_SPRITES): 1024 x 1024, eight cells in a row, numbered by the SPR_ names in wire.
+//! Each dot holds: r how much of the shape is there, g how much shows the bright inner colour,
+//! b the tone of the paint (half is even), a when it wears away (low goes first), which is how things fade: they are
+//! eaten by dry brushwork, not dimmed. The last four cells together hold tiling noise for the effect shaders:
+//! r clouds, g veins, b bristles, a cells.
 use kit.*
 use wire.*
+
+const CELL: i32 = 128
 /// Format, width, height, levels (0 for a full chain), traits.
-pub fn about() -> [i32; 5] { [F_RGBA8, 64, 64, 0, T_LINEAR] }
-pub fn paint(mut words: [u32]) { let a = about()
-    for i in 0usize..(a[1] * a[2]).to_usize() { words[i] = 0xffffffffu32 } }
+pub fn about() -> [i32; 5] { [F_RGBA8, 1024, 1024, 0, T_LINEAR] }
+pub fn paint(mut words: [u32]) {
+    for cell in 0..64 { let cx = cell % 8
+        let cy = cell / 8
+        let noisy = cx >= 6 && cy >= 6
+        for j in 0..CELL { for i in 0..CELL { let x = cx * CELL + i
+            let y = cy * CELL + j
+            let w = if noisy { weave(x - 768, y - 768) } else { let p = vec2((i.to_f32() + 0.5) / 64.0 - 1.0, 1.0 - (j.to_f32() + 0.5) / 64.0)
+                let d = draw(cell, p)
+                pack4(d.there, d.core, d.tone, d.wear) }
+            words[(y * 1024 + x).to_usize()] = w } } }
+}
+/// The noise block is 256 wide; it repeats every 240 with a margin of 8, so filtering finds no seam.
+fn weave(i: i32, j: i32) -> u32 {
+    let u = (i.to_f32() - 7.5) / 240.0
+    let v = (j.to_f32() - 7.5) / 240.0
+    let mut cloud = 0.0
+    let mut vein = 0.0
+    let mut hair = 0.0
+    let mut amp = 0.5
+    let mut n = 5
+    for o in 0..4 { let s = o.to_u32() * 17u32
+        cloud += tile_noise(u * n.to_f32(), v * n.to_f32(), n, 3u32 + s) * amp
+        vein += (1.0 - abs(tile_noise(u * n.to_f32(), v * n.to_f32(), n, 40u32 + s) * 2.0 - 1.0)) * amp
+        hair += tile_noise(u * (n * 6).to_f32(), v * n.to_f32(), n * 6, 90u32 + s) * amp
+        amp *= 0.5
+        n *= 2 }
+    // distance to the nearest of scattered points
+    let fx = u * 9.0
+    let fy = v * 9.0
+    let ix = floor(fx).trunc_i32()
+    let iy = floor(fy).trunc_i32()
+    let mut near = 9.0
+    for b in -1..2 { for a in -1..2 { let gx = wrap_i(ix + a, 9)
+        let gy = wrap_i(iy + b, 9)
+        let q = vec2((ix + a).to_f32() + hash2(gx, gy, 5u32) - fx, (iy + b).to_f32() + hash2(gx, gy, 6u32) - fy)
+        near = min(near, len2(q)) } }
+    pack4(ramp(0.22, 0.74, cloud / 0.94), sq(sq(vein / 0.94)) * 1.3, ramp(0.2, 0.8, hair / 0.94), sat(near))
+}
+
+// ---------------------------------------------------------------- the brush
+@copy
+struct Daub { there: f32, core: f32, tone: f32, wear: f32 }
+fn sq(x: f32) -> f32 { x * x }
+/// Fine roughness of an edge, about -1..1.
+fn rough(p: vec2, f: f32, seed: u32) -> f32 { noise2(p.x * f + 40.0, p.y * f + 40.0, seed) + noise2(p.x * f * 2.3 + 11.0, p.y * f * 2.3 + 17.0, seed.wrapping_add(7u32)) - 1.0 }
+fn there(d: f32) -> f32 { sat(0.5 - d * 44.0) }
+/// A shape from its distance `d` (below zero inside): the rim wears off first, along broken brushwork.
+fn daub(d: f32, core: f32, tone: f32, p: vec2, seed: u32) -> Daub {
+    let n = noise2(p.x * 5.0 + 20.0, p.y * 5.0 + 20.0, seed) * 0.6 + noise2(p.x * 13.0 + 20.0, p.y * 13.0 + 20.0, seed.wrapping_add(1u32)) * 0.4
+    Daub { there: there(d), core: sat(core), tone: sat(tone), wear: clamp(ramp(0.2, 0.8, n) * 0.62 + sat((0.0 - d) * 3.4) * 0.42, 0.02, 1.0) }
+}
+/// Distance to a stroke from `a` to `b` that is `ra` thick at one end and `rb` at the other.
+fn stroke(p: vec2, a: vec2, b: vec2, ra: f32, rb: f32) -> f32 {
+    let ab = b - a
+    let t = sat(dot2(p - a, ab) / max(dot2(ab, ab), 0.00001))
+    dist(p, a + ab * t) - blend(ra, rb, t)
+}
+fn spun(p: vec2, a: f32) -> vec2 { let s = sine(a)
+    let c = cosine(a)
+    vec2(p.x * c + p.y * s, p.y * c - p.x * s) }
+/// Folds the plane into one of `n` equal slices, the slice standing on +y.
+fn slice(p: vec2, n: f32) -> vec2 { let a = atan2(p.x, p.y)
+    let w = TAU / n
+    let b = a - floor(a / w + 0.5) * w
+    let r = len2(p)
+    vec2(sine(b) * r, cosine(b) * r) }
+fn merge(a: f32, b: f32, k: f32) -> f32 { let h = sat(0.5 + (b - a) / k * 0.5)
+    b + (a - b) * h - k * h * (1.0 - h) }
+
+fn draw(cell: i32, p: vec2) -> Daub {
+    match cell {
+        0 => mote(p),
+        1 => spark(p),
+        2 => flame(p, false),
+        3 => flame(p, true),
+        4 => ember(p),
+        5 => smoke(p),
+        6 => puff(p),
+        7 => ash(p),
+        8 => snow(p),
+        9 => plate(p),
+        10 => shard(p, 0.20, 0.90, -0.30, 3u32),
+        11 => shard(p, 0.46, 0.74, -0.12, 9u32),
+        12 => drop(p),
+        13 => fork(p),
+        14 => forks(p),
+        15 => leaf(p),
+        16 => frond(p),
+        17 => petal(p),
+        18 => thorn(p),
+        19 => dust(p),
+        20 => rock(p),
+        21 => star(p, 0.15, 0.92),
+        22 => glint(p),
+        23 => comet(p),
+        24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 => rune(p, cell - 24),
+        32 => wisp(p),
+        33 => eye(p),
+        34 => slash(p),
+        35 => dab(p, 0.34, 0.62, 21u32),
+        36 => dab(p, 0.15, 0.92, 33u32),
+        37 => bubble(p),
+        38 => feather(p),
+        39 => hoop(p, 0.10, true),
+        40 => hoop(p, 0.045, false),
+        41 => sign_flame(p),
+        42 => sign_snow(p),
+        43 => sign_bolt(p),
+        44 => sign_leaf(p),
+        45 => sign_star(p),
+        46 => sign_eye(p),
+        47 => swirl(p),
+        48 => crack(p),
+        49 => splat(p),
+        50 => coin(p),
+        51 => blossom(p),
+        52 => root(p),
+        53 => moth(p),
+        56 => gear(p),
+        57 => cloud(p),
+        58 => burst(p),
+        59 => blade(p),
+        60 => claw(p),
+        61 => arrow(p),
+        _ => Daub { there: 0.0, core: 0.0, tone: 0.5, wear: 1.0 },
+    }
+}
+
+// ---------------------------------------------------------------- light
+fn mote(p: vec2) -> Daub {
+    let r = len2(p) + rough(p, 3.0, 2u32) * 0.05
+    let g = sat(1.0 - r / 0.9)
+    Daub { there: g * g * (0.35 + 0.65 * g), core: ramp(0.55, 0.9, g), tone: 0.5, wear: 0.4 + g * 0.6 }
+}
+fn spark(p: vec2) -> Daub {
+    let w = 0.085 * sq(sat(1.0 - abs(p.y - 0.25) / (if p.y > 0.25 { 0.68 } else { 1.18 })))
+    let d = abs(p.x) - w
+    let glow = 1.0 - sat(abs(p.x) / (w * 3.4 + 0.012))
+    let m = max(there(d), glow * glow * 0.45 * ramp(0.0, 0.02, w))
+    Daub { there: m, core: sat(0.0 - d * 24.0 + 0.2) * ramp(-0.7, 0.3, p.y), tone: 0.5, wear: sat(0.35 + p.y * 0.4 + sat(0.0 - d * 9.0) * 0.4) }
+}
+fn tongue(p: vec2, foot: vec2, high: f32, wide: f32, lean: f32, s: f32) -> f32 {
+    let t = (p.y - foot.y) / high
+    if t < 0.0 { return dist(p, foot) * 1.0 - wide * 0.1 }
+    let mid = foot.x + lean * t * t + sine(t * 5.2 + s) * 0.10 * t
+    let w = wide * sqrt(sat(t * 5.0)) * pow(sat(1.0 - t), 0.85) * (1.0 + 0.25 * sine(t * 7.0 + s * 2.0) * t)
+    abs(p.x - mid) * 0.9 - w + past(t)
+}
+/// Pushes the distance up beyond the tip of a shape whose width has run out, so no hair is left standing there.
+fn past(t: f32) -> f32 { max(t - 0.985, 0.0) * 6.0 }
+fn flame(p: vec2, forked: bool) -> Daub {
+    let q = vec2(p.x + rough(vec2(p.x, p.y * 0.4), 4.0, 5u32) * 0.03, p.y)
+    let main = tongue(q, vec2(0.0, -0.86), if forked { 1.35 } else { 1.76 }, 0.37, if forked { -0.22 } else { 0.14 }, 0.4)
+    let left = tongue(q, vec2(-0.20, -0.80), if forked { 1.02 } else { 0.92 }, 0.20, -0.32, 2.0)
+    let right = tongue(q, vec2(0.18, -0.82), if forked { 1.66 } else { 1.12 }, 0.24, if forked { 0.36 } else { 0.40 }, 3.4)
+    let d = merge(merge(main, left, 0.06), right, 0.06)
+    let heart = tongue(q, vec2(0.0, -0.80), if forked { 0.85 } else { 1.10 }, 0.20, 0.03, 1.0)
+    let lick = 0.5 + 0.5 * sine(p.x * 26.0 + p.y * 6.0 + rough(p, 3.0, 8u32) * 5.0)
+    let up = p.y * 0.5 + 0.5
+    let mut o = daub(d, sat(0.35 - heart * 7.0) * (1.0 - up * 0.35), 0.72 - up * 0.34 + (lick - 0.5) * 0.26, p, 6u32)
+    o.wear = clamp(o.wear * 0.55 + (1.0 - up) * 0.32 + sat(0.0 - heart * 4.0) * 0.3, 0.02, 1.0)
+    o
+}
+fn ember(p: vec2) -> Daub {
+    let a = atan2(p.x, p.y)
+    let r = 0.56 + 0.13 * sine(a * 3.0 + 0.7) + 0.09 * sine(a * 5.0 + 2.0)
+    let d = len2(p) - r + rough(p, 6.0, 12u32) * 0.05
+    let crackle = 1.0 - abs(noise2(p.x * 3.6 + 9.0, p.y * 3.6 + 9.0, 13u32) * 2.0 - 1.0)
+    daub(d, ramp(0.72, 0.95, crackle) + sat(-0.18 - d) * 1.6, 0.30 + crackle * 0.4, p, 14u32)
+}
+fn comet(p: vec2) -> Daub {
+    let head = dist(p, vec2(0.0, 0.52)) - 0.30
+    let t = sat((0.6 - p.y) / 1.5)
+    let tail = abs(p.x + rough(vec2(p.x * 2.0, p.y * 0.6), 3.0, 3u32) * 0.10 * t) - 0.29 * pow(1.0 - t, 1.3)
+    let d = if p.y < 0.55 { merge(head, tail, 0.05) } else { head }
+    let hair = noise2(p.x * 17.0 + 30.0, p.y * 1.3 + 30.0, 4u32)
+    let mut o = daub(d + (hair - 0.5) * 0.16 * t, sat(0.12 - head * 5.0) + sat(0.3 - t) * 0.5, 0.62 - t * 0.3 + (hair - 0.5) * 0.4, p, 5u32)
+    o.wear = clamp(1.0 - t * 0.9 + (hair - 0.5) * 0.4, 0.02, 1.0)
+    o
+}
+fn star(p: vec2, w: f32, l: f32) -> Daub {
+    let q = vec2(abs(p.x), abs(p.y))
+    let a = stroke(q, vec2(0.0, 0.0), vec2(0.0, l), w, 0.0)
+    let b = stroke(q, vec2(0.0, 0.0), vec2(l * 0.72, 0.0), w * 0.9, 0.0)
+    let d = merge(a, b, 0.14)
+    daub(d, sat(0.0 - d * 9.0), 0.5 + (if p.x * p.y > 0.0 { 0.16 } else { -0.10 }), p, 22u32)
+}
+fn glint(p: vec2) -> Daub {
+    let q = vec2(abs(p.x), abs(p.y))
+    let a = sat(1.0 - q.x / (0.05 * sq(sat(1.0 - q.y / 0.94)) + 0.0025)) * ramp(0.94, 0.5, q.y)
+    let b = sat(1.0 - q.y / (0.05 * sq(sat(1.0 - q.x / 0.70)) + 0.0025)) * ramp(0.70, 0.3, q.x)
+    let r = sat(1.0 - len2(p) / 0.22)
+    let m = sat(a + b + r * r * 0.9)
+    Daub { there: m, core: sat(m * 1.4 - 0.2), tone: 0.5, wear: 0.3 + m * 0.7 }
+}
+fn burst(p: vec2) -> Daub {
+    let a = atan2(p.x, p.y) / TAU + 0.5
+    let r = len2(p)
+    let mut m = 0.0
+    let mut deep = 0.0
+    for i in 0..13 { let at = (i.to_f32() + (hash1(i, 3u32) - 0.5) * 0.7) / 13.0
+        let l = 0.45 + 0.50 * hash1(i, 4u32)
+        let gap = abs(wrap_angle((a - at) * TAU)) / TAU
+        let w = (0.012 + 0.022 * hash1(i, 5u32)) * pow(sat(1.0 - r / l), 0.7) / max(r, 0.12) * 0.35
+        m = max(m, sat(0.5 + (w - gap) * r * 200.0) * ramp(l, l * 0.96, r))
+        deep = max(deep, sat((w - gap) * r * 60.0)) }
+    m = max(m, there(r - 0.20 + rough(p, 5.0, 6u32) * 0.04))
+    Daub { there: m, core: sat(deep * ramp(0.75, 0.2, r) + ramp(0.26, 0.12, r)), tone: 0.55, wear: clamp(1.0 - r * 0.9 + rough(p, 6.0, 9u32) * 0.2, 0.02, 1.0) }
+}
+
+// ---------------------------------------------------------------- smoke, earth, ash
+/// Smoke is drawn the way ink painters draw clouds: billows, each closed by a spiral.
+fn billow(p: vec2, at: vec2, r: f32, way: f32, o: Daub) -> Daub {
+    let q = p - at
+    let l = len2(q) / r
+    if l > 1.1 { return o }
+    let a = atan2(q.x, q.y) * way
+    let coil = l * 2.3 + a / TAU
+    let line = abs(coil - floor(coil) - 0.5) * 2.0
+    let d = (l - 1.0) * r + rough(p, 5.0, 17u32) * 0.03
+    let tone = 0.40 + 0.34 * ramp(0.05, 0.75, line) + 0.22 * sat(q.y / r * 0.8 - q.x / r * 0.4) + rough(p, 9.0, 3u32) * 0.05
+    let m = there(d)
+    Daub { there: max(o.there, m), core: 0.0, tone: blend(o.tone, tone, m), wear: blend(o.wear, clamp(0.85 - l * 0.45 + rough(p, 4.0, 8u32) * 0.32, 0.03, 1.0), m) }
+}
+fn smoke(p: vec2) -> Daub {
+    let mut o = Daub { there: 0.0, core: 0.0, tone: 0.5, wear: 0.5 }
+    o = billow(p, vec2(0.34, 0.28), 0.46, 1.0, o)
+    o = billow(p, vec2(-0.40, 0.18), 0.44, -1.0, o)
+    o = billow(p, vec2(0.38, -0.34), 0.40, -1.0, o)
+    o = billow(p, vec2(-0.02, -0.12), 0.56, 1.0, o)
+    o = billow(p, vec2(-0.38, -0.42), 0.34, 1.0, o)
+    o
+}
+fn puff(p: vec2) -> Daub {
+    let r = len2(p)
+    let n = noise2(p.x * 2.6 + 5.0, p.y * 2.6 + 5.0, 31u32) * 0.6 + noise2(p.x * 6.0 + 5.0, p.y * 6.0 + 5.0, 32u32) * 0.4
+    let hair = noise2((atan2(p.x, p.y) + r * 2.4) * 5.0 + 60.0, r * 3.0, 33u32)
+    let d = r - 0.62 - (n - 0.5) * 0.66
+    Daub { there: sat(0.5 - d * 9.0) * ramp(0.95, 0.84, r), core: 0.0, tone: 0.42 + 0.3 * sat(p.y * 0.6 - p.x * 0.3 + 0.2) + (hair - 0.5) * 0.36, wear: clamp(n * 0.7 + (hair - 0.5) * 0.5 + (0.6 - r) * 0.4 + 0.1, 0.03, 1.0) }
+}
+fn dust(p: vec2) -> Daub {
+    // flung upward and outward from the lower edge, in bristles
+    let q = p - vec2(0.0, -0.75)
+    let a = atan2(q.x, q.y)
+    let r = len2(q)
+    let hair = noise2(a * 13.0 + 70.0, r * 1.6, 41u32)
+    let clump = noise2(a * 3.2 + 30.0, 3.0, 42u32)
+    let far = 0.72 + clump * 0.72 + (hair - 0.5) * 0.35
+    let d = max(r - far * cosine(clamp(a * 0.7, -1.5, 1.5)), abs(a) - 1.35)
+    Daub { there: sat(0.5 - d * 14.0) * ramp(0.0, 0.2, r), core: 0.0, tone: 0.34 + 0.4 * hair + 0.2 * r * 0.6, wear: clamp(1.05 - r / far * 0.75 + (hair - 0.5) * 0.7, 0.03, 1.0) }
+}
+fn ash(p: vec2) -> Daub {
+    let a = atan2(p.x, p.y)
+    let d = len2(vec2(p.x * 1.5, p.y)) - 0.62 + 0.18 * sine(a * 2.0 + 1.0) + rough(p, 4.0, 51u32) * 0.22
+    daub(d, ramp(-0.09, -0.02, d) * 0.8, 0.4 + rough(p, 5.0, 52u32) * 0.25, p, 53u32)
+}
+fn rock(p: vec2) -> Daub {
+    let mut d = -9.0
+    for i in 0..7 { let a = i.to_f32() / 7.0 * TAU + hash1(i, 61u32) * 0.5
+        d = max(d, p.x * sine(a) + p.y * cosine(a) - 0.50 - hash1(i, 62u32) * 0.26) }
+    // three planes: a lit top, a front, a dark side
+    let top = p.y - 0.20 + p.x * 0.35
+    let flank = p.x - 0.16 + p.y * 0.30
+    let tone = if top > 0.0 { 0.92 } else if flank > 0.0 { 0.26 } else { 0.54 }
+    let edge = ramp(0.05, 0.0, min(abs(top), if top > 0.0 { 9.0 } else { abs(flank) }))
+    daub(d + rough(p, 6.0, 63u32) * 0.02, edge * 0.35, tone + rough(p, 8.0, 64u32) * 0.10, p, 65u32)
+}
+
+// ---------------------------------------------------------------- frost
+fn snow(p: vec2) -> Daub {
+    let q = slice(p, 6.0)
+    let x = abs(q.x)
+    let mut d = stroke(vec2(x, q.y), vec2(0.0, 0.0), vec2(0.0, 0.88), 0.055, 0.02)
+    d = min(d, stroke(vec2(x, q.y), vec2(0.0, 0.34), vec2(0.20, 0.54), 0.042, 0.012))
+    d = min(d, stroke(vec2(x, q.y), vec2(0.0, 0.58), vec2(0.15, 0.74), 0.036, 0.01))
+    let hex = max(x * 0.5 + q.y * 0.866, q.y) - 0.20
+    d = min(d, max(hex, -0.06 - hex))
+    daub(d, sat(0.0 - d * 26.0), 0.62, p, 71u32)
+}
+fn plate(p: vec2) -> Daub {
+    let q = slice(p, 6.0)
+    let h = q.y - 0.72
+    let line = min(abs(q.y - 0.44), min(abs(q.x) + if q.y < 0.44 { 9.0 } else { 0.0 }, abs(h)))
+    let a = floor((atan2(p.x, p.y) / TAU + 1.0) * 6.0 + 0.5)
+    daub(h, ramp(0.045, 0.015, line), 0.40 + hash1(a.trunc_i32() % 6, 72u32) * 0.5, p, 73u32)
+}
+/// A splinter with a ridge: `w` half as wide, `h` half as long, broadest at height `at`.
+fn shard(p: vec2, w: f32, h: f32, at: f32, seed: u32) -> Daub {
+    let up = p.y > at
+    let t = if up { (p.y - at) / (h - at) } else { (at - p.y) / (h + at) }
+    let lean = 0.10 * w
+    let left = (0.0 - p.x) - w * (1.0 - t) + lean * t
+    let right = p.x - w * 0.84 * (1.0 - t) - lean * t
+    let d = max(left, right) * 0.9 + past(t)
+    let ridge = p.x + w * 0.22 * (1.0 - t) - rough(vec2(0.3, p.y), 3.0, seed) * w * 0.12
+    let cut = p.y - at - p.x * 0.9
+    let face = if ridge < 0.0 { if cut > 0.0 { 0.80 } else { 0.58 } } else { if cut > 0.0 { 0.44 } else { 0.24 } }
+    let line = ramp(0.030, 0.006, abs(ridge)) + ramp(0.022, 0.004, abs(cut)) * 0.55 + ramp(-0.035, -0.008, d) * 0.5
+    daub(d, line + (if ridge < 0.0 && cut > 0.0 { 0.22 } else { 0.0 }), face + rough(p, 7.0, seed.wrapping_add(3u32)) * 0.08, p, seed.wrapping_add(4u32))
+}
+fn drop(p: vec2) -> Daub {
+    let t = (p.y + 0.35) / 1.2
+    let d = if p.y < -0.35 { dist(p, vec2(0.0, -0.35)) - 0.40 } else { abs(p.x) - 0.40 * sqrt(sat(1.0 - t)) * (1.0 - sat(t) * 0.55) + past(t) }
+    let shine = dist(vec2(p.x * 1.6, p.y), vec2(-0.20, -0.22)) - 0.11
+    daub(d, there(shine * 0.6) + ramp(-0.09, -0.01, d) * 0.45, 0.42 + 0.3 * sat(0.0 - p.y * 0.8), p, 81u32)
+}
+fn bubble(p: vec2) -> Daub {
+    let r = len2(p)
+    let rim = sat((r - 0.52) / 0.24) * there(r - 0.76)
+    let shine = max(there(dist(p, vec2(-0.28, 0.32)) - 0.12), ramp(0.06, 0.0, abs(r - 0.60)) * ramp(0.15, 0.6, p.x * 0.6 - p.y * 0.8))
+    Daub { there: max(sq(rim) * 0.9 + there(r - 0.76) * 0.10, shine), core: shine, tone: 0.55, wear: 0.5 + rough(p, 4.0, 82u32) * 0.4 }
+}
+
+// ---------------------------------------------------------------- storm
+fn jag(p: vec2, seed: u32, n: i32, from: vec2, to: vec2, wild: f32, ra: f32, rb: f32) -> f32 {
+    let mut d = 9.0
+    let mut a = from
+    let across = side(dir2(to - from))
+    for i in 1..n + 1 { let t = i.to_f32() / n.to_f32()
+        let off = if i == n { 0.0 } else { ((if i % 2 == 0 { 1.0 } else { -1.0 }) * (0.45 + 0.55 * hash1(i, seed))) * wild }
+        let b = from + (to - from) * t + across * off
+        let r0 = blend(ra, rb, (i - 1).to_f32() / n.to_f32())
+        d = min(d, stroke(p, a, b, r0, blend(ra, rb, t)))
+        a = b }
+    d
+}
+fn fork(p: vec2) -> Daub {
+    let mut d = jag(p, 91u32, 6, vec2(0.04, 0.92), vec2(-0.02, -0.92), 0.20, 0.075, 0.018)
+    d = min(d, jag(p, 92u32, 3, vec2(-0.13, 0.05), vec2(-0.42, -0.52), 0.07, 0.036, 0.006))
+    lightning(d)
+}
+fn forks(p: vec2) -> Daub {
+    let mut d = jag(p, 93u32, 5, vec2(0.0, 0.92), vec2(0.10, -0.90), 0.16, 0.066, 0.016)
+    d = min(d, jag(p, 94u32, 4, vec2(0.12, 0.46), vec2(0.66, -0.40), 0.10, 0.044, 0.006))
+    d = min(d, jag(p, 95u32, 4, vec2(-0.13, 0.24), vec2(-0.70, -0.62), 0.11, 0.046, 0.006))
+    d = min(d, jag(p, 96u32, 3, vec2(0.40, -0.10), vec2(0.34, -0.74), 0.06, 0.026, 0.004))
+    lightning(d)
+}
+fn lightning(d: f32) -> Daub { let halo = sat(1.0 - d / 0.13)
+    Daub { there: max(there(d), halo * halo * 0.5), core: sat(0.25 - d * 40.0), tone: 0.55, wear: clamp(0.25 + sat(0.03 - d) * 12.0, 0.02, 1.0) } }
+fn swirl(p: vec2) -> Daub {
+    let r = len2(p)
+    let a = atan2(p.x, p.y)
+    let mut m = 0.0
+    let mut tone = 0.5
+    for i in 0..3 { let turn_at = a / TAU + i.to_f32() / 3.0 - r * 0.62
+        let u = turn_at - floor(turn_at)
+        let w = 0.20 * pow(sat(r / 0.9), 0.7) * sq(sat(1.0 - abs(r - 0.52) / 0.44))
+        let hair = noise2(u * 40.0, r * 4.0 + i.to_f32() * 9.0, 101u32)
+        let s = sat((w - abs(u - 0.5)) * r * 60.0)
+        m = max(m, s * ramp(0.12, 0.42, hair + sat((w - abs(u - 0.5)) * 7.0)))
+        tone = blend(tone, 0.4 + hair * 0.4, s) }
+    Daub { there: m, core: m * ramp(0.65, 0.2, r) * 0.6, tone: tone, wear: clamp(rough(p, 5.0, 102u32) * 0.4 + 0.5, 0.02, 1.0) }
+}
+fn cloud(p: vec2) -> Daub {
+    let mut o = Daub { there: 0.0, core: 0.0, tone: 0.5, wear: 0.5 }
+    o = billow(p, vec2(0.02, 0.30), 0.46, 1.0, o)
+    o = billow(p, vec2(-0.50, 0.02), 0.34, -1.0, o)
+    o = billow(p, vec2(0.52, 0.04), 0.35, 1.0, o)
+    o = billow(p, vec2(0.18, -0.10), 0.38, -1.0, o)
+    o = billow(p, vec2(-0.20, -0.14), 0.36, 1.0, o)
+    // the belly is flat and dark
+    o.there = o.there * ramp(-0.46, -0.38, p.y + rough(p, 5.0, 104u32) * 0.05)
+    o.tone = sat(o.tone * (0.62 + 0.5 * sat(p.y + 0.5)))
+    o
+}
+
+// ---------------------------------------------------------------- wild
+fn leafish(p: vec2, w: f32) -> f32 { let t = (p.y + 0.80) / 1.68
+    abs(p.x) - w * pow(sat(t), 0.62) * pow(sat(1.0 - t), 0.80) * 2.0 + (if t < 0.0 || t > 1.0 { 0.05 } else { 0.0 }) }
+fn leaf(p: vec2) -> Daub {
+    let q = vec2(p.x - 0.16 * sine((p.y + 0.8) * 1.7) + 0.08, p.y)
+    let d = min(leafish(q, 0.42), stroke(q, vec2(0.02, -0.94), vec2(0.0, -0.6), 0.022, 0.03))
+    let rib = abs(q.x)
+    let slant = q.y * 6.0 - abs(q.x) * 5.0
+    let vein = abs(slant - floor(slant) - 0.5) * 2.0
+    let line = max(ramp(0.035, 0.012, rib), ramp(0.80, 0.98, vein) * 0.5)
+    daub(d, line * ramp(0.0, -0.05, d), (if q.x > 0.0 { 0.38 } else { 0.72 }) + rough(p, 6.0, 111u32) * 0.12, p, 112u32)
+}
+fn frond(p: vec2) -> Daub {
+    let bend = 0.22 * sq(p.y * 0.5 + 0.5)
+    let q = vec2(abs(p.x - bend + 0.08), p.y)
+    let mut d = stroke(q, vec2(0.0, -0.92), vec2(0.0, 0.88), 0.030, 0.008)
+    for i in 0..7 { let y = -0.62 + i.to_f32() * 0.21
+        let l = 0.46 * (1.0 - i.to_f32() / 8.0) * (0.6 + 0.4 * sat(i.to_f32()))
+        let a = vec2(0.0, y)
+        let b = vec2(l, y + 0.20)
+        let t = sat(dot2(q - a, b - a) / dot2(b - a, b - a))
+        d = min(d, dist(q, a + (b - a) * t) - 0.075 * pow(sat(t * 3.0), 0.5) * pow(1.0 - t, 0.6)) }
+    daub(d, sat(0.03 - q.x) * 12.0, 0.42 + 0.28 * ramp(-0.8, 0.8, p.y) + (if p.x > bend - 0.08 { -0.08 } else { 0.10 }), p, 113u32)
+}
+fn petal(p: vec2) -> Daub {
+    let t = (p.y + 0.82) / 1.6
+    let notch = sat(1.0 - abs(p.x) / 0.16) * 0.16
+    let w = 0.62 * pow(sat(t), 0.8) * sqrt(sat(1.06 - t - notch * t))
+    let d = (if t < 0.0 { 0.1 } else { 0.0 }) + (abs(p.x) - w) * 0.8 + past(t - 0.02)
+    let fold = noise2(p.x / max(t, 0.1) * 5.0 + 9.0, p.y * 1.5, 121u32)
+    daub(d, sat(0.42 - t) * 0.9, 0.44 + 0.32 * t + (fold - 0.5) * 0.35, p, 122u32)
+}
+fn thorn(p: vec2) -> Daub {
+    let t = (p.y + 0.84) / 1.72
+    let mid = -0.26 + 0.62 * t * t
+    let d = max((abs(p.x - mid) - 0.27 * pow(sat(1.0 - t), 0.9)) * 0.85 + past(t), -0.86 - p.y)
+    daub(d + rough(p, 7.0, 131u32) * 0.012, ramp(0.05, 0.0, abs(p.x - mid + 0.10 * (1.0 - t))) * 0.6, (if p.x > mid - 0.02 { 0.30 } else { 0.70 }) + t * 0.15, p, 132u32)
+}
+fn root(p: vec2) -> Daub {
+    // climbs from below and ends in a curl
+    let mut d = 9.0
+    let mut a = vec2(-0.34, -0.96)
+    let mut along = 0.0
+    let mut seen = 0.0
+    for i in 1..27 { let t = i.to_f32() / 26.0
+        let b = if t < 0.5 { let u = t * 2.0
+            vec2(-0.34 + 0.52 * u * u - 0.24 * sine(u * 3.1), -0.96 + 1.20 * u) } else { let u = (t - 0.5) * 2.0
+            let turn_by = -1.5 + u * 6.4
+            let r = 0.40 * (1.0 - u * 0.78)
+            vec2(-0.06 + cosine(turn_by + 1.35) * r + 0.02, 0.24 + 0.16 + sine(turn_by + 1.35) * r) }
+        let e = stroke(p, a, b, 0.135 * (1.0 - t * 0.82), 0.135 * (1.0 - t * 0.82))
+        if e < d { d = e
+            seen = t }
+        a = b
+        along = t }
+    let bark = noise2(p.x * 9.0 + 5.0, seen * 26.0 * along + p.y * 2.0, 141u32)
+    daub(d + rough(p, 8.0, 142u32) * 0.02, ramp(-0.05, -0.012, d) * 0.35, 0.34 + bark * 0.42, p, 143u32)
+}
+fn feather(p: vec2) -> Daub {
+    let bend = 0.14 * sine(p.y * 1.6)
+    let x = p.x - bend
+    let t = (p.y + 0.55) / 1.45
+    let w = 0.30 * pow(sat(t * 1.4), 0.5) * pow(sat(1.0 - t), 0.45)
+    let slant = p.y * 9.0 - abs(x) * 9.0
+    let barb = noise2(slant, if x > 0.0 { 3.0 } else { 9.0 }, 151u32)
+    let d = min((if t < 0.0 { 0.2 } else { 0.0 }) + abs(x) - w + ramp(0.66, 0.9, barb) * 0.13, stroke(vec2(x, p.y), vec2(0.0, -0.94), vec2(0.0, 0.8), 0.022, 0.006))
+    daub(d, ramp(0.03, 0.01, abs(x)) * 0.8, 0.45 + (barb - 0.5) * 0.4 + (if x > 0.0 { -0.12 } else { 0.10 }), p, 152u32)
+}
+fn blossom(p: vec2) -> Daub {
+    let q = slice(p, 5.0)
+    let t = q.y / 0.86
+    let w = 0.36 * pow(sat(t), 0.9) * sqrt(sat(1.04 - t - 0.10 * sat(1.0 - abs(q.x) / 0.08)))
+    let r = len2(p)
+    let d = min((abs(q.x) - w) * 0.85 + past(t), r - 0.13)
+    daub(d, ramp(0.30, 0.10, r) + ramp(0.018, 0.004, abs(q.x)) * ramp(0.6, 0.3, t) * 0.6, 0.46 + 0.32 * t + (if q.x > 0.0 { -0.09 } else { 0.07 }), p, 161u32)
+}
+fn moth(p: vec2) -> Daub {
+    let q = vec2(abs(p.x), p.y)
+    let top = spun(q - vec2(0.42, 0.22), 0.55)
+    let low = spun(q - vec2(0.30, -0.32), -0.5)
+    let a = len2(vec2(top.x / 0.46, top.y / 0.30)) - 1.0 + 0.18 * sat(0.0 - top.y * 3.0)
+    let b = len2(vec2(low.x / 0.26, low.y / 0.34)) - 1.0
+    let body = stroke(p, vec2(0.0, 0.34), vec2(0.0, -0.36), 0.065, 0.03)
+    let feel = stroke(q, vec2(0.02, 0.34), vec2(0.24, 0.72), 0.02, 0.01)
+    let d = min(min(a * 0.30, b * 0.26), min(body, feel))
+    let spot = dist(q, vec2(0.50, 0.24))
+    daub(d, ramp(0.13, 0.08, spot) + sat(0.0 - body * 12.0) * 0.4, 0.46 + rough(p, 6.0, 171u32) * 0.16 - ramp(0.20, 0.13, spot) * 0.3, p, 172u32)
+}
+
+// ---------------------------------------------------------------- shade
+fn wisp(p: vec2) -> Daub {
+    // a comma: round head, long hooked tail
+    let mut d = 9.0
+    let mut tail = 0.0
+    for i in 0..40 { let t = i.to_f32() / 39.0
+        let a = 0.5 + t * 2.9
+        let r = 0.42 + 0.30 * t
+        let c = vec2(-0.06 + sine(a) * r * 0.92, -0.06 + cosine(a) * r)
+        let e = dist(p, c) - 0.30 * pow(1.0 - t, 0.8) - 0.004
+        if e < d { d = e
+            tail = t } }
+    let hair = noise2(atan2(p.x, p.y) * 2.0 + 20.0, len2(p) * 15.0, 181u32)
+    let mut o = daub(d + (hair - 0.5) * 0.10 * (0.3 + tail), ramp(-0.07, -0.01, d) * 0.55, 0.30 + hair * 0.4, p, 182u32)
+    o.wear = clamp(1.0 - tail * 0.8 + (hair - 0.5) * 0.7 - 0.1, 0.02, 1.0)
+    o
+}
+fn lid(p: vec2, w: f32, h: f32) -> f32 { abs(p.y) - h * (1.0 - sq(p.x / w)) * (if p.y > 0.0 { 1.0 } else { 0.72 }) }
+fn eye(p: vec2) -> Daub {
+    let d = (lid(p, 0.90, 0.50) * 0.75) + (if abs(p.x) > 0.90 { 0.1 } else { 0.0 })
+    let iris = len2(p) - 0.32
+    let slit = abs(p.x) - 0.095 * sqrt(sat(1.0 - sq(p.y / 0.32)))
+    let edge = ramp(-0.075, -0.03, d)
+    let core = sat(edge * 0.5 + there(iris) * (0.25 + 0.75 * ramp(-0.26, 0.0, iris)) * (1.0 - there(slit)))
+    let dark = there(slit) * there(iris)
+    let mut o = daub(d, core, 0.24 + 0.3 * edge + 0.5 * there(iris) - dark * 0.8, p, 191u32)
+    o.core = o.core * (1.0 - dark)
+    o
+}
+fn slash(p: vec2) -> Daub {
+    // the space between two circles, bristled along its length, sharp outside and torn inside
+    let q = p - vec2(-0.62, 0.0)
+    let r = len2(q)
+    let a = atan2(q.y, q.x) / 0.80
+    let t = sat(1.0 - a * a)
+    let rim = 1.24
+    let thick = 0.62 * pow(t, 1.25)
+    let depth = (rim - r) / max(thick, 0.001)
+    let hair = noise2((rim - r) * 26.0 + 5.0, a * 1.8 + 20.0, 201u32) * 0.65 + noise2((rim - r) * 60.0 + 5.0, a * 3.0 + 20.0, 202u32) * 0.35
+    let d = max(r - rim, rim - thick - r)
+    let body = there(d) * ramp(0.06, 0.34, hair + 0.86 - depth * 1.05)
+    Daub { there: if abs(a) < 1.0 { body } else { 0.0 }, core: sat(1.0 - depth * 2.4), tone: 0.74 - depth * 0.40 + (hair - 0.5) * 0.5, wear: clamp(1.0 - depth * 0.62 + (hair - 0.5) * 0.8 - 0.12, 0.02, 1.0) }
+}
+fn claw(p: vec2) -> Daub {
+    let mut d = 9.0
+    for i in 0..3 { let k = i.to_f32() - 1.0
+        let q = vec2(p.x - k * 0.44 + 0.16 * p.y * p.y - 0.06 + p.y * 0.16, p.y - k * 0.06)
+        let t = sat((q.y + 0.86) / 1.7)
+        d = min(d, (abs(q.x) - 0.19 * pow(t, 0.7) * pow(sat(1.0 - t), 0.5) * 1.6) * 0.95 + (if abs(q.y) > 0.86 { 0.1 } else { 0.0 })) }
+    let hair = noise2(p.x * 26.0 + 9.0, p.y * 2.0, 211u32)
+    let mut o = daub(d + (hair - 0.5) * 0.05, sat(0.0 - d * 14.0), 0.5 + (hair - 0.5) * 0.4, p, 212u32)
+    o.wear = clamp(p.y * 0.4 + 0.5 + (hair - 0.5) * 0.6, 0.02, 1.0)
+    o
+}
+
+// ---------------------------------------------------------------- strokes, rings, splashes
+/// A mark of a flat brush: pressed down round at the foot, drawn up, breaking into bristles as it lifts.
+fn dab(p: vec2, w: f32, h: f32, seed: u32) -> Daub {
+    let t = sat((p.y / h) * 0.5 + 0.5)
+    let x = p.x + w * 0.30 * sine(t * 2.4) - w * 0.16
+    let hair = noise2(x / w * 6.0 + 30.0, p.y * 0.9 + 30.0, seed) * 0.6 + noise2(x / w * 15.0 + 30.0, p.y * 1.6 + 30.0, seed.wrapping_add(1u32)) * 0.4
+    let foot = p.y + h
+    let wide = w * sqrt(sat(foot / (w * 1.1)) * (2.0 - sat(foot / (w * 1.1)))) * (1.0 - 0.46 * t * t)
+    let d = max(max(abs(x) - wide, p.y - h * (0.45 + 0.66 * hair)), 0.012 - foot)
+    let dry = ramp(t * 1.10 - 0.52, t * 1.10 - 0.30, hair)
+    Daub { there: there(d) * dry, core: sat(0.40 - t * 0.6) * ramp(0.35, 0.7, hair), tone: 0.30 + hair * 0.5, wear: clamp(1.02 - t * 0.7 + (hair - 0.5) * 0.9 - 0.12, 0.02, 1.0) }
+}
+fn hoop(p: vec2, w: f32, brushed: bool) -> Daub {
+    let r = len2(p)
+    if !brushed { let d = abs(r - 0.86) - w
+        return Daub { there: there(d), core: sat(0.0 - d * 40.0), tone: 0.5, wear: 0.9 } }
+    let a = atan2(p.x, 0.0 - p.y) / TAU + 0.5
+    let hair = noise2(r * 30.0 + 7.0, a * 4.0, 221u32)
+    let thick = w * (0.35 + 1.05 * sat(a * 5.0) * (1.0 - a * 0.62))
+    let d = abs(r - 0.74 - 0.03 * a) - thick
+    let dry = ramp(a * 0.95 - 0.42, a * 0.95 - 0.18, hair)
+    Daub { there: there(d) * dry * ramp(0.0, 0.01, a) * ramp(1.0, 0.97, a), core: sat(0.0 - d * 16.0) * (1.0 - a) * 0.8, tone: 0.4 + hair * 0.4, wear: clamp(1.0 - a * 0.6 + (hair - 0.5) * 0.7 - 0.1, 0.02, 1.0) }
+}
+fn crack(p: vec2) -> Daub {
+    let mut d = 9.0
+    for i in 0..7 { let a = i.to_f32() / 7.0 * TAU + hash1(i, 231u32) * 0.6
+        let l = 0.62 + hash1(i, 232u32) * 0.30
+        let tip = vec2(sine(a), cosine(a)) * l
+        d = min(d, jag(p, 233u32 + i.to_u32(), 4, vec2(0.0, 0.0), tip, 0.09, 0.055, 0.004))
+        let k = tip * 0.52
+        let b = a + (hash1(i, 234u32) - 0.5) * 2.0
+        d = min(d, jag(p, 243u32 + i.to_u32(), 2, k, k + vec2(sine(b), cosine(b)) * 0.26, 0.05, 0.026, 0.003)) }
+    let r = len2(p)
+    Daub { there: there(d), core: sat(0.0 - d * 40.0) * ramp(0.9, 0.2, r), tone: 0.5, wear: clamp(1.0 - r * 0.8 + rough(p, 6.0, 235u32) * 0.2, 0.02, 1.0) }
+}
+fn splat(p: vec2) -> Daub {
+    let a = atan2(p.x, p.y)
+    let mut far = 0.34
+    for i in 0..11 { let at = i.to_f32() / 11.0 * TAU + hash1(i, 251u32) * 0.4
+        let gap = abs(wrap_angle(a - at))
+        far = max(far, 0.34 + (0.16 + hash1(i, 252u32) * 0.34) * sq(sat(1.0 - gap / 0.17))) }
+    let r = len2(p)
+    let mut d = r - far + rough(p, 4.0, 253u32) * 0.03
+    for i in 0..9 { let at = hash1(i, 254u32) * TAU
+        d = min(d, dist(p, vec2(sine(at), cosine(at)) * (0.62 + hash1(i, 255u32) * 0.24)) - 0.02 - hash1(i, 256u32) * 0.045) }
+    daub(d, sat(0.0 - d * 3.0 - 0.3), 0.42 + 0.25 * p.y + rough(p, 5.0, 257u32) * 0.14, p, 258u32)
+}
+fn coin(p: vec2) -> Daub {
+    let q = vec2(abs(p.x), abs(p.y))
+    let d = max(q.x * 0.80 + q.y * 0.60 - 0.60, q.y - 0.80)
+    let inner = d + 0.17
+    let tone = if inner > 0.0 { if p.y > p.x * 0.8 { 0.95 } else { 0.30 } } else if p.x + p.y * 0.4 < 0.0 { 0.70 } else { 0.48 }
+    daub(d, ramp(0.03, 0.005, abs(inner)) * 0.8, tone, p, 261u32)
+}
+fn gear(p: vec2) -> Daub {
+    let r = len2(p)
+    let a = atan2(p.x, p.y) / TAU * 10.0
+    let tooth = ramp(0.40, 0.28, abs(a - floor(a) - 0.5))
+    let d = max(r - 0.66 - tooth * 0.20, 0.30 - r)
+    let q = slice(p, 5.0)
+    let hole = len2(vec2(q.x, q.y - 0.49)) - 0.085
+    let e = max(d, 0.0 - hole)
+    daub(e, ramp(-0.05, -0.015, e) * 0.7, 0.46 + 0.35 * dot2(p, vec2(-0.6, 0.8)), p, 271u32)
+}
+fn blade(p: vec2) -> Daub {
+    let t = sat((p.y + 0.62) / 1.54)
+    let d = if p.y > -0.62 { (abs(p.x) - 0.17 * pow(1.0 - t, 0.55)) * 0.95 } else { stroke(p, vec2(0.0, -0.6), vec2(0.0, -0.92), 0.05, 0.05) }
+    let guard = stroke(p, vec2(-0.30, -0.56), vec2(0.30, -0.56), 0.05, 0.05)
+    let e = min(d, guard)
+    daub(e, ramp(0.028, 0.006, abs(p.x)) + ramp(-0.05, -0.015, e) * 0.6, if p.x > 0.0 { 0.34 } else { 0.72 }, p, 281u32)
+}
+fn arrow(p: vec2) -> Daub {
+    let q = vec2(abs(p.x), p.y)
+    let shaft = stroke(p, vec2(0.0, 0.55), vec2(0.0, -0.80), 0.030, 0.022)
+    let head = max(q.x * 0.90 + (p.y - 0.95) * 0.42, 0.50 - p.y - q.x * 0.7)
+    let f = (p.y + 0.72) * 1.0 + q.x * 1.1
+    let fletch = max(max(q.x - 0.17, abs(f - 0.12) - 0.13), 0.0 - q.x)
+    let d = min(min(shaft, head), fletch * 0.8)
+    let halo = sat(1.0 - d / 0.10)
+    let o = daub(d, sat(0.3 - shaft * 22.0) + sat(0.0 - head * 12.0), 0.6, p, 291u32)
+    Daub { there: max(o.there, halo * halo * 0.4), core: o.core * o.there, tone: 0.6, wear: clamp(0.5 + p.y * 0.5, 0.02, 1.0) }
+}
+
+// ---------------------------------------------------------------- signs
+/// The lower (or upper) half of a ring.
+fn bow(p: vec2, at: vec2, r: f32, low: bool) -> f32 { let q = p - at
+    let y = if low { q.y } else { 0.0 - q.y }
+    if y > 0.0 { dist(vec2(abs(q.x), y), vec2(r, 0.0)) - 0.06 } else { abs(len2(q) - r) - 0.045 - 0.045 * sat((0.0 - y) / r) } }
+/// Eight runes of one family: a stem, limbs that hang from it, a dot or a bow. None is a letter of any script.
+fn rune(p: vec2, k: i32) -> Daub {
+    let a = 0.10
+    let b = 0.045
+    let q = vec2(p.x + rough(vec2(p.y, 0.3), 3.0, 301u32) * 0.012, p.y)
+    let v = vec2(abs(q.x), q.y)
+    let d = match k {
+        // a stem in a cradle
+        0 => min(stroke(q, vec2(0.0, 0.84), vec2(0.0, -0.34), a, b), min(bow(q, vec2(0.0, -0.18), 0.46, true), dist(q, vec2(0.0, -0.82)) - 0.09)),
+        // two bows back to back
+        1 => min(bow(q, vec2(0.0, 0.62), 0.40, true), min(bow(q, vec2(0.0, -0.62), 0.40, false), min(stroke(q, vec2(-0.46, 0.0), vec2(0.46, 0.0), b, a), dist(q, vec2(0.0, 0.66)) - 0.09))),
+        // a hook and its fallen dot
+        2 => min(stroke(q, vec2(-0.42, 0.72), vec2(0.36, 0.10), a, 0.07), min(stroke(q, vec2(0.36, 0.10), vec2(-0.40, -0.76), 0.08, b), dist(q, vec2(0.34, -0.58)) - 0.105)),
+        // a pine
+        3 => min(stroke(v, vec2(0.0, 0.40), vec2(0.42, 0.78), a, b), min(stroke(q, vec2(0.0, 0.86), vec2(0.0, -0.84), 0.06, 0.09), min(stroke(v, vec2(0.0, -0.06), vec2(0.42, 0.30), 0.09, b), stroke(v, vec2(0.0, -0.50), vec2(0.30, -0.24), 0.08, b)))),
+        // a kernel
+        4 => min(abs(max(v.x * 0.86 + abs(q.y) * 0.62 - 0.42, abs(q.y) - 0.62)) - 0.07, dist(q, vec2(0.0, 0.0)) - 0.12),
+        // three leaning strokes, one crossing
+        5 => min(stroke(q, vec2(-0.20, 0.80), vec2(-0.44, -0.62), a, b), min(stroke(q, vec2(0.46, 0.62), vec2(0.20, -0.82), b, a), stroke(q, vec2(-0.40, 0.18), vec2(0.42, -0.14), 0.05, 0.075))),
+        // a hooked moon over a bar
+        6 => min(bow(q, vec2(0.0, 0.22), 0.46, false), min(stroke(q, vec2(0.0, 0.66), vec2(0.0, 0.10), 0.05, a), min(stroke(q, vec2(-0.40, -0.40), vec2(0.40, -0.40), 0.075, 0.075), stroke(q, vec2(-0.22, -0.72), vec2(0.22, -0.72), 0.06, 0.06)))),
+        // a split seed on a stalk
+        _ => min(stroke(q, vec2(0.0, -0.10), vec2(0.0, -0.86), a, b), min(stroke(v, vec2(0.0, -0.06), vec2(0.36, 0.34), 0.09, 0.07), stroke(v, vec2(0.36, 0.34), vec2(0.10, 0.80), 0.07, b))),
+    }
+    let halo = sat(1.0 - d / 0.16)
+    Daub { there: max(there(d), halo * halo * 0.30), core: sat(0.15 - d * 18.0), tone: 0.55, wear: clamp(0.5 + rough(p, 4.0, 302u32) * 0.4 + sat(0.0 - d * 6.0), 0.02, 1.0) }
+}
+/// The signs of the magics are read from far away: one big shape, a second one cut out of it, no fuss.
+fn sign(d: f32, heart: f32, tone: f32) -> Daub {
+    let halo = sat(1.0 - d / 0.13)
+    Daub { there: max(there(d), halo * halo * 0.35), core: there(heart), tone: tone, wear: clamp(0.35 + sat(0.0 - d * 4.0), 0.02, 1.0) }
+}
+fn sign_flame(p: vec2) -> Daub {
+    let q = p
+    let main = tongue(q, vec2(0.02, -0.80), 1.62, 0.46, 0.06, 0.2)
+    let side_a = tongue(q, vec2(-0.26, -0.72), 0.98, 0.24, -0.22, 2.2)
+    let side_b = tongue(q, vec2(0.28, -0.74), 1.16, 0.24, 0.24, 3.6)
+    let heart = tongue(q, vec2(0.02, -0.68), 0.92, 0.24, -0.04, 1.2)
+    sign(merge(merge(main, side_a, 0.05), side_b, 0.05), heart, 0.5 + (0.0 - p.y) * 0.25)
+}
+fn sign_snow(p: vec2) -> Daub {
+    let q = slice(p, 6.0)
+    let v = vec2(abs(q.x), q.y)
+    let mut d = stroke(v, vec2(0.0, 0.0), vec2(0.0, 0.84), 0.085, 0.060)
+    d = min(d, stroke(v, vec2(0.0, 0.42), vec2(0.23, 0.66), 0.070, 0.050))
+    d = min(d, max(v.x * 0.5 + v.y * 0.866, v.y) - 0.26)
+    sign(d, min(stroke(v, vec2(0.0, 0.0), vec2(0.0, 0.76), 0.035, 0.015), max(v.x * 0.5 + v.y * 0.866, v.y) - 0.14), 0.55)
+}
+fn sign_bolt(p: vec2) -> Daub {
+    // two wedges that pass each other
+    let a = wedge(p, vec2(0.24, 0.90), vec2(-0.44, -0.04), vec2(0.10, 0.02))
+    let b = wedge(p, vec2(-0.26, -0.92), vec2(0.44, 0.12), vec2(-0.10, 0.02))
+    let d = min(a, b)
+    sign(d, d + 0.075, 0.55)
+}
+/// Distance to the triangle `a b c`, whichever way it winds.
+fn wedge(p: vec2, a: vec2, b: vec2, c: vec2) -> f32 {
+    let s = if cross2(b - a, c - a) > 0.0 { 1.0 } else { -1.0 }
+    let e0 = cross2(dir2(b - a), p - a) * s
+    let e1 = cross2(dir2(c - b), p - b) * s
+    let e2 = cross2(dir2(a - c), p - c) * s
+    0.0 - min(e0, min(e1, e2))
+}
+fn sign_leaf(p: vec2) -> Daub {
+    let q = spun(p, -0.5)
+    let d = min(leafish(vec2(q.x, q.y + 0.02), 0.50), stroke(q, vec2(0.0, -0.94), vec2(0.0, -0.5), 0.045, 0.05))
+    let slant = q.y * 3.4 - abs(q.x) * 3.0 + 0.3
+    let vein = (0.5 - abs(slant - floor(slant) - 0.5)) * 0.24 - 0.028
+    sign(d, max(min(abs(q.x) - 0.045, vein), d + 0.07), if q.x > 0.0 { 0.38 } else { 0.62 })
+}
+fn sign_star(p: vec2) -> Daub {
+    let q = vec2(abs(p.x), abs(p.y))
+    let a = stroke(q, vec2(0.0, 0.0), vec2(0.0, 0.92), 0.20, 0.004)
+    let b = stroke(q, vec2(0.0, 0.0), vec2(0.70, 0.0), 0.18, 0.004)
+    let d = merge(a, b, 0.20)
+    let dots = dist(q, vec2(0.46, 0.46)) - 0.065
+    sign(min(d, dots), d + 0.09, if p.x * p.y > 0.0 { 0.62 } else { 0.42 })
+}
+fn sign_eye(p: vec2) -> Daub {
+    // a crescent that holds a slit pupil
+    let outer = len2(p - vec2(0.0, -0.04)) - 0.80
+    let inner = len2(p - vec2(0.0, 0.26)) - 0.70
+    let moon = max(outer, 0.0 - inner)
+    let ball_at = p - vec2(0.0, 0.20)
+    let ball_d = len2(ball_at) - 0.32
+    let slit = abs(ball_at.x) - 0.10 * sqrt(sat(1.0 - sq(ball_at.y / 0.30)))
+    let iris = max(ball_d, 0.0 - slit)
+    sign(min(moon, iris), min(moon + 0.09, iris + 0.05), 0.5)
+}

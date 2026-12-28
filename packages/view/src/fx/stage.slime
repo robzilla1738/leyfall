@@ -1,0 +1,77 @@
+//! A place to try effects without a match: made-up units, events, bolts and zones, as the rules would send them.
+//! `tools/fxsheet.mjs` drives it through the exports `fx_try` and `frame` of `play`.
+use kit.*
+use wire.*
+use field.*
+use sim.*
+use crate.fx.engine.*
+use crate.fx.verbs.*
+
+pub const SITE: vec2 = vec2(-20.0, 20.0)      // open ground on the middle lane, half way to Dawn's inner tower
+pub const ALONG: vec2 = vec2(0.70710677, -0.70710677)
+
+// What can be shown: `what`, then two numbers.
+pub const SHOW_CAST: i32 = 0      // champion a, slot b (-1 an attack)
+pub const SHOW_COMMON: i32 = 1    // common effect a
+pub const SHOW_SURGE: i32 = 2     // finished by magic a, primed by b
+pub const SHOW_STATE: i32 = 3     // a unit in state a
+pub const SHOW_BOLT: i32 = 4      // look a
+pub const SHOW_ZONE: i32 = 5      // look a; b 1 makes it a lane
+pub const SHOW_VERB: i32 = 6      // verb a in magic b
+pub const SHOW_LAND: i32 = 7      // ground of side a (-1, 0, 1); b 1 with the Leyfall
+
+@copy
+pub struct Show { pub what: i32, pub a: i32, pub b: i32, pub tick: i32 }
+
+/// Clears the field and sets the stage.
+pub fn begin_show(mut x: Fx, mut w: World, s: Show) {
+    quiet(mut x)
+    x.dice = dice(5u32)
+    let mut set = setup()
+    set.champs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    open_match(mut w, set)
+    for i in 0usize..300usize { w.units[i].kind = K_NONE }
+    for i in 0usize..9216usize { w.land[i] = if s.what == SHOW_LAND { s.a.to_f32() } else { 0.0 } }
+}
+/// One tick: what the rules would have done.
+pub fn play_show(mut x: Fx, mut w: World, mut s: Show) {
+    w.tick += 1
+    w.clock += DT
+    w.event_n = 0
+    for i in 0usize..300usize { w.units[i].old = w.units[i].pos
+        w.units[i].old_face = w.units[i].face
+        w.units[i].old_lift = w.units[i].lift
+        w.units[i].act_t += DT }
+    if s.what == SHOW_VERB { if s.tick == 3 { say_verb(mut x, s.a, s.b) } }
+    s.tick += 1
+}
+fn say_verb(mut x: Fx, verb: i32, magic: i32) {
+    let at = over(SITE, 0.0)
+    let mid = over(SITE, 1.0)
+    match verb {
+        0 => burst(mut x, mid, magic, 12, 6.0, 0.42),
+        1 => spray(mut x, mid, vec3(ALONG.x, 0.25, ALONG.y), magic, 12, 8.0, 0.40, 0.35),
+        2 => flash(mut x, mid, magic, 1.0),
+        3 => shock(mut x, at, magic, 2.6, 0.4),
+        4 => circle(mut x, at, magic, 2.6, 1.6),
+        5 => crack(mut x, at, magic, 2.6, 1.6),
+        6 => stain(mut x, at, magic, 2.2, 1.6),
+        7 => fissure(mut x, over(SITE - ALONG * 2.5, 0.0), ALONG, magic, 5.0, 1.0, 1.6),
+        8 => slash(mut x, mid, ALONG, magic, 1.8, 0.35, 0.34),
+        9 => dome(mut x, at, magic, 2.2, 0.6),
+        10 => pillar(mut x, at, magic, 1.2, 5.0, 1.0),
+        11 => crown(mut x, at, magic, 2.2, 1.3, 0.5),
+        12 => whirl(mut x, at, magic, 1.6, 2.8, 1.0),
+        13 => spikes(mut x, at, magic, 1.4, 7, 1.7, 1.3),
+        14 => surf(mut x, over(SITE - ALONG * 2.0, 0.0), ALONG, magic, 1.8, 1.4, 5.0, 0.8),
+        15 => strike(mut x, at, magic, 7.0, 0.16, 0.35),
+        16 => streak(mut x, over(SITE - ALONG * 2.4, 0.8), over(SITE + ALONG * 2.4, 0.8), vec3(0.4, 0.6, 0.0), magic, 0.32, 0.5),
+        17 => gather(mut x, mid, 2.4, magic, 16, 0.9),
+        18 => climb(mut x, at, 1.2, magic, 14, 2.6, 1.0),
+        19 => gust(mut x, at, magic, 2.6, 0.8),
+        20 => sheen(mut x, at, magic, 2.6, 0.8),
+        21 => impact(mut x, mid, ALONG, magic, 1.0),
+        22 => slam(mut x, at, magic, 2.4),
+        _ => smoke(mut x, mid, magic, 7, 2.0, 0.6),
+    }
+}
