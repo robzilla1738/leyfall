@@ -13,8 +13,8 @@ Spells sound like fire, ice, lightning, roots, stars and shadow. Only the soundt
 | `packages/view/src/ear.slime` | what is heard when, from the events of the rules; what the soundtrack should know |
 
 1. As soon as the page opens, one worker (two on machines with more than six cores) runs `bake` for every sound, most wanted
-   first (`jobs` in `packages/speaker`): interface, the instruments that begin the music, the match. A desktop needs about ten
-   seconds for all of it. A sound that is not ready yet is silent.
+   first (`jobs` in `packages/speaker`): interface, the instruments that begin the music, the match. All of it
+   is sixteen seconds of work for one core and 100 MB of memory. A sound that is not ready yet is silent.
 2. The first key or click opens the audio device (`wake`). Browsers allow nothing sooner. What was made so far is waiting.
 3. The game orders sounds with `Deck.sound` and tells how things stand with `Deck.mood`. The desk (`desk.slime`) mixes up to
    112 voices, 128 samples at a time, with two rooms and a limiter that sees peaks coming.
