@@ -14,7 +14,7 @@ const SLOWEST: f32 = 0.9
 const FASTEST: f32 = 9.5
 
 /// The room a body needs: the great beasts swim and stoop, so they fit where a big champion does.
-pub fn girth(w: World, i: i32) -> f32 { min(w.units[i].radius, 0.95) }
+pub fn girth(w: World, i: i32) -> f32 { min(w.units[i].radius, 0.95) - HUG * 1.6 }
 /// How fast it walks right now.
 pub fn pace(w: World, i: i32) -> f32 {
     let v = w.units[i].speed * (1.0 + much(w, i, S_HASTE)) * (1.0 - min(much(w, i, S_SLOW), 0.9))
@@ -93,6 +93,8 @@ pub fn glide(mut w: World, i: i32) {
     let mut q = p + step
     w.units[i].dash_t -= DT
     if how & D_OVER == 0 { q = fit(w, q, r)
+        // a narrow place where it does not fit: that is as far as it goes
+        if dist_sq(q, p + step) > 0.8 { q = p }
         let went = dot2(q - p, dir2(v))
         if went < len2(step) * 0.35 { w.units[i].dash_t = 0.0
             w.units[i].dash_kind = w.units[i].dash_kind | D_WALL } }
@@ -101,7 +103,7 @@ pub fn glide(mut w: World, i: i32) {
     if how & D_FORCED == 0 { look(mut w, i, v) }
     if w.units[i].dash_t <= 0.0001 { w.units[i].dash_t = 0.0
         w.units[i].dash_kind = w.units[i].dash_kind | D_DONE
-        q = fit(w, q, r) }
+        if how & D_OVER != 0 { q = fit(w, q, r) } }
     w.units[i].pos = q
 }
 

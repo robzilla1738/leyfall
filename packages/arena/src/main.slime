@@ -60,9 +60,22 @@ fn ill(w: World) -> i32 {
 /// Whoever is suddenly somewhere else without having jumped, gone home or come back to life.
 fn jumped(w: World) -> i32 {
     for i in 0..UNITS { let u = w.units[i]
-        if u.kind == K_NONE || u.hp <= 0.0 || dist(u.pos, u.old) < 2.5 { continue }
+        if u.kind == K_NONE || u.hp <= 0.0 || u.state[S_STUN] > 0.0 || dist(u.pos, u.old) < 2.5 { continue }
         return i }
     -1
+}
+/// Whoever wants to go somewhere and has not come away from its place for two seconds. Counts the seconds in `still`.
+fn stuck(w: World, mut still: [i32; 300], mut place: [vec2; 300]) -> i32 {
+    let mut who = -1
+    // the valley Mossgar raises holds its guests, that is no fault
+    for k in 0..ZONES { if w.zones[k].live && w.zones[k].look == 15 { return -1 } }
+    for i in 0..UNITS { let u = w.units[i]
+        if u.kind == K_NONE || u.hp <= 0.0 || u.act != A_RUN || u.state[S_ROOT] > 0.0 || u.state[S_STUN] > 0.0 || dist(u.pos, place[i]) > 0.35 { still[i] = 0
+            place[i] = u.pos
+            continue }
+        still[i] += 1
+        if still[i] == 60 { who = i } }
+    who
 }
 @copy
 struct Sums { played: i32, won: [i32; 2], secs: f32, kills: [f32; 10], deaths: [f32; 10], helps: [f32; 10], dealt: [f32; 10], gold: [f32; 10], surges: [f32; 10], games: [f32; 10], wins: [f32; 10], healed: [f32; 10], ticks: f32, spent: f32, worst: f32, late: i32 }
@@ -102,6 +115,8 @@ fn play(mut w: World, s: Setup, most: i32, mode: i32, eye: i32, mut sum: Sums) -
     let mut last = from
     let mut worst = 0.0
     let mut n = 0
+    let mut still = [0; 300]
+    let mut place = [vec2(0.0, 0.0); 300]
     while w.winner < 0 && w.tick < most * 60 * RATE { step(mut w, none)
         n += 1
         if n % 30 == 0 { let now = Clock.now_ns()
@@ -114,6 +129,10 @@ fn play(mut w: World, s: Setup, most: i32, mode: i32, eye: i32, mut sum: Sums) -
         let j = jumped(w)
         if j >= 0 { let u = w.units[j]
             println("  unit {j} (kind {u.kind} form {u.form}) jumped at {mmss(w.clock)} from {u.old.x:.1},{u.old.y:.1} to {u.pos.x:.1},{u.pos.y:.1}, act {u.act} dash {u.dash_t:.2} {u.dash_kind} of {u.dash_v.x:.1},{u.dash_v.y:.1}") }
+        let c = stuck(w, mut still, mut place)
+        if c >= 0 { let u = w.units[c]
+            println("  unit {c} (kind {u.kind} form {u.form}) stuck at {mmss(w.clock)} at {u.pos.x:.2},{u.pos.y:.2} on the way to {u.goal.x:.1},{u.goal.y:.1}, want {u.want} target {u.target} step {u.path_i} of {u.path_n}: {w.paths[c][u.path_i].x:.2},{w.paths[c][u.path_i].y:.2}") }
+
         if mode >= 4 { tell_events(w) }
         if mode == 5 && w.tick % RATE == 0 { let u = w.units[eye]
             let q = w.seats[eye]

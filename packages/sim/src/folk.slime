@@ -129,6 +129,17 @@ fn choose_foe(w: World, i: i32) -> i32 {
             best = j } }
     best
 }
+/// At the end of the road: the closest stone of the other side that can be hurt.
+fn next_stone(w: World, i: i32) -> i32 {
+    let mut best = -1
+    let mut low = 9999.0
+    for k in 0..9 { let t = tower_unit(1 - w.units[i].team, k)
+        if w.units[t].hp <= 0.0 || guarded(w, t) { continue }
+        let d = dist_sq(w.units[t].pos, w.units[i].pos)
+        if d < low { low = d
+            best = t } }
+    best
+}
 pub fn march(mut w: World, i: i32) {
     w.units[i].cool = max(w.units[i].cool - DT, 0.0)
     if held(w, i) { if w.units[i].dash_t > 0.0 { glide(mut w, i) }
@@ -177,7 +188,8 @@ pub fn march(mut w: World, i: i32) {
     if !walking(w, i) { let mut s = w.units[i].step
         while s < 5 && dist(w.units[i].pos, road(team, w.units[i].lane, s)) < 4.0 { s += 1 }
         w.units[i].step = s
-        let goal = road(team, w.units[i].lane, s) + vec2(((w.units[i].id % 5) - 2).to_f32() * 0.5, ((w.units[i].id % 3) - 1).to_f32() * 0.5)
+        let end = if s >= 5 { next_stone(w, i) } else { -1 }
+        let goal = (if end >= 0 { w.units[end].pos + dir2(w.units[i].pos - w.units[end].pos) * (w.units[end].radius + 1.2) } else { road(team, w.units[i].lane, s) }) + vec2(((w.units[i].id % 5) - 2).to_f32() * 0.5, ((w.units[i].id % 3) - 1).to_f32() * 0.5)
         let _ = seek(mut w, i, goal) }
     if travel(mut w, i) { run_shown(mut w, i) }
 }

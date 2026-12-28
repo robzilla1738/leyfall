@@ -1,6 +1,6 @@
 //! Players made of rules. One entry: `think`, once a tick for every seat played by a bot. It looks at what its team can see and gives orders like anybody else.
 //! Strength 1-4 sets how often it thinks, how well it aims, whether it steps out of what is about to strike.
-//! In `seat.plan`: 0 its part (0 top, 1 middle, 2 low, 3 the wilds, -1 not known), 1 the tick it thinks next, 2 the camp it goes for, 3 the tick its part was chosen.
+//! In `seat.plan`: 0 its part (0 top, 1 middle, 2 low, 3 the wilds, -1 not known), 1 the tick it thinks next, 2 the camp it goes for, 3 the tick its part was chosen, 4 and 5 the plan of the side, kept by its first bot.
 //! In `seat.mind`: 0 it runs away until this time, 1 its mood, 2 until this time, 3 the last time it was far from home, 4-9 when its six camps are worth a visit, 10 the time of its last call home, 11 a wait after an ability.
 use kit.*
 use field.*
@@ -146,6 +146,7 @@ pub fn think(mut w: World, seat: i32, mut orders: Vec<Order>) {
         if w.tick < 20 { w.seats[i].plan[2] = -1 } }
     if w.clock > w.seats[i].mind[2] { w.seats[i].mind[1] = w.dice.span(-0.14, 0.14)
         w.seats[i].mind[2] = w.clock + w.dice.span(6.0, 11.0) }
+    if i == caller(w, team) { make_plan(mut w, team) }
     care(w, i, mut orders)
     if w.units[i].hp <= 0.0 { spend(w, i, mut orders)
         return }
@@ -401,7 +402,21 @@ fn act(mut w: World, i: i32, mut out: Vec<Order>) {
         return }
     if part == WILDS { roam(mut w, i, mut out)
         return }
-    hold_lane(mut w, i, part, mut out)
+    let l = if part == 0 && w.clock > LATE { pressed_lane(w, i) } else { part }
+    hold_lane(mut w, i, l, mut out)
+}
+/// The lane where the other side has come closest to our home, of those the rest of us are not on.
+fn pressed_lane(w: World, i: i32) -> i32 {
+    let team = w.units[i].team
+    let plan = w.seats[caller(w, team)].plan[4]
+    let on = lane_near(team, w.units[i].pos)
+    let mut best = 0
+    let mut top = -99.0
+    for l in 0..3 { if l == plan { continue }
+        let v = 0.0 - front(w, team, l) + (if l == on { 14.0 } else { 0.0 })
+        if v > top { top = v
+            best = l } }
+    best
 }
 fn wants_home(w: World, i: i32, h: f32) -> bool {
     if at_spring(w, i) { return false }
@@ -498,15 +513,50 @@ fn watch(w: World, i: i32, mut out: Vec<Order>) -> bool {
 }
 
 // ---------------------------------------------------------------- the team as a whole
-/// The lane the side presses on: where it has come furthest.
-fn main_lane(w: World, team: i32) -> i32 {
+/// The bots of a side share one plan. The first of them makes it and keeps it for a while, so nobody wavers: `plan[4]` holds a lane (0-2), a beast (12, 13) or -1, `plan[5]` the tick until which it holds.
+fn caller(w: World, team: i32) -> i32 { for s in team * 5..team * 5 + 5 { if w.seats[s].bot > 0 { return s } }
+    team * 5 }
+fn standing(w: World, team: i32) -> f32 { let mut v = 0.0
+    for s in team * 5..team * 5 + 5 { if w.units[s].hp > 0.0 && !at_spring(w, s) { v += might(w, s) } }
+    v }
+fn make_plan(mut w: World, team: i32) {
+    let me = caller(w, team)
+    let e = 1 - team
+    let old = w.seats[me].plan[4]
+    let done = old >= 12 && w.camp_live[min(old, 13)] <= 0
+    if w.tick > 60 && w.tick < w.seats[me].plan[5] && !done { return }
+    let ours = alive(w, team)
+    let theirs = alive(w, e)
+    let us = standing(w, team)
+    let them = standing(w, e)
+    let mut lv = 0
+    for s in team * 5..team * 5 + 5 { lv += w.seats[s].level }
+    let mut goal = -1
+    let mut hold = 14.0
+    // a beast, when we are more, or stronger, or the other side is busy far away
+    let mut there = 0
+    if w.camp_live[13] > 0 && lv >= 44 && (ours >= theirs + 2 || ours >= 4 && us > them * 1.15) && w.clock < LEYFALL + 300.0 { goal = 13
+        hold = 34.0 }
+    else if w.camp_live[12] > 0 && lv >= 24 && ours >= 3 && (ours > theirs || us > them * 0.95) { for s in e * 5..e * 5 + 5 { if shown(w, s, team) && dist(w.units[s].pos, camp(12)) < 16.0 { there += 1 } }
+        if there <= 2 || us > them { goal = 12
+            hold = 30.0 } }
+    if goal < 0 && w.clock > LATE { goal = main_lane(w, team, old)
+        hold = 24.0
+        // a person leads: go where that one goes
+        for s in team * 5..team * 5 + 5 { if w.seats[s].bot == 0 && w.units[s].hp > 0.0 && dist(w.units[s].pos, seat(HEART, team)) > 24.0 { goal = lane_near(team, w.units[s].pos) } } }
+    w.seats[me].plan[4] = goal
+    w.seats[me].plan[5] = w.tick + (hold * 30.0).trunc_i32()
+}
+/// The lane the side presses on: where it has come furthest, where its wave stands far ahead, and rather the one it is on already.
+fn main_lane(w: World, team: i32, old: i32) -> i32 {
     let mut best = 1
-    let mut top = -1.0
-    for l in 0..3 { let e = 1 - team
-        let q = tower_of(e, l)
-        let mut v = if l == 1 { 0.6 } else { 0.0 }
+    let mut top = -99.0
+    let e = 1 - team
+    for l in 0..3 { let q = tower_of(e, l)
+        let mut v = (if l == 1 { 0.35 } else { 0.0 }) + (if l == old { 0.5 } else { 0.0 })
         for k in 0..2 { let t = tower_unit(e, k * 3 + q)
             if w.units[t].hp <= 0.0 { v += 1.0 } else { v += 0.8 * (1.0 - whole(w, t)) } }
+        v += front(w, team, l) / 130.0
         if v > top { top = v
             best = l } }
     best
@@ -515,8 +565,6 @@ fn main_lane(w: World, team: i32) -> i32 {
 fn together(w: World, i: i32, part: i32) -> Option<vec2> {
     let team = w.units[i].team
     let p = w.units[i].pos
-    let ours = alive(w, team)
-    let theirs = alive(w, 1 - team)
     // home is burning
     let mut worst = -1
     let mut most = 0.0
@@ -531,15 +579,15 @@ fn together(w: World, i: i32, part: i32) -> Option<vec2> {
             worst = t } }
     if worst >= 0 && (most > 1.9 && w.clock > LATE || most > 1.3 && worst - tower_unit(team, 0) >= 6) && dist(p, w.units[worst].pos) < 70.0 { let q = w.units[worst].pos
         return Some(q + dir2(seat(SPRING, team) - q) * 2.5) }
-    // the great beasts
-    if w.camp_live[12] > 0 && w.seats[i].level >= 5 && (part != 0 || w.clock > LATE) && dist(p, camp(12)) < 62.0 && (ours > theirs || ours >= 4 && (w.clock * 0.0125).trunc_i32() % 2 == 0) { return Some(camp(12)) }
-    if w.camp_live[13] > 0 && w.seats[i].level >= 9 && ours > theirs && ours >= 4 && dist(p, camp(13)) < 62.0 { return Some(camp(13)) }
-    if w.clock < LATE { return None }
-    // one keeps the side lanes busy for a while
-    if part == 0 && w.clock < LEYFALL + 60.0 { return None }
-    let l = main_lane(w, team)
-    let s = front(w, team, l)
-    Some(point_at(team, l, max(s - 2.5, 6.0)))
+    let plan = w.seats[caller(w, team)].plan[4]
+    if plan >= 12 { // before the time of the big fights only those who are close, and nobody from the top
+        if w.clock > LATE || dist(p, camp(plan)) < 48.0 && (part != 0 || plan == 13) { return Some(camp(plan)) }
+        return None }
+    if plan < 0 || w.clock < LATE { return None }
+    // one looks after the lanes where the others are not
+    if part == 0 && alive(w, team) >= 3 { return None }
+    let s = front(w, team, plan)
+    Some(point_at(team, plan, max(s - 2.5, 6.0)))
 }
 /// How far along lane `l` the foremost minions of ours are; without any, our foremost standing tower there.
 fn front(w: World, team: i32, l: i32) -> f32 {
@@ -588,6 +636,8 @@ fn hunt(mut w: World, i: i32, b: i32, mut out: Vec<Order>) {
 // ---------------------------------------------------------------- the lane
 /// Harm of one attack of mine on a minion, after its armour.
 fn one_blow(w: World, i: i32, j: i32) -> f32 { w.units[i].attack * through(w.units[j].armor) }
+fn unseen_home(w: World, team: i32, at: vec2) -> bool { for s in (1 - team) * 5..(1 - team) * 5 + 5 { if shown(w, s, team) && dist(w.units[s].pos, at) < 13.0 { return false } }
+    true }
 /// Last hits, waves and towers within reach. Returns whether there was something.
 fn work(mut w: World, i: i32, l: i32, mut out: Vec<Order>) -> bool {
     let team = w.units[i].team
@@ -626,7 +676,9 @@ fn work(mut w: World, i: i32, l: i32, mut out: Vec<Order>) -> bool {
     for k in 0..9 { let t = tower_unit(1 - team, k)
         if w.units[t].hp <= 0.0 || guarded(w, t) || dist(w.units[t].pos, p) > 13.0 { continue }
         let c = cover(w, team, t)
-        if k == 8 || c >= 2 || c >= 1 && w.units[t].target >= 0 && w.units[t].target != i && !is_champ(w, w.units[t].target) { if any >= 0 && k != 8 && within(w, i, any, w.units[i].reach) && low < one_blow(w, i, any) * 2.0 { break }
+        // many of us and nobody at home: the stone can be borne for a while
+        let bold = w.clock > LATE && whole(w, i) > 0.5 && friends(w, team, p, 9.0, F_CHAMP).n >= 3 && unseen_home(w, team, w.units[t].pos)
+        if k == 8 || c >= 2 || bold || c >= 1 && w.units[t].target >= 0 && w.units[t].target != i && !is_champ(w, w.units[t].target) { if any >= 0 && k != 8 && within(w, i, any, w.units[i].reach) && low < one_blow(w, i, any) * 2.0 { break }
             strike_at(w, i, t, mut out)
             return true } }
     // push when it is late or the way is free, else let them come
