@@ -179,7 +179,7 @@ export function device(canvas, bundle) {
     if (now !== p) {
       now = p
       gl.useProgram(p.program)
-      if (p.depth) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(p.depth === 'equal' ? gl.EQUAL : gl.LEQUAL) } else gl.disable(gl.DEPTH_TEST)
+      if (p.depth) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(p.depth === 'equal' ? gl.EQUAL : p.depth === 'behind' ? gl.GREATER : gl.LEQUAL) } else gl.disable(gl.DEPTH_TEST)
       gl.depthMask(p.depth === 'write')
       if (p.cull) { gl.enable(gl.CULL_FACE); gl.cullFace(p.cull === 'front' ? gl.FRONT : gl.BACK) } else gl.disable(gl.CULL_FACE)
       if (p.bias) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(p.bias, p.bias * 2) } else gl.disable(gl.POLYGON_OFFSET_FILL)

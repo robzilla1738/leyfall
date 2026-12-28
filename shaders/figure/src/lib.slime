@@ -84,6 +84,26 @@ pub fn swell(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4,
 @gpu(fragment)
 pub fn rim(v: Body) -> @location(0) vec4 { vec4(v.tint.xyz, 1.0) }
 
+/// A champion that stands behind something: only what is hidden by more than a hand's breadth counts.
+@gpu(vertex)
+pub fn lurk(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
+    @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4,
+    @binding(0, 0) @uniform f: Frame, @binding(0, 3) rows: texture2d<f32>) -> Body {
+    let mut v = body(p, n, ink, mat, j, w, a, b, tint, fx, f, rows)
+    let near = f.view * vec4(v.at + unit(f.eye.xyz - v.at) * 0.6, 1.0)
+    v.clip = vec4(v.clip.xy, near.z / near.w * v.clip.w, v.clip.w)
+    v
+}
+/// Slanted strokes in the colour of its side, all pointing the same way across the picture, so overlapping parts make one shape.
+@gpu(fragment)
+pub fn hatch(v: Body, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 {
+    let across = (v.clip.x + v.clip.y) * f.size.w * 118.0
+    let stroke = ramp(0.30, 0.18, abs(fract(across) - 0.5))
+    let c = v.tint.xyz * 0.62 + vec3(0.05)
+    let cover = stroke * 0.80 + 0.10
+    vec4(c * cover, cover)
+}
+
 /// Into the shadow map. `uv.x` is how much of it is missing: what fades or dissolves loses its shadow in a scatter of holes.
 @gpu(vertex)
 pub fn cast(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
