@@ -16,7 +16,7 @@ Everything between the player and the world: letters, signs, panels, and what a 
 `packages/play/src/lib.slime` does this, in this order:
 
 ```
-g.pen.hand.read(x, y, buttons, inside, events, count)     // the page's words, see KEY_*
+g.pen.hand.read(x, y, buttons, inside, events, count)     // what the page heard, see hand.slime in pane
 g.pen.begin(w, h, scale, g.desk.wish.size, dt)            // from here `hot` and `clicked` are true
 control(mut desk, world, mut stage, mut pen, seat, k, alone)   // keys and clicks to orders, and the camera
 each step: let orders = orders_of(mut desk, seat)  ->  step(mut world, orders)  ->  hear_of(mut desk, world, seat)
