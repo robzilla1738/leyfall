@@ -1,0 +1,113 @@
+//! Halvard, the Empty King: a broken blade made whole with blue light. Slow, wide, final.
+use kit.*
+use wire.*
+use sim.*
+use crate.fx.engine.*
+use crate.fx.verbs.*
+use crate.fx.common.*
+
+const UP: vec3 = vec3(0.0, 1.0, 0.0)
+
+/// Cold fire, the kind that burns in his helm.
+fn ghostfire(mut x: Fx, at: vec3, n: i32, speed: f32, size: f32) {
+    let h = hue(FROST)
+    for i in 0..n { let o = x.any_way()
+        let s = Speck { at: at + o * 0.3, go: o * speed + UP * 0.8, drag: 3.0, fall: -1.8, life: x.dice.span(0.4, 0.9), hold: 0.15, size: size * x.dice.span(0.7, 1.3), grow: size * 0.4, turn: x.dice.span(-0.4, 0.4), ink: h.ink * 1.3, tail: hue(SHADE).two * 0.6, core: h.core, cover: 0.5, shape: if i % 3 == 0 { SPR_FLAMES } else { SPR_FLAME }, traits: LICKS, ..speck() }
+        x.fling(s) }
+}
+pub fn cast(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.who, 0.0)
+    let mid = part(x, w, e.who, 0.5)
+    let d = if len2(e.dir) > 0.1 { dir2(e.dir) } else { from_heading(w.units[e.who.to_usize()].face) }
+    match e.a {
+        0 => { x.on = e.who
+            slash(mut x, mid, d, FROST, 2.5, 0.25, 0.32)
+            x.on = -1
+            shock(mut x, at, FROST, 1.7, 0.25)
+            ghostfire(mut x, mid, 7, 3.0, 0.42)
+            burst(mut x, at + UP * 0.2, EARTH, 4, 4.0, 0.3) }
+        1 => { x.on = e.who
+            x.lay(Print { at: at, radius: 1.7, life: 0.9, rise: 0.2, hold: 0.7, ink: hue(SHADE).two * 1.2, core: hue(FROST).core * 0.6, drawing: D_CIRCLE, number: 5.0, seed: 0.6, ..print() })
+            flash(mut x, mid, SHADE, 0.8) }
+        2 => { thrust(mut x, over(flat(at) + d * 0.8, 0.0), d, 4.5) }
+        _ => { gather(mut x, mid + UP, 3.0, FROST, 18, 0.5)
+            shock(mut x, at, FROST, 2.2, 0.3)
+            dust(mut x, at, 6, 4.0, 0.8) }
+    }
+}
+/// Winter's Reach: a line of light goes in, and ice stands up behind it, tallest at the far end.
+fn thrust(mut x: Fx, at: vec3, d: vec2, long: f32) {
+    let end = flat(at) + d * long
+    streak(mut x, at + UP * 0.9, over(end, 0.8), vec3(0.0), FROST, 0.50, 0.36)
+    fissure(mut x, at, d, FROST, long, 0.9, 1.2)
+    for k in 0..9 { let t = (k.to_f32() + 1.0) / 9.0
+        x.wait = 0.02 + t * 0.07
+        let out = side(d) * (x.dice.span(-0.35, 0.35))
+        spike(mut x, over(flat(at) + d * (long * t) + out, 0.0), d, FROST, 0.5 + t * t * 1.5, 0.8) }
+    x.wait = 0.09
+    flash(mut x, over(end, 0.8), FROST, 1.4)
+    burst(mut x, over(end, 0.8), FROST, 9, 6.5, 0.48)
+    stain(mut x, over(end, 0.0), FROST, 1.5, 1.8)
+    x.wait = 0.0
+}
+pub fn hit(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.target, 0.5)
+    if e.a == 1 { // the answer to what he caught
+        flash(mut x, at, SHADE, 1.8)
+        let a = x.dice.span(0.0, TAU)
+        slash(mut x, at, vec2(sine(a), cosine(a)), SHADE, 2.2, 0.9, 0.3)
+        burst(mut x, at, SHADE, 10, 6.0, 0.5)
+        burst(mut x, at, FROST, 6, 6.0, 0.45)
+        let g = part(x, w, e.target, 0.0)
+        shock(mut x, g, SHADE, 2.2, 0.3)
+        return }
+    struck(mut x, w, e, FROST)
+    if e.a == 0 { ghostfire(mut x, at, 4, 3.0, 0.36) }
+}
+pub fn fire(mut x: Fx, w: World, e: Event, slot: i32, z: Zone) {
+    let at = over(e.at, 0.0)
+    let r = max(e.amount, 1.2)
+    match slot {
+        2 => { thrust(mut x, at, dir2(e.dir), if z.reach > 0.5 { z.reach } else { 4.5 }) }
+        3 => { // the king comes down
+            shake(mut x, at, 0.22)
+            slam(mut x, at, FROST, r)
+            strike_blade(mut x, at)
+            spikes(mut x, at, FROST, r * 0.85, 11, 2.2, 1.5)
+            stain(mut x, at, FROST, r * 1.1, 3.0)
+            ghostfire(mut x, at + UP * 0.6, 18, 7.0, 0.6)
+            glow(mut x, at + UP, FROST, 9.0, 0.9) }
+        _ => { school_fire(mut x, at, dir2(e.dir), r, z.reach, magic_of(8, max(slot, 0))) }
+    }
+}
+fn strike_blade(mut x: Fx, at: vec3) { let h = hue(FROST)
+    x.fling(Speck { at: at + UP * 1.9, life: 0.7, hold: 0.4, size: 2.2, grow: 1.9, turn: PI, ink: h.ink * 1.2, core: h.core, cover: 0.4, shape: SPR_BLADE, traits: AFLOAT, ..speck() }) }
+pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) { school_bolt(mut x, i, at, go, b.age, FROST, 1.2) }
+pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { impact(mut x, at, vec2(go.x, go.z), FROST, 0.8) }
+pub fn zone(mut x: Fx, w: World, z: Zone, i: i32, at: vec3, age: f32) {
+    if age < z.fuse { return }
+    if z.slot == 3 { swords(mut x, at, max(z.radius, 1.6), z.life - age, age - z.fuse) }
+    else { school_zone(mut x, z, at, age - z.fuse, z.life - z.fuse, magic_of(8, max(z.slot, 0))) }
+}
+/// Last Crown: five swords of light turn round him, point up, each drawing a cold line.
+fn swords(mut x: Fx, at: vec3, r: f32, left: f32, since: f32) {
+    let h = hue(FROST)
+    let time = x.time
+    let k0 = ease_over(since / 0.4) * sat(left / 0.4)
+    x.lay(Print { at: at, radius: r, life: 0.0, grow: k0, ink: h.ink * 0.8, core: h.core * 0.5, much: 0.7, drawing: D_BORDER, layer: 2, ..print() })
+    for k in 0..5 { let a = time * 3.4 + k.to_f32() * 1.2566
+        let p = at + vec3(sine(a) * r * 0.86, 1.15, cosine(a) * r * 0.86)
+        show(mut x, p, SPR_BLADE, 0.85 * k0, 0.35 * cosine(a), h.ink * 1.3, h.core, 0.45)
+        x.wake(3600 + k, p - UP * 0.2, 0.30 * k0, 0.22, h.ink * 1.0, 0.15, R_BRUSH, false) }
+    x.light(at + UP, r * 2.0, h.ink * (0.9 * k0), 0.0)
+}
+/// Cold fire leaves the visor; when he stands behind his blade the air hardens round him.
+pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+    let u = w.units[i.to_usize()]
+    let f = from_heading(u.face)
+    let top = part(x, w, i, 0.9) + vec3(f.x, 0.0, f.y) * 0.25
+    if x.many(5.0) > 0 { ghostfire(mut x, top, 1, 0.3, 0.17) }
+    if u.act == A_W { let h = hue(SHADE)
+        let c = hue(FROST)
+        x.conjure(Form { at: at + vec3(f.x, 0.0, f.y) * 0.2, face: turn(UP, heading(f)), wide: 1.35, wide_to: 1.35, high: head(u) + 0.6, high_to: head(u) + 0.6, life: 0.0, ink: h.two * 1.3, core: c.core * 0.8, cover: 0.15, mesh: MESH_BALL, pattern: G_PLATES, seed: 0.21, ..form() }) }
+}

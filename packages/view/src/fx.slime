@@ -1,6 +1,8 @@
 //! Everything that is light and paint in the air: particles, ribbons, marks on the ground, glowing shapes, lamps.
 //! It reads the world and its events and keeps its own small state; the rules never read it back.
-//! `fx/engine` moves and draws, `fx/verbs` is the vocabulary, the other files say what each thing in the game looks like.
+//!
+//! `fx/engine` moves and draws, `fx/verbs` is the vocabulary, `fx/common` and `fx/surges` are what every match is full of,
+//! `fx/world` is the life of the land, and each champion has a file. This file decides who is asked when. See docs/EFFECTS.md.
 use kit.*
 use wire.*
 use field.*
@@ -8,17 +10,164 @@ use sim.*
 use crate.frame.*
 pub mod engine
 pub mod verbs
+pub mod surges
+pub mod common
+pub mod world
+pub mod kessa
+pub mod mossgar
+pub mod ysmere
+pub mod veyra
+pub mod kindle
+pub mod thimble
+pub mod azhur
+pub mod tock
+pub mod halvard
+pub mod oolo
 pub mod stage
 pub use engine.{Fx, open_fx, load, marks, motes, load_of}
 pub use stage.{Show, begin_show, play_show, SITE}
 use engine.*
 
+// ---------------------------------------------------------------- who may see it
+fn in_sight(w: World, p: vec2, team: i32) -> bool { let i = clamp((p.x + 60.0) / 1.25, 0.0, 95.0).trunc_i32()
+    let j = clamp((p.y + 60.0) / 1.25, 0.0, 95.0).trunc_i32()
+    (w.sight[(j * 96 + i).to_usize()].to_i32() & (if team == 1 { 2 } else { 1 })) != 0 }
+fn visible(x: Fx, w: World, i: i32) -> bool { if i < 0 || i >= 300 { return false }
+    let u = w.units[i.to_usize()]
+    u.kind != K_NONE && (u.team == x.team || u.seen[x.team.to_usize()]) }
+fn close_by(x: Fx, p: vec2, more: f32) -> bool { abs(p.x - x.focus.x) < x.away * 0.7 + more && abs(p.y - x.focus.z) < x.away * 0.7 + more }
+
+// ---------------------------------------------------------------- once a tick
 /// Once per tick of the rules: what happened becomes sparks and rings.
 pub fn feel(mut x: Fx, w: World, seat: i32) {
     x.team = if seat >= 5 { 1 } else { 0 }
     x.seat = seat
+    if w.tick < x.tick { quiet(mut x)
+        for i in 0usize..9216usize { x.was[i] = w.land[i] } }
+    if x.tick < 2 { for i in 0usize..9216usize { x.was[i] = w.land[i] } }
+    x.tick = w.tick
+    for i in 0usize..w.event_n.to_usize() { happened(mut x, w, w.events[i])
+        x.rest() }
+    world.land_turns(mut x, w)
+    if w.clock >= world.LEYFALL_AT && w.clock - DT < world.LEYFALL_AT { world.leyfall(mut x, w) }
+    x.rest()
 }
-/// Once per picture, before the camera is sent: moves everything on by `dt` and lights the lamps in `air`.
+fn happened(mut x: Fx, w: World, e: Event) {
+    if e.kind == E_END { for i in 0..300 { let u = w.units[i.to_usize()]
+            if u.kind == K_WELL && u.team != e.a { common.well_breaks(mut x, over(u.pos, 0.0), u.team) } }
+        return }
+    // it happens to someone, at someone, or at a place; that must be near the picture and in sight
+    let about = match e.kind { E_HIT | E_HEAL | E_PRIME | E_SURGE | E_LAST | E_BLOCK => if e.target >= 0 { e.target } else { e.who }, E_FIRE | E_PING | E_BEAST | E_WAKE => -1, _ => e.who }
+    let p = if about >= 0 && about < 300 { w.units[about.to_usize()].pos } else { e.at }
+    if !close_by(x, p, 4.0) { return }
+    if about >= 0 { if !visible(x, w, about) && !(e.kind == E_DEATH && in_sight(w, p, x.team)) { return } }
+    else if e.kind != E_PING && !(e.who >= 0 && e.who < 300 && w.units[e.who.to_usize()].team == x.team) && !in_sight(w, p, x.team) { return }
+    // a unit that has only just appeared has not been drawn yet
+    if about >= 0 && dist(flat(x.stood[about.to_usize()]), p) > 3.0 { x.stood[about.to_usize()] = over(p, w.units[about.to_usize()].lift) }
+    match e.kind {
+        E_HIT => {
+            if (e.b & 16) != 0 { return }
+            if (e.b & 8) != 0 { common.singed(mut x, w, e) }
+            else if e.a < 0 || e.who < 0 { common.strike_home(mut x, w, e) }
+            else { champ_hit(mut x, w, e) } }
+        E_HEAL => { common.healed(mut x, w, e) }
+        E_CAST => { if e.a >= 4 { common.spell(mut x, w, e) } else { champ_cast(mut x, w, e) } }
+        E_FIRE => { let look = e.a
+            remember(mut x, look, e.at)
+            let mut z = -1
+            for i in 0..128 { let it = w.zones[i.to_usize()]
+                if it.look == look && dist_sq(it.pos, e.at) < 0.3 { z = i
+                    if it.live { break } } }
+            went_off(mut x, w, e, if z >= 0 { w.zones[z.to_usize()] } else { no_zone(e) }) }
+        E_DEATH => { common.fallen(mut x, w, e) }
+        E_LAST => { common.gold(mut x, w, e) }
+        E_PRIME => { common.marked(mut x, w, e) }
+        E_SURGE => { surges.surge(mut x, w, e) }
+        E_LEVEL => { common.risen(mut x, w, e) }
+        E_TAKEDOWN => { common.takedown(mut x, w, e) }
+        E_TOWER => { common.tower_falls(mut x, w, e) }
+        E_BEAST => { let at = over(e.at, 0.0)
+            verbs.pillar(mut x, at, verbs.side_hue(e.a), 1.6, 12.0, 1.8)
+            verbs.shock(mut x, at, verbs.side_hue(e.a), 5.0, 0.6)
+            verbs.climb(mut x, at, 2.4, if e.b == 4 { w.wyrm_magic } else { verbs.side_hue(e.a) }, 26, 5.0, 1.8) }
+        E_BUY => { common.bought(mut x, w, e) }
+        E_RELIC => { common.relic_wakes(mut x, w, e) }
+        E_BLINK => { common.blinked(mut x, w, e) }
+        E_HOME => { common.home(mut x, w, e) }
+        E_SPAWN => { common.arrive(mut x, over(p, 0.0), verbs.side_hue(max(w.units[max(e.who, 0).to_usize()].team, 0))) }
+        E_PING => { common.called(mut x, w, e) }
+        E_BLOCK => { common.parried(mut x, w, e) }
+        E_WAKE => { let at = over(e.at, 0.0)
+            verbs.circle(mut x, at, if e.b == 4 { w.wyrm_magic } else { WILD_MAGIC }, 2.8, 1.6)
+            verbs.climb(mut x, at, 2.0, if e.b == 4 { w.wyrm_magic } else { WILD_MAGIC }, 18, 3.0, 1.2)
+            verbs.dust(mut x, at, 6, 3.0, 0.8) }
+        E_SIGIL => { common.sealed(mut x, w, e) }
+        E_KIT => { match form_of(w, e.who) { 0 => { kessa.kit(mut x, w, e) }
+            1 => { mossgar.kit(mut x, w, e) }
+            _ => {} } }
+        _ => {}
+    }
+}
+fn form_of(w: World, i: i32) -> i32 { if i >= 0 && i < 10 { w.units[i.to_usize()].form } else { -1 } }
+fn no_zone(e: Event) -> Zone { Zone { live: false, look: e.a, owner: e.who, team: 0, slot: -1, pos: e.at, dir: e.dir, radius: e.amount, reach: 0.0, age: 0.0, fuse: 0.0, life: 0.0, harm: 0.0, kind: 0, a: 0.0, b: 0.0, beat: 0.0, done: true, hit: [0u32; 10] } }
+fn remember(mut x: Fx, look: i32, at: vec2) { let i = (x.fired_i % 16).to_usize()
+    x.fired[i] = vec3(at.x, look.to_f32(), at.y)
+    x.fired_at[i] = x.time
+    x.fired_i = (x.fired_i + 1) % 16 }
+fn remembered(x: Fx, look: i32, at: vec2) -> bool {
+    for i in 0usize..16usize { let f = x.fired[i]
+        if x.time - x.fired_at[i] < 0.3 && f.y == look.to_f32() && dist_sq(vec2(f.x, f.z), at) < 0.3 { return true } }
+    false }
+fn champ_cast(mut x: Fx, w: World, e: Event) {
+    match form_of(w, e.who) {
+        0 => { kessa.cast(mut x, w, e) }
+        1 => { mossgar.cast(mut x, w, e) }
+        2 => { ysmere.cast(mut x, w, e) }
+        3 => { veyra.cast(mut x, w, e) }
+        4 => { kindle.cast(mut x, w, e) }
+        5 => { thimble.cast(mut x, w, e) }
+        6 => { azhur.cast(mut x, w, e) }
+        7 => { tock.cast(mut x, w, e) }
+        8 => { halvard.cast(mut x, w, e) }
+        9 => { oolo.cast(mut x, w, e) }
+        _ => {}
+    }
+}
+fn champ_hit(mut x: Fx, w: World, e: Event) {
+    match form_of(w, e.who) {
+        0 => { kessa.hit(mut x, w, e) }
+        1 => { mossgar.hit(mut x, w, e) }
+        2 => { ysmere.hit(mut x, w, e) }
+        3 => { veyra.hit(mut x, w, e) }
+        4 => { kindle.hit(mut x, w, e) }
+        5 => { thimble.hit(mut x, w, e) }
+        6 => { azhur.hit(mut x, w, e) }
+        7 => { tock.hit(mut x, w, e) }
+        8 => { halvard.hit(mut x, w, e) }
+        9 => { oolo.hit(mut x, w, e) }
+        _ => { common.struck(mut x, w, e, verbs.nature(w, e.who)) }
+    }
+}
+/// A place goes off. Its look says whose it is: champion * 10 + number, from 100 on it belongs to everyone.
+fn went_off(mut x: Fx, w: World, e: Event, z: Zone) {
+    match e.a / 10 {
+        0 => { kessa.fire(mut x, w, e) }
+        1 => { mossgar.fire(mut x, w, e) }
+        2 => { ysmere.fire(mut x, w, e, z.slot, z) }
+        3 => { veyra.fire(mut x, w, e, z.slot, z) }
+        4 => { kindle.fire(mut x, w, e, z.slot, z) }
+        5 => { thimble.fire(mut x, w, e, z.slot, z) }
+        6 => { azhur.fire(mut x, w, e, z.slot, z) }
+        7 => { tock.fire(mut x, w, e, z.slot, z) }
+        8 => { halvard.fire(mut x, w, e, z.slot, z) }
+        9 => { oolo.fire(mut x, w, e, z.slot, z) }
+        _ => { common.school_fire(mut x, over(e.at, 0.0), dir2(e.dir), max(e.amount, 1.0), z.reach, common.own_magic(w, z.look, z.owner, z.team)) }
+    }
+}
+
+// ---------------------------------------------------------------- once a picture
+/// Once per picture, before the camera is sent: moves everything on by `dt`, draws what follows from the state of the match,
+/// and lights the lamps in `air`. `k` is how far between the last two ticks we are.
 pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
     x.team = if seat >= 5 { 1 } else { 0 }
     x.seat = seat
@@ -28,6 +177,168 @@ pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
     x.away = air.lens.away
     let c = cosine(air.lens.pitch)
     x.front = vec3(0.0 - sine(air.lens.yaw) * c, 0.0 - sine(air.lens.pitch), 0.0 - cosine(air.lens.yaw) * c)
+    x.rest()
+    for i in 0usize..300usize { let u = w.units[i]
+        if u.kind == K_NONE { x.shift[i] = vec3(0.0)
+            continue }
+        let p = u.old + (u.pos - u.old) * k
+        let at = over(p, u.old_lift + (u.lift - u.old_lift) * k)
+        let by = at - x.stood[i]
+        // a jump through space takes nothing along
+        x.shift[i] = if dot3(by, by) < 6.0 { by } else { vec3(0.0) }
+        x.stood[i] = at }
+    for i in 0..300 { let u = w.units[i.to_usize()]
+        if u.kind == K_NONE || !visible(x, w, i) || !close_by(x, u.pos, 2.0) { continue }
+        attend(mut x, w, i, u)
+        x.rest() }
+    for i in 0..256 { fly_on(mut x, w, i, k)
+        x.rest() }
+    for i in 0..128 { hold(mut x, w, i, k)
+        x.rest() }
+    world.ambient(mut x, w, air.wind)
+    x.rest()
     x.turn_over()
     shine(mut x, mut air)
+}
+fn attend(mut x: Fx, w: World, i: i32, u: Unit) {
+    let at = x.stood[i.to_usize()]
+    match u.kind {
+        K_TOWER => { if u.act == A_ATTACK { common.charging(mut x, w, i) }
+            return }
+        K_WELL => { world.well(mut x, w, i)
+            return }
+        _ => {}
+    }
+    common.states(mut x, w, i)
+    if u.kind != K_CHAMP || u.act == A_DEATH { return }
+    let left = w.seats[i.to_usize()].going_home
+    if left > 0.0 { common.homeward(mut x, w, i, left, HOME_WAY) }
+    match u.form {
+        0 => { kessa.body(mut x, w, i, at) }
+        1 => { mossgar.body(mut x, w, i, at) }
+        2 => { ysmere.body(mut x, w, i, at) }
+        3 => { veyra.body(mut x, w, i, at) }
+        4 => { kindle.body(mut x, w, i, at) }
+        5 => { thimble.body(mut x, w, i, at) }
+        6 => { azhur.body(mut x, w, i, at) }
+        7 => { tock.body(mut x, w, i, at) }
+        8 => { halvard.body(mut x, w, i, at) }
+        9 => { oolo.body(mut x, w, i, at) }
+        _ => {}
+    }
+}
+const HOME_WAY: f32 = 7.0       // seconds the way home takes
+/// One bolt: drawn where it is now, and mourned when it is gone.
+fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
+    let n = i.to_usize()
+    let b = w.bolts[n]
+    let was = x.flew[n]
+    if was.live && (!b.live || b.age + 0.001 < was.age || b.look != was.look) {
+        x.flew[n].live = false
+        let last = x.flew_at[n]
+        if close_by(x, flat(last), 2.0) && (was.team == x.team || in_sight(w, flat(last), x.team)) { bolt_lost(mut x, w, was, last, dir3(vec3(was.dir.x, 0.0, was.dir.y) + vec3(0.0001, 0.0, 0.0))) }
+        x.rest() }
+    if !b.live { return }
+    let p = b.old + (b.pos - b.old) * k
+    let step = b.pos - b.old
+    let way = if len2(step) > 0.001 { dir2(step) } else { dir2(b.dir + vec2(0.0001, 0.0)) }
+    let up = if b.lift > 0.01 { b.lift } else { flight(w, b, p) }
+    let at = over(p, up)
+    // which way it points: with its rise or fall, once it has been seen before
+    let mut go = vec3(way.x, 0.0, way.y)
+    if was.live && x.flew[n].live { let d = at - x.flew_at[n]
+        if dot3(d, d) > 0.0004 { go = dir3(d) } }
+    x.flew[n] = b
+    x.flew_at[n] = at
+    if !close_by(x, p, 2.0) || b.team != x.team && !in_sight(w, p, x.team) { return }
+    match b.look / 10 {
+        0 => { kessa.bolt(mut x, w, b, i, at, go) }
+        1 => { mossgar.bolt(mut x, w, b, i, at, go) }
+        2 => { ysmere.bolt(mut x, w, b, i, at, go) }
+        3 => { veyra.bolt(mut x, w, b, i, at, go) }
+        4 => { kindle.bolt(mut x, w, b, i, at, go) }
+        5 => { thimble.bolt(mut x, w, b, i, at, go) }
+        6 => { azhur.bolt(mut x, w, b, i, at, go) }
+        7 => { tock.bolt(mut x, w, b, i, at, go) }
+        8 => { halvard.bolt(mut x, w, b, i, at, go) }
+        9 => { oolo.bolt(mut x, w, b, i, at, go) }
+        _ => { common.common_bolt(mut x, w, b, i, at, go) }
+    }
+}
+/// Height of a bolt whose rules say nothing of it: chest high; a Spire's shot comes down from its crystal, a lobbed one goes up and over.
+fn flight(w: World, b: Bolt, p: vec2) -> f32 {
+    if b.owner < 0 || b.owner >= 300 { return 0.95 }
+    let from = w.units[b.owner.to_usize()].pos
+    let to = if b.target >= 0 && b.target < 300 { w.units[b.target.to_usize()].pos } else { p + b.dir * max(b.left, 0.0) }
+    let t = sat(dist(from, p) / max(dist(from, p) + dist(p, to), 0.1))
+    match b.look { L_TOWER => blend(5.0, 0.9, ease_in(t)), L_LOBBER => 0.9 + t * (1.0 - t) * 7.0, 3 => 1.2 + t * (1.0 - t) * 11.0 - t * 1.1, _ => 0.95 }
+}
+fn bolt_lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
+    match b.look / 10 {
+        0 => { kessa.lost(mut x, w, b, at, go) }
+        1 => { mossgar.lost(mut x, w, b, at, go) }
+        2 => { ysmere.lost(mut x, w, b, at, go) }
+        3 => { veyra.lost(mut x, w, b, at, go) }
+        4 => { kindle.lost(mut x, w, b, at, go) }
+        5 => { thimble.lost(mut x, w, b, at, go) }
+        6 => { azhur.lost(mut x, w, b, at, go) }
+        7 => { tock.lost(mut x, w, b, at, go) }
+        8 => { halvard.lost(mut x, w, b, at, go) }
+        9 => { oolo.lost(mut x, w, b, at, go) }
+        _ => { common.common_lost(mut x, w, b, at, go) }
+    }
+}
+/// One place: its warning while the fuse burns, then whatever lasts of it.
+fn hold(mut x: Fx, w: World, i: i32, k: f32) {
+    let n = i.to_usize()
+    let z = w.zones[n]
+    if !z.live { x.met[n] = -1.0
+        return }
+    let age = max(z.age + (k - 1.0) * DT, 0.0)
+    let before = x.met[n]
+    let fresh = before < 0.0 || age + DT < before
+    x.met[n] = age
+    if !close_by(x, z.pos, z.radius + z.reach) || z.team != x.team && !in_sight(w, z.pos, x.team) && !in_sight(w, z.pos + z.dir * z.reach, x.team) { return }
+    let at = over(z.pos, 0.0)
+    if age < z.fuse && z.fuse > 0.1 { let t = age / z.fuse
+        if z.reach > 0.0 { verbs.warn_lane(mut x, at, dir2(z.dir), z.reach, z.radius, z.team, t) } else { verbs.warn_disc(mut x, at, z.radius, z.team, t) } }
+    // a place that opens without a word from the rules still opens with a blow
+    if (fresh || before < z.fuse) && age >= z.fuse && !remembered(x, z.look, z.pos) && z.life - z.fuse > 0.2 { remember(mut x, z.look, z.pos)
+        let e = Event { kind: E_FIRE, who: z.owner, target: -1, a: z.look, b: 0, amount: z.radius, at: z.pos, dir: z.dir }
+        went_off(mut x, w, e, z)
+        x.rest() }
+    match z.look / 10 {
+        0 => { if age >= z.fuse { kessa.zone(mut x, w, z, at, age) } }
+        1 => { if age >= z.fuse || z.look == 12 { mossgar.zone(mut x, w, z, at, age) } }
+        2 => { ysmere.zone(mut x, w, z, i, at, age) }
+        3 => { veyra.zone(mut x, w, z, i, at, age) }
+        4 => { kindle.zone(mut x, w, z, i, at, age) }
+        5 => { thimble.zone(mut x, w, z, i, at, age) }
+        6 => { azhur.zone(mut x, w, z, i, at, age) }
+        7 => { tock.zone(mut x, w, z, i, at, age) }
+        8 => { halvard.zone(mut x, w, z, i, at, age) }
+        9 => { oolo.zone(mut x, w, z, i, at, age) }
+        _ => { if age >= z.fuse { common.school_zone(mut x, z, at, age - z.fuse, z.life - z.fuse, common.own_magic(w, z.look, z.owner, z.team)) } }
+    }
+}
+
+// ---------------------------------------------------------------- for the pointer
+/// While a player holds an ability: where it would go, drawn in their own colour. Call every picture before `draw`.
+/// `from` is the caster, `to` the pointer; beyond the range it stops at the range.
+pub fn show_aim(mut x: Fx, a: Aim, from: vec2, to: vec2) {
+    let d = to - from
+    let l = len2(d)
+    let way = if l > 0.05 { d * (1.0 / l) } else { vec2(0.0, 1.0) }
+    let end = from + way * min(l, a.range)
+    let foot = over(from, 0.0)
+    let team = x.team
+    let h = verbs.hue(verbs.side_hue(team))
+    if a.shape != AIM_SELF && a.shape != AIM_LINE && a.shape != AIM_FAN { x.lay(Print { at: foot, radius: a.range, life: 0.0, grow: 1.0, ink: h.ink * 0.6, core: h.core * 0.3, much: 0.5, drawing: D_BORDER, layer: 2, ..print() }) }
+    match a.shape {
+        AIM_LINE => { verbs.warn_lane(mut x, foot, way, a.range, a.width * 0.5, team, 1.0) }
+        AIM_DASH => { verbs.warn_lane(mut x, foot, way, max(min(l, a.range), 0.5), max(a.width * 0.5, 0.4), team, 1.0) }
+        AIM_SPOT => { verbs.warn_disc(mut x, over(end, 0.0), a.width, team, 1.0) }
+        AIM_FAN => { verbs.warn_fan(mut x, foot, way, a.range, a.width, team, 1.0) }
+        _ => {}
+    }
 }

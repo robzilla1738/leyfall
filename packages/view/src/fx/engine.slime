@@ -7,6 +7,7 @@
 use kit.*
 use wire.*
 use field.{height}
+use sim.{Bolt}
 use crate.frame.{Air}
 
 pub const SPECKS: i32 = 4000
@@ -151,8 +152,12 @@ pub struct Fx {
     trails: [Trail; 80],
     lights: [Glint; 48], light_i: i32,
     pub stood: [vec3; 300], pub shift: [vec3; 300],     // where each unit is drawn, and how far it moved since the last picture
-    pub flew: [bool; 256], pub flew_at: [vec3; 256],    // bolts that were in the air, to see them end
-    pub mood: [f32; 300],                   // seconds a unit has carried its present state of note, for auras that begin
+    pub flew: [Bolt; 256], pub flew_at: [vec3; 256],    // bolts that were in the air and where they were last drawn, to see them end
+    pub had: [u32; 300],                    // the states each unit was in, one bit each, to see them begin and end
+    pub was: [f32; 9216],                   // the land one tick ago, to see it change
+    pub met: [f32; 128],                    // the age each zone had when it was last drawn, -1 none, to see it open
+    pub fired: [vec3; 16], pub fired_at: [f32; 16], pub fired_i: i32,    // places that went off a moment ago: x, look, z
+    pub tick: i32,
     spark: [f32; 102400], spark_n: [i32; 2],
     stamp: [f32; 6144], stamp_n: [i32; 6],
     glow: [f32; 12800], glow_n: [i32; 20],
@@ -173,10 +178,14 @@ pub fn quiet(mut x: Fx) {
     for i in 0usize..4000usize { x.specks[i].live = false }
     for i in 0usize..256usize { x.prints[i].live = false
         x.forms[i].live = false
-        x.flew[i] = false }
+        x.flew[i].live = false }
     for i in 0usize..96usize { x.zaps[i].live = false }
     for i in 0usize..80usize { x.trails[i].live = false }
     for i in 0usize..48usize { x.lights[i].live = false }
+    for i in 0usize..300usize { x.had[i] = 0u32 }
+    for i in 0usize..128usize { x.met[i] = -1.0 }
+    for i in 0usize..16usize { x.fired_at[i] = -9.0 }
+    x.rest()
 }
 
 /// Where a point of the field is, `up` above its ground.
@@ -266,10 +275,18 @@ impl Fx {
         self.trails[t].far[j] = if n > 0 { self.trails[t].far[j - 1usize] + apart(self.trails[t].p[j - 1usize], at) } else { self.dice.unit() * 9.0 }
         self.trails[t].n = min(n + 1, 30)
     }
+    /// Forgets the delay and the unit to follow. The dispatcher does this after every hook.
+    pub fn rest(mut self) { self.wait = 0.0
+        self.on = -1 }
     /// How many of `rate` a second fall into this picture.
     pub fn many(mut self, rate: f32) -> i32 { let n = rate * self.dt
         let whole = floor(n)
         whole.trunc_i32() + if self.dice.unit() < n - whole { 1 } else { 0 } }
+    /// A number 0..1 for the seed of a drawing.
+    pub fn pick(mut self) -> f32 { self.dice.unit() }
+    /// A lean for a slash that comes from either side.
+    pub fn dice_tilt(mut self) -> f32 { let a = self.dice.span(0.25, 0.9)
+        if self.dice.luck(0.5) { a } else { 0.0 - a } }
     /// A direction, evenly from the whole ball.
     pub fn any_way(mut self) -> vec3 { let y = self.dice.span(-1.0, 1.0)
         let a = self.dice.span(0.0, TAU)

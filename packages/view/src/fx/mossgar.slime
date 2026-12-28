@@ -1,0 +1,234 @@
+//! Mossgar, the Walking Hill: roots, stone and what burns under them. Everything he does lands heavily.
+//! Looks: 10 Rootwave (a lane), 11 the eruption at its end, 12 Magma Shell, 13 its ring of lava, 14 Landslide, 15 the ring of Wake the Valley, 16 one monolith.
+use kit.*
+use wire.*
+use sim.*
+use crate.fx.engine.*
+use crate.fx.verbs.*
+
+const UP: vec3 = vec3(0.0, 1.0, 0.0)
+
+pub fn cast(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.who, 0.0)
+    let u = w.units[e.who.to_usize()]
+    let d = if len2(e.dir) > 0.1 { dir2(e.dir) } else { from_heading(u.face) }
+    let front = over(flat(at) + d * 1.3, 0.0)
+    match e.a {
+        0 => { // both paws come down
+            crack(mut x, front, WILD_MAGIC, 1.8, 1.3)
+            shock(mut x, front, EARTH, 2.0, 0.28)
+            burst(mut x, front + UP * 0.2, EARTH, 8, 4.5, 0.45)
+            dust(mut x, front, 5, 3.4, 0.7)
+            shake(mut x, at, 0.05) }
+        1 => { x.on = e.who
+            gather(mut x, at + UP * 0.9, 2.4, EMBER, 14, 0.45)
+            shock(mut x, at, EMBER, 1.9, 0.35)
+            glow(mut x, at + UP, EMBER, 5.0, 0.6) }
+        2 => { dust(mut x, at, 7, 4.0, 0.8)
+            burst(mut x, at + UP * 0.2, EARTH, 7, 4.5, 0.4) }
+        _ => { circle(mut x, at, WILD_MAGIC, 5.0, 1.6)
+            flash(mut x, at + UP * 1.4, WILD_MAGIC, 1.8)
+            crack(mut x, at, WILD_MAGIC, 3.4, 2.2)
+            burst(mut x, at + UP * 0.6, EARTH, 12, 6.0, 0.55)
+            dust(mut x, at, 9, 5.0, 1.0)
+            shake(mut x, at, 0.12) }
+    }
+}
+pub fn hit(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.target, 0.5)
+    match e.a {
+        0 => { burst(mut x, at, WILD_MAGIC, 7, 5.0, 0.42)
+            burst(mut x, at, EARTH, 4, 4.5, 0.32)
+            flash(mut x, at, WILD_MAGIC, 0.7) }
+        1 => { flash(mut x, at, EMBER, 0.9)
+            burst(mut x, at, EMBER, 7, 5.0, 0.42) }
+        2 => { let g = part(x, w, e.target, 0.0)
+            flash(mut x, at, PLAIN, 1.2)
+            burst(mut x, at, EARTH, 10, 6.5, 0.5)
+            shock(mut x, g, EARTH, 2.0, 0.26)
+            dust(mut x, g, 6, 4.0, 0.7)
+            if e.who == x.seat || e.target == x.seat { shake(mut x, at, 0.12) } }
+        _ => { burst(mut x, at, EARTH, 8, 6.0, 0.45)
+            burst(mut x, at, WILD_MAGIC, 5, 5.0, 0.4) }
+    }
+}
+pub fn fire(mut x: Fx, w: World, e: Event) {
+    let at = over(e.at, 0.0)
+    let r = if e.amount > 0.2 { e.amount } else { 2.4 }
+    match e.a {
+        10 => { let long = reach_of(w, 10, e.at, 8.0)
+            roots_run(mut x, at, dir2(e.dir), long, r) }
+        11 => { eruption(mut x, at, max(r, 1.2)) }
+        13 => { lava_ring(mut x, at, r) }
+        14 => { let up = at + UP * 0.4
+            flash(mut x, up, PLAIN, 1.3)
+            crack(mut x, at, EMBER, 2.2, 1.4)
+            shock(mut x, at, EARTH, 2.8, 0.32)
+            crown(mut x, at, EARTH, 2.0, 1.1, 0.45)
+            burst(mut x, up, EARTH, 15, 7.0, 0.6)
+            dust(mut x, at, 8, 4.5, 0.9)
+            shake(mut x, at, 0.12) }
+        15 => { ring_opens(mut x, at, r) }
+        16 => { stands_up(mut x, at) }
+        _ => {}
+    }
+}
+/// How long the lane of the zone that just went off is.
+fn reach_of(w: World, look: i32, at: vec2, else_long: f32) -> f32 {
+    for i in 0usize..128usize { if w.zones[i].look == look && dist_sq(w.zones[i].pos, at) < 0.3 && w.zones[i].reach > 0.5 { return w.zones[i].reach } }
+    else_long }
+/// Rootwave: the ground is torn open along the lane, and roots as thick as arms come up through it one after another.
+fn roots_run(mut x: Fx, at: vec3, d: vec2, long: f32, wide: f32) {
+    let s = side(d)
+    fissure(mut x, at, d, WILD_MAGIC, long, max(wide, 0.9), 1.5)
+    let n = (long * 1.5).trunc_i32()
+    for i in 0..n { let t = (i.to_f32() + 0.6) / n.to_f32()
+        let out = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let p = flat(at) + d * (long * t) + s * (out * wide * x.dice.span(0.15, 0.6))
+        let g = over(p, 0.0)
+        x.wait = t * 0.30
+        // each leans on the way it runs, taller toward the end
+        let high = (1.2 + t * 1.0) * x.dice.span(0.85, 1.15)
+        spike(mut x, g, d * 0.9 + s * (out * -0.5), WILD_MAGIC, high, 0.95)
+        spray(mut x, g + UP * 0.2, vec3(d.x * 0.6, 1.0, d.y * 0.6), EARTH, 2, 5.0, 0.36, 0.5)
+        if i % 2 == 0 { spray(mut x, g + UP * 0.3, vec3(d.x * 0.6, 1.0, d.y * 0.6), WILD_MAGIC, 3, 5.0, 0.42, 0.6)
+            dust(mut x, g, 1, 2.0, 0.6) }
+        if i % 3 == 0 { x.light(g + UP, 3.5, hue(WILD_MAGIC).ink * 1.3, 0.35) } }
+    x.wait = 0.0
+}
+/// At its end the roots come up in a ring and close like a hand.
+fn eruption(mut x: Fx, at: vec3, r: f32) {
+    shake(mut x, at, 0.08)
+    flash(mut x, at + UP * 0.5, WILD_MAGIC, 1.3)
+    shock(mut x, at, WILD_MAGIC, r * 1.3, 0.28)
+    crack(mut x, at, WILD_MAGIC, r * 1.1, 1.6)
+    let began = x.wait
+    for i in 0..9 { let a = i.to_f32() * 0.698 + x.dice.span(-0.12, 0.12)
+        let o = vec2(sine(a), cosine(a))
+        x.wait = began + i.to_f32() * 0.012
+        let high = 1.7 + r * x.dice.span(0.3, 0.6)
+        spike(mut x, over(flat(at) + o * r, 0.0), o * -1.0, WILD_MAGIC, high, 1.2) }
+    x.wait = began
+    burst(mut x, at + UP * 0.5, WILD_MAGIC, 14, 7.0, 0.55)
+    burst(mut x, at + UP * 0.2, EARTH, 9, 6.0, 0.5)
+    dust(mut x, at, 6, 3.6, 0.9)
+    glow(mut x, at + UP, WILD_MAGIC, 6.0, 0.6)
+}
+/// What the shell has swallowed comes out: a wall of fire, lava thrown in gobs, a glowing crust that cools.
+fn lava_ring(mut x: Fx, at: vec3, r: f32) {
+    let h = hue(EMBER)
+    shake(mut x, at, 0.10)
+    flash(mut x, at + UP, EMBER, 2.0)
+    crown(mut x, at, EMBER, r * 1.05, 1.9, 0.50)
+    x.wait = 0.05
+    crown(mut x, at, EMBER, r * 0.7, 1.1, 0.42)
+    x.wait = 0.0
+    shock(mut x, at, EMBER, r * 1.15, 0.34)
+    crack(mut x, at, EMBER, r, 2.6)
+    x.lay(Print { at: at, radius: r * 0.92, life: 2.2, rise: 0.25, hold: 0.2, ink: h.ink, core: h.core * 0.8, much: 0.85, drawing: D_POOL, number: 0.0, layer: 0, ..print() })
+    for i in 0..18 { let a = i.to_f32() * 0.349
+        let go = vec3(sine(a) * r * 1.9, x.dice.span(3.0, 6.0), cosine(a) * r * 1.9)
+        let s = Speck { at: at + UP * 0.8, go: go, fall: 15.0, life: x.dice.span(0.6, 0.9), hold: 0.6, size: x.dice.span(0.20, 0.36), grow: 0.12, long: 0.03, ink: h.ink * 1.3, tail: h.ink * 0.3, core: h.core, cover: 0.85, shape: if i % 2 == 0 { SPR_EMBER } else { SPR_DROP }, floor: 2, ..speck() }
+        x.fling(s) }
+    burst(mut x, at + UP * 0.8, EMBER, 14, 8.0, 0.55)
+    burst(mut x, at + UP * 0.8, EARTH, 7, 7.0, 0.45)
+    glow(mut x, at + UP, EMBER, 9.0, 0.9)
+}
+/// Wake the Valley: the ring breaks open all the way round, dust jumps up, leaves whirl inside it.
+fn ring_opens(mut x: Fx, at: vec3, r: f32) {
+    shake(mut x, at, 0.22)
+    shock(mut x, at, WILD_MAGIC, r * 1.1, 0.45)
+    crack(mut x, at, WILD_MAGIC, r, 3.0)
+    crown(mut x, at, EARTH, r, 1.6, 0.55)
+    glow(mut x, at + UP * 1.5, WILD_MAGIC, 11.0, 1.0)
+    for i in 0..12 { let a = i.to_f32() * 0.5236
+        let p = over(flat(at) + vec2(sine(a), cosine(a)) * (r * 0.6), 0.2)
+        burst(mut x, p, WILD_MAGIC, 3, 6.0, 0.5)
+        dust(mut x, p, 1, 3.0, 0.9) }
+}
+fn stands_up(mut x: Fx, at: vec3) {
+    burst(mut x, at + UP * 0.3, EARTH, 7, 5.5, 0.5)
+    dust(mut x, at, 4, 3.0, 0.9)
+    shock(mut x, at, EARTH, 1.5, 0.26)
+    glow(mut x, at + UP, WILD_MAGIC, 4.0, 0.5)
+}
+/// 1: his tree blossoms and he mends.
+pub fn kit(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.who, 0.0)
+    x.on = e.who
+    circle(mut x, at, WILD_MAGIC, 2.6, 1.6)
+    climb(mut x, at, 1.7, LIFE, 26, 3.4, 1.4)
+    let crown_of = part(x, w, e.who, 1.0)
+    burst(mut x, crown_of, LIFE, 14, 5.0, 0.4)
+    glow(mut x, at + UP * 2.0, LIFE, 7.0, 1.2)
+}
+pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
+    // the boulder he has become, or a stone he threw
+    let e = hue(EARTH)
+    let time = x.time
+    show(mut x, at, SPR_ROCK, 0.5, time * 9.0, e.ink * 0.6, hue(EMBER).core, 1.0)
+    trail(mut x, bolt_key(i, 0), at, EMBER, 0.25, 0.25)
+    if x.many(30.0) > 0 { dust(mut x, over(flat(at), 0.1), 1, 2.0, 0.6) }
+}
+pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { slam(mut x, over(flat(at), 0.0), EARTH, 1.8) }
+
+pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let since = age - z.fuse
+    let left = z.life - age
+    match z.look {
+        12 => { shell_glows(mut x, w, z.owner, at, sat(age / max(z.life, 0.1))) }
+        15 => { // the ring holds: a wall of low light between the stones
+            let h = hue(WILD_MAGIC)
+            let wear = sat(1.0 - left / 0.5)
+            x.lay(Print { at: at, radius: z.radius, life: 0.0, grow: 1.0, wear: wear, ink: h.ink * 0.8, core: h.core * 0.5, much: 0.8, drawing: D_CIRCLE, number: 3.0, seed: 0.3, ..print() })
+            border(mut x, at, z.radius, z.team)
+            x.conjure(Form { at: at, face: turn(UP, since * 0.15), wide: z.radius * 0.94, wide_to: z.radius * 0.94, high: 1.5, high_to: 1.5, life: 0.0, wear: 0.25 + wear * 0.75, ink: h.ink * 0.8, core: h.core * 0.7, cover: 0.0, mesh: MESH_TUBE, pattern: G_COLUMN, seed: 0.2, ..form() })
+            haunt(mut x, at, z.radius, WILD_MAGIC, 16.0)
+            if !has_stones(w, z.owner) { for k in 0..10 { let a = k.to_f32() * 0.6283 + 0.3
+                let o = vec2(sine(a), cosine(a))
+                monolith(mut x, over(z.pos + o * z.radius, 0.0), o, since - 0.03 * k.to_f32(), left, k) } } }
+        16 => { monolith(mut x, at, if len2(z.dir) > 0.1 { z.dir } else { vec2(0.0, 1.0) }, since, left, z.pos.x.trunc_i32()) }
+        _ => {}
+    }
+}
+fn has_stones(w: World, owner: i32) -> bool {
+    for i in 0usize..128usize { if w.zones[i].live && w.zones[i].look == 16 && w.zones[i].owner == owner { return true } }
+    false }
+/// A rune-stone of the valley: shoots up, stands with its cracks alight, sinks back.
+fn monolith(mut x: Fx, at: vec3, out: vec2, since: f32, left: f32, k: i32) {
+    if since < 0.0 { return }
+    let up = ease_over(since / 0.24) * ease_out(left / 0.35)
+    if up < 0.03 { return }
+    let high = (2.5 + 0.7 * hash1(k, 3u32)) * up
+    let lean = qmul(turn(UP, heading(out)), turn(vec3(1.0, 0.0, 0.0), 0.10))
+    let e = hue(EARTH)
+    x.conjure(Form { at: at - UP * 0.2, face: lean, wide: 1.35, wide_to: 1.35, high: high, high_to: high, life: 0.0, ink: e.ink * 0.62, core: hue(WILD_MAGIC).core * 0.9, cover: 0.98, mesh: MESH_SHARD, pattern: G_STONE, seed: hash1(k, 9u32), ..form() })
+    // its rune, facing us
+    let h = hue(WILD_MAGIC)
+    let a = 0.7 + 0.3 * sine(since * 4.0 + k.to_f32())
+    if since > 0.25 { show(mut x, at + UP * (high * 0.55) + vec3(0.0, 0.25, 0.62), SPR_RUNE + k % 8, 0.30, 0.0, h.ink * (1.3 * a), h.core, 0.3) }
+}
+/// Drawn in, he glows through every crack: hotter the longer he holds.
+fn shell_glows(mut x: Fx, w: World, i: i32, at: vec3, t: f32) {
+    let h = hue(EMBER)
+    let time = x.time
+    let beat = 0.8 + 0.2 * sine(time * (6.0 + t * 18.0))
+    let high = if i >= 0 { head(w.units[i.to_usize()]) * 0.95 + 0.4 } else { 2.4 }
+    x.conjure(Form { at: at, face: turn(UP, time * 0.35), wide: 1.75, wide_to: 1.75, high: high, high_to: high, life: 0.0, wear: 0.12, ink: h.ink * (0.35 + t * 0.95) * beat, core: h.core * (0.4 + t * 0.6), cover: 0.25, mesh: MESH_BALL, pattern: G_PLATES, seed: 0.37, ..form() })
+    x.lay(Print { at: at, radius: 2.3, life: 0.0, grow: 0.35 + t * 0.65, ink: h.ink * (0.5 + t), core: h.core * (0.3 + t * 0.7), drawing: D_CRACK, seed: 0.21, layer: 0, ..print() })
+    x.light(at + UP, 4.0 + t * 3.0, h.ink * (0.5 + t * 1.5) * beat, 0.0)
+    for _k in 0..x.many(10.0 + t * 30.0) { let p = x.somewhere(flat(at), 1.7)
+        let s = Speck { at: over(p, 0.2), hub: at, go: UP * (1.5 + t * 2.0), swirl: 1.5, life: 0.7, hold: 0.3, size: 0.26, grow: 0.08, ink: h.ink, tail: h.ink * 0.4, core: h.core, cover: 0.45, shape: if x.dice.luck(0.5) { SPR_FLAME } else { SPR_EMBER }, traits: LICKS, ..speck() }
+        x.fling(s) }
+}
+/// Rolling: the ground is thrown up behind him.
+pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+    let u = w.units[i.to_usize()]
+    if u.dash_t <= 0.0 { return }
+    let back = dir2(u.dash_v + vec2(0.0001, 0.0)) * -1.0
+    let f = over(flat(at) + back * 0.9, 0.1)
+    if x.many(42.0) > 0 { dust(mut x, f, 1, 2.4, 0.9)
+        spray(mut x, f, vec3(back.x, 1.0, back.y), EARTH, 1, 5.5, 0.42, 0.4) }
+    if x.many(24.0) > 0 { spray(mut x, f, vec3(back.x, 0.8, back.y), WILD_MAGIC, 1, 4.0, 0.4, 0.5)
+        crack(mut x, f, EMBER, 1.1, 1.3) }
+}

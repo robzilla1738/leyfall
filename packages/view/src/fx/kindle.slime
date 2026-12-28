@@ -1,0 +1,99 @@
+//! Kindle, the Ember Fox: three tails of fire, and a violet flame that is not there.
+use kit.*
+use wire.*
+use sim.*
+use crate.fx.engine.*
+use crate.fx.verbs.*
+use crate.fx.common.*
+
+const UP: vec3 = vec3(0.0, 1.0, 0.0)
+
+/// Foxfire: flames of violet and rose, for all that is only a trick.
+fn foxfire(mut x: Fx, at: vec3, n: i32, speed: f32, size: f32) {
+    let h = hue(SHADE)
+    for i in 0..n { let o = x.any_way()
+        let s = Speck { at: at + o * 0.3, go: o * speed + UP * 1.2, drag: 3.0, fall: -2.0, life: x.dice.span(0.4, 0.9), hold: 0.15, size: size * x.dice.span(0.7, 1.3), grow: size * 0.4, turn: x.dice.span(-0.4, 0.4), ink: if i % 2 == 0 { h.two * 1.7 } else { h.ink * 1.3 }, tail: h.two * 0.6, core: vec3(1.8, 1.2, 2.8), cover: 0.55, shape: if i % 3 == 0 { SPR_FLAMES } else { SPR_FLAME }, traits: LICKS, ..speck() }
+        x.fling(s) }
+}
+pub fn cast(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.who, 0.0)
+    let mid = part(x, w, e.who, 0.5)
+    match e.a {
+        0 => { shock(mut x, at, EMBER, 1.5, 0.25)
+            burst(mut x, mid, EMBER, 6, 4.0, 0.42)
+            dust(mut x, at, 4, 3.0, 0.45) }
+        1 => { cinder_ring(mut x, e.who, at, 2.6) }
+        2 => { flash(mut x, mid, SHADE, 0.9)
+            foxfire(mut x, mid, 16, 3.0, 0.42)
+            x.lay(Print { at: at, radius: 1.4, life: 0.9, rise: 0.25, hold: 0.3, ink: hue(SHADE).two, core: hue(SHADE).core * 0.7, drawing: D_CIRCLE, number: 0.0, seed: 0.2, ..print() }) }
+        _ => { circle(mut x, at, EMBER, 2.7, 1.4)
+            flash(mut x, mid, EMBER, 2.0)
+            crown(mut x, at, EMBER, 2.4, 2.2, 0.6)
+            for k in 0..9 { let a = k.to_f32() * 0.698
+                let o = vec3(sine(a), 0.0, cosine(a))
+                x.wait = 0.02 * k.to_f32()
+                streak(mut x, mid, at + o * 2.6 + UP * 1.6, UP * 1.0, EMBER, 0.36, 0.55) }
+            x.wait = 0.0
+            burst(mut x, mid, EMBER, 18, 7.5, 0.6)
+            glow(mut x, mid, EMBER, 9.0, 0.9) }
+    }
+}
+/// The tails whip round: three crescents after one another, a low wall of fire, sparks thrown out flat.
+fn cinder_ring(mut x: Fx, who: i32, at: vec3, r: f32) {
+    let h = hue(EMBER)
+    x.on = who
+    for k in 0..3 { let a = k.to_f32() * 2.0944
+        x.wait = 0.045 * k.to_f32()
+        x.conjure(Form { at: at + UP * (0.5 + 0.12 * k.to_f32()), face: turn(UP, a), spin: 9.0, wide: r * 0.8, wide_to: r, high: 1.1, high_to: 1.1, life: 0.34, ink: h.ink * 1.3, core: h.core, cover: 0.4, mesh: MESH_CRESCENT, pattern: G_BLADE, seed: 0.2 + 0.2 * k.to_f32(), ..form() }) }
+    x.on = -1
+    x.wait = 0.04
+    crown(mut x, at, EMBER, r, 0.9, 0.4)
+    shock(mut x, at, EMBER, r * 1.08, 0.28)
+    stain(mut x, at, EMBER, r * 0.9, 1.6)
+    for i in 0..16 { let a = i.to_f32() * 0.3927
+        let go = vec3(sine(a) * 8.0, x.dice.span(0.5, 2.0), cosine(a) * 8.0)
+        let s = Speck { at: at + UP * 0.6 + go * 0.12, go: go, drag: 4.0, fall: 4.0, life: x.dice.span(0.3, 0.6), hold: 0.4, size: 0.26, grow: 0.08, long: 0.04, ink: h.two * 1.6, core: h.core, cover: 0.0, shape: SPR_SPARK, floor: 1, ..speck() }
+        x.fling(s) }
+    glow(mut x, at + UP, EMBER, 6.0, 0.5)
+}
+pub fn hit(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.target, 0.5)
+    if e.a == 2 { foxfire(mut x, at, 8, 4.0, 0.4)
+        flash(mut x, at, SHADE, 0.8)
+        return }
+    struck(mut x, w, e, EMBER)
+    if e.a == 0 { let h = hue(EMBER)
+        x.fling(Speck { at: at, life: 0.24, hold: 0.3, size: 0.6, grow: 1.0, turn: 0.5, ink: h.ink * 1.6, core: h.core, cover: 0.3, shape: SPR_CLAW, traits: AFLOAT, ..speck() }) }
+}
+pub fn fire(mut x: Fx, w: World, e: Event, slot: i32, z: Zone) {
+    let at = over(e.at, 0.0)
+    let r = max(e.amount, 1.2)
+    match slot {
+        0 => { slam(mut x, at, EMBER, r) }
+        1 => { cinder_ring(mut x, e.who, at, r) }
+        2 => { let h = hue(SHADE)
+            flash(mut x, at + UP * 0.6, SHADE, 1.6)
+            x.conjure(Form { at: at, wide: r * 0.4, wide_to: r, high: 1.8, high_to: 1.0, life: 0.45, rise: 0.12, hold: 0.1, ink: h.two * 1.4, core: vec3(1.8, 1.2, 2.8), cover: 0.5, mesh: MESH_RING, pattern: G_FIRE, seed: 0.4, ..form() })
+            foxfire(mut x, at + UP * 0.6, 24, 7.0, 0.55)
+            shock(mut x, at, SHADE, r * 1.1, 0.3)
+            glow(mut x, at + UP, SHADE, 7.0, 0.6) }
+        _ => { school_fire(mut x, at, dir2(e.dir), r, z.reach, EMBER) }
+    }
+}
+pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) { school_bolt(mut x, i, at, go, b.age, EMBER, 1.0) }
+pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { impact(mut x, at, vec2(go.x, go.z), EMBER, 0.8) }
+pub fn zone(mut x: Fx, w: World, z: Zone, i: i32, at: vec3, age: f32) {
+    if age < z.fuse { return }
+    if z.slot == 2 { if x.many(18.0) > 0 { foxfire(mut x, at + UP * 0.5, 1, 0.6, 0.4) } }
+    else { school_zone(mut x, z, at, age - z.fuse, z.life - z.fuse, EMBER) }
+}
+/// A leap leaves a comet's tail; in Ninefold every step burns.
+pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+    let u = w.units[i.to_usize()]
+    let mid = part(x, w, i, 0.45)
+    if u.dash_t > 0.0 || u.lift > 0.3 { trail(mut x, unit_key(i, 2), mid, EMBER, 0.55, 0.34)
+        if x.many(30.0) > 0 { burst(mut x, mid, EMBER, 1, 1.5, 0.35) } }
+    else if u.act == A_RUN { if x.many(4.0) > 0 { let f = from_heading(u.face)
+        let s = Speck { at: mid - vec3(f.x, 0.0, f.y) * 0.8, go: UP * 0.8, curl: 2.0, life: 0.8, hold: 0.2, size: 0.08, grow: 0.03, ink: hue(EMBER).ink * 1.5, core: hue(EMBER).core, cover: 0.2, shape: SPR_EMBER, ..speck() }
+        x.fling(s) } }
+}
