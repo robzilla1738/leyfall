@@ -24,7 +24,7 @@ pub struct Camera {
     pub open: bool,
     pub at: vec2, pub slide: vec2, pub lean: vec2,      // where it looks, how fast it is sliding, the push toward the pointer
     pub away: f32, pub want: f32,
-    pub kick: vec3, pub kick_v: vec3, pub age: f32,
+    pub kick: vec3, pub kick_v: vec3,
 }
 /// Moves the lens of `air` on by `dt`. `k` is how far between the last two ticks we are.
 pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32, k: f32) {
@@ -60,25 +60,22 @@ pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32
 /// Something struck: the picture jerks along `way` and swings back. `much` 1 is as hard as it gets.
 pub fn jerk(mut c: Camera, way: vec2, much: f32) { let l = dir2(way) * (much * 13.0)
     c.kick_v = c.kick_v + vec3(l.x, much * 5.0, l.y) }
-/// Lets it swing out. `shake` is the unrest of the moment, 0..1. Returns how far the eye is off its place.
-pub fn settle(mut c: Camera, shake: f32, dt: f32) -> vec3 {
+/// Lets it swing out. Returns how far the eye is off its place.
+pub fn settle(mut c: Camera, dt: f32) -> vec3 {
     let mut left = min(dt, 0.1)
     while left > 0.0 { let h = min(left, 0.01)
         c.kick_v = c.kick_v + (c.kick * -620.0 - c.kick_v * 21.0) * h
         c.kick = c.kick + c.kick_v * h
         left -= h }
-    c.age += dt
-    let t = c.age * 17.0
-    let s = shake * shake * 0.42
-    c.kick + vec3((noise2(t, 1.5, 31u32) - 0.5) * s * 2.0, (noise2(t, 7.5, 32u32) - 0.5) * s, (noise2(t, 13.5, 33u32) - 0.5) * s * 2.0)
+    c.kick
 }
 
 test "a blow dies away" {
-    let mut c = Camera { open: true, at: vec2(0.0), slide: vec2(0.0), lean: vec2(0.0), away: 34.0, want: 34.0, kick: vec3(0.0), kick_v: vec3(0.0), age: 0.0 }
+    let mut c = Camera { open: true, at: vec2(0.0), slide: vec2(0.0), lean: vec2(0.0), away: 34.0, want: 34.0, kick: vec3(0.0), kick_v: vec3(0.0) }
     jerk(mut c, vec2(1.0, 0.0), 1.0)
-    let first = settle(mut c, 0.0, 0.03)
+    let first = settle(mut c, 0.03)
     assert first.x > 0.05 && first.x < 0.8
     let mut last = first
-    for i in 0..40 { last = settle(mut c, 0.0, 0.033) }
+    for i in 0..40 { last = settle(mut c, 0.033) }
     assert abs(last.x) < 0.002 && abs(last.y) < 0.002
 }
