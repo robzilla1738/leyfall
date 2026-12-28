@@ -70,7 +70,7 @@ pub const D_RIME: i32 = 14
 @copy
 pub struct Print {
     pub at: vec3, pub dir: vec2, pub radius: f32, pub long: f32,    // `long` > 0 makes it a lane from `at` along `dir`
-    pub age: f32, pub life: f32, pub rise: f32, pub hold: f32,      // seconds it takes to grow; share of its life it stays whole
+    pub age: f32, pub life: f32, pub rise: f32, pub hold: f32,      // seconds it takes to grow (below 0: to close); share of its life it stays whole
     pub grow: f32, pub wear: f32,                                   // where growth begins; least wear
     pub ink: vec3, pub core: vec3, pub much: f32,
     pub drawing: i32, pub number: f32, pub seed: f32,               // `seed` 0..1 varies the drawing; below 0 it follows from the place
@@ -379,7 +379,7 @@ impl Fx {
         if once || m.age >= m.life { self.prints[i].live = false
             if !once { return } }
         let t = if once { 0.0 } else { m.age / m.life }
-        let grow = if m.rise > 0.0 { blend(m.grow, 1.0, ease_out(m.age / m.rise)) } else if once { m.grow } else { 1.0 }
+        let grow = if m.rise > 0.0 { blend(m.grow, 1.0, ease_out(m.age / m.rise)) } else if m.rise < 0.0 { 1.0 - ease_in(0.0 - m.age / m.rise) } else if once { m.grow } else { 1.0 }
         let wear = max(m.wear, sat((t - m.hold) / max(1.0 - m.hold, 0.001)))
         let d = m.at - self.focus
         if abs(d.x) > self.away * 0.8 + m.radius + m.long || abs(d.z) > self.away * 0.8 + m.radius + m.long { return }

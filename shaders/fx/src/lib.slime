@@ -104,7 +104,9 @@ pub fn ribbon(v: Trail, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet:
     let e = 1.0 - abs(x)
     let t = f.eye.w
     let ink = v.ink.xyz
-    let hot = ink * 0.35 + vec3(max(ink.x, max(ink.y, ink.z))) * 0.75
+    // the heart of a stroke: the same hue on its way to white
+    let most = max(ink.x, max(ink.y, max(ink.z, 0.001)))
+    let hot = pow(ink * (1.0 / most), vec3(0.42)) * (most * 1.15)
     let mut c = ink
     let mut m = 0.0
     let mut cover = v.ink.w
@@ -118,7 +120,7 @@ pub fn ribbon(v: Trail, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet:
     else if style < 1.5 {
         m = sat(1.0 - abs(x) * 1.02)
         let thread = ramp(0.30, 0.12, abs(x))
-        c = ink * (m * m * 0.7) + hot * (thread * 2.2)
+        c = ink * (m * m * 0.55) + (hot + vec3(most * 0.35)) * (thread * 1.1)
         m = 1.0 - wear
         cover = cover * thread }
     else if style < 2.5 {
@@ -243,7 +245,7 @@ pub fn energy(v: Glow, @builtin(front_facing) front: bool, @binding(0, 0) @unifo
         let lit = sat(dot(n, f.key.xyz)) * 0.8 + 0.2
         c = ink * (0.30 + lit * 0.85) * (0.45 + a.z * 0.95)
         let vein = ramp(0.62, 0.80, a.y) * (0.55 + 0.45 * sin(h * 9.0 - t * 5.0 + seed * 9.0))
-        c = mix3(c, core, sat(vein + ramp(0.88, 1.0, h) * 0.8)) + ink * (rim * rim * 0.45)
+        c = mix3(c, core * (0.5 + 0.5 * h), sat(vein * 0.8 + ramp(0.80, 1.0, h) * 0.45)) + core * (rim * rim * 0.10)
         m = keep(sat(a.z * 0.6 + (1.0 - h) * 0.45), wear) }
     else if kind == 6.0 {
         // drawn from one end to the other, then eaten from the inside and the tail
@@ -279,15 +281,20 @@ pub fn energy(v: Glow, @builtin(front_facing) front: bool, @binding(0, 0) @unifo
         m = sat(edge + star + a.x * 0.22) * keep(sat(a.x * 0.7 + rim * 0.4), wear)
         c = mix3(ink * (0.5 + a.y), core, sat(star * 1.4 + edge * 0.5)) }
     else if kind == 10.0 {
-        let p = vec2(u * 18.0, h * 10.0)
-        let q = vec2(p.x, p.y + 0.5 * (floor(p.x) - floor(floor(p.x) / 2.0) * 2.0))
-        let i = floor(q)
-        let g = abs(fract(q) - vec2(0.5))
-        let seam = max(g.x, g.y)
+        // scales, laid over each other from the top down; now and then one lights up
+        let p = vec2(u * 22.0, (1.0 - h) * 11.0)
+        let row = floor(p.y)
+        let x = p.x + 0.5 * (row - floor(row / 2.0) * 2.0)
+        let g = vec2(fract(x) - 0.5, fract(p.y))
+        let d = sqrt(dot(g, g)) - 0.72
+        let below = step(0.0, d)
+        let i = vec2(floor(x + 0.5 * below * sign(g.x)), row - below)
+        let seam = ramp(0.16, 0.0, abs(d))
+        let shade = ramp(0.0, 0.55, if d > 0.0 { d + 0.02 } else { g.y })
         let pulse = 0.5 + 0.5 * sin(t * 3.0 + hash21(i) * 6.0 + h * 6.0)
         let edge = rim * rim * rim
-        m = sat(ramp(0.40, 0.48, seam) * (0.12 + rim * 0.5) + edge * 0.9 + pulse * 0.06 + 0.03) * keep(0.05 + hash21(i) * 0.95, wear)
-        c = mix3(ink, core, sat(edge * 0.8 + ramp(0.42, 0.49, seam) * 0.4)) }
+        m = sat(seam * (0.20 + rim * 0.55) + edge * 0.85 + shade * 0.10 + pulse * pulse * pulse * 0.12) * keep(0.05 + hash21(i) * 0.95, wear)
+        c = mix3(ink, core, sat(edge * 0.7 + seam * 0.35)) }
     else {
         let a = weave(sheet, soft, vec2(h * 0.20 + seed + u * 0.2, u * 0.5 - t * 0.7))
         let b = weave(sheet, soft, vec2(h * 0.42 - seed + u * 0.4, u * 1.0 - t * 1.1))
@@ -589,22 +596,32 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
         c = (ink * (0.6 + hair * 0.5) + core * glow) * m
         cover = m * 0.72 }
     else if kind < 8.5 {
-        // thorny vines laid in rings, over and under each other
-        let a = atan2(q.x, q.y)
+        // canes in loops, thrown over each other, set with thorns
         let n = r / far
+        let bend = weave(sheet, soft, q * 0.045 + vec2(seed))
+        let p = q * (1.0 / far) + (bend.xy - vec2(0.5)) * 0.34
         let mut top = vec4(0.0)
-        for i in 0..4 { let k = i.to_f32()
-            let ways = 5.0 + k * 2.0
-            let way = if k == 1.0 || k == 3.0 { -1.0 } else { 1.0 }
-            let ring = 0.24 + k * 0.215 + 0.085 * sin(a * ways * way + seed * 20.0 + k * 1.9) + 0.030 * sin(a * 13.0 + k)
-            let d = (n - ring) * far
-            let thorn_at = abs(fract(a * (4.0 + k * 3.0) / 3.1415927) - 0.5)
-            let thick = 0.085 + 0.010 * k + ramp(0.16, 0.0, thorn_at) * 0.12
-            let show = ramp(0.0, 0.12, grow * 1.5 - 0.4 - fract(a / 6.2831853 + k * 0.31) * 0.5 - 0.12 * k)
-            let on = inside(abs(d) - thick * show, px) * step(0.02, show)
-            let round = sat(1.0 - abs(d) / thick)
-            let tone = 0.35 + 0.8 * round + 0.30 * sat(0.0 - d / thick)
-            if on > 0.0 { top = mix(top, vec4(ink * tone + core * (ramp(0.75, 1.0, round) * 0.12), 1.0), on) } }
+        let mut high = -1.0
+        for i in 0..9 { let k = i.to_f32()
+            let b = k * 2.39996 + seed * 9.0
+            let out = 0.16 + 0.055 * k
+            let o = p - vec2(sin(b), cos(b)) * out
+            let big = 0.36 + 0.09 * hash21(vec2(k, 4.0)) - 0.012 * k
+            let d = (sqrt(dot(o, o)) - big) * far
+            if abs(d) > 0.32 { continue }
+            let a = atan2(o.x, o.y) / 6.2831853
+            // thorns lean the way the cane grows
+            let z = fract(a * floor(big * far * 9.0 + 3.0))
+            let side = if fract(floor(a * floor(big * far * 9.0 + 3.0)) * 0.5) > 0.25 { 1.0 } else { -1.0 }
+            let thorn = ramp(0.0, 0.05, z) * ramp(0.34, 0.05, z) * 0.17 * step(0.0, d * side)
+            let shown = ramp(0.0, 0.10, grow * 1.5 - 0.35 - fract(a + k * 0.31) * 0.6 - 0.05 * k)
+            let thick = (0.075 + 0.02 * hash21(vec2(k, 8.0))) * shown
+            let on = inside(abs(d) - thick - thorn * shown, px) * step(0.02, shown)
+            let over = sin(a * 25.0 + k * 1.7)
+            if on > 0.0 && over + on > high + 1.0 - on { let round = sat(1.0 - abs(d) / thick)
+                let tone = 0.22 + 0.85 * round + 0.45 * sat(0.0 - d / thick)
+                high = over
+                top = mix(top, vec4(ink * tone + core * (ramp(0.78, 1.0, round) * 0.16 + ramp(0.06, 0.14, thorn) * 0.25), 1.0), on) } }
         let h = weave(sheet, soft, q * 0.22 + vec2(seed))
         let ground = ramp(1.0, 0.72, n + (h.x - 0.5) * 0.3) * 0.55 * grow
         let stays = keep(h.x, wear)
