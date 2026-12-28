@@ -1,0 +1,92 @@
+//! Thimble, the Lantern Keeper: one captive star, moss, fireflies and a hat with no bottom.
+use kit.*
+use wire.*
+use sim.*
+use crate.fx.engine.*
+use crate.fx.verbs.*
+use crate.fx.common.*
+
+const UP: vec3 = vec3(0.0, 1.0, 0.0)
+
+pub fn cast(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.who, 0.0)
+    let mid = part(x, w, e.who, 0.7)
+    match e.a {
+        1 => { let on = if e.target >= 0 { e.target } else { e.who }
+            let p = part(x, w, on, 0.0)
+            let q = part(x, w, on, 0.5)
+            stream(mut x, mid, q, on, WILD_MAGIC, 8, 0.4)
+            x.on = on
+            x.wait = 0.2
+            whirl(mut x, p, WILD_MAGIC, 1.1, 1.9, 0.7)
+            burst(mut x, q, WILD_MAGIC, 10, 3.5, 0.40)
+            shock(mut x, p, WILD_MAGIC, 1.5, 0.3) }
+        2 => { hat(mut x, at) }
+        3 => { circle(mut x, at, ASTRAL, 1.8, 1.2)
+            flash(mut x, mid + UP * 0.8, ASTRAL, 1.6)
+            let to = over(e.at, 0.6)
+            streak(mut x, mid + UP * 0.8, to, UP * 2.0, ASTRAL, 0.24, 0.5) }
+        _ => { school_cast(mut x, w, e, ASTRAL, 0.8) }
+    }
+}
+/// In or out of the hat: stars and a puff of night, a ring that snaps shut.
+fn hat(mut x: Fx, at: vec3) {
+    let h = hue(ASTRAL)
+    flash(mut x, at + UP * 0.6, ASTRAL, 1.0)
+    burst(mut x, at + UP * 0.6, ASTRAL, 13, 5.5, 0.45)
+    x.lay(Print { at: at, radius: 1.5, life: 0.7, rise: 0.2, hold: 0.3, ink: h.ink, core: h.core * 0.7, much: 0.95, drawing: D_POOL, number: 4.0, seed: 0.4, layer: 0, ..print() })
+    shock(mut x, at, ASTRAL, 1.9, 0.28)
+    smoke(mut x, at + UP * 0.4, ASTRAL, 5, 2.4, 0.5)
+}
+pub fn hit(mut x: Fx, w: World, e: Event) { struck(mut x, w, e, if e.a == 1 { WILD_MAGIC } else { ASTRAL }) }
+pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
+    let at = over(e.at, 0.0)
+    let r = max(e.amount, 1.0)
+    if z.slot == 2 { hat(mut x, at)
+        return }
+    if z.slot != 3 { school_fire(mut x, at, dir2(e.dir), r, z.reach, ASTRAL)
+        return }
+    // the star is out: light stands up over the whole place, and small ones rain into it
+    flash(mut x, at + UP * 1.2, ASTRAL, 2.4)
+    dome(mut x, at, ASTRAL, r, 0.7)
+    pillar(mut x, at, GOLD, r * 0.5, 8.0, 1.0)
+    shock(mut x, at, GOLD, r * 1.1, 0.4)
+    circle(mut x, at, ASTRAL, r * 0.95, 1.6)
+    burst(mut x, at + UP * 0.8, ASTRAL, 20, 8.0, 0.6)
+    climb(mut x, at, r * 0.8, LIFE, 14, 2.6, 1.0)
+    glow(mut x, at + UP * 1.5, GOLD, 10.0, 0.9)
+}
+pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
+    school_bolt(mut x, i, at, go, b.age, ASTRAL, if b.slot < 0 { 0.6 } else { 1.15 })
+    if b.slot == 0 && x.many(16.0) > 0 { let h = hue(WILD_MAGIC)
+        let s = Speck { at: at, go: UP * 0.6, curl: 2.0, life: 1.0, hold: 0.3, size: 0.09, grow: 0.05, ink: h.ink * 1.6, core: h.core, cover: 0.0, shape: SPR_MOTE, ..speck() }
+        x.fling(s) }
+}
+pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { if b.slot < 0 { burst(mut x, at, ASTRAL, 4, 4.0, 0.3) } else { impact(mut x, at, vec2(go.x, go.z), ASTRAL, 0.8) } }
+pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    if age < z.fuse { return }
+    let h = hue(ASTRAL)
+    let since = age - z.fuse
+    let left = z.life - age
+    if z.slot == 3 { let wear = sat(1.0 - left / 0.6)
+        x.lay(Print { at: at, radius: z.radius, life: 0.0, grow: ease_out(since / 0.5), wear: wear, ink: h.ink, core: h.core * 0.7, drawing: D_CHART, seed: 0.3, ..print() })
+        border(mut x, at, z.radius, z.team)
+        let p = at + UP * (2.0 + 0.15 * sine(since * 3.0))
+        let g = hue(GOLD)
+        show(mut x, p, SPR_STAR, 1.0 * (1.0 - wear), since * 0.8, g.ink * 1.6, g.core, 0.4)
+        show(mut x, p, SPR_BURST, 1.3 * (1.0 - wear), 0.0 - since * 0.5, h.ink * 1.2, h.core, 0.0)
+        x.light(p, 8.0, g.ink * (1.3 * (1.0 - wear)), 0.0)
+        haunt(mut x, at, z.radius, ASTRAL, 14.0)
+        haunt(mut x, at, z.radius, WILD_MAGIC, 5.0) }
+    else { school_zone(mut x, z, at, since, z.life - z.fuse, ASTRAL) }
+}
+/// Fireflies keep him company.
+pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+    let h = hue(WILD_MAGIC)
+    let g = hue(GOLD)
+    let time = x.time
+    for k in 0..3 { let a = time * (0.9 + 0.23 * k.to_f32()) + k.to_f32() * 2.1
+        let p = at + vec3(sine(a) * 0.95, 1.1 + 0.4 * sine(a * 1.7 + k.to_f32()), cosine(a * 0.8) * 0.85)
+        let lit = 0.35 + 0.65 * sat(sine(time * 2.2 + k.to_f32() * 2.0) + 0.4)
+        show(mut x, p, SPR_MOTE, 0.10, 0.0, (if k == 1 { g.ink } else { h.ink }) * (1.7 * lit), h.core * lit, 0.0) }
+}

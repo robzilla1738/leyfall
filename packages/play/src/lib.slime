@@ -15,6 +15,7 @@ pub struct Game {
     pub desk: Desk,
     pub seat: i32, pub debt: f32, pub scene: i32,
     pub model: Sitter,
+    pub show: Show,
 }
 /// What the page hands over each frame, before the events: see web/host.mjs.
 pub const KEY_DT: usize = 0usize
@@ -47,6 +48,12 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
     let h = keys[KEY_H]
     g.deck.clear()
     if g.scene == 9 { portrait(mut g.stage, mut g.deck, g.model, w.trunc_i32(), h.trunc_i32())
+        return }
+    if g.scene == 8 { g.debt += keys[KEY_DT]
+        while g.debt >= DT { play_show(mut g.stage.fx, mut g.world, mut g.show)
+            notice(mut g.stage, g.world, 0, mut g.deck)
+            g.debt -= DT }
+        draw(mut g.stage, g.world, mut g.deck, keys[KEY_DT], g.debt / DT, 0, w.trunc_i32(), h.trunc_i32())
         return }
     let mut orders: Vec<Order> = Vec.new()
     let mut hand = hands()
@@ -89,3 +96,17 @@ pub fn sit(mut g: Game, mesh: i32, act: i32, t: f32, n: i32, time: f32, yaw: f32
 /// magic lying on it (see view.Sitter).
 @export("charge")
 pub fn charge(mut g: Game, i: i32, v: f32) { match i { 4 => { g.model.flash = v }, 5 => { g.model.gone = v }, 6 => { g.model.power = v }, 7 => { g.model.clear = v }, 8 => { g.model.coat = v }, _ => { g.model.charge[(i % 4).to_usize()] = v } } }
+
+// ---------------------------------------------------------------- for tools/fxsheet.mjs
+/// Shows one effect instead of the game (see view/src/fx/stage.slime for the numbers), looked at from `away`, `x` and `z` beside the stage.
+@export("fx_try")
+pub fn fx_try(mut g: Game, what: i32, a: i32, b: i32, away: f32, pitch: f32, x: f32, z: f32) {
+    g.scene = 8
+    g.debt = 0.0
+    g.show = Show { what: what, a: a, b: b, tick: 0 }
+    begin_show(mut g.stage.fx, mut g.world, g.show)
+    g.stage.air.lens = Lens { focus: vec3(SITE.x + x, 0.0, SITE.y + z), yaw: 0.0, pitch: pitch, away: away, fov: 0.44 }
+}
+/// How much the last picture of effects held: 0 particles, 1 marks, 2 shapes, 3 corners of ribbon.
+@export("fx_load")
+pub fn fx_load(g: Game, i: i32) -> i32 { load_of(g.stage.fx)[i.to_usize()] }

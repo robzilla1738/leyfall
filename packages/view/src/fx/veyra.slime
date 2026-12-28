@@ -1,0 +1,101 @@
+//! Veyra, the Night Moth: cuts of crimson light, black wings, silver powder.
+use kit.*
+use wire.*
+use sim.*
+use crate.fx.engine.*
+use crate.fx.verbs.*
+use crate.fx.common.*
+
+const UP: vec3 = vec3(0.0, 1.0, 0.0)
+
+/// Moths of shadow with one lit edge that scatter upward.
+fn moths(mut x: Fx, at: vec3, n: i32, speed: f32) {
+    let h = hue(SHADE)
+    for i in 0..n { let o = x.any_way()
+        let s = Speck { at: at + o * 0.4, go: vec3(o.x, abs(o.y) + 0.4, o.z) * speed, drag: 1.6, fall: -0.8, curl: 6.0, life: x.dice.span(0.8, 1.6), hold: 0.6, size: 0.26, grow: 0.15, turn: x.dice.span(-0.6, 0.6), spin: x.dice.span(-3.0, 3.0), ink: h.deep * 2.0, core: if i % 2 == 0 { h.ink * 1.6 } else { h.two * 1.6 }, cover: 0.95, shape: SPR_MOTH, ..speck() }
+        x.fling(s) }
+}
+fn powder(mut x: Fx, at: vec3, n: i32, speed: f32) {
+    let h = hue(ASTRAL)
+    for _i in 0..n { let o = x.any_way()
+        let s = Speck { at: at + o * 0.4, go: o * speed, drag: 3.0, fall: 0.7, curl: 1.4, life: x.dice.span(0.8, 1.8), hold: 0.3, size: x.dice.span(0.06, 0.15), grow: 0.02, ink: if x.dice.luck(0.5) { h.ink * 1.5 } else { h.two * 1.3 }, core: h.core, cover: 0.0, shape: if x.dice.luck(0.3) { SPR_STAR } else { SPR_MOTE }, ..speck() }
+        x.fling(s) }
+}
+pub fn cast(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.who, 0.0)
+    let mid = part(x, w, e.who, 0.5)
+    let d = if len2(e.dir) > 0.1 { dir2(e.dir) } else { from_heading(w.units[e.who.to_usize()].face) }
+    match e.a {
+        0 => { for k in 0..3 { let a = heading(d) + (k - 1).to_f32() * 0.35
+                x.wait = k.to_f32() * 0.03
+                slash(mut x, mid, from_heading(a), SHADE, 1.4, if k == 1 { 0.3 } else { -0.3 }, 0.22) }
+            x.wait = 0.0
+            burst(mut x, mid, SHADE, 5, 4.0, 0.36) }
+        1 => { smoke(mut x, mid, SHADE, 6, 2.0, 0.6)
+            moths(mut x, mid, 9, 2.6)
+            powder(mut x, mid, 16, 2.6)
+            x.lay(Print { at: at, radius: 1.5, life: 0.8, rise: 0.25, hold: 0.2, ink: hue(SHADE).ink, core: hue(SHADE).core * 0.6, drawing: D_CIRCLE, number: 5.0, seed: 0.2, ..print() }) }
+        2 => { let to = over(w.units[e.who.to_usize()].pos + d * 4.5, 0.8)
+            streak(mut x, mid, to, UP * 0.2, SHADE, 0.62, 0.42)
+            moths(mut x, mid, 4, 2.0)
+            shock(mut x, at, SHADE, 1.4, 0.25) }
+        _ => { eclipse(mut x, w, e, at) }
+    }
+}
+/// The sun over the victim goes black: a dark disc with a burning rim, night on the ground.
+fn eclipse(mut x: Fx, w: World, e: Event, at: vec3) {
+    let on = if e.target >= 0 { e.target } else { e.who }
+    let g = part(x, w, on, 0.0)
+    let h = hue(SHADE)
+    moths(mut x, at + UP, 10, 4.0)
+    x.on = on
+    let sun = part(x, w, on, 1.0) + UP * 2.4
+    x.lay(Print { at: g, radius: 3.4, life: 1.7, rise: 0.25, hold: 0.7, ink: h.ink, core: h.core * 0.7, much: 0.9, drawing: D_POOL, number: 5.0, seed: 0.4, layer: 0, ..print() })
+    x.fling(Speck { at: sun, life: 1.6, hold: 0.8, size: 0.3, grow: 2.1, spin: 0.5, ink: h.ink * 1.5, core: h.core, cover: 0.0, shape: SPR_BURST, traits: AFLOAT, ..speck() })
+    x.fling(Speck { at: sun, life: 1.6, hold: 0.8, size: 0.2, grow: 1.15, ink: h.ink * 2.0, core: h.core * 1.2, cover: 0.1, shape: SPR_RING, traits: AFLOAT, ..speck() })
+    x.fling(Speck { at: sun + UP * 0.01, life: 1.6, hold: 0.8, size: 0.2, grow: 1.05, ink: vec3(0.02, 0.004, 0.02), core: vec3(0.02, 0.004, 0.02), cover: 1.0, shape: SPR_BUBBLE, traits: AFLOAT + LATE, ..speck() })
+}
+pub fn hit(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.target, 0.5)
+    let h = hue(SHADE)
+    if e.a == 3 { // from five sides
+        let a = x.dice.span(0.0, TAU)
+        let d = vec3(sine(a), x.dice.span(-0.35, 0.35), cosine(a))
+        streak(mut x, at - d * 2.4, at + d * 2.4, UP * 0.3, SHADE, 0.30, 0.26)
+        let lean = x.dice_tilt()
+        slash(mut x, at, vec2(d.x, d.z), SHADE, 1.9, lean, 0.24)
+        flash(mut x, at, SHADE, 0.9)
+        burst(mut x, at, SHADE, 6, 6.0, 0.4)
+        moths(mut x, at, 1, 3.0)
+        return }
+    if e.a == 1 { powder(mut x, at, 10, 4.0)
+        flash(mut x, at, ASTRAL, 0.7)
+        return }
+    let lean = x.dice_tilt()
+    slash(mut x, at, way_to(w, e), SHADE, 1.3, lean, 0.22)
+    burst(mut x, at, SHADE, 6, 5.0, 0.38)
+    x.fling(Speck { at: at, life: 0.2, size: 0.5, grow: 1.1, turn: 0.4, ink: h.ink * 1.4, core: h.core, cover: 0.2, shape: SPR_CLAW, traits: AFLOAT, ..speck() })
+}
+pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
+    let at = over(e.at, 0.0)
+    if z.slot == 1 { flash(mut x, at + UP * 0.8, ASTRAL, 1.4)
+        powder(mut x, at + UP * 0.8, 40, 7.0)
+        burst(mut x, at + UP * 0.8, ASTRAL, 10, 6.5, 0.5)
+        shock(mut x, at, ASTRAL, max(e.amount, 1.6), 0.3)
+        moths(mut x, at + UP * 0.8, 5, 3.0)
+        return }
+    school_fire(mut x, at, dir2(e.dir), max(e.amount, 1.0), z.reach, SHADE)
+}
+pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) { school_bolt(mut x, i, at, go, b.age, SHADE, if b.slot < 0 { 0.7 } else { 1.25 }) }
+pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { burst(mut x, at, SHADE, 5, 4.0, 0.36) }
+pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) { if age >= z.fuse { school_zone(mut x, z, at, age - z.fuse, z.life - z.fuse, magic_of(3, max(z.slot, 0))) } }
+/// Powder falls from the wings; a dash leaves shadow.
+pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+    let u = w.units[i.to_usize()]
+    let mid = part(x, w, i, 0.55)
+    if u.dash_t > 0.0 { trail(mut x, unit_key(i, 2), mid, SHADE, 0.55, 0.36)
+        if x.many(20.0) > 0 { moths(mut x, mid, 1, 1.0) } }
+    if u.state[6usize] <= 0.0 && x.many(3.0) > 0 { powder(mut x, mid, 1, 0.5) }
+}
+fn way_to(w: World, e: Event) -> vec2 { if e.who < 0 { return vec2(0.0, 1.0) }
+    dir2(w.units[e.target.to_usize()].pos - w.units[e.who.to_usize()].pos + vec2(0.001, 0.001)) }

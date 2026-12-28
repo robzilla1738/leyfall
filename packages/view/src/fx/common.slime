@@ -1,0 +1,706 @@
+//! What every match is full of: blows, healing, states on a unit, signs over heads, coming and going, death, gold, towers.
+use kit.*
+use wire.*
+use sim.*
+use crate.fx.engine.*
+use crate.fx.verbs.*
+
+const UP: vec3 = vec3(0.0, 1.0, 0.0)
+
+// ---------------------------------------------------------------- blows
+/// An attack lands. Steel throws sparks on along the blow, magic breaks in its own manner, a crit is cut twice.
+pub fn strike_home(mut x: Fx, w: World, e: Event) {
+    let k = e.target.to_usize()
+    let small = e.who >= 10 && w.units[e.who.to_usize()].kind == K_MINION
+    let at = part(x, w, e.target, 0.55)
+    let from = if e.who >= 0 { w.units[e.who.to_usize()].pos } else { e.at }
+    let d = w.units[k].pos - from
+    let way = if len2(d) > 0.05 { dir2(d) } else { vec2(0.0, 1.0) }
+    let hit = at - vec3(way.x, -0.2, way.y) * (w.units[k].radius * 0.7)
+    let own = nature(w, e.who)
+    let magic = if (e.b & 4) != 0 { GOLD } else if (e.b & 2) != 0 { own } else { PLAIN }
+    if small { spray(mut x, hit, vec3(way.x, 0.5, way.y), own, 2, 4.0, 0.16, 0.6)
+        return }
+    let much = 0.5 + min(e.amount / max(w.units[k].hp_max, 1.0), 0.2) * 2.0
+    let on = vec3(way.x, 0.45, way.y)
+    let close = e.who >= 0 && w.units[e.who.to_usize()].reach < 3.0
+    spray(mut x, hit, on, magic, 3 + (much * 4.0).trunc_i32(), 6.0, 0.26 + much * 0.12, 0.45)
+    let s = Speck { at: hit, life: 0.11, hold: 0.2, size: 0.25 * much, grow: 0.85 * much, turn: x.dice.span(0.0, TAU), ink: hue(magic).ink * 1.3, core: hue(magic).core, cover: 0.2, shape: SPR_BURST, traits: AFLOAT, ..speck() }
+    x.fling(s)
+    if e.who < 10 { x.light(hit, 2.6, hue(own).ink * 1.1, 0.14) }
+    if close && e.who < 10 { let lean = if w.units[e.who.to_usize()].act_n % 2 == 0 { 0.55 } else { -0.55 }
+        slash(mut x, hit, way, own, 0.85 + much * 0.3, lean, 0.20) }
+    if (e.b & 1) != 0 { crit(mut x, hit, way, own)
+        if e.who == x.seat { shake(mut x, at, 0.07) } }
+}
+fn crit(mut x: Fx, at: vec3, way: vec2, magic: i32) {
+    let s = vec3(way.y, 0.0, 0.0 - way.x)
+    let began = x.wait
+    streak(mut x, at - s * 1.1 + UP * 0.8, at + s * 1.1 - UP * 0.5, vec3(way.x, 0.0, way.y) * 0.2, GOLD, 0.17, 0.24)
+    x.wait = began + 0.035
+    streak(mut x, at + s * 1.1 + UP * 0.8, at - s * 1.1 - UP * 0.5, vec3(way.x, 0.0, way.y) * 0.2, magic, 0.17, 0.24)
+    flash(mut x, at, GOLD, 0.8)
+    spray(mut x, at, vec3(way.x, 0.6, way.y), PLAIN, 7, 9.0, 0.36, 0.45)
+    x.wait = began
+}
+/// An ability lands and its champion's file has nothing more to say.
+pub fn struck(mut x: Fx, w: World, e: Event, magic: i32) { let at = part(x, w, e.target, 0.5)
+    let from = if e.who >= 0 { w.units[e.who.to_usize()].pos } else { e.at }
+    let d = w.units[e.target.to_usize()].pos - from
+    impact(mut x, at, if len2(d) > 0.05 { dir2(d) } else { vec2(0.0, 1.0) }, magic, 0.65) }
+/// Fire eats on.
+pub fn singed(mut x: Fx, w: World, e: Event) { let at = part(x, w, e.target, 0.6)
+    burst(mut x, at, EMBER, 2, 1.8, 0.26) }
+/// Something was parried or swallowed by a shield: a pane of light where it met.
+pub fn parried(mut x: Fx, w: World, e: Event) {
+    let k = if e.target >= 0 { e.target } else { e.who }
+    if k < 0 { return }
+    let at = part(x, w, k, 0.55)
+    let from = if e.target >= 0 && e.who >= 0 && e.who != k { w.units[e.who.to_usize()].pos } else { flat(at) + e.dir }
+    let d = dir2(from - flat(at) + vec2(0.001, 0.0))
+    let p = at + vec3(d.x, 0.0, d.y) * 0.9
+    let h = hue(GOLD)
+    x.fling(Speck { at: p, life: 0.22, hold: 0.2, size: 0.35, grow: 1.0, ink: h.ink, core: h.core, cover: 0.2, shape: SPR_PLATE, traits: AFLOAT, ..speck() })
+    x.fling(Speck { at: p, life: 0.18, size: 0.3, grow: 1.3, ink: h.ink, core: h.core, cover: 0.0, shape: SPR_HALO, traits: AFLOAT, ..speck() })
+    spray(mut x, p, vec3(d.x, 0.5, d.y), PLAIN, 6, 6.0, 0.30, 0.6)
+}
+
+// ---------------------------------------------------------------- healing, growing, gaining
+pub fn healed(mut x: Fx, w: World, e: Event) {
+    let k = if e.target >= 0 { e.target } else { e.who }
+    if k < 0 || e.amount < 6.0 { return }
+    let much = sat(e.amount / 160.0)
+    let at = part(x, w, k, 0.0)
+    x.on = k
+    climb(mut x, at, 0.65, LIFE, 3 + (much * 9.0).trunc_i32(), 1.6 + much, 0.75)
+    if much > 0.35 { shock(mut x, at, LIFE, 1.3, 0.34)
+        glow(mut x, at + UP, LIFE, 4.0, 0.45) }
+}
+/// A level: light in one's side's colour climbs out of a circle and opens like a crown.
+pub fn risen(mut x: Fx, w: World, e: Event) {
+    let team = w.units[e.who.to_usize()].team
+    let side_of = side_hue(team)
+    let at = part(x, w, e.who, 0.0)
+    x.on = e.who
+    pillar(mut x, at, side_of, 0.95, 4.2, 1.0)
+    shock(mut x, at, GOLD, 1.8, 0.4)
+    runes(mut x, at, side_of, 0.95, 9, 2.6, 1.1)
+    climb(mut x, at, 0.9, GOLD, 14, 2.8, 0.9)
+    glow(mut x, at + UP, side_of, 6.0, 0.8)
+    x.wait = 0.25
+    crown(mut x, at + UP * 0.1, side_of, 1.5, 0.9, 0.5)
+}
+/// Gold leaps from the fallen into the hand that felled it. Only its owner sees it.
+pub fn gold(mut x: Fx, w: World, e: Event) {
+    if e.who != x.seat || e.target < 0 { return }
+    let at = part(x, w, e.target, 0.7)
+    let n = clamp(e.amount / 14.0, 2.0, 7.0).trunc_i32()
+    spray(mut x, at, UP, GOLD, n, 4.5, 0.17, 0.45)
+    let hand = part(x, w, e.who, 0.5)
+    x.wait = 0.35
+    stream(mut x, at, hand, e.who, GOLD, n, 0.5)
+}
+
+// ---------------------------------------------------------------- going and coming
+/// Death: the body comes apart into motes of the killer's colour, and what is left goes up.
+pub fn fallen(mut x: Fx, w: World, e: Event) {
+    let k = e.who.to_usize()
+    let u = w.units[k]
+    let magic = if e.target >= 0 { nature(w, e.target) } else { side_hue(1 - max(u.team, 0)) }
+    let at = part(x, w, e.who, 0.0)
+    let mid = part(x, w, e.who, 0.5)
+    let h = hue(magic)
+    let tall = head(u)
+    if u.kind == K_CHAMP || u.kind == K_BEAST {
+        // first the light inside goes out
+        flash(mut x, mid, magic, 1.5)
+        shock(mut x, at, magic, 2.6, 0.45)
+        burst(mut x, mid, magic, 9, 6.0, 0.42)
+        crack(mut x, at, magic, 1.7, 2.4)
+        glow(mut x, mid, magic, 7.0, 1.2)
+        for i in 0..46 { let a = x.dice.span(0.0, TAU)
+            let r = sqrt(x.dice.unit()) * u.radius * 1.2
+            x.wait = 0.10 + x.dice.unit() * 1.1
+            let s = Speck { at: at + vec3(sine(a) * r, x.dice.unit() * tall, cosine(a) * r), go: vec3(sine(a) * 0.5, 0.6, cosine(a) * 0.5), hub: mid, swirl: 1.2, fall: -1.7, curl: 1.8, drag: 0.6, life: x.dice.span(0.8, 1.9), hold: 0.5, size: x.dice.span(0.08, 0.20), grow: 0.02,
+                ink: if i % 3 == 0 { h.two * 1.4 } else { h.ink * 1.6 }, core: h.core, cover: 0.15, shape: if i % 5 == 0 { SPR_RUNE + i % 8 } else if i % 2 == 0 { SPR_MOTE } else { SPR_GLINT }, ..speck() }
+            x.fling(s) }
+        x.wait = 0.25
+        pillar(mut x, at, magic, 0.85, 6.0, 1.5)
+        if u.kind == K_CHAMP && (e.who == x.seat || e.target == x.seat) { x.freeze = max(x.freeze, 0.07)
+            shake(mut x, at, 0.14) } }
+    else if u.kind == K_CHILD { burst(mut x, mid, nature(w, e.who), 6, 4.0, 0.34) }
+    else if u.kind == K_MINION {
+        spray(mut x, mid, UP, EARTH, 3, 3.4, 0.30, 0.8)
+        for i in 0..8 { let out = x.any_way()
+            let s = Speck { at: mid + out * 0.35, go: out * 1.6 + UP * 0.6, drag: 2.0, fall: -1.5, curl: 1.5, life: x.dice.span(0.5, 1.1), hold: 0.4, size: 0.13, grow: 0.02, ink: if i % 2 == 0 { h.ink * 1.5 } else { h.two * 1.3 }, core: h.core, cover: 0.1, shape: SPR_MOTE, ..speck() }
+            x.fling(s) } }
+}
+/// Blink: space is pinched shut in one place and opens in another.
+pub fn blinked(mut x: Fx, w: World, e: Event) {
+    let k = e.who.to_usize()
+    let to = over(w.units[k].pos, 0.9)
+    let from = if dist(e.at, w.units[k].pos) > 0.4 { over(e.at, 0.9) } else { over(w.units[k].old, 0.9) }
+    let h = hue(ASTRAL)
+    x.conjure(Form { at: from, wide: 1.4, wide_to: 0.1, high: 1.7, high_to: 0.1, life: 0.20, hold: 0.9, ink: h.ink, core: h.core, cover: 0.3, mesh: MESH_BALL, pattern: G_STARS, seed: 0.4, spin: 9.0, ..form() })
+    gather(mut x, from, 1.4, ASTRAL, 9, 0.24)
+    x.fling(Speck { at: over(flat(from), 0.12), life: 0.35, hold: 0.2, size: 1.7, grow: 0.5, spin: 14.0, ink: h.ink * 1.2, core: h.core, cover: 0.3, shape: SPR_SWIRL, traits: FLAT + AFLOAT, ..speck() })
+    x.lay(Print { at: from, radius: 1.2, life: 0.5, rise: 0.15, hold: 0.2, ink: h.ink, core: h.core, drawing: D_CIRCLE, number: 4.0, seed: 0.1, ..print() })
+    streak(mut x, from, to, UP * 0.5, ASTRAL, 0.26, 0.34)
+    x.wait = 0.07
+    flash(mut x, to, ASTRAL, 1.2)
+    burst(mut x, to, ASTRAL, 10, 5.5, 0.45)
+    shock(mut x, to, ASTRAL, 1.7, 0.28)
+}
+/// On the way home, drawn from the seconds still left of `whole`: a circle that fills with runes and a column that grows denser.
+pub fn homeward(mut x: Fx, w: World, i: i32, left: f32, whole: f32) {
+    let time = x.time
+    let t = sat(1.0 - left / whole)
+    let magic = side_hue(w.units[i.to_usize()].team)
+    let h = hue(magic)
+    let at = x.stood[i.to_usize()]
+    x.lay(Print { at: at, radius: 1.75, life: 0.0, grow: max(t * 1.15, 0.02), ink: h.ink, core: h.core * 0.7, much: 0.9, drawing: D_CIRCLE, number: 4.0, seed: 0.2, ..print() })
+    x.conjure(Form { at: at, face: turn(UP, time * 0.5), wide: 1.5 - t * 0.35, wide_to: 1.5 - t * 0.35, high: 1.2 + t * 5.5, high_to: 1.2 + t * 5.5, life: 0.0, wear: 0.55 - t * 0.5, ink: h.ink, core: h.core * 0.8, cover: 0.0, mesh: MESH_TUBE, pattern: G_COLUMN, seed: 0.6, ..form() })
+    x.light(at + UP * 1.5, 4.0 + t * 3.0, h.ink * (0.5 + t * 1.2), 0.0)
+    for _k in 0..x.many(4.0 + t * 26.0) { let a = x.dice.span(0.0, TAU)
+        let r = 1.45 - t * 0.35
+        let s = Speck { at: at + vec3(sine(a) * r, 0.1, cosine(a) * r), go: UP * (1.4 + t * 3.0), hub: at, swirl: 1.6, life: 1.0, hold: 0.5, size: 0.19, grow: 0.12, ink: h.ink * 1.4, core: h.core, cover: 0.15, shape: if x.dice.luck(0.4) { SPR_RUNE + x.dice.below(8) } else { SPR_MOTE }, ..speck() }
+        x.fling(s) }
+}
+pub fn home(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.who, 0.0)
+    let magic = side_hue(w.units[e.who.to_usize()].team)
+    if e.a == 1 { arrive(mut x, at, magic)
+        let from = over(e.at, 0.0)
+        if dist(e.at, flat(at)) > 3.0 { pillar(mut x, from, magic, 0.9, 9.0, 0.8)
+            shock(mut x, from, magic, 2.2, 0.35) } }
+    else if e.a == 2 { burst(mut x, at + UP * 0.8, magic, 6, 3.0, 0.3)
+        x.lay(Print { at: at, radius: 1.75, life: 0.4, hold: 0.0, wear: 0.2, ink: hue(magic).ink, core: hue(magic).core * 0.5, drawing: D_CIRCLE, number: 4.0, seed: 0.2, ..print() }) }
+}
+/// Someone steps out of the light: at home, or back to life.
+pub fn arrive(mut x: Fx, at: vec3, magic: i32) {
+    pillar(mut x, at, magic, 1.3, 8.0, 1.1)
+    x.lay(Print { at: at, radius: 1.9, life: 1.2, rise: 0.4, hold: 0.6, ink: hue(magic).ink, core: hue(magic).core * 0.7, drawing: D_CIRCLE, number: 4.0, seed: 0.2, ..print() })
+    shock(mut x, at, magic, 2.5, 0.4)
+    flash(mut x, at + UP, magic, 1.3)
+    runes(mut x, at, magic, 1.2, 12, 3.4, 1.2)
+    climb(mut x, at, 1.2, magic, 14, 3.2, 1.0)
+}
+
+// ---------------------------------------------------------------- signs
+/// The sign of a magic springs up large over the one it marks, before it settles as `primed`.
+pub fn marked(mut x: Fx, w: World, e: Event) {
+    if e.a < 0 || e.a > 5 { return }
+    let at = part(x, w, e.target, 1.0) + UP * 1.05
+    let h = hue(e.a)
+    x.on = e.target
+    x.fling(Speck { at: at, life: 0.26, hold: 0.0, size: 0.35, grow: 1.05, ink: h.ink, core: h.core, cover: 0.0, shape: SPR_HALO, traits: AFLOAT, ..speck() })
+    x.fling(Speck { at: at, life: 0.22, hold: 0.3, size: 1.0, grow: 0.42, ink: h.ink * 1.3, core: h.core, cover: 0.3, shape: SPR_SIGN + e.a, traits: AFLOAT, ..speck() })
+    burst(mut x, at, e.a, 3, 2.6, 0.2)
+}
+/// The sign of the magic a unit is primed with, and round it the time that is left.
+pub fn primed(mut x: Fx, at: vec3, magic: i32, left: f32) {
+    let time = x.time
+    let h = hue(magic)
+    let p = at + UP * (1.05 + sine(time * 3.0) * 0.05)
+    let beat = if left < 1.0 { 0.75 + 0.25 * sine(time * 22.0) } else { 1.0 }
+    x.fling(Speck { at: p, life: 0.0, size: 0.50, ink: vec3(0.016, 0.012, 0.03), core: vec3(0.0), cover: 0.62, shape: SPR_MOTE, traits: AFLOAT, ..speck() })
+    x.fling(Speck { at: p, life: 0.0, size: 0.50, wear: sat(1.0 - left / 4.0), ink: h.ink * (0.9 * beat), core: h.ink * 1.6, cover: 0.7, shape: SPR_RING, traits: DIAL + AFLOAT, ..speck() })
+    x.fling(Speck { at: p, life: 0.0, size: 0.40, ink: h.ink * (1.25 * beat), core: h.core, cover: 0.9, shape: SPR_SIGN + magic, traits: AFLOAT, ..speck() })
+}
+
+// ---------------------------------------------------------------- states
+fn bit(s: i32) -> u32 { 1u32 << s.to_u32() }
+/// Everything a unit carries, drawn from its state each picture; what begins or ends gets a moment of its own.
+pub fn states(mut x: Fx, w: World, i: i32) {
+    let k = i.to_usize()
+    let u = w.units[k]
+    let mut now = 0u32
+    for s in 0..S_KINDS { if u.state[s.to_usize()] > 0.0 { now = now | bit(s) } }
+    let old = x.had[k]
+    x.had[k] = now
+    let at = x.stood[k]
+    if u.prime >= 0 && u.prime < 6 && u.prime_t > 0.0 && u.act != A_DEATH { primed(mut x, at + UP * head(u), u.prime, u.prime_t) }
+    if now == 0u32 && old == 0u32 || u.act == A_DEATH { return }
+    let tall = head(u)
+    let wide = max(u.radius, 0.45)
+    let mid = at + UP * (tall * 0.5)
+    let top = at + UP * tall
+    for s in 0..S_KINDS { let b = bit(s)
+        if now & b != 0u32 {
+            x.on = i
+            if old & b == 0u32 { begins(mut x, w, i, s, at, mid, top, wide) }
+            lasts(mut x, w, i, s, at, mid, top, wide)
+            x.rest() }
+        else if old & b != 0u32 { x.on = i
+            ends(mut x, w, i, s, at, mid, wide)
+            x.rest() } }
+}
+fn maker(w: World, i: i32, s: i32) -> i32 { let by = w.units[i.to_usize()].source[s.to_usize()]
+    if by < 0 { PLAIN } else { nature(w, by) } }
+fn begins(mut x: Fx, w: World, i: i32, s: i32, at: vec3, mid: vec3, top: vec3, wide: f32) {
+    match s {
+        0 => { flash(mut x, top, GOLD, 0.7)
+            shock(mut x, at, GOLD, wide + 0.8, 0.25) }
+        1 => { x.on = -1
+            for j in 0..5 { let a = j.to_f32() * 1.2566 + 0.3
+                let d = vec2(sine(a), cosine(a))
+                spike(mut x, over(flat(at) + d * (wide + 0.55), 0.0), d * -1.0, rooted_by(w, i), 1.1, clamp(w.units[i.to_usize()].state[1usize], 0.4, 3.0)) }
+            dust(mut x, at + UP * 0.1, 3, 2.0, 0.4) }
+        2 => { x.fling(Speck { at: top + UP * 0.2, life: 0.25, size: 1.5, grow: 0.5, ink: hue(SHADE).ink, core: hue(SHADE).core, cover: 0.0, shape: SPR_HALO, traits: AFLOAT, ..speck() }) }
+        4 => { gust(mut x, at, STORM, wide + 1.0, 0.45)
+            shock(mut x, at, STORM, wide + 0.9, 0.28) }
+        5 => { let m = shield_hue(w, i)
+            flash(mut x, mid, m, 0.7)
+            shock(mut x, at, m, wide + 1.0, 0.3)
+            spray(mut x, mid, UP, m, 5, 3.5, 0.28, 0.9) }
+        6 => { x.on = -1
+            smoke(mut x, mid, SHADE, 5, 1.8, 0.65)
+            burst(mut x, mid, SHADE, 6, 3.5, 0.40) }
+        7 => { x.fling(Speck { at: top + UP * 0.8, life: 0.4, size: 1.2, grow: 0.5, hold: 0.6, ink: hue(DANGER).ink, core: hue(DANGER).core, cover: 0.5, shape: SPR_EYE, traits: AFLOAT, ..speck() }) }
+        8 => { x.on = -1
+            dust(mut x, at + UP * 0.1, 6, 4.0, 0.55)
+            shock(mut x, over(flat(at), 0.0), PLAIN, wide + 1.2, 0.28)
+            burst(mut x, over(flat(at), 0.2), EARTH, 5, 4.0, 0.3) }
+        9 => { shock(mut x, at, GOLD, wide + 1.2, 0.35)
+            runes(mut x, at, GOLD, wide + 0.4, 8, 2.0, 0.8) }
+        12 | 13 | 14 => { climb(mut x, at, wide, GOLD, 8, 1.8, 0.6) }
+        15 => { shock(mut x, at, EARTH, wide + 0.8, 0.3) }
+        17 => { let h = hue(maker(w, i, 17))
+            x.fling(Speck { at: mid, life: 0.28, size: 1.6, grow: 0.6, hold: 0.4, turn: 0.6, ink: h.ink * 1.3, core: h.core, cover: 0.2, shape: SPR_HALO, traits: AFLOAT, ..speck() }) }
+        18 => { smoke(mut x, mid, SHADE, 2, 1.0, 0.45) }
+        _ => {}
+    }
+}
+fn rooted_by(w: World, i: i32) -> i32 { let m = maker(w, i, 1)
+    if m == FROST || m == SHADE { m } else { WILD_MAGIC } }
+fn shield_hue(w: World, i: i32) -> i32 { let m = maker(w, i, 5)
+    if m == PLAIN || m == SHADE { side_hue(w.units[i.to_usize()].team) } else { m } }
+fn lasts(mut x: Fx, w: World, i: i32, s: i32, at: vec3, mid: vec3, top: vec3, wide: f32) {
+    let time = x.time
+    let u = w.units[i.to_usize()]
+    let left = u.state[s.to_usize()]
+    let much = u.amount[s.to_usize()]
+    match s {
+        // stars turning round the head on a tilted ring
+        0 => { let h = hue(GOLD)
+            for j in 0..4 { let a = time * 5.5 + j.to_f32() * 1.5708
+                let p = top + vec3(sine(a) * 0.62, 0.32 + sine(a + 0.8) * 0.12, cosine(a) * 0.42)
+                show(mut x, p, SPR_STAR, 0.22 + 0.04 * cosine(a), time * 3.0 + j.to_f32(), h.ink * 1.4, h.core, 0.6)
+                let q = top + vec3(sine(a - 0.30) * 0.62, 0.32 + sine(a + 0.5) * 0.12, cosine(a - 0.30) * 0.42)
+                show(mut x, q, SPR_MOTE, 0.08, 0.0, h.two, h.core, 0.0) } }
+        // what holds the feet
+        1 => { let m = rooted_by(w, i)
+            lasting(mut x, if m == FROST { D_RIME } else { D_BRIAR }, 0, at, m, wide + 0.75, 1.0, 1.0 + left + 0.2) }
+        // a band drawn across a ring: no words come out
+        2 => { let h = hue(SHADE)
+            let p = top + UP * 0.45
+            show(mut x, p, SPR_RING, 0.34, 0.0, h.ink * 1.1, h.core, 0.8)
+            show(mut x, p, SPR_STROKE, 0.40, 0.85, h.ink * 1.4, h.core, 0.9) }
+        // heavy feet: cold light on the ground, flakes that lag behind
+        3 => { let h = hue(FROST)
+            x.lay(Print { at: at, radius: wide + 0.55, life: 0.0, grow: 1.0, wear: sat(0.8 - left * 2.0), ink: h.ink * 0.55, core: h.core * 0.45, much: 0.45 + sat(much) * 0.5, drawing: D_RIME, seed: 0.3, layer: 0, ..print() })
+            for _j in 0..x.many(3.0 + much * 8.0) { let p = x.somewhere(flat(at), wide + 0.3)
+                x.on = -1
+                let q = Speck { at: over(p, 0.15), go: UP * 0.5, life: 0.7, hold: 0.4, size: 0.11, grow: 0.05, spin: 1.5, ink: h.ink * 1.2, core: h.core, cover: 0.5, shape: SPR_SNOW, ..speck() }
+                x.fling(q) } }
+        // two ribbons of wind at the heels
+        4 => { let f = from_heading(u.face)
+            let v = vec3(f.y, 0.0, 0.0 - f.x) * (wide * 0.6)
+            let h = hue(STORM)
+            x.wake(unit_key(i, 0), at + v + UP * 0.35, 0.16, 0.32, h.two * 1.1, 0.25, R_WIND, false)
+            x.wake(unit_key(i, 1), at - v + UP * 0.35, 0.16, 0.32, h.two * 1.1, 0.25, R_WIND, false) }
+        // plates of light, as thick as the shield is strong
+        5 => { shell(mut x, at + UP * 0.05, shield_hue(w, i), wide + 0.62, head(u) + 0.75, G_PLATES, 0.35 + sat(u.shield / max(u.hp_max * 0.25, 1.0)) * 0.65) }
+        // for friends only: a breath of dark round the feet
+        6 => { for _j in 0..x.many(7.0) { let p = x.somewhere(flat(at), wide + 0.2)
+                let h = hue(SHADE)
+                let q = Speck { at: over(p, 0.2), go: UP * 0.7, curl: 2.0, life: 0.8, hold: 0.2, size: 0.16, grow: 0.36, turn: x.dice.span(0.0, TAU), spin: 1.5, ink: h.deep * 1.4, core: h.two, cover: 0.85, shape: SPR_WISP, ..speck() }
+                x.fling(q) } }
+        7 => { let h = hue(DANGER)
+            show(mut x, top + UP * 0.45, SPR_EYE, 0.26, 0.0, h.ink * 0.9, h.core * 0.8, 0.75) }
+        8 => { for _j in 0..x.many(9.0) { let p = x.somewhere(flat(at), wide)
+                let h = hue(STORM)
+                let q = Speck { at: vec3(p.x, at.y - 0.1, p.y), go: UP * 3.0, life: 0.3, size: 0.18, grow: 0.05, long: 0.10, ink: h.two, core: h.core, cover: 0.0, shape: SPR_SPARK, ..speck() }
+                x.fling(q) } }
+        9 => { shell(mut x, at, GOLD, wide + 0.7, head(u) + 0.8, G_VEIL, 0.7) }
+        // stones that keep watch
+        10 => { let h = hue(EARTH)
+            for j in 0..3 { let a = time * 1.8 + j.to_f32() * 2.0944
+                show(mut x, mid + vec3(sine(a), 0.1 * sine(a * 2.0), cosine(a)) * (wide + 0.5), SPR_PLATE, 0.24, sine(a) * 0.4, h.two, h.core, 0.9) } }
+        11 => { for _j in 0..x.many(13.0) { let p = x.somewhere(flat(at), wide * 0.8)
+                let h = hue(EMBER)
+                let y = x.dice.span(0.1, 0.8) * head(u)
+                let q = Speck { at: vec3(p.x, at.y + y, p.y), go: UP * 1.2, fall: -1.5, life: 0.45, hold: 0.1, size: 0.30, grow: 0.12, turn: x.dice.span(-0.3, 0.3), ink: h.ink, tail: h.ink * 0.4, core: h.core, cover: 0.5, shape: if x.dice.luck(0.4) { SPR_FLAMES } else { SPR_FLAME }, traits: LICKS, ..speck() }
+                x.fling(q) }
+            x.light(mid, 2.4, hue(EMBER).ink * 0.7, 0.0) }
+        12 | 13 | 14 => { for _j in 0..x.many(5.0) { let p = x.somewhere(flat(at), wide)
+                let h = hue(match s { 13 => ASTRAL, 14 => STORM, _ => EMBER })
+                let q = Speck { at: over(p, 0.2) + UP * (at.y - over(p, 0.0).y), go: UP * 2.2, life: 0.55, hold: 0.4, size: 0.15, grow: 0.03, long: 0.08, ink: h.ink * 1.5, core: h.core, cover: 0.0, shape: SPR_SPARK, ..speck() }
+                x.fling(q) } }
+        16 => { for _j in 0..x.many(6.0) { let p = x.somewhere(flat(at), wide + 0.1)
+                let h = hue(LIFE)
+                let q = Speck { at: vec3(p.x, at.y + 0.2, p.y), go: UP * 1.3, curl: 1.5, life: 0.9, hold: 0.4, size: 0.05, grow: 0.17, spin: 1.0, ink: h.ink, core: h.core, cover: 0.5, shape: SPR_BLOSSOM, ..speck() }
+                x.fling(q) } }
+        17 => { let h = hue(maker(w, i, 17))
+            for j in 0..3 { let a = time * 2.0 + j.to_f32() * 2.0944
+                show(mut x, mid + vec3(sine(a), 0.0, cosine(a)) * (wide + 0.35), SPR_CLAW, 0.20, 0.0 - a, h.ink * 1.3, h.core, 0.6) } }
+        18 => { for _j in 0..x.many(4.0) { let p = x.somewhere(flat(top), wide)
+                let h = hue(SHADE)
+                let q = Speck { at: vec3(p.x, top.y, p.y), fall: 2.0, life: 0.7, hold: 0.3, size: 0.14, grow: 0.05, long: 0.10, ink: h.two, core: h.core, cover: 0.3, shape: SPR_DROP, ..speck() }
+                x.fling(q) } }
+        _ => {}
+    }
+}
+fn ends(mut x: Fx, w: World, i: i32, s: i32, at: vec3, mid: vec3, wide: f32) {
+    match s {
+        1 => { let m = rooted_by(w, i)
+            burst(mut x, at + UP * 0.3, m, 5, 3.0, 0.32) }
+        5 => { let m = shield_hue(w, i)
+            let h = hue(m)
+            x.conjure(Form { at: at, wide: wide + 0.62, wide_to: wide + 1.1, high: head(w.units[i.to_usize()]) + 0.75, high_to: head(w.units[i.to_usize()]) + 1.0, life: 0.30, hold: 0.0, ink: h.ink, core: h.core * 0.7, cover: 0.12, mesh: MESH_BALL, pattern: G_PLATES, seed: 0.37, ..form() })
+            spray(mut x, mid, UP, m, 6, 5.0, 0.28, 0.95) }
+        6 => { smoke(mut x, mid, SHADE, 4, 2.2, 0.55)
+            burst(mut x, mid, SHADE, 5, 4.0, 0.36) }
+        8 => { x.on = -1
+            dust(mut x, over(flat(at), 0.1), 5, 3.5, 0.5)
+            shock(mut x, over(flat(at), 0.0), PLAIN, wide + 0.9, 0.25) }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------- spells everyone may choose, sigils, relics
+/// Slots 4 to 6: Blink has an event of its own; `spell` 0 Mend, 1 Rush, 2 Barrier, 3 Snare; slot 6 plants a Watcher.
+pub fn spell(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.who, 0.0)
+    if e.a == 6 { let p = over(e.at, 0.0)
+        let m = side_hue(w.units[e.who.to_usize()].team)
+        shock(mut x, p, m, 1.4, 0.4)
+        x.lay(Print { at: p, radius: 1.1, life: 1.4, rise: 0.4, hold: 0.5, ink: hue(m).ink, core: hue(m).core * 0.7, drawing: D_CIRCLE, number: 5.0, seed: 0.3, ..print() })
+        climb(mut x, p, 0.5, m, 8, 1.6, 0.8)
+        dust(mut x, p, 3, 1.8, 0.35)
+        return }
+    if e.a != 5 || e.who >= 10 { return }
+    match w.seats[e.who.to_usize()].spell {
+        0 => { circle(mut x, at, WILD_MAGIC, 2.4, 1.1)
+            x.on = e.who
+            flash(mut x, at + UP, LIFE, 1.2)
+            climb(mut x, at, 1.2, LIFE, 18, 2.6, 1.0) }
+        1 => { x.on = e.who
+            flash(mut x, at + UP * 0.6, STORM, 1.0)
+            whirl(mut x, at, STORM, 1.2, 1.8, 0.7)
+            x.on = -1
+            dust(mut x, at, 5, 3.5, 0.45) }
+        2 => { x.on = e.who
+            flash(mut x, at + UP, GOLD, 1.1)
+            dome(mut x, at, GOLD, 1.9, 0.45)
+            runes(mut x, at, GOLD, 1.2, 8, 1.8, 0.8) }
+        _ => { flash(mut x, at + UP, ASTRAL, 0.9)
+            circle(mut x, at, ASTRAL, 1.6, 0.8) }
+    }
+}
+/// A sigil is chosen, for good.
+pub fn sealed(mut x: Fx, w: World, e: Event) { let at = part(x, w, e.who, 0.0)
+    x.on = e.who
+    circle(mut x, at, ASTRAL, 2.1, 1.6)
+    runes(mut x, at, GOLD, 1.3, 14, 3.0, 1.4)
+    glow(mut x, at + UP, GOLD, 6.0, 1.0)
+    x.wait = 0.35
+    pillar(mut x, at, GOLD, 0.8, 5.0, 0.9) }
+/// A relic wakes. The great ones are seen from afar, the rest are a glint.
+pub fn relic_wakes(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.who, 0.0)
+    let mid = part(x, w, e.who, 0.6)
+    match e.a {
+        1 => { if e.target >= 0 { let to = part(x, w, e.target, 0.5)
+                stream(mut x, mid, to, e.target, WILD_MAGIC, 3, 0.35)
+                x.wait = 0.28
+                burst(mut x, to, LIFE, 4, 4.0, 0.3) } }
+        5 => { if e.target >= 0 { let to = part(x, w, e.target, 0.5)
+                burst(mut x, to, ASTRAL, 6, 5.0, 0.35) } }
+        6 | 9 | 15 => { x.on = e.who
+            crown(mut x, at, EMBER, 1.4, 1.0, 0.45)
+            burst(mut x, mid, EMBER, 7, 4.5, 0.35) }
+        8 => { let p = if e.target >= 0 { part(x, w, e.target, 0.0) } else { over(e.at, 0.0) }
+            circle(mut x, p, ASTRAL, 1.6, 0.6)
+            burst(mut x, p + UP * 0.8, ASTRAL, 8, 5.0, 0.4) }
+        10 => { shock(mut x, at, FROST, 2.0, 0.4)
+            x.lay(Print { at: at, radius: 1.6, life: 2.0, rise: 0.4, hold: 0.8, ink: hue(GOLD).ink, core: hue(GOLD).core * 0.6, drawing: D_CIRCLE, number: 1.0, seed: 0.6, ..print() }) }
+        16 => { arrive(mut x, at, GOLD) }
+        18 | 21 => { x.on = e.who
+            shock(mut x, at, GOLD, 1.8, 0.35)
+            runes(mut x, at, GOLD, 0.9, 7, 1.8, 0.7) }
+        19 => { whirl(mut x, at, STORM, 2.4, 2.0, 0.7)
+            gust(mut x, at, STORM, 6.0, 0.7) }
+        20 => { let p = over(e.at, 0.0)
+            circle(mut x, p, WILD_MAGIC, 4.0, 2.0)
+            climb(mut x, p, 3.4, LIFE, 34, 2.4, 1.9) }
+        _ => { x.fling(Speck { at: mid + UP * 0.4, life: 0.3, size: 0.9, grow: 0.3, ink: hue(GOLD).ink, core: hue(GOLD).core, cover: 0.0, shape: SPR_GLINT, traits: AFLOAT, ..speck() }) }
+    }
+}
+/// Bought: it glitters in the hand.
+pub fn bought(mut x: Fx, w: World, e: Event) { x.on = e.who
+    let at = part(x, w, e.who, 0.6)
+    spray(mut x, at, UP, GOLD, 4, 3.0, 0.15, 0.6) }
+/// Two or more fall to one hand within moments, or a long run without falling.
+pub fn takedown(mut x: Fx, w: World, e: Event) {
+    if e.who < 0 { return }
+    let at = part(x, w, e.who, 0.0)
+    let magic = nature(w, e.who)
+    x.on = e.who
+    x.lay(Print { at: at, radius: 1.5 + min(e.a.to_f32(), 5.0) * 0.25, life: 1.2, rise: 0.35, hold: 0.5, ink: hue(magic).ink, core: hue(magic).core * 0.8, drawing: D_CIRCLE, number: magic.to_f32(), seed: 0.5, ..print() })
+    climb(mut x, at, 1.0, magic, 8 + e.a * 3, 2.6, 0.9)
+    if e.a >= 2 { pillar(mut x, at, magic, 1.0, 5.0, 0.9)
+        crown(mut x, at, magic, 1.9, 1.2, 0.5) }
+}
+/// A call on the ground for one's own side: a = 1 danger, 2 on my way, 3 help, 4 missing, else look here.
+pub fn called(mut x: Fx, w: World, e: Event) {
+    if e.who / 5 != x.team { return }
+    let magic = match e.a { 1 | 4 => DANGER, 3 => LIFE, 2 => STORM, _ => side_hue(x.team) }
+    let at = over(e.at, 0.0)
+    for k in 0..3 { x.wait = k.to_f32() * 0.35
+        shock(mut x, at, magic, 1.6, 0.55) }
+    x.wait = 0.0
+    pillar(mut x, at, magic, 0.35, 3.0, 1.4)
+}
+
+// ---------------------------------------------------------------- towers and wells
+/// A Spire gathers itself: light climbs the stem into the crystal, and a thread shows whom it means.
+pub fn charging(mut x: Fx, w: World, i: i32) {
+    let time = x.time
+    let u = w.units[i.to_usize()]
+    let top = part(x, w, i, 0.88)
+    let t = if u.act_len > 0.0 { sat(u.act_t / u.act_len) } else { sat(u.act_t / 0.5) }
+    let m = side_hue(u.team)
+    let h = hue(m)
+    show(mut x, top, SPR_BURST, 0.5 + t * 1.0, time * 1.5, h.ink * (0.6 + t), h.core, 0.0)
+    show(mut x, top, SPR_GLINT, 0.9 + t * 1.6, 0.3, h.ink, h.core, 0.0)
+    x.light(top, 5.0, h.ink * (0.6 + t * 1.4), 0.0)
+    for _j in 0..x.many(20.0) { let a = x.dice.span(0.0, TAU)
+        let foot = x.stood[i.to_usize()]
+        let s = Speck { at: foot + vec3(sine(a) * 1.1, x.dice.span(0.3, 2.0), cosine(a) * 1.1), hub: top, swirl: 2.0, pull: 3.0, go: UP * 5.0, life: 0.45, hold: 0.7, size: 0.18, grow: 0.08, ink: h.ink * 1.3, core: h.core, cover: 0.1, shape: if x.dice.luck(0.5) { SPR_RUNE + x.dice.below(8) } else { SPR_MOTE }, ..speck() }
+        x.fling(s) }
+    if u.target >= 0 && u.target < 10 { let foe = w.units[u.target.to_usize()].team == x.team
+        let d = hue(if foe { DANGER } else { m })
+        let to = part(x, w, u.target, 0.5)
+        x.draw_zap(Zap { a: top, b: to, life: 0.0, wide: 0.05 + 0.05 * t, ink: d.ink * (if foe { 1.2 } else { 0.5 }), cover: 0.2, style: R_BRUSH, ..zap() })
+        let foot = x.stood[u.target.to_usize()]
+        x.lay(Print { at: foot, radius: 1.0, life: 0.0, grow: t, ink: d.ink, core: d.core * 0.6, much: if foe { 0.9 } else { 0.4 }, drawing: D_BORDER, layer: 2, ..print() }) }
+}
+/// A Spire falls: the crystal bursts, the claws come down one after another, and its light runs out over the ground.
+pub fn tower_falls(mut x: Fx, w: World, e: Event) {
+    let at = if e.who >= 0 { part(x, w, e.who, 0.0) } else { over(e.at, 0.0) }
+    let m = side_hue(e.a)
+    let top = at + UP * 5.0
+    flash(mut x, top, m, 3.4)
+    for k in 0..4 { let p = x.somewhere(flat(at), 2.6)
+        zigzag(mut x, top, over(p, 0.1), m, 0.12, 1, 0.4)
+        x.wait = k.to_f32() * 0.05 }
+    x.wait = 0.0
+    burst(mut x, top, FROST, 12, 8.0, 0.6)
+    burst(mut x, top, m, 18, 9.0, 0.6)
+    shake(mut x, at, 0.30)
+    for k in 0..5 { let a = k.to_f32() * 1.2566 + 0.5
+        let p = over(flat(at) + vec2(sine(a), cosine(a)) * 1.9, 0.0)
+        x.wait = 0.35 + k.to_f32() * 0.13
+        crown(mut x, p, EARTH, 1.5, 1.0, 0.5)
+        burst(mut x, p + UP * 0.4, EARTH, 9, 5.5, 0.62)
+        dust(mut x, p, 7, 3.6, 1.1) }
+    x.wait = 0.45
+    crack(mut x, at, m, 5.0, 4.5)
+    shock(mut x, at, m, 6.5, 0.7)
+    pillar(mut x, at, m, 1.8, 11.0, 1.8)
+    climb(mut x, at, 2.6, m, 30, 6.0, 2.2)
+    glow(mut x, at + UP * 2.0, m, 14.0, 2.0)
+    x.wait = 0.0
+}
+/// The Heartwell breaks: three heartbeats, silence, and then all the light it ever held.
+pub fn well_breaks(mut x: Fx, at: vec3, team: i32) {
+    let m = side_hue(team)
+    let h = hue(m)
+    let core = at + UP * 3.2
+    for k in 0..3 { x.wait = k.to_f32() * 0.55
+        shock(mut x, at, m, 5.0 + k.to_f32() * 2.0, 0.5)
+        flash(mut x, core, m, 1.6 + k.to_f32() * 0.7)
+        crack(mut x, at, m, 4.0 + k.to_f32() * 1.6, 5.0)
+        burst(mut x, core, FROST, 6 + k * 3, 6.0, 0.5)
+        for j in 0..3 { let a = (k * 3 + j).to_f32() * 2.4
+            zigzag(mut x, core, over(flat(at) + vec2(sine(a), cosine(a)) * (4.0 + k.to_f32()), 0.1), m, 0.12, 2, 0.5) } }
+    // everything is drawn in
+    x.wait = 1.6
+    gather(mut x, core, 9.0, m, 44, 0.9)
+    x.conjure(Form { at: core - UP * 1.0, wide: 8.0, wide_to: 0.3, high: 8.0, high_to: 0.3, spin: 4.0, life: 0.85, hold: 0.95, ink: h.ink, core: h.core, cover: 0.2, mesh: MESH_BALL, pattern: G_STARS, seed: 0.5, ..form() })
+    // and let go
+    x.wait = 2.5
+    flash(mut x, core, m, 7.0)
+    dome(mut x, at, m, 13.0, 1.1)
+    crown(mut x, at, m, 9.0, 5.0, 0.9)
+    pillar(mut x, at, m, 3.4, 26.0, 4.5)
+    pillar(mut x, at, GOLD, 1.8, 26.0, 4.5)
+    for k in 0..4 { x.wait = 2.5 + k.to_f32() * 0.18
+        shock(mut x, at, if k % 2 == 0 { m } else { GOLD }, 8.0 + k.to_f32() * 5.0, 1.1) }
+    x.wait = 2.5
+    burst(mut x, core, FROST, 40, 15.0, 1.0)
+    burst(mut x, core, m, 40, 17.0, 0.9)
+    burst(mut x, core, ASTRAL, 30, 14.0, 0.8)
+    glow(mut x, core, m, 30.0, 4.0)
+    shake(mut x, at, 0.5)
+    climb(mut x, at, 9.0, m, 90, 12.0, 5.0)
+}
+
+// ---------------------------------------------------------------- bolts that belong to no champion
+/// The magic of a common look, from 100 on.
+pub fn own_magic(w: World, look: i32, owner: i32, team: i32) -> i32 { match look { L_WYRM => w.wyrm_magic, L_BEAST | L_HOLLOWHORN => nature(w, owner), L_SNARE => ASTRAL, _ => side_hue(team) } }
+/// A Spire's shot: a heavy star with two strands of runes wound behind it.
+pub fn common_bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
+    let time = x.time
+    let m = own_magic(w, b.look, b.owner, b.team)
+    let h = hue(m)
+    let s = dir3(cross3(go, UP))
+    match b.look {
+        100 => { show(mut x, at, SPR_BURST, 0.62, time * 6.0, h.ink * 1.5, h.core, 0.3)
+            show(mut x, at, SPR_GLINT, 1.0, 0.2, h.ink, h.core, 0.0)
+            let a = b.age * 16.0
+            x.wake(bolt_key(i, 0), at, 0.26, 0.24, h.ink * 1.6, 0.4, R_BRUSH, false)
+            x.wake(bolt_key(i, 1), at + (s * sine(a) + UP * cosine(a)) * 0.36, 0.08, 0.34, h.two * 1.6, 0.2, R_BRUSH, false)
+            x.wake(bolt_key(i, 2), at - (s * sine(a) + UP * cosine(a)) * 0.36, 0.08, 0.34, h.two * 1.6, 0.2, R_BRUSH, false)
+            x.light(at, 4.0, h.ink * 1.4, 0.0) }
+        101 => { show(mut x, at, SPR_GLINT, 0.30, time * 5.0, h.ink * 1.3, h.core, 0.3)
+            x.wake(bolt_key(i, 0), at, 0.09, 0.16, h.ink * 1.3, 0.4, R_BRUSH, false) }
+        102 => { show(mut x, at, SPR_ROCK, 0.26, time * 7.0, hue(EARTH).ink * 0.6, h.core, 1.0)
+            show(mut x, at, SPR_RING, 0.34, 0.0, h.ink, h.core, 0.2)
+            x.wake(bolt_key(i, 0), at, 0.17, 0.28, h.ink * 1.1, 0.4, R_BRUSH, false) }
+        104 => { let a = b.age * 14.0
+            for k in 0..2 { let q = if k == 0 { a } else { a + PI }
+                let p = at + (s * sine(q) + UP * cosine(q)) * 0.42
+                show(mut x, p, SPR_STAR, 0.30, a, h.two * 1.4, h.core, 0.4)
+                x.wake(bolt_key(i, k), p, 0.10, 0.26, h.ink * 1.5, 0.3, R_STARS, false) }
+            x.draw_zap(Zap { a: at + (s * sine(a) + UP * cosine(a)) * 0.42, b: at - (s * sine(a) + UP * cosine(a)) * 0.42, life: 0.0, wide: 0.05, ink: h.ink, cover: 0.1, style: R_BRUSH, ..zap() }) }
+        _ => { school_bolt(mut x, i, at, go, b.age, m, 1.25) }
+    }
+}
+pub fn common_lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
+    let m = own_magic(w, b.look, b.owner, b.team)
+    match b.look {
+        100 => { flash(mut x, at, m, 1.1)
+            burst(mut x, at, m, 9, 7.0, 0.42)
+            shock(mut x, over(flat(at), 0.0), m, 1.4, 0.25)
+            if b.target == x.seat { shake(mut x, at, 0.12) } }
+        101 => { spray(mut x, at, go, m, 2, 3.5, 0.18, 0.7) }
+        102 => { spray(mut x, at, UP, EARTH, 3, 3.5, 0.28, 0.8)
+            shock(mut x, over(flat(at), 0.0), m, 0.9, 0.22) }
+        _ => { impact(mut x, at, dir2(vec2(go.x, go.z)), m, 0.9) }
+    }
+}
+
+// ---------------------------------------------------------------- what a magic looks like when nobody drew anything special
+/// The body and wake of a bolt of `magic`. `go` is its direction.
+pub fn school_bolt(mut x: Fx, i: i32, at: vec3, go: vec3, age: f32, magic: i32, size: f32) {
+    let time = x.time
+    let h = hue(magic)
+    let s = dir3(cross3(go, UP))
+    x.light(at, 2.4 + size, h.ink * 1.2, 0.0)
+    match magic {
+        0 => { let f = Speck { at: at, go: go, life: 0.0, size: 0.42 * size, long: 0.35 * size, ink: h.ink * 1.4, core: h.core, cover: 0.4, shape: SPR_COMET, traits: AFLOAT, ..speck() }
+            x.fling(f)
+            show(mut x, at, SPR_BURST, 0.34 * size, time * 9.0, h.two * 1.5, h.core, 0.2)
+            trail(mut x, bolt_key(i, 0), at, EMBER, 0.32 * size, 0.30)
+            for _k in 0..x.many(34.0) { let r = x.any_way()
+                let q = Speck { at: at + r * (0.15 * size), go: go * 1.5 + r, drag: 3.0, fall: -2.0, life: x.dice.span(0.25, 0.5), size: 0.26 * size, grow: 0.10, ink: h.ink, tail: h.ink * 0.4, core: h.core, cover: 0.5, shape: SPR_FLAME, traits: LICKS, ..speck() }
+                x.fling(q) } }
+        1 => { let f = Speck { at: at, go: go, life: 0.0, size: 0.40 * size, long: 0.42 * size, ink: h.ink * 0.9, core: h.core * 0.8, cover: 0.9, shape: SPR_SHARD, traits: AFLOAT, ..speck() }
+            x.fling(f)
+            show(mut x, at, SPR_SNOW, 0.50 * size, time * 4.0, h.ink * 1.3, h.core, 0.2)
+            trail(mut x, bolt_key(i, 0), at, FROST, 0.24 * size, 0.30)
+            for _k in 0..x.many(26.0) { let r = x.any_way()
+                let q = Speck { at: at + r * (0.2 * size), go: r * 0.6, fall: 1.5, life: 0.6, hold: 0.5, size: 0.10 * size, grow: 0.05, spin: 4.0, ink: h.ink * 1.2, core: h.core, cover: 0.5, shape: if x.dice.luck(0.4) { SPR_SHARD } else { SPR_SNOW }, ..speck() }
+                x.fling(q) } }
+        2 => { x.draw_zap(Zap { a: at - go * (1.5 * size), b: at + go * (0.35 * size), life: 0.0, wide: 0.13 * size, wild: 0.55, ink: h.ink * 1.8, style: R_BOLT, ..zap() })
+            x.draw_zap(Zap { a: at - go * (1.1 * size), b: at, life: 0.0, wide: 0.28 * size, wild: 0.9, ink: h.two * 1.1, style: R_BOLT, ..zap() })
+            show(mut x, at, SPR_GLINT, 0.55 * size, time * 10.0, h.ink, h.core, 0.0)
+            for _k in 0..x.many(24.0) { let r = x.any_way()
+                let q = Speck { at: at, go: r * 5.0 - go * 2.0, drag: 7.0, life: 0.2, size: 0.16 * size, grow: 0.04, long: 0.05, ink: h.two * 1.8, core: h.core, cover: 0.0, shape: SPR_SPARK, ..speck() }
+                x.fling(q) } }
+        3 => { let f = Speck { at: at, go: go, life: 0.0, size: 0.34 * size, long: 0.40 * size, ink: h.ink * 0.8, core: h.core, cover: 0.96, shape: SPR_THORN, traits: AFLOAT, ..speck() }
+            x.fling(f)
+            let a = age * 15.0
+            x.wake(bolt_key(i, 0), at + (s * sine(a) + UP * cosine(a)) * (0.20 * size), 0.09 * size, 0.34, h.ink * 1.2, 0.6, R_BRUSH, false)
+            x.wake(bolt_key(i, 1), at - (s * sine(a) + UP * cosine(a)) * (0.20 * size), 0.09 * size, 0.34, h.two * 1.2, 0.6, R_BRUSH, false)
+            for _k in 0..x.many(20.0) { let r = x.any_way()
+                let q = Speck { at: at + r * (0.15 * size), go: r * 1.2, drag: 2.0, fall: 2.0, curl: 5.0, life: 0.8, hold: 0.5, size: 0.17 * size, grow: 0.10, turn: x.dice.span(0.0, TAU), spin: 5.0, ink: h.ink * 0.8, core: h.core, cover: 0.95, shape: SPR_LEAF, ..speck() }
+                x.fling(q) } }
+        4 => { show(mut x, at, SPR_STAR, 0.62 * size, time * 3.0, h.two * 1.5, h.core, 0.4)
+            show(mut x, at, SPR_STAR, 0.40 * size, 0.7854 - time * 3.0, h.ink * 1.6, h.core, 0.3)
+            trail(mut x, bolt_key(i, 0), at, ASTRAL, 0.26 * size, 0.42)
+            for k in 0..2 { let a = age * 13.0 + k.to_f32() * PI
+                let p = at + (s * sine(a) + UP * cosine(a)) * (0.50 * size)
+                show(mut x, p, SPR_MOTE, 0.11 * size, 0.0, h.two * 1.6, h.core, 0.0)
+                x.wake(bolt_key(i, k + 1), p, 0.05 * size, 0.24, h.ink * 1.6, 0.1, R_BRUSH, false) }
+            for _k in 0..x.many(18.0) { let r = x.any_way()
+                let q = Speck { at: at + r * (0.2 * size), go: r * 0.5, life: 0.7, hold: 0.3, size: 0.14 * size, grow: 0.02, ink: h.ink * 1.5, core: h.core, cover: 0.0, shape: SPR_GLINT, ..speck() }
+                x.fling(q) } }
+        5 => { let f = Speck { at: at, life: 0.0, size: 0.55 * size, turn: time * 15.0, ink: h.ink * 1.3, core: h.core, cover: 0.85, shape: SPR_SLASH, traits: AFLOAT, ..speck() }
+            x.fling(f)
+            trail(mut x, bolt_key(i, 0), at, SHADE, 0.30 * size, 0.34)
+            for _k in 0..x.many(20.0) { let r = x.any_way()
+                let q = Speck { at: at + r * (0.15 * size), go: r * 0.6, curl: 3.0, life: 0.5, hold: 0.2, size: 0.22 * size, grow: 0.36 * size, turn: x.dice.span(0.0, TAU), spin: 4.0, ink: h.deep * 1.4, core: h.ink, cover: 0.92, shape: SPR_WISP, ..speck() }
+                x.fling(q) } }
+        _ => { let f = Speck { at: at, go: go, life: 0.0, size: 0.28 * size, long: 0.40 * size, ink: h.ink * 1.4, core: h.core, cover: 0.4, shape: SPR_COMET, traits: AFLOAT, ..speck() }
+            x.fling(f)
+            trail(mut x, bolt_key(i, 0), at, magic, 0.15 * size, 0.22) }
+    }
+}
+/// A cast in the manner of a magic, seen at the hands: a small circle under the caster, a flash, and pieces thrown on.
+pub fn school_cast(mut x: Fx, w: World, e: Event, magic: i32, size: f32) {
+    let at = part(x, w, e.who, 0.0)
+    let d = if len2(e.dir) > 0.1 { dir2(e.dir) } else { from_heading(w.units[e.who.to_usize()].face) }
+    let hand = part(x, w, e.who, 0.6) + vec3(d.x, 0.0, d.y) * 0.7
+    x.on = e.who
+    circle(mut x, at, magic, 1.0 + size * 0.7, 0.5 + size * 0.2)
+    x.on = -1
+    flash(mut x, hand, magic, 0.45 + size * 0.35)
+    spray(mut x, hand, vec3(d.x, 0.25, d.y), magic, (4.0 + size * 4.0).trunc_i32(), 5.0, 0.20 + size * 0.10, 0.45)
+}
+/// A place goes off in the manner of its magic.
+pub fn school_fire(mut x: Fx, at: vec3, dir: vec2, radius: f32, reach: f32, magic: i32) {
+    let began = x.wait
+    if reach > 0.0 { let n = clamp(reach / 1.1, 3.0, 12.0).trunc_i32()
+        fissure(mut x, at, dir, magic, reach, min(radius, 1.4), 1.3)
+        for k in 0..n { let p = flat(at) + dir * (reach * (k.to_f32() + 0.7) / n.to_f32())
+            x.wait = began + k.to_f32() * 0.028
+            burst_place(mut x, over(p, 0.0), radius, magic, 0.55) }
+        x.wait = began
+        glow(mut x, over(flat(at) + dir * (reach * 0.5), 1.0), magic, reach * 0.8, 0.5)
+        return }
+    shock(mut x, at, magic, radius * 1.12, 0.34)
+    burst_place(mut x, at, radius, magic, 1.0)
+    crack(mut x, at, magic, radius, 1.5)
+    stain(mut x, at, magic, radius * 0.95, 2.4)
+    glow(mut x, at + UP, magic, radius * 3.0, 0.6)
+}
+fn burst_place(mut x: Fx, at: vec3, radius: f32, magic: i32, much: f32) {
+    let up = at + UP * 0.35
+    let n = (much * (6.0 + radius * 3.0)).trunc_i32()
+    flash(mut x, up, magic, radius * 0.5 * (0.4 + 0.6 * much))
+    burst(mut x, up, magic, n, 4.0 + radius * 1.5, 0.28 + radius * 0.07)
+    match magic {
+        0 => { crown(mut x, at, EMBER, radius * 0.95, 0.8 + radius * 0.35, 0.42) }
+        1 => { spikes(mut x, at, FROST, radius * 0.65, 3 + (radius * 2.5 * much).trunc_i32(), 0.7 + radius * 0.45, 1.0) }
+        2 => { strike(mut x, at, STORM, 7.0, 0.08 + radius * 0.03, 0.26) }
+        3 => { for k in 0..(2.0 + radius * 2.0 * much).trunc_i32() { let a = k.to_f32() * 2.4 + at.x
+                let d = vec2(sine(a), cosine(a))
+                let r = radius * x.dice.span(0.4, 0.85)
+                let high = 0.8 + radius * x.dice.span(0.3, 0.5)
+                spike(mut x, over(flat(at) + d * r, 0.0), d * -1.0, WILD_MAGIC, high, 1.0) } }
+        4 => { dome(mut x, at, ASTRAL, radius, 0.5) }
+        5 => { crown(mut x, at, SHADE, radius * 0.95, 0.9 + radius * 0.35, 0.55) }
+        _ => { crown(mut x, at, EARTH, radius * 0.8, 0.5 + radius * 0.2, 0.4) }
+    }
+}
+/// A place that lasts, after it went off: its ground and what lives on it. `age` counts from when it opened, `life` is how long it stays.
+pub fn school_zone(mut x: Fx, z: Zone, at: vec3, age: f32, life: f32, magic: i32) {
+    if z.reach > 0.0 { return }
+    let pool = match magic { 0 => 0, 1 => 1, 2 => 2, 3 => 3, 4 => 4, _ => 5 }
+    lasting(mut x, D_POOL, pool, at, magic, z.radius, age, life)
+    border(mut x, at, z.radius, z.team)
+    haunt(mut x, at, z.radius, magic, 2.0 + z.radius * 4.0)
+}

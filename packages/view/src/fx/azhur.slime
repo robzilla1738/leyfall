@@ -1,0 +1,125 @@
+//! Azhur, the Thunder Djinn: he does not throw lightning, he lets go of it. Hail for the other hand.
+use kit.*
+use wire.*
+use sim.*
+use crate.fx.engine.*
+use crate.fx.verbs.*
+use crate.fx.common.*
+
+const UP: vec3 = vec3(0.0, 1.0, 0.0)
+
+pub fn cast(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.who, 0.0)
+    let mid = part(x, w, e.who, 0.6)
+    match e.a {
+        2 => { strike(mut x, at, STORM, 9.0, 0.22, 0.3)
+            shock(mut x, at, STORM, 2.2, 0.25)
+            burst(mut x, mid, STORM, 12, 9.0, 0.55)
+            flash(mut x, mid, STORM, 1.6)
+            crack(mut x, at, STORM, 1.6, 0.9) }
+        3 => { circle(mut x, at, STORM, 2.4, 1.4)
+            for k in 0..4 { x.wait = 0.08 * k.to_f32()
+                let o = x.any_way()
+                zigzag(mut x, mid, mid + vec3(o.x * 2.0, 5.0, o.z * 2.0), STORM, 0.14, 2, 0.25) }
+            x.wait = 0.0
+            gust(mut x, at, STORM, 4.0, 0.7)
+            burst(mut x, mid, STORM, 12, 8.0, 0.5) }
+        _ => { school_cast(mut x, w, e, magic_of(6, e.a), 1.0) }
+    }
+}
+pub fn hit(mut x: Fx, w: World, e: Event) { struck(mut x, w, e, magic_of(6, max(e.a, 0))) }
+pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
+    let at = over(e.at, 0.0)
+    let r = max(e.amount, 0.8)
+    match z.slot {
+        0 => { let d = dir2(e.dir)
+            let long = if z.reach > 0.5 { z.reach } else { 7.0 }
+            let a = over(e.at, 1.0)
+            let b = over(e.at + d * long, 0.6)
+            zigzag(mut x, a, b, STORM, 0.34, 6, 0.42)
+            zigzag(mut x, a, b, STORM, 0.16, 3, 0.30)
+            fissure(mut x, at, d, STORM, long, 0.8, 1.1)
+            for k in 0..5 { let p = over(e.at + d * (long * (k.to_f32() + 0.5) / 5.0), 0.5)
+                x.wait = 0.02 * k.to_f32()
+                burst(mut x, p, STORM, 4, 7.0, 0.5)
+                x.light(p + UP, 5.0, hue(STORM).ink * 1.8, 0.35) }
+            x.wait = 0.0
+            flash(mut x, b, STORM, 1.4)
+            shock(mut x, over(e.at + d * long, 0.0), STORM, 1.7, 0.25) }
+        1 => { flash(mut x, at + UP * 1.5, FROST, 1.2)
+            shock(mut x, at, FROST, r * 1.1, 0.32)
+            stain(mut x, at, FROST, r, 3.0)
+            burst(mut x, at + UP * 0.5, FROST, 14, 6.0, 0.5) }
+        2 => { strike(mut x, at, STORM, 10.0, 0.30, 0.36)
+            strike(mut x, at, STORM, 10.0, 0.14, 0.26)
+            school_fire(mut x, at, vec2(0.0, 1.0), r, 0.0, STORM) }
+        3 => { shake(mut x, at, 0.2)
+            for k in 0..7 { let a = k.to_f32() * 0.8976
+                x.wait = 0.03 * k.to_f32()
+                strike(mut x, over(e.at + vec2(sine(a), cosine(a)) * (r * 0.7), 0.0), STORM, 9.0, 0.16, 0.32) }
+            x.wait = 0.0
+            flash(mut x, at + UP, STORM, 2.6)
+            crack(mut x, at, STORM, r, 1.6)
+            shock(mut x, at, STORM, r * 1.1, 0.36)
+            burst(mut x, at + UP * 0.6, STORM, 24, 11.0, 0.7)
+            glow(mut x, at + UP * 2.0, STORM, 13.0, 0.7) }
+        _ => { school_fire(mut x, at, dir2(e.dir), r, z.reach, STORM) }
+    }
+}
+pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) { school_bolt(mut x, i, at, go, b.age, if b.slot == 1 { FROST } else { STORM }, if b.slot < 0 { 0.8 } else { 1.3 }) }
+pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { impact(mut x, at, vec2(go.x, go.z), if b.slot == 1 { FROST } else { STORM }, if b.slot < 0 { 0.4 } else { 0.9 }) }
+pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    if z.slot == 3 { eye_wall(mut x, at, z.radius, age, if z.fuse > 0.1 { z.fuse } else { z.life })
+        return }
+    if age < z.fuse { return }
+    let since = age - z.fuse
+    let life = z.life - z.fuse
+    if z.slot != 1 { if z.reach <= 0.0 { // where he passed the air still crackles
+            lasting(mut x, D_POOL, 2, at, STORM, z.radius, since, life)
+            haunt(mut x, at, z.radius, STORM, 6.0) }
+        return }
+    // the hailcloud: dark heads of cloud, flicker inside, hail coming down slanting
+    let h = hue(FROST)
+    let s = hue(STORM)
+    let open = ease_over(since / 0.3) * sat((life - since) / 0.5)
+    lasting(mut x, D_RIME, 0, at, FROST, z.radius, since, life)
+    border(mut x, at, z.radius, z.team)
+    let time = x.time
+    let lit = if hash1(floor(time * 9.0).trunc_i32(), 5u32) > 0.78 { 1.0 } else { 0.0 }
+    for k in 0..6 { let a = k.to_f32() * 1.0472 + 0.3 * sine(time * 0.7 + k.to_f32())
+        let m = if k == 0 { 0.0 } else { z.radius * 0.55 }
+        let p = at + vec3(sine(a) * m, 3.3 + 0.12 * sine(time * 1.3 + k.to_f32() * 2.0), cosine(a) * m * 0.7)
+        show(mut x, p, SPR_CLOUD, (z.radius * 0.62 + 0.10 * k.to_f32()) * open, 0.1 * sine(k.to_f32() * 3.0), blend3(vec3(0.10, 0.14, 0.26), s.two, lit * 0.6), blend3(vec3(0.35, 0.45, 0.65), s.core, lit), 0.9) }
+    for _k in 0..x.many(34.0) { let p = x.somewhere(z.pos, z.radius * 0.9)
+        let q = Speck { at: over(p, 2.9), go: vec3(0.8, -9.0, 0.6), life: 0.62, hold: 0.8, size: 0.13, grow: 0.09, long: 0.02, spin: 5.0, ink: h.ink * 1.2, core: h.core, cover: 0.9, shape: SPR_CHUNK, floor: 1, ..speck() }
+        x.fling(q) }
+    if lit > 0.5 && x.many(14.0) > 0 { let p = x.somewhere(z.pos, z.radius * 0.7)
+        let q = x.somewhere(z.pos, z.radius * 0.7)
+        zigzag(mut x, over(p, 3.2), over(q, 0.1), STORM, 0.06, 0, 0.12) }
+}
+/// The wall of the storm closes: a standing ring of cloud and lightning that turns faster until it falls in.
+fn eye_wall(mut x: Fx, at: vec3, r: f32, age: f32, fuse: f32) {
+    let h = hue(STORM)
+    let time = x.time
+    let t = sat(age / max(fuse, 0.1))
+    let up = ease_out(age / 0.35)
+    let wear = if age > fuse { sat((age - fuse) / 0.4) } else { 0.0 }
+    x.conjure(Form { at: at, face: turn(UP, time * (2.0 + t * 5.0)), wide: r, wide_to: r, high: 3.0 * up, high_to: 3.0 * up, life: 0.0, wear: wear, ink: h.two * 1.1, core: h.core, cover: 0.25, mesh: MESH_TUBE, pattern: G_WIND, seed: 0.3, ..form() })
+    x.conjure(Form { at: at, face: turn(UP, 0.0 - time * 1.3), wide: r * 0.97, wide_to: r * 0.97, high: 2.4 * up, high_to: 2.4 * up, life: 0.0, wear: wear, ink: h.ink * 0.8, core: h.core, cover: 0.0, mesh: MESH_TUBE, pattern: G_STORM, seed: 0.6, ..form() })
+    x.light(at + UP * 2.0, r * 2.2, h.two * (0.5 + t * 1.2), 0.0)
+    for _k in 0..x.many(9.0 + t * 16.0) { let a = x.dice.span(0.0, TAU)
+        let b = a + x.dice.span(0.5, 1.1)
+        let p = at + vec3(sine(a) * r, x.dice.span(0.2, 2.4), cosine(a) * r)
+        let q = at + vec3(sine(b) * r, x.dice.span(0.2, 2.4), cosine(b) * r)
+        zigzag(mut x, p, q, STORM, 0.07, 0, 0.13) }
+}
+pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+    // the whirl he rides on, and what flickers in his chest
+    let h = hue(STORM)
+    let mid = part(x, w, i, 0.55)
+    if x.many(2.2) > 0 { let o = x.any_way()
+        x.on = i
+        let s = Speck { at: mid + o * 0.6, life: 0.09, hold: 0.5, size: 0.36, grow: 0.5, turn: x.dice.span(0.0, TAU), ink: h.two * 1.6, core: h.core, cover: 0.0, shape: SPR_FORK, ..speck() }
+        x.fling(s)
+        x.light(mid, 2.6, h.two * 1.2, 0.10) }
+}
