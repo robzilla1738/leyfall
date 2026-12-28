@@ -5,7 +5,7 @@
 use kit.*
 use wire.*
 use field.*
-use land.{ley, stones, Stone}
+use land.{ley, stones, stands, Stone, Stand}
 
 const WIDE: f32 = 124.0
 fn place(x: i32, y: i32, n: i32) -> vec2 { vec2((x.to_f32() + 0.5) / n.to_f32() * WIDE - 62.0, (y.to_f32() + 0.5) / n.to_f32() * WIDE - 62.0) }
@@ -37,7 +37,7 @@ fn path(p: vec2) -> f32 {
         let b = vec2(c.bx, c.bz)
         let d = min(seg_dist(p, a, b), seg_dist(half_turn(p), a, b))
         trail = max(trail, ramp(c.r * 0.85, c.r * 0.15, d)) }
-    max(lane_wear(p), trail * 0.45)
+    max(lane_wear(p), trail * 0.38)
 }
 
 // ---------------------------------------------------------------- turf: brush marks of grass and moss, seen from the south
@@ -239,4 +239,101 @@ fn spark(u: f32, v: f32) -> f32 {
 
 // ---------------------------------------------------------------- the minimap
 pub fn chart_about() -> [i32; 5] { [F_RGBA8, 512, 512, 0, T_LINEAR] }
-pub fn chart(mut words: [u32]) { for i in 0usize..262144usize { words[i] = 0xff556655u32 } }
+/// The land from above, north up, -62..62, painted like a map in a book: pale roads, the river, crowns and ruins on dark
+/// forest, warm at Dawn's corner and cool at Dusk's. The same places as in `field` and `land`, no drawing by hand.
+pub fn chart(mut words: [u32]) {
+    let mut ink: Vec<vec3> = Vec.new()
+    let mut height: Vec<f32> = Vec.new()
+    for y in 0..512 { for x in 0..512 {
+        let p = place(x, y, 512)
+        ink.push(chart_ground(p))
+        height.push(open(p)) } }
+    // crowns, stones and columns where they really stand, from north to south so the nearer lie on top
+    let mut all: Vec<Stand> = Vec.new()
+    stands(mut all)
+    for row in 0..128 { for i in 0usize..all.len() { let g = all[i]
+        if ((g.at.z + 74.0) * 0.86).trunc_i32() != row { continue }
+        let p = vec2(g.at.x, g.at.z)
+        let warm = homely(p)
+        if g.kind >= 26 && g.kind < 29 {
+            let own = hash1(i.to_i32(), 71u32)
+            let leaf = blend3(blend3(hex(0x5d7d4eu32), hex(0x7d9a58u32), own), if warm > 0.0 { hex(0xe08a5cu32) } else { hex(0x4f56b8u32) }, abs(warm) * 0.9)
+            dab(mut ink, p, 1.75 * g.size, leaf, 1.0) }
+        else if g.kind == 5 { dab(mut ink, p, 0.8 * g.size, hex(0xa9c4bcu32), 0.9) }
+        else if max(abs(p.x), abs(p.y)) < 50.5 && g.kind >= 6 && g.kind < 26 && g.kind != 10 && g.kind != 11 && g.kind != 12 { dab(mut ink, p, 0.62 * g.size, blend3(hex(0xb9bda6u32), if warm > 0.0 { hex(0xf0cf8au32) } else { hex(0x93a4e0u32) }, abs(warm)), 0.95) }
+        else if g.kind == 21 || g.kind == 32 { dab(mut ink, p, 0.9 * g.size, hex(0xb7a184u32), 0.9) } } }
+    for y in 0..512 { for x in 0..512 { let i = (y * 512 + x).to_usize()
+        let p = place(x, y, 512)
+        // an ink line along every wall, thick on the shaded side
+        let o = height[i]
+        let line = ramp(0.55, 0.10, abs(o + 0.12)) * 0.55
+        let gleam = ramp(0.45, 0.0, abs(o + 0.95)) * 0.14
+        let mut c = ink[i]
+        c = blend3(c, hex(0x1d2430u32), line) + vec3(0.9, 0.85, 0.7) * (gleam * 0.35)
+        // paper grain and the dark round the edge
+        let grain = 0.93 + 0.14 * noise2(x.to_f32() * 0.42, y.to_f32() * 0.42, 73u32) * noise2(x.to_f32() * 0.9, y.to_f32() * 0.9, 74u32) * 2.0
+        let far = max(abs(p.x), abs(p.y))
+        c = blend3(c * grain, hex(0x141a2au32), ramp(56.0, 62.0, far + (noise2(p.x * 0.4, p.y * 0.4, 75u32) - 0.5) * 3.0) * 0.92)
+        words[i] = rgb(c) } }
+}
+/// 1 at Dawn's home, -1 at Dusk's, 0 between.
+fn homely(p: vec2) -> f32 { ramp(24.0, 13.0, dist(p, HEART)) - ramp(24.0, 13.0, dist(half_turn(p), HEART)) }
+fn chart_ground(p: vec2) -> vec3 {
+    let o = open(p)
+    let soft = layers(p.x * 0.13 + 5.0, p.y * 0.13 + 9.0, 3, 76u32)
+    let fine = noise2(p.x * 1.1, p.y * 1.1, 77u32)
+    let warm = homely(p)
+    let home = if warm > 0.0 { hex(0xc79a4cu32) } else { hex(0x2f5a8cu32) }
+    if o < 0.0 { let c = blend3(hex(0x2a3d38u32), hex(0x3d5242u32), sat(soft * 1.3 - 0.25 + fine * 0.2))
+        return blend3(c, home * 0.42, abs(warm) * 0.75) }
+    let mut c = blend3(hex(0x66805bu32), hex(0x8b9f70u32), sat(soft * 1.4 - 0.35 + fine * 0.25))
+    c = blend3(c, home, abs(warm) * 0.62)
+    if reeds(p) > 0 { c = blend3(hex(0x9da55eu32), hex(0xc9c481u32), 0.5 + 0.5 * sine(p.x * 7.0 + fine * 5.0)) }
+    // roads
+    let way = path(p)
+    let slab = 0.86 + 0.28 * hash2(floor(p.x * 1.1 + p.y * 0.3).trunc_i32(), floor(p.y * 1.4 - p.x * 0.2).trunc_i32(), 78u32)
+    let road = blend3(hex(0xb7ae90u32), if warm > 0.0 { hex(0xe9cf98u32) } else { hex(0x8a90d0u32) }, abs(warm)) * slab
+    c = blend3(c, road, ramp(0.22, 0.55, way + (fine - 0.5) * 0.35) * 0.9)
+    // the courts
+    let r = min(dist(p, HEART), dist(half_turn(p), HEART))
+    c = blend3(c, road * 1.08, ramp(9.4, 8.6, r))
+    c = blend3(c, if warm > 0.0 { hex(0xffd777u32) } else { hex(0x8fdcffu32) }, max(ramp(0.55, 0.15, abs(r - 8.8)), ramp(0.5, 0.15, abs(r - 4.7))) * 0.85)
+    // clearings where something lives
+    for i in 0..CAMPS { let d = dist(p, camp(i))
+        c = c * (1.0 - 0.20 * ramp(3.4, 2.4, d)) + hex(0xe8dca8u32) * (0.16 * ramp(0.5, 0.1, abs(d - 2.9))) }
+    // the river: a pale rim, light shallows, deep middle
+    let w = river(p) + (noise2(p.x * 0.45, p.y * 0.45, 61u32) - 0.5) * -2.2
+    if w < 5.0 { let deep = blend3(hex(0x5c9fa8u32), hex(0x3a719eu32), ramp(4.0, 1.2, w))
+        c = blend3(c, deep * (0.92 + 0.2 * soft), ramp(4.45, 4.15, w))
+        c = blend3(c, hex(0xc4dcd6u32), ramp(0.42, 0.1, abs(w - 4.25)) * 0.75) }
+    // the ley under the roads
+    let glow = ramp(0.75, 0.1, ley(p))
+    blend3(c, if warm > 0.3 { hex(0xffe9a8u32) } else if warm < -0.3 { hex(0xc7d4ffu32) } else { hex(0xcdeedcu32) }, glow * 0.62 * ramp(0.0, 0.4, o))
+}
+/// A round dab of paint with light from the north-west and a shadow to the south-east.
+fn dab(mut ink: Vec<vec3>, at: vec2, r: f32, c: vec3, cover: f32) {
+    let k = 512.0 / WIDE
+    let cx = (at.x + 62.0) * k
+    let cy = (at.y + 62.0) * k
+    let n = (r * k * 1.5).trunc_i32() + 2
+    let x0 = cx.trunc_i32()
+    let y0 = cy.trunc_i32()
+    for j in 0 - n..n + 1 { for i in 0 - n..n + 1 {
+        let x = x0 + i
+        let y = y0 + j
+        if x < 0 || y < 0 || x > 511 || y > 511 { continue }
+        let q = vec2(x.to_f32() + 0.5 - cx, y.to_f32() + 0.5 - cy) * (1.0 / (r * k))
+        let i = (y * 512 + x).to_usize()
+        let a = atan2(q.x, q.y)
+        let edge = 1.0 + 0.10 * sine(a * 6.0 + at.x)
+        let s = q - vec2(0.28, 0.34)
+        ink[i] = ink[i] * (1.0 - 0.42 * ramp(edge + 0.1, edge - 0.35, len2(s)) * cover)
+        let t = ramp(edge + 0.08, edge - 0.12, len2(q)) * cover
+        let light = 0.72 + 0.55 * sat(0.5 - dot2(q, vec2(0.45, 0.55)))
+        ink[i] = blend3(ink[i], c * light, t) } }
+}
+/// Linear light as a picture's bytes.
+fn rgb(c: vec3) -> u32 { pack4(painted(c.x), painted(c.y), painted(c.z), 1.0) }
+fn painted(x: f32) -> f32 { let a = sqrt(max(x, 0.0))
+    let b = sqrt(a)
+    sat(0.585122 * a + 0.783140 * b - 0.368263 * sqrt(b)) }

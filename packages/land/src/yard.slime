@@ -1,5 +1,5 @@
 //! Everything that stands or grows, kept sorted by kind, and each picture only what the camera sees of it.
-//! The view calls `open_yard` once and `gather` once a picture (before any pass), then draws `prop_n[k]` instances
+//! The view calls `open_yard` once, and `stir` and `gather` once a picture (before any pass), then draws `prop_n[k]` instances
 //! from `prop_at[k]` in buffer B_PROPS for every prop kind k, and the same with `flora_n`, `flora_at` in B_FLORA.
 use kit.*
 use wire.*
@@ -7,43 +7,57 @@ use field.*
 use crate.plot.*
 use crate.meadow.*
 
-pub const MANY_STANDS: usize = 2600usize
-pub const MANY_SPRIGS: usize = 24000usize
+// how many the yard has room for
+const MANY_STANDS: i32 = 2600
+const MANY_SPRIGS: i32 = 24000
 pub struct Yard {
     stand: [vec4; 5200], stand_n: i32,             // place and size; sine and cosine of the heading, kind, phase
     sprig: [vec4; 48000], sprig_n: i32,            // place xz, size, heading; side, hue, phase, height
     kind_of: [u8; 24000],
     pub prop_at: [i32; 40], pub prop_n: [i32; 40],
     pub flora_at: [i32; 40], pub flora_n: [i32; 40],
+    was: [f32; 9216], pub recent: [f32; 9216], watched: bool,
 }
 /// Fills a yard that starts out as zeros.
 pub fn open_yard(mut y: Yard) {
+    let lie = survey()
     let mut all: Vec<Stand> = Vec.new()
-    stands(mut all)
+    settle(lie, mut all)
     y.stand_n = 0
     for kind in 0..PROPS { y.prop_at[kind.to_usize()] = y.stand_n
         for i in 0usize..all.len() { let g = all[i]
-        if g.kind != kind || y.stand_n >= 2600 { continue }
+        if g.kind != kind || y.stand_n >= MANY_STANDS { continue }
         let k = (y.stand_n * 2).to_usize()
         y.stand[k] = vec4(g.at.x, g.at.y, g.at.z, g.size)
         y.stand[k + 1usize] = vec4(sine(g.yaw), cosine(g.yaw), kind.to_f32(), hash1(i.to_i32(), 3u32))
         y.stand_n += 1 } }
     let mut small: Vec<Sprig> = Vec.new()
-    grow(all, mut small)
+    grow(lie, all, mut small)
     y.sprig_n = 0
     for kind in 0..FLORAS { y.flora_at[kind.to_usize()] = y.sprig_n
         for i in 0usize..small.len() { let g = small[i]
-        if g.kind != kind || y.sprig_n >= 24000 { continue }
+        if g.kind != kind || y.sprig_n >= MANY_SPRIGS { continue }
         let k = (y.sprig_n * 2).to_usize()
         y.sprig[k] = vec4(g.at.x, g.at.z, g.size, g.yaw)
         y.sprig[k + 1usize] = vec4(g.side, g.hue, g.phase, g.at.y)
         y.kind_of[y.sprig_n.to_usize()] = kind.to_u8()
         y.sprig_n += 1 } }
 }
+/// Remembers where the land changed hands lately: `recent` rises to 1 where it is changing and fades within a second or two.
+/// It goes into the blue of the bloom field, where grass and leaves shiver and the border burns brighter.
+pub fn stir(mut y: Yard, land: [f32; 9216], dt: f32) {
+    let fade = max(1.0 - dt * 1.3, 0.0)
+    for i in 0usize..9216usize { let d = if y.watched { abs(land[i] - y.was[i]) } else { 0.0 }
+        y.was[i] = land[i]
+        y.recent[i] = min(y.recent[i] * fade + d * 5.0, 1.0) }
+    y.watched = true
+}
 /// How far a kind of prop reaches from its foot, at size 1: enough for its shadow too.
 fn girth(kind: i32) -> f32 { if kind < CRAG || kind >= CANDLES { 2.4 } else if kind == RIVER_STONE { 1.2 } else { 5.0 } }
-/// Does plant `kind` throw a shadow worth drawing? The small ones do not.
-pub fn casts(kind: i32) -> bool { kind >= CROWN && kind != FRINGE && kind != PADS }
+/// Does plant `kind` throw a shadow worth drawing? The small ones and the reeds do not.
+pub fn casts(kind: i32) -> bool { kind >= CROWN && kind != FRINGE && kind != PADS && kind != REED }
+/// The same for props: what lies low is grounded by the shade the ground paints at a wall's foot.
+pub fn prop_casts(kind: i32) -> bool { kind >= CRAG && kind != RIVER_STONE && kind != CANDLES && kind != NEST && kind != FALLEN }
 /// Picks what the camera sees through `view` (world to clip) and sends it. `land` is the match's field, -1 Dusk to +1 Dawn:
 /// plants of a side that does not hold their place are left out.
 pub fn gather(mut y: Yard, mut d: Deck, view: [f32; 16], land: [f32; 9216]) {

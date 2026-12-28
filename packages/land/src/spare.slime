@@ -8,6 +8,8 @@ fn signed(w: u32) -> f32 { let b = (w & 255u32).to_i32()
     (if b > 127 { b - 256 } else { b }).to_f32() / 127.0 }
 pub fn normal_of(s: Shape, i: i32) -> vec3 { let w = s.corners[(i * 8 + 3).to_usize()]
     vec3(signed(w), signed(w >> 8u32), signed(w >> 16u32)) }
+/// How far up a wall, or how mossy: the byte the shader reads as `thin`.
+fn moss_of(s: Shape, i: i32) -> f32 { ((s.corners[(i * 8 + 5).to_usize()] >> 16u32) & 255u32).to_f32() / 255.0 }
 fn shade_of(s: Shape, i: i32) -> f32 { (s.corners[(i * 8 + 4).to_usize()] >> 24u32).to_f32() / 255.0 }
 
 /// Thins out the triangles from index `from` on, whose corners start at `first`. `class` holds each corner's material,
@@ -56,7 +58,7 @@ pub fn spare(mut s: Shape, first: i32, from: usize, class: Vec<i32>, off: f32) {
             let mut into = -1
             for i in 0..faces { let u = b[i.to_usize()]
                 let up = where_is(s, u)
-                if dot3(normal_of(s, u), pn) < 0.955 || abs(shade_of(s, u) - shade_of(s, id)) > 0.10 { continue }
+                if dot3(normal_of(s, u), pn) < 0.955 || abs(shade_of(s, u) - shade_of(s, id)) > 0.12 || abs(moss_of(s, u) - moss_of(s, id)) > 0.2 { continue }
                 let mut worst = 0.0
                 for k in 0..faces { let q = b[k.to_usize()]
                     let r = c[k.to_usize()]
