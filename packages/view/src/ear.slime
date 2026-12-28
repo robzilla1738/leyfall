@@ -22,7 +22,7 @@ pub struct Ear {
     later: [Later; WAITING],
     next: [f32; KINDS],             // by sound: when it may be heard again
     own: [[f32; 4]; 10],            // the kits' numbers a tick ago
-    cool: [f32; 4], ranks: i32, offers: i32,     // the listener's abilities, their ranks and the sigils waiting, a tick ago
+    cool: [f32; 4], ranks: i32, offers: i32, owns: i32, gold: f32,   // the listener's abilities, ranks, waiting sigils, relics and gold a tick ago
     foot: [f32; 10],                // how far each champion has walked since its last step
     landed: [[f32; 4]; 10],         // when an ability was last heard arriving
     burst_n: i32, burst_t: f32,     // Shatterstar bursts further out each time
@@ -358,6 +358,12 @@ fn hand_heard(mut e: Ear, w: World, seat: i32, mut d: Deck) {
     e.ranks = ranks
     if q.offers > e.offers { sound_tap(mut d, N_OFFER) }
     e.offers = q.offers
+    let mut owns = 0
+    for k in 0..6 { if q.relics[k] >= 0 { owns += 1 } }
+    // One relic less and more gold than a tick brings: it was sold.
+    if owns < e.owns && q.gold > e.gold + 5.0 { sound_tap(mut d, N_SELL) }
+    e.owns = owns
+    e.gold = q.gold
 }
 /// The air of the place in the middle of the picture.
 fn land_heard(e: Ear, w: World, air: Air, mut d: Deck) {

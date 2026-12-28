@@ -8,7 +8,6 @@ use crate.tone.*
 
 pub const SINE: i32 = 0
 pub const SAW: i32 = 1
-pub const SQUARE: i32 = 2
 
 pub struct Tape {
     pub l: Vec<f32>, pub r: Vec<f32>, pub n: usize,
@@ -145,8 +144,8 @@ impl Tape {
                 if p >= 1.0 { p -= 1.0 }
                 q += d * off
                 if q >= 1.0 { q -= 1.0 }
-                let a = if shape == SINE { wave(p) } else if shape == SAW { saw(p, d) } else { saw(p, d) - saw(if p < 0.5 { p + 0.5 } else { p - 0.5 }, d) }
-                if two { let b = if shape == SINE { wave(q) } else if shape == SAW { saw(q, d * off) } else { saw(q, d * off) - saw(if q < 0.5 { q + 0.5 } else { q - 0.5 }, d * off) }
+                let a = if shape == SINE { wave(p) } else { saw(p, d) }
+                if two { let b = if shape == SINE { wave(q) } else { saw(q, d * off) }
                     let m = self.wide * 0.5
                     self.l[j] += (a * (1.0 - m) + b * m) * g * side.x
                     self.r[j] += (b * (1.0 - m) + a * m) * g * side.y } else { self.l[j] += a * g * side.x
@@ -623,15 +622,6 @@ impl Tape {
     @no_alloc
     pub fn drive(mut self, much: f32) { for i in 0usize..self.n { self.l[i] = bend(self.l[i] * much)
         self.r[i] = bend(self.r[i] * much) } }
-    pub fn backwards(mut self) {
-        for i in 0usize..self.n / 2usize { let j = self.n - 1usize - i
-            let a = self.l[i]
-            self.l[i] = self.l[j]
-            self.l[j] = a
-            let b = self.r[i]
-            self.r[i] = self.r[j]
-            self.r[j] = b }
-    }
     /// Loudness that beats `speed` times a second, `much` 1 all the way to silence. `speed` may move.
     @no_alloc
     pub fn tremble(mut self, speed: Line, much: f32) {
