@@ -103,7 +103,7 @@ Places are rounded to 1/512 before the player's own page uses them, so everyone 
 | `packages/relay/src/main.slime`, `web.slime` | sockets, HTTP, WebSocket |
 | `web/net.mjs` | the browser's connection: hello, heartbeat, coming back, tabs |
 
-If a new kind of `Order` is added to `sim`, or an `a` may be larger, say so in `sound` in `order.slime`: what it does not know the relay drops. If the messages or the log change, raise `PROTOCOL` in `lobby.slime` and in `web/net.mjs`. If `World` gets a new field that decides a match, add it to `world_sum`.
+If a new kind of `Order` is added to `sim`, or an `a` may be larger, say so in `sound` in `order.slime`: what it does not know the relay drops. If the messages or the log change, raise `PROTOCOL` in `lobby.slime` and in `web/net.mjs`. If `World` gets a new field that decides a match, add it to `hash` in `sim`.
 
 ## For menus
 
@@ -178,7 +178,7 @@ node tools/nettest.mjs relay=wss://play.example.org       # is my server all rig
 node tools/nettabs.mjs            # 20 s: two real pages, as tabs of a file and over the relay
 ```
 
-`press`, `told`, `give` and `world_sum_now` in `packages/play` exist for the last three.
+`press`, `told`, `give` and `hash_now` in `packages/play` exist for the last three.
 
 ## What Slime 0.0.9 lacked
 

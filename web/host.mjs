@@ -93,7 +93,11 @@ function input() {
   view.addEventListener('pointerleave', () => { at.inside = 0 })
   view.addEventListener('wheel', e => { put(5, Math.sign(e.deltaY)); e.preventDefault() }, {passive:false})
   addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey) { if (e.keyCode !== 17) return }
+    if ((e.ctrlKey || e.metaKey) && e.keyCode !== 17) {
+      // Ctrl with Q W E R raises an ability (browsers keep Ctrl+W for themselves; Shift does the same). The rest is the browser's.
+      if (e.ctrlKey && [81, 87, 69, 82].includes(e.keyCode)) { if (!e.repeat) put(1, e.keyCode); e.preventDefault() }
+      return
+    }
     if (!e.repeat || e.keyCode === 8) put(1, e.keyCode)
     if (e.key.length === 1) put(6, e.key.codePointAt(0))
     if ([8, 9, 18, 32, 37, 38, 39, 40, 112, 114, 191].includes(e.keyCode)) e.preventDefault()
@@ -106,7 +110,7 @@ function input() {
 
 // ------------------------------------------------------------------ small things the page keeps for the game
 const store = {
-  read() { const words = []; try { for (const k of Object.keys(localStorage).filter(k => k.startsWith('leyfall.'))) { const v = JSON.parse(localStorage[k]); words.push(+k.slice(9), v.length, ...v) } } catch {} return Uint32Array.from(words) },
+  read() { const words = []; try { for (const k of Object.keys(localStorage).filter(k => k.startsWith('leyfall.'))) { const v = JSON.parse(localStorage[k]); words.push(+k.slice(8), v.length, ...v) } } catch {} return Uint32Array.from(words) },
   write(key, words) { try { localStorage['leyfall.' + key] = JSON.stringify([...words]) } catch {} },
 }
 

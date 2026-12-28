@@ -41,14 +41,18 @@ fn room_for(w: World, s: i32, id: i32) -> i32 {
     for k in 0..6 { if w.seats[s].relics[k] < 0 || (used >> k.to_u32()) & 1 == 1 { return k } }
     -1
 }
-/// Can this seat buy it where it stands? One pair of shoes, one of each finished relic.
-pub fn can_buy(w: World, s: i32, id: i32) -> bool {
-    if id < 0 || id >= RELICS || w.winner >= 0 { return false }
-    if w.units[s].hp > 0.0 && !at_spring(w, s) { return false }
+/// Could this seat carry it? One pair of shoes, one of each finished relic, and a free place or one that a part leaves.
+pub fn has_room(w: World, s: i32, id: i32) -> bool {
     let g = relic(id).group
     if g >= G_SHOES && owns(w, s, id) { return false }
     if g == G_SHOES { for k in 0..6 { if w.seats[s].relics[k] >= 0 && relic(w.seats[s].relics[k]).group == G_SHOES { return false } } }
-    w.seats[s].gold >= price_for(w, s, id).to_f32() && room_for(w, s, id) >= 0
+    room_for(w, s, id) >= 0
+}
+/// Can this seat buy it where it stands?
+pub fn can_buy(w: World, s: i32, id: i32) -> bool {
+    if id < 0 || id >= RELICS || w.winner >= 0 { return false }
+    if w.units[s].hp > 0.0 && !at_spring(w, s) { return false }
+    w.seats[s].gold >= price_for(w, s, id).to_f32() && has_room(w, s, id)
 }
 pub fn buy(mut w: World, s: i32, id: i32) {
     if !can_buy(w, s, id) { return }

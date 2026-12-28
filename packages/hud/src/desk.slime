@@ -1,0 +1,206 @@
+//! What the glass remembers from one picture to the next.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use view.{Hands, hands}
+
+// ---------------------------------------------------------------- numbers of the places that can be pointed at
+pub const ID_BLOCK: i32 = -1       // stops the pointer and does nothing
+pub const ID_SLOT: i32 = 1000      // + slot 0-6, 7 the passive
+pub const ID_PLUS: i32 = 1010      // + slot
+pub const ID_RELIC: i32 = 1020     // + place
+pub const ID_GOLD: i32 = 1030
+pub const ID_FACE: i32 = 1031
+pub const ID_MAP: i32 = 1032
+pub const ID_GEAR: i32 = 1033
+pub const ID_LAND: i32 = 1034
+pub const ID_ALLY: i32 = 1040      // + number among friends
+pub const ID_GIFT: i32 = 1050      // + team * 6 + magic
+pub const ID_STATE: i32 = 1070     // + state
+pub const ID_OFFER: i32 = 1110     // + card
+pub const ID_OFFER_FOLD: i32 = 1115
+pub const ID_TARGET: i32 = 1120    // + relic place of the unit picked out
+pub const ID_SHOP: i32 = 2000
+pub const ID_SCORE: i32 = 3000
+pub const ID_MENU: i32 = 4000
+
+pub const PAGE_NONE: i32 = 0
+pub const PAGE_SHOP: i32 = 1
+pub const PAGE_MENU: i32 = 2
+
+pub const CAST_AT_ONCE: i32 = 0    // on pressing the key
+pub const CAST_LET_GO: i32 = 1     // the reach shows while the key is held
+pub const CAST_CLICK: i32 = 2      // the key aims, a click casts
+
+/// What the player has chosen for good: how loud everything is, what lies under it all, and the effects; each 0 to 1. Kept by the page between visits.
+@copy
+pub struct Wishes {
+    pub loud: f32, pub under: f32, pub effects: f32,
+    pub cast: i32, pub locked: bool, pub edge: bool, pub pan: f32,      // the camera
+    pub size: f32, pub numbers: bool, pub hints: bool, pub pointer: bool, pub shake: bool,
+}
+pub fn wishes() -> Wishes { Wishes { loud: 0.8, under: 0.6, effects: 0.8, cast: CAST_LET_GO, locked: true, edge: true, pan: 0.5, size: 1.0, numbers: true, hints: true, pointer: true, shake: true } }
+
+/// A number or word that rises from a place in the world.
+@copy
+pub struct Float { pub kind: i32, pub at: vec2, pub high: f32, pub amount: f32, pub age: f32, pub target: i32, pub lean: f32, pub mark: i32 }
+pub const FL_NONE: i32 = 0
+pub const FL_BODY: i32 = 1
+pub const FL_MAGIC: i32 = 2
+pub const FL_TRUE: i32 = 3
+pub const FL_CRIT: i32 = 4
+pub const FL_HEAL: i32 = 5
+pub const FL_GOLD: i32 = 6
+pub const FL_SURGE: i32 = 7        // amount is the magic
+pub const FL_MINE: i32 = 8         // what hurt me
+pub const FL_BLOCK: i32 = 9
+
+/// A line of the feed.
+@copy
+pub struct News { pub kind: i32, pub who: i32, pub target: i32, pub team: i32, pub mark: i32, pub age: f32 }
+/// A big line of the announcer. `kind` 0 is a line of lore.say_big, others are put together in feed.slime.
+@copy
+pub struct Banner { pub kind: i32, pub a: i32, pub b: i32, pub team: i32, pub age: f32, pub live: bool }
+@copy
+pub struct Ping { pub kind: i32, pub at: vec2, pub who: i32, pub age: f32, pub live: bool }
+
+/// Where the held ability points: everything needed to draw its marks on the ground.
+@copy
+pub struct Aiming { pub on: bool, pub slot: i32, pub aim: Aim, pub at: vec2, pub target: i32, pub ready: bool, pub prowl: bool }
+
+pub struct Desk {
+    pub wish: Wishes,
+    pub paused: bool,               // the match stands still: only alone
+    pub leaving: bool,              // the player gave the match up
+    pub page: i32, pub scores: bool, pub menu_tab: i32,
+    // orders that wait for the next step of the rules
+    pub queue: [Order; 48], pub queue_n: i32,
+    // camera
+    pub hands: Hands, pub drag: bool, pub drag_x: f32, pub drag_y: f32, pub peek: bool,
+    // pointer and aiming
+    pub held: i32, pub prowl: bool, pub under: i32, pub ground: vec2, pub walk_t: f32,
+    pub chosen: i32, pub mark_at: vec2, pub mark_t: f32, pub mark_foe: bool,
+    pub denied: i32, pub denied_t: f32,         // the slot that could not be used, and why it blinks
+    pub wheel: bool, pub wheel_key: bool, pub wheel_x: f32, pub wheel_y: f32, pub wheel_at: vec2, pub wheel_t: f32,
+    // bars that follow
+    pub trail: [f32; 300], pub trail_id: [i32; 300], pub trail_hold: [f32; 300],
+    pub size_goal: f32,
+    pub shown_gold: f32, pub flare: [f32; 7], pub was_cool: [f32; 7], pub level_t: f32, pub gain_t: f32,
+    pub floats: [Float; 72], pub float_n: i32,
+    pub news: [News; 7], pub banners: [Banner; 6], pub pings: [Ping; 12], pub ping_n: i32,
+    pub harm: [f32; 12], pub harm_t: f32,       // who hurt me lately: by seat, then minions and towers
+    pub fallen: [f32; 12], pub fell_by: i32,    // the same at the moment I fell
+    // the shop
+    pub shop_need: i32, pub shop_pick: i32, pub shop_click: f32, pub bought_t: f32,
+    pub offer_open: bool, pub offer_new: bool, pub offer_t: f32,
+    // hints
+    pub hints: u32, pub hint: i32, pub hint_t: f32, pub hint_gap: f32,
+    pub save: bool,                             // wishes or hints changed
+    // the tooltip asked for this picture
+    pub tip_t: f32, pub tip_id: i32,
+}
+/// Fills a desk that starts out as zeros. Do it again for every match; wishes and hints stay.
+pub fn open_desk(mut d: Desk) {
+    if d.wish.size == 0.0 { d.wish = wishes() }
+    clear_desk(mut d)
+}
+pub fn clear_desk(mut d: Desk) {
+    d.paused = false
+    d.leaving = false
+    d.page = PAGE_NONE
+    d.scores = false
+    d.queue_n = 0
+    d.hands = hands()
+    d.drag = false
+    d.peek = false
+    d.held = -1
+    d.prowl = false
+    d.under = -1
+    d.chosen = -1
+    d.mark_t = 9.0
+    d.denied = -1
+    d.wheel = false
+    d.shown_gold = 0.0
+    d.level_t = 9.0
+    d.gain_t = 9.0
+    for i in 0usize..72usize { d.floats[i].kind = FL_NONE }
+    for i in 0usize..7usize { d.news[i].kind = 0
+        d.flare[i] = 9.0
+        d.was_cool[i] = 0.0 }
+    for i in 0usize..6usize { d.banners[i].live = false }
+    for i in 0usize..12usize { d.pings[i].live = false
+        d.harm[i] = 0.0
+        d.fallen[i] = 0.0 }
+    d.fell_by = -1
+    d.shop_need = 0
+    d.shop_pick = -1
+    d.shop_click = -9.0
+    d.bought_t = 9.0
+    d.offer_open = false
+    d.offer_new = true
+    d.hint = -1
+    d.hint_gap = 2.0
+    d.tip_id = 0
+}
+impl Desk {
+    /// Puts an order in line. `seat` is filled in when it is handed on.
+    pub fn order(mut self, kind: i32, a: i32) { self.order_at(kind, a, -1, vec2(0.0, 0.0)) }
+    pub fn order_at(mut self, kind: i32, a: i32, target: i32, at: vec2) { if self.queue_n < 48 { self.queue[self.queue_n.to_usize()] = Order { seat: 0, kind: kind, a: a, target: target, at: at }
+        self.queue_n += 1 } }
+    pub fn announce(mut self, kind: i32, a: i32, b: i32, team: i32) {
+        for i in 0usize..6usize { if !self.banners[i].live { self.banners[i] = Banner { kind: kind, a: a, b: b, team: team, age: 0.0, live: true }
+            return } }
+    }
+    pub fn tell(mut self, n: News) { for k in 0usize..6usize { self.news[6usize - k] = self.news[5usize - k] }
+        self.news[0] = n }
+    /// Shows hint `i` if it was never shown before and nothing else is being said.
+    pub fn suggest(mut self, i: i32) {
+        if !self.wish.hints || self.hint >= 0 || self.hint_gap > 0.0 || (self.hints >> i.to_u32()) & 1u32 == 1u32 { return }
+        self.hint = i
+        self.hint_t = 0.0
+        self.hints = self.hints | (1u32 << i.to_u32())
+        self.save = true
+    }
+    pub fn knows(self, i: i32) -> bool { (self.hints >> i.to_u32()) & 1u32 == 1u32 }
+}
+
+/// Hands over everything ordered since the last step of the rules. Call it once for each step.
+pub fn orders_of(mut d: Desk, seat: i32) -> Vec<Order> {
+    let mut all: Vec<Order> = Vec.new()
+    for i in 0usize..d.queue_n.to_usize() { let mut o = d.queue[i]
+        o.seat = seat
+        all.push(o) }
+    d.queue_n = 0
+    all
+}
+
+/// A whole number with a mark between thousands.
+pub fn grouped(n: i32) -> String {
+    if n < 1000 { return "{n}" }
+    let a = n / 1000
+    let b = n % 1000
+    if b < 10 { "{a},00{b}" } else if b < 100 { "{a},0{b}" } else { "{a},{b}" }
+}
+pub fn whole(x: f32) -> String { let n = (x + 0.5).trunc_i32()
+    "{n}" }
+/// Minutes and seconds.
+pub fn clock_text(t: f32) -> String { let s = max(t, 0.0).trunc_i32()
+    let m = s / 60
+    let r = s % 60
+    if r < 10 { "{m}:0{r}" } else { "{m}:{r}" } }
+/// Seconds left: whole ones, tenths when it is nearly over.
+pub fn wait_text(t: f32) -> String { if t >= 60.0 { return clock_text(t + 0.99) }
+    if t < 1.0 { let n = max((t * 10.0).trunc_i32() + 1, 1)
+        if n >= 10 { return "1" }
+        return "0.{n}" }
+    let n = t.trunc_i32() + 1
+    "{n}" }
+
+test "numbers as they are read" {
+    assert grouped(7) == "7" && grouped(999) == "999" && grouped(1000) == "1,000" && grouped(12045) == "12,045"
+    assert clock_text(0.0) == "0:00" && clock_text(754.6) == "12:34" && clock_text(61.0) == "1:01"
+    // a wait never reads 0 while it lasts
+    assert wait_text(0.04) == "0.1" && wait_text(0.95) == "1" && wait_text(1.0) == "2" && wait_text(8.2) == "9" && wait_text(59.5) == "60"
+    assert wait_text(125.0) == "2:05"
+}

@@ -1,0 +1,40 @@
+//! The painted pointer: a splinter of crystal; over a foe it turns red and grows claws, while aiming it opens into a ring.
+use kit.*
+use sim.*
+use wire.*
+use pane.*
+use crate.desk.*
+
+pub fn pointer(d: Desk, w: World, mut pen: Pen, seat: i32, mut deck: Deck) {
+    if !d.wish.pointer || !pen.hand.inside { deck.pointer(if pen.hot > 0 { 1 } else { 0 })
+        return }
+    deck.pointer(2)
+    let x = pen.hand.x / pen.u
+    let y = pen.hand.y / pen.u
+    if d.wheel { return }
+    let u = if d.under >= 0 { w.units[d.under.to_usize()] } else { w.units[seat.to_usize()] }
+    let foe = d.under >= 0 && u.team != seat / 5
+    let friend = d.under >= 0 && d.under != seat && !foe
+    let aim = d.held >= 0 || d.prowl
+    if aim || foe { let c = if d.prowl { tint(0xffb060u32, 1.0) } else if d.held >= 0 && d.held < 4 { magic_light(magic_of(w.seats[seat.to_usize()].champ, d.held)) } else if foe { tint(0xff7a68u32, 1.0) } else { tint(0xc8f0ffu32, 1.0) }
+        let spin = if aim { pen.time * 0.15 } else { 0.0 }
+        let r = if foe { 13.0 } else { 16.0 }
+        for k in 0..3 { pen.hoop(x, y, r, 3.2, spin + k.to_f32() / 3.0 + 0.06, 0.21, mingle(c, WHITE, 0.4), c, CLEAR, vec4(0.0, 0.0, 0.03, 0.8)) }
+        pen.gem(x, y, 7.0, 8.0, 1.0, WHITE, c, vec4(0.05, 0.02, 0.08, 1.0), thin(c, 0.7))
+        if foe && !aim { for k in 0..3 { let a = (k.to_f32() / 3.0) * 6.2831855
+            let sx = sine(a)
+            let sy = 0.0 - cosine(a)
+            pen.wire(x + sx * 9.0, y + sy * 9.0, x + sx * 15.0 + sy * 3.0, y + sy * 15.0 - sx * 3.0, x + sx * 22.0, y + sy * 22.0, 4.0, c, mingle(c, WHITE, 0.5), 0.0, 1.0) } }
+        return }
+    // the splinter: a long cut stone with its point at the hand
+    let hot = pen.hot > 0
+    let c = if hot { tint(0xfff0c0u32, 1.0) } else if friend { tint(0xc0ffd0u32, 1.0) } else { tint(0xf2ecffu32, 1.0) }
+    let k = if (pen.hand.buttons % 2) == 1 { 0.90 } else { 1.0 }
+    let dark = vec4(0.03, 0.015, 0.07, 0.95)
+    // edge, body, and the lit side
+    pen.wire(x + 0.5, y + 0.5, x + 5.0 * k, y + 15.0 * k, x + 7.5 * k, y + 27.0 * k, 9.5, dark, dark, 0.95, 0.35)
+    pen.wire(x + 0.5, y + 0.5, x + 12.0 * k, y + 10.0 * k, x + 20.0 * k, y + 18.0 * k, 9.5, dark, dark, 0.95, 0.35)
+    pen.wire(x + 1.5, y + 2.0, x + 11.0 * k, y + 10.0 * k, x + 18.0 * k, y + 17.0 * k, 5.4, WHITE, mingle(c, GOLD, 0.7), 0.9, 0.4)
+    pen.wire(x + 1.5, y + 2.0, x + 5.4 * k, y + 14.5 * k, x + 7.6 * k, y + 25.0 * k, 5.4, WHITE, mingle(c, tint(0x9a86f0u32, 1.0), 0.6), 0.9, 0.4)
+    pen.gem(x + 9.5 * k, y + 13.0 * k, 8.0, 9.0, 1.0, c, tint(0x7a62d8u32, 1.0), GOLD_LIGHT, CLEAR)
+}

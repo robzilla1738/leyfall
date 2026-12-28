@@ -1,0 +1,93 @@
+//! Three sigils, one to keep.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use crate.desk.*
+use crate.plan.*
+
+/// Glow of a sigil by the level that gives it: silver, fire, violet, as they are painted.
+fn sigil_ink(i: i32) -> vec4 { if i < 8 { tint(0x9cc4ffu32, 1.0) } else if i < 16 { tint(0xffb050u32, 1.0) } else { tint(0xc890ffu32, 1.0) } }
+pub fn choice(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    let s = w.seats[seat.to_usize()]
+    let u = w.units[seat.to_usize()]
+    let on = s.offers > 0 && w.winner < 0 && d.page == PAGE_NONE && !d.scores
+    if s.offers <= 0 { d.offer_t = 0.0
+        d.offer_open = false
+        d.offer_new = true
+        return }
+    d.offer_t += pen.dt
+    // it opens by itself in a calm moment, and stays folded when the player folds it
+    if d.offer_new && (u.quiet > 2.5 || s.back_in > 0.0) { d.offer_open = true
+        d.offer_new = false }
+    let up = pen.warm(ID_OFFER + 90, on && d.offer_open, 9.0)
+    let fold = pen.warm(ID_OFFER + 91, on && !d.offer_open, 9.0)
+    let wide = 236.0
+    let high = 292.0
+    let gap = 20.0
+    let foot = p.low - 40.0
+    if fold > 0.01 { // a glowing stone above the hand
+        pen.fade = fold
+        let beat = 0.5 + 0.5 * sine(pen.time * 3.2)
+        let x = p.mid
+        let y = p.low - 56.0
+        let ink = sigil_ink(s.offer[0])
+        let hot = pen.heat(ID_OFFER_FOLD, false)
+        pen.glow(x, y, 170.0, 130.0, thin(ink, 0.35 + 0.25 * beat + 0.2 * hot))
+        pen.gem(x, y, 46.0 + 4.0 * hot, 56.0 + 4.0 * hot, 0.9 + 0.3 * beat, mingle(ink, WHITE, 0.45), deepen(ink, 0.35), GOLD_LIGHT, thin(ink, 0.7))
+        pen.sign(around(x, y, 34.0, 34.0), SG_SIGIL + s.offer[0], thin(WHITE, 0.9))
+        pen.text(x, y + 47.0, plain(16.0, CREAM).middle().edged(), "Choose a sigil")
+        if !d.offer_open && on { pen.round_spot(ID_OFFER_FOLD, around(x, y, 64.0, 72.0))
+            if pen.clicked == ID_OFFER_FOLD { d.offer_open = true } }
+        pen.fade = 1.0 }
+    if up < 0.01 { return }
+    pen.fade = up
+    let x0 = p.mid - wide * 1.5 - gap
+    pen.gloom(p.mid, foot - high * 0.5, 1500.0, 800.0, 0.70)
+    let ty = foot - high - 34.0
+    let mut head = gilded(30.0).middle()
+    head.air = 2.0
+    head.edge = vec4(0.05, 0.02, 0.10, 0.9)
+    pen.text(p.mid, ty, head, "Choose a sigil")
+    let half = pen.wide(head, "Choose a sigil") * 0.5
+    for i in 0..2 { let q = if i == 0 { 1.0 } else { -1.0 }
+        pen.wire(p.mid + (half + 18.0) * q, ty - 10.0, p.mid + (half + 90.0) * q, ty - 24.0, p.mid + (half + 190.0) * q, ty - 8.0, 2.8, GOLD_LIGHT, thin(GOLD, 0.2), 0.3, 1.0)
+        pen.gem(p.mid + (half + 18.0) * q, ty - 10.0, 9.0, 13.0, 1.0, GOLD_LIGHT, GOLD_DEEP, GOLD_LIGHT, CLEAR) }
+    for i in 0..3 { let k = s.offer[i.to_usize()]
+        if k < 0 { continue }
+        let ink = sigil_ink(k)
+        let late = ease_over(sat((d.offer_t * 1.0 - 0.10 * i.to_f32()) / 0.42))
+        let id = ID_OFFER + i
+        let r = rect(x0 + i.to_f32() * (wide + gap), foot - high + 46.0 * (1.0 - min(late, up)), wide, high)
+        let hot = pen.heat(id, false)
+        let q = r.shift(0.0, (0.0 - 9.0) * hot)
+        pen.shadow(q.shift(0.0, 8.0), 22.0, all_corners(C_CUT), 34.0, vec4(0.01, 0.005, 0.03, 0.75))
+        pen.card(id, q, false, ink);
+        pen.crest(q.mid_x(), q.y, 90.0, ink)
+        // the sigil floats over a ring of its light
+        let cy = q.y + 86.0
+        let spin = pen.time * 0.09 + i.to_f32() * 0.3
+        pen.glow(q.mid_x(), cy, 210.0, 190.0, thin(ink, 0.30 + 0.25 * hot))
+        pen.hoop(q.mid_x(), cy, 56.0, 1.6, spin, 0.62, thin(ink, 0.9), thin(ink, 0.0), CLEAR, CLEAR)
+        pen.hoop(q.mid_x(), cy, 62.0, 1.2, 0.5 - spin, 0.45, thin(GOLD_LIGHT, 0.8), thin(GOLD, 0.0), CLEAR, CLEAR)
+        let drift = 2.5 * sine(pen.time * 1.7 + i.to_f32())
+        pen.sign(around(q.mid_x(), cy + drift, 86.0 + 6.0 * hot, 86.0 + 6.0 * hot), SG_SIGIL + k, WHITE)
+        let name = sigil_name(k)
+        let l = pen.fit(carved(21.0, GOLD_LIGHT), name, wide - 34.0).middle()
+        pen.text(q.mid_x(), q.y + 176.0, l, name)
+        pen.prose(q.x + 20.0, q.y + 188.0, wide - 38.0, plain(16.0, CREAM), sigil_text(k))
+        pen.key_cap(q.mid_x(), q.foot() - 1.0, 25.0, match i { 0 => "8", 1 => "9", _ => "0" })
+        if d.offer_open && pen.clicked == id { d.order(O_SIGIL, i) } }
+    let r = rect(p.mid - 52.0, foot + 13.0, 104.0, 26.0)
+    pen.spot(ID_OFFER_FOLD, r)
+    let hot = pen.heat(ID_OFFER_FOLD, false)
+    let mut e = enamel()
+    e.radius = 9.0
+    e.look = all_corners(C_CUT)
+    e.line = mingle(GOLD_DEEP, GOLD_LIGHT, hot)
+    e.wide = 1.2
+    pen.plate(r, e)
+    pen.text_in(r, plain(16.0, mingle(QUIET, CREAM, 0.4 + 0.6 * hot)).middle(), "Later")
+    if d.offer_open && pen.clicked == ID_OFFER_FOLD { d.offer_open = false }
+    pen.fade = 1.0
+}

@@ -1,0 +1,355 @@
+//! The hand of the player along the foot of the screen: portrait and level, health and mana, abilities, relics, gold, and what one is under.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use crate.desk.*
+use crate.facts.*
+use crate.control.*
+use crate.heads.*
+use crate.plan.*
+
+const TOP: i32 = 2         // C_CUT
+
+pub fn board(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    let s = w.seats[seat.to_usize()]
+    let u = w.units[seat.to_usize()]
+    let fallen = u.act == A_DEATH || s.back_in > 0.0
+    ground(d, mut pen, p, u.team)
+    hand(mut d, w, mut pen, seat, p, fallen)
+    vessels(mut d, mut pen, s, u, p, fallen)
+    relics(mut d, mut pen, w, seat, s, p, fallen)
+    portrait(mut d, mut pen, s, u, p, fallen)
+    states(mut d, w, mut pen, seat, p)
+    if s.going_home > 0.0 && !fallen { homeward(mut pen, s, p) }
+}
+/// The enamel everything lies in: one long low sheet, gold that thins toward the foot, wire growing out of the middle.
+fn ground(d: Desk, mut pen: Pen, p: Plan, team: i32) {
+    let whole = rect(p.face.x, p.hand.y, p.relics.right() - p.face.x, p.hand.h + 24.0)
+    pen.shadow(whole.shift(0.0, 6.0), 26.0, all_corners(C_CUT), 40.0, vec4(0.01, 0.005, 0.03, 0.62))
+    let mut e = enamel()
+    e.radius = 24.0
+    e.look = corners(C_SCOOP, C_SLIDE, C_SHARP, C_SHARP)
+    e.head = tint(0x2a2348u32, 0.94)
+    e.foot = tint(0x0c0918u32, 0.97)
+    e.line = thin(GOLD, 0.95)
+    e.wide = 1.7
+    e.fade = FADE_DOWN
+    e.second = 0.42
+    e.gap = 4.5
+    e.glow = vec4(0.46, 0.36, 0.80, 0.24)
+    e.deep = 34.0
+    let sheet = rect(p.hand.x, p.hand.y, p.hand.w, p.hand.h + 14.0)
+    pen.plate(sheet, e)
+    let mut r = e
+    r.look = corners(C_SLIDE, C_CUT, C_SHARP, C_SHARP)
+    r.second = 0.25
+    r.wide = 1.4
+    pen.plate(rect(p.relics.x, p.relics.y, p.relics.w, p.relics.h + 14.0), r)
+    pen.crest(sheet.mid_x(), sheet.y, 190.0, side_ink(team))
+}
+const CELL: f32 = 72.0
+/// Where slot 0-6 lies, 7 is the passive.
+pub fn slot_at(p: Plan, slot: i32) -> Rect {
+    let x = p.hand.x + 28.0
+    let y = p.hand.y + 16.0
+    if slot == 7 { rect(x, y + 13.0, 46.0, 46.0) } else if slot < 4 { rect(x + 62.0 + slot.to_f32() * (CELL + 9.0), y, CELL, CELL) } else { rect(x + 62.0 + 4.0 * (CELL + 9.0) + 10.0 + (slot - 4).to_f32() * 58.0, y + 11.0, 50.0, 50.0) }
+}
+fn key_name(slot: i32) -> str { match slot { 0 => "Q", 1 => "W", 2 => "E", 3 => "R", 4 => "D", 5 => "F", _ => "4" } }
+
+fn hand(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan, fallen: bool) {
+    let s = w.seats[seat.to_usize()]
+    d.denied_t += pen.dt
+    // the passive: small, set in a hoop
+    let q = slot_at(p, 7)
+    pen.round_spot(ID_SLOT + 7, q)
+    let warm = pen.heat(ID_SLOT + 7, false)
+    pen.hoop(q.mid_x(), q.mid_y(), 26.0, 3.0, 0.0, 1.0, mingle(GOLD, GOLD_LIGHT, warm), GOLD_DEEP, CLEAR, thin(GOLD_LIGHT, 0.35 * warm))
+    pen.sign_in(q, SG_ABILITY + s.champ * 5 + 4, 23.0, all_corners(C_ROUND), WHITE, if fallen { 1.0 } else { 0.0 }, 0.12 * warm)
+    for slot in 0..7 { slot_cell(mut d, w, mut pen, seat, slot, slot_at(p, slot), fallen) }
+}
+fn slot_cell(mut d: Desk, w: World, mut pen: Pen, seat: i32, slot: i32, place: Rect, fallen: bool) {
+    let s = w.seats[seat.to_usize()]
+    let k = slot.to_usize()
+    let id = ID_SLOT + slot
+    let no = hindrance(w, seat, slot)
+    let m = if slot < 4 { magic_of(s.champ, slot) } else { -1 }
+    let ink = if m >= 0 { magic_ink(m) } else { GOLD }
+    let light = if m >= 0 { magic_light(m) } else { GOLD_LIGHT }
+    let look = if m >= 0 { magic_corners(m) } else { all_corners(C_CUT) }
+    let round = if slot < 4 { 15.0 } else { 11.0 }
+    let held = d.held == slot
+    let warm = pen.heat(id, false)
+    let lit = pen.warm(id + 1000000, held, 18.0)
+    // a wait that has just ended flares up once
+    let cool = s.cool[k]
+    if d.was_cool[k] > 0.0 && cool <= 0.0 && !fallen { d.flare[k] = 0.0 }
+    d.was_cool[k] = cool
+    d.flare[k] += pen.dt
+    let flare = 1.0 - ease_out(sat(d.flare[k] / 0.55))
+    let mut r = place.shift(0.0, (0.0 - 2.0) * lit)
+    if d.denied == slot && d.denied_t < 0.30 { r = r.shift(sine(d.denied_t * 58.0) * 4.0 * (1.0 - d.denied_t / 0.30), 0.0) }
+    pen.shadow(r.shift(0.0, 3.0), round, look, 9.0, vec4(0.0, 0.0, 0.02, 0.8))
+    if lit > 0.01 || warm > 0.01 { pen.shine(r, round, look, 22.0, thin(ink, 0.30 * warm + 0.65 * lit)) }
+    if flare > 0.01 { pen.shine(r, round, look, 34.0, thin(light, 0.9 * flare)) }
+    let armed = slot < 4 && s.armed[k] > 0.0
+    // the picture
+    let sign = if slot < 4 { SG_ABILITY + s.champ * 5 + slot } else if slot == S_BLINK { SG_BLINK } else if slot == S_SPELL { SG_SPELL + s.spell } else { SG_WATCHER }
+    let mut c = WHITE
+    let mut grey = 0.0
+    if no == 1 { c = vec4(0.42, 0.40, 0.55, 1.0)
+        grey = 0.9 } else if no == 5 { c = vec4(0.5, 0.5, 0.58, 1.0)
+        grey = 1.0 } else if no == 2 { c = vec4(0.62, 0.62, 0.74, 1.0)
+        grey = 0.55 } else if no == 3 { c = vec4(0.42, 0.52, 0.98, 1.0)
+        grey = 0.6 } else if no == 4 { c = vec4(0.70, 0.45, 0.62, 1.0)
+        grey = 0.5 }
+    pen.sign_in(r, sign, round, look, c, grey, 0.10 * warm + 0.16 * lit + 0.75 * flare)
+    if no == 2 { let most = max(s.cool_max[k], cool)
+        pen.sweep(r, round, look, sat(cool / max(most, 0.01)), thin(light, 0.95)) }
+    // the frame: the colour of its magic when it can be used, old gold when it cannot
+    let line = if d.denied == slot && d.denied_t < 0.30 { BAD } else if no == 0 { mingle(mingle(ink, GOLD_LIGHT, 0.25), light, max(warm, lit)) } else if no == 3 { mingle(MANA_INK, GOLD_DEEP, 0.45) } else { GOLD_DEEP }
+    pen.frame(r, round, look, thin(ENAMEL_PIT, 1.0), 5.0)
+    pen.frame(r.inset(0.0 - 1.0), round + 1.0, look, line, 2.6)
+    pen.frame(r.inset(5.0), max(round - 4.0, 2.0), look, thin(line, 0.28), 1.0)
+    if armed { // it can be pressed once more, and time runs
+        let beat = 0.6 + 0.4 * sine(pen.time * 9.0)
+        pen.shine(r, round, look, 26.0, thin(light, 0.75 * beat))
+        pen.vessel(rect(r.x + 9.0, r.foot() - 13.0, r.w - 18.0, 5.0), vec2(2.5, 2.5), sat(s.armed[k] / 4.0), 0.0, 0.0, 0.0, 0.0, light, ink, thin(ENAMEL_PIT, 1.0), 0.0) }
+    if no == 2 { let l = strong(if slot < 4 { 30.0 } else { 23.0 }, WHITE).middle().edged()
+        pen.text(r.mid_x(), r.mid_y() + l.size * CAP_HALF, l, wait_text(cool)) }
+    if no == 1 && slot < 4 { pen.sign(around(r.mid_x(), r.mid_y(), 24.0, 24.0), SG_LOCK, vec4(1.0, 1.0, 1.0, 0.75)) }
+    // key
+    let big = slot < 4
+    let cap = rect(r.x - 5.0, r.y - 5.0, if big { 23.0 } else { 20.0 }, if big { 23.0 } else { 20.0 })
+    let mut e = enamel()
+    e.radius = 6.0
+    e.look = corners(C_CUT, C_SHARP, C_CUT, C_SHARP)
+    e.head = tint(0x2c2549u32, 1.0)
+    e.foot = tint(0x100c20u32, 1.0)
+    e.line = line
+    e.wide = 1.2
+    e.glow = CLEAR
+    pen.plate(cap, e)
+    pen.text_in(cap, strong(if big { 14.5 } else { 13.0 }, if no == 0 { CREAM } else { QUIET }).middle(), key_name(slot))
+    if s.charges[k] > 0 && ability_of(w, seat, slot).charges > 1 { let n = s.charges[k]
+        pen.text(r.right() - 7.0, r.foot() - 7.0, strong(17.0, CREAM).right().edged(), "{n}") }
+    if slot < 4 {
+        // its magic, set in the head of the frame
+        let mx = r.mid_x()
+        let my = r.y - 1.0
+        pen.fill(around(mx, my, 27.0, 27.0), 13.5, all_corners(C_ROUND), thin(deepen(magic_deep(m), 0.75), 1.0), ENAMEL_PIT)
+        pen.hoop(mx, my, 14.0, 1.6, 0.0, 1.0, line, mingle(line, GOLD_DEEP, 0.5), CLEAR, CLEAR)
+        pen.sign(around(mx, my, 20.0, 20.0), SG_MAGIC + m, if no == 0 || no == 2 { WHITE } else { vec4(0.75, 0.75, 0.85, 0.9) })
+        // what it costs
+        let need = cost(w, seat, slot)
+        if no != 1 && no != 2 { let n = whole(need)
+            pen.text(r.x + 7.0, r.foot() - 7.0, strong(12.5, if no == 3 { BAD } else { tint(0xa8d0ffu32, 1.0) }).edged(), n) }
+        // ranks
+        let cap_n = most_rank(slot)
+        for i in 0..cap_n { let on = i < s.rank[k]
+            let x = r.mid_x() + (i.to_f32() - (cap_n - 1).to_f32() * 0.5) * 14.0
+            pen.gem(x, place.foot() + 8.5, 10.0, 10.0, if on { 1.0 } else { 0.0 }, if on { light } else { tint(0x3a3354u32, 1.0) }, if on { ink } else { tint(0x15112au32, 1.0) }, if on { GOLD_LIGHT } else { GOLD_DEEP }, if on { thin(ink, 0.45) } else { CLEAR }) }
+        plus(mut d, mut pen, w, seat, s, slot, place) }
+    pen.spot(id, r)
+    if pen.clicked == id && !fallen { if armed || aim_of(w, seat, slot).shape == AIM_SELF { if no == 0 { d.order(O_CAST, slot) } } else if no == 0 { d.held = slot } else { d.denied = slot
+        d.denied_t = 0.0 } }
+}
+/// A stone above the cell that raises its rank.
+fn plus(mut d: Desk, mut pen: Pen, w: World, seat: i32, s: Seat, slot: i32, r: Rect) {
+    let id = ID_PLUS + slot
+    let up = pen.warm(id + 1000000, can_rank(w, seat, slot), 9.0)
+    if up < 0.02 { return }
+    let hot = pen.heat(id, false)
+    let beat = 0.5 + 0.5 * sine(pen.time * 4.0 + slot.to_f32() * 0.6)
+    let y = r.y - 14.0 - 16.0 * ease_out(up) - 1.5 * beat
+    let x = r.mid_x()
+    pen.fade = up
+    let c = tint(0xffd98au32, 1.0)
+    pen.glow(x, y, 96.0, 84.0, thin(tint(0xffa838u32, 1.0), 0.40 + 0.20 * beat + 0.25 * hot))
+    let q = around(x, y, 44.0 + 4.0 * hot, 34.0 + 3.0 * hot)
+    let mut e = enamel()
+    e.radius = 12.0
+    e.look = all_corners(C_CUT)
+    e.head = mingle(tint(0xffd888u32, 1.0), WHITE, 0.25 * beat + 0.3 * hot)
+    e.foot = tint(0xc26a28u32, 1.0)
+    e.line = tint(0xfff2ccu32, 1.0)
+    e.wide = 1.8
+    e.glow = vec4(1.0, 0.95, 0.7, 0.5)
+    e.deep = 7.0
+    pen.plate(q, e)
+    pen.sign(around(x, y, 25.0, 25.0), SG_PLUS, tint(0x4a1c10u32, 1.0))
+    for i in 0..3 { let t = pen.time * 0.7 + i.to_f32() * 0.37
+        let f = t - floor(t)
+        pen.gem(x + (i.to_f32() - 1.0) * 15.0, y - 14.0 - 24.0 * f, 4.0 * (1.0 - f) + 1.0, 6.0 * (1.0 - f) + 1.0, 1.0, c, c, c, CLEAR) }
+    pen.fade = 1.0
+    if can_rank(w, seat, slot) { pen.spot(id, q.inset(0.0 - 4.0))
+        if pen.clicked == id { d.order(O_RANK, slot) } }
+}
+fn vessels(mut d: Desk, mut pen: Pen, s: Seat, u: Unit, p: Plan, fallen: bool) {
+    let r = rect(p.hand.x + 34.0, p.hand.y + 105.0, p.hand.w - 52.0, 27.0)
+    let all = max(u.hp_max, u.hp + u.shield)
+    let hp = if fallen { 0.0 } else { max(u.hp, 0.0) }
+    let part = hp / max(all, 1.0)
+    let was = pen.toward(ID_FACE + 2000000, part, 5.0)
+    let low = part < 0.30 && !fallen
+    let beat = 0.5 + 0.5 * sine(pen.time * 6.5)
+    if low { pen.shine(r, 13.0, all_corners(C_CUT), 26.0, thin(BAD, 0.35 + 0.35 * beat)) }
+    let light = if low { mingle(tint(0xffa070u32, 1.0), tint(0xffd0b0u32, 1.0), beat) } else { tint(0xb6f27eu32, 1.0) }
+    let deep = if low { tint(0xb01c34u32, 1.0) } else { tint(0x157a56u32, 1.0) }
+    pen.vessel(r, vec2(13.5, 13.5), part, max(was, part), if fallen { 0.0 } else { u.shield / max(all, 1.0) }, 100.0 / max(all, 1.0), 10.0, light, deep, GOLD, 1.0)
+    let a = whole(max(hp, if hp > 0.0 { 1.0 } else { 0.0 }))
+    let b = whole(u.hp_max)
+    let l = strong(17.5, WHITE).middle().edged()
+    let words = if u.shield > 0.5 { let c = whole(u.shield)
+        "{a} / {b}  +{c}" } else { "{a} / {b}" }
+    pen.text_in(r, l, words)
+    let m = rect(r.x + 15.0, r.foot() + 3.0, r.w - 30.0, 15.0)
+    let mana = sat(u.mana / max(u.mana_max, 1.0))
+    let gone = pen.toward(ID_FACE + 2000001, mana, 5.0)
+    pen.vessel(m, vec2(7.5, 7.5), mana, gone, 0.0, 0.0, 0.0, tint(0x9fd4ffu32, 1.0), tint(0x2c49cau32, 1.0), thin(GOLD, 0.8), 1.0)
+    let c = whole(u.mana)
+    let e = whole(u.mana_max)
+    pen.text_in(m, strong(13.0, tint(0xeaf4ffu32, 1.0)).middle().edged(), "{c} / {e}")
+    // what comes back each second, only while it matters
+    if hp > 0.0 && hp < u.hp_max && u.regen > 0.05 { let g = "+{u.regen:.1}"
+        pen.text(r.right() - 20.0, r.mid_y() + 4.6, strong(13.0, tint(0xe4ffd0u32, 0.95)).right().edged(), g) }
+    if fallen { pen.text(r.x + 22.0, r.mid_y() + 5.0, plain(14.0, QUIET), "Fallen") }
+}
+fn portrait(mut d: Desk, mut pen: Pen, s: Seat, u: Unit, p: Plan, fallen: bool) {
+    let x = p.face.x
+    let y = p.face.y
+    let team = side_ink(u.team)
+    pen.round_spot(ID_FACE, around(x, y, 128.0, 128.0))
+    let warm = pen.heat(ID_FACE, false)
+    pen.shadow(around(x, y + 4.0, 136.0, 136.0), 68.0, all_corners(C_ROUND), 22.0, vec4(0.01, 0.005, 0.03, 0.75))
+    // crescents of gold hold the ring on its free side, thick at the heel and thin where they end
+    let low = 6.2831855 * 0.60
+    let top = 6.2831855 * 0.90
+    let far = 75.0
+    let mid = 6.2831855 * 0.75
+    pen.wire(x + sine(low) * far, y - cosine(low) * far, x + sine(mid) * far * 1.32, y - cosine(mid) * far * 1.32, x + sine(top) * far, y - cosine(top) * far, 6.0, GOLD_LIGHT, GOLD_DEEP, 0.95, 1.0)
+    pen.wire(x + sine(low) * 72.0, y - cosine(low) * 72.0, x + sine(mid) * 112.0, y - cosine(mid) * 112.0, x + sine(top + 0.35) * 86.0, y - cosine(top + 0.35) * 86.0, 2.2, GOLD, thin(GOLD, 0.5), 0.3, 1.0)
+    pen.fill(around(x, y, 132.0, 132.0), 66.0, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+    pen.face(around(x, y, 110.0, 110.0), s.champ, 55.0, all_corners(C_ROUND), magic_deep(main_magic(s.champ)), WHITE, if fallen { 1.0 } else { 0.0 }, 0.08 * warm)
+    pen.hoop(x, y, 56.5, 2.2, 0.0, 1.0, GOLD_LIGHT, GOLD_DEEP, CLEAR, CLEAR)
+    // experience runs round it
+    let whole_level = s.level >= TOP_LEVEL
+    let share = if whole_level { 1.0 } else { sat(s.xp / xp_need(s.level)) }
+    let xp = pen.toward(ID_FACE + 2000002, share, 4.0)
+    let shown = if share < xp - 0.05 { share } else { xp }
+    pen.hoop(x, y, 64.5, 6.5, 0.0, shown, tint(0xf6e4ffu32, 1.0), tint(0x9a6ae8u32, 1.0), thin(ENAMEL_PIT, 0.95), tint(0xa070ffu32, 0.35))
+    pen.hoop(x, y, 67.5, 2.4, 0.0, 1.0, GOLD_LIGHT, GOLD_DEEP, CLEAR, CLEAR)
+    for i in 0..4 { let a = 6.2831855 * (0.125 + 0.25 * i.to_f32())
+        pen.gem(x + sine(a) * 67.5, y - cosine(a) * 67.5, 8.0, 8.0, 0.8, GOLD_LIGHT, GOLD_DEEP, ENAMEL_PIT, CLEAR) }
+    pen.gem(x, y - 70.0, 14.0, 24.0, 1.0, mingle(team, WHITE, 0.45), side_deep(u.team), GOLD_LIGHT, thin(team, 0.6))
+    d.level_t += pen.dt
+    if d.level_t < 1.4 { let t = d.level_t / 1.4
+        pen.hoop(x, y, 66.0 + 60.0 * ease_out(t), 5.0 * (1.0 - t) + 0.5, 0.0, 1.0, thin(GOLD_LIGHT, 1.0 - t), thin(COIN, 1.0 - t), CLEAR, thin(COIN, 0.6 * (1.0 - t)))
+        pen.glow(x, y, 330.0, 330.0, thin(tint(0xffd070u32, 1.0), 0.6 * (1.0 - t))) }
+    // level in a stone at the foot of the ring
+    pen.gem(x, y + 62.0, 46.0, 46.0, 0.25, mingle(team, WHITE, 0.1), deepen(side_deep(u.team), 0.55), GOLD_LIGHT, thin(team, 0.4))
+    let level = s.level
+    pen.text(x, y + 68.5, strong(20.0, WHITE).middle().edged(), "{level}")
+    if fallen { let n = wait_text(s.back_in)
+        pen.text(x, y + 16.0, strong(44.0, WHITE).middle().edged(), n) }
+}
+fn relics(mut d: Desk, mut pen: Pen, w: World, seat: i32, s: Seat, p: Plan, fallen: bool) {
+    d.bought_t += pen.dt
+    if d.bought_t < 0.8 { pen.shine(p.relics.inset(4.0), 14.0, all_corners(C_CUT), 40.0, thin(COIN, 0.8 * (1.0 - ease_out(d.bought_t / 0.8)))) }
+    for i in 0..6 { let k = i.to_usize()
+        let r = rect(p.relics.x + 16.0 + (i % 3).to_f32() * 52.0, p.relics.y + 15.0 + (i / 3).to_f32() * 52.0, 47.0, 47.0)
+        let id = ID_RELIC + i
+        let have = s.relics[k]
+        let mut e = pit()
+        e.radius = 9.0
+        e.look = corners(C_CUT, C_NICK, C_CUT, C_NICK)
+        pen.plate(r, e)
+        if have >= 0 {
+            let q = relic(have)
+            let warm = pen.heat(id, false)
+            let ink = group_ink(q.group)
+            let rest = s.relic_cool[k]
+            let breath = 0.35 + 0.15 * sine(pen.time * 3.0)
+            if q.usable && rest <= 0.0 && !fallen { pen.shine(r, 9.0, e.look, 12.0, thin(ink, breath)) }
+            pen.sign_in(r.inset(1.0), SG_RELIC + have, 8.0, e.look, WHITE, if rest > 0.0 || fallen { 0.7 } else { 0.0 }, 0.12 * warm)
+            if rest > 0.0 { pen.sweep(r.inset(1.0), 8.0, e.look, sat(rest / max(60.0, rest)), GOLD_LIGHT)
+                pen.text(r.mid_x(), r.mid_y() + 7.0, strong(20.0, WHITE).middle().edged(), wait_text(rest)) }
+            pen.frame(r, 9.0, e.look, mingle(thin(mingle(ink, GOLD, 0.45), 0.95), GOLD_LIGHT, warm), 1.7)
+            if q.usable || s.relic_n[k] > 1 { let label = match i { 0 => "1", 1 => "2", 2 => "3", 3 => "5", 4 => "6", _ => "7" }
+                if q.usable { let cap = rect(r.x - 3.0, r.y - 3.0, 16.0, 17.0)
+                    pen.fill(cap, 4.0, all_corners(C_CUT), tint(0x2c2549u32, 1.0), tint(0x100c20u32, 1.0))
+                    pen.text_in(cap, strong(12.0, CREAM).middle(), label) } }
+            let n = s.relic_n[k]
+            if n > 1 || have == 4 { pen.text(r.right() - 5.0, r.foot() - 5.0, strong(14.0, CREAM).right().edged(), "{n}") }
+            pen.spot(id, r)
+            if pen.clicked == id && q.usable && rest <= 0.0 { d.order(O_USE, i) } } }
+    // gold: a bar that opens the shop
+    let r = rect(p.relics.x + 14.0, p.relics.y + 122.0, p.relics.w - 30.0, 32.0)
+    pen.spot(ID_GOLD, r)
+    let warm = pen.heat(ID_GOLD, d.page == PAGE_SHOP)
+    let gain = s.gold - d.shown_gold
+    d.shown_gold = if abs(gain) < 1.0 { s.gold } else { d.shown_gold + gain * chase(9.0, pen.dt) }
+    if gain > 12.0 { d.gain_t = 0.0 }
+    d.gain_t += pen.dt
+    let want = affordable_step(w, seat, next_wish(s))
+    let can = want >= 0
+    let mut e = enamel()
+    e.radius = 10.0
+    e.look = all_corners(C_CUT)
+    e.head = mingle(tint(0x3b2c30u32, 1.0), tint(0x7a5430u32, 1.0), warm)
+    e.foot = mingle(tint(0x1a1220u32, 1.0), tint(0x3c2230u32, 1.0), warm)
+    e.line = mingle(GOLD, GOLD_LIGHT, warm)
+    e.glow = thin(COIN, 0.18 + 0.25 * warm)
+    e.deep = 10.0
+    if can { let beat = 0.5 + 0.5 * sine(pen.time * 2.6)
+        pen.shine(r, 10.0, e.look, 16.0, thin(COIN, 0.20 + 0.25 * beat)) }
+    pen.plate(r, e)
+    let pop = 1.0 + 0.25 * (1.0 - ease_out(sat(d.gain_t / 0.35)))
+    pen.sign(around(r.x + 21.0, r.mid_y(), 27.0 * pop, 27.0 * pop), SG_GOLD, WHITE)
+    let n = grouped(d.shown_gold.trunc_i32())
+    pen.text(r.x + 40.0, r.mid_y() + 6.6, strong(18.5, COIN).edged(), n)
+    pen.text(r.right() - 12.0, r.mid_y() + 5.0, plain(13.5, mingle(QUIET, CREAM, warm)).right(), "Shop P")
+    if pen.clicked == ID_GOLD { d.page = if d.page == PAGE_SHOP { PAGE_NONE } else { PAGE_SHOP } }
+}
+pub fn group_ink(g: i32) -> vec4 { match g { 3 => tint(0xff8a50u32, 1.0), 4 => tint(0xb08cffu32, 1.0), 5 => tint(0x86c8a0u32, 1.0), 6 => tint(0x7fd8e8u32, 1.0), 2 => tint(0xe8c878u32, 1.0), _ => tint(0xb8b0c8u32, 1.0) } }
+
+/// What one is under: boons to the left above the hand, banes after them, each with its time.
+fn states(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    let u = w.units[seat.to_usize()]
+    let s = w.seats[seat.to_usize()]
+    let mut rising = false
+    for slot in 0..4 { rising = rising || can_rank(w, seat, slot) }
+    let y = p.hand.y - if rising { 78.0 } else { 34.0 }
+    let mut x = p.hand.x + 22.0
+    if u.act == A_DEATH { return }
+    if w.crown[u.team.to_usize()] > 0.0 { x = badge(mut pen, ID_STATE + 40, x, y, SG_CROWN, w.crown[u.team.to_usize()], 120.0, false) }
+    for i in 0..2 { if s.runes[i.to_usize()] > 0.0 { x = badge(mut pen, ID_STATE + 41 + i, x, y, SG_RUNE_STONE + i, s.runes[i.to_usize()], 90.0, false) } }
+    if u.shield > 0.5 && u.state[S_SHIELD.to_usize()] > 0.0 { x = badge(mut pen, ID_STATE + S_SHIELD, x, y, SG_STATE + GS_SHIELD, u.state[S_SHIELD.to_usize()], 3.0, false) }
+    for pass in 0..2 { for n in 0..STATES_SHOWN { let which = state_at(n)
+        let bad = which <= 3 || which == S_TOSS || which == S_BURN || which == S_WEAK || which == S_MARK
+        let left = u.state[which.to_usize()]
+        if left > 0.0 && bad == (pass == 1) { x = badge(mut pen, ID_STATE + which, x, y, SG_STATE + state_sign(which), left, 3.0, bad) } } }
+}
+fn badge(mut pen: Pen, id: i32, x: f32, y: f32, sign: i32, left: f32, long: f32, bad: bool) -> f32 {
+    let c = if bad { BAD } else { tint(0x9cf0d8u32, 1.0) }
+    pen.shadow(around(x, y, 38.0, 38.0), 19.0, all_corners(C_ROUND), 8.0, vec4(0.01, 0.005, 0.03, 0.6))
+    pen.fill(around(x, y, 36.0, 36.0), 18.0, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+    pen.sign(around(x, y, 28.0, 28.0), sign, WHITE)
+    pen.hoop(x, y, 19.0, 2.6, 0.0, sat(left / max(long, left)), mingle(c, WHITE, 0.3), c, thin(ENAMEL_PIT, 0.9), CLEAR)
+    if left < 90.0 { pen.text(x, y + 30.0, strong(12.5, CREAM).middle().edged(), wait_text(left)) }
+    pen.round_spot(id, around(x, y, 38.0, 38.0))
+    x + 45.0
+}
+/// Seconds it takes to go home.
+pub const HOME_LONG: f32 = 6.0
+fn homeward(mut pen: Pen, s: Seat, p: Plan) {
+    let y = p.hand.y - 118.0
+    let t = sat(1.0 - s.going_home / max(HOME_LONG, s.going_home))
+    let r = around(p.mid, y, 330.0, 16.0)
+    let c = tint(0xbfe8ffu32, 1.0)
+    pen.shadow(r, 8.0, all_corners(C_CUT), 18.0, vec4(0.01, 0.005, 0.03, 0.6))
+    pen.vessel(r, vec2(8.0, 8.0), t, 0.0, 0.0, 0.0, 0.0, c, tint(0x4a5ae0u32, 1.0), GOLD, 1.0)
+    pen.token(r.x - 20.0, y, 40.0, SG_HOME, c)
+    pen.text(p.mid, y - 16.0, plain(17.0, CREAM).middle().edged(), "Going home")
+    pen.text(r.right() + 12.0, y + 6.0, strong(17.0, CREAM).edged(), wait_text(s.going_home))
+}

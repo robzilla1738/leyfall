@@ -1,7 +1,30 @@
-//! The glyph sheet (X_LETTERS).
+//! The sheet of letters (X_LETTERS): distances to the edge, one hand to a channel. The drawings are in packages/pane.
 use kit.*
 use wire.*
+use pane.*
+use pane.quill.*
+use crate.brush.*
 /// Format, width, height, levels (0 for a full chain), traits.
-pub fn about() -> [i32; 5] { [F_RGBA8, 64, 64, 1, T_LINEAR] }
-pub fn paint(mut words: [u32]) { let a = about()
-    for i in 0usize..(a[1] * a[2]).to_usize() { words[i] = 0xffffffffu32 } }
+pub fn about() -> [i32; 5] { [F_RGBA8, SHEET_W, SHEET_H, 0, T_LINEAR] }
+pub fn paint(mut words: [u32]) {
+    for i in 0usize..(SHEET_W * SHEET_H).to_usize() { words[i] = 0xff000000u32 }
+    let mut q = quill(1.0, 1.0, 0.0)
+    let mut r = relief(16, 16, REACH)
+    let mut places: Vec<Glyph> = Vec.new()
+    for _ in 0..HANDS * GLYPHS { places.push(no_glyph()) }
+    lay_out(mut places)
+    for hand in 0..HANDS { for i in 0..GLYPHS {
+        let g = places[(hand * GLYPHS + i).to_usize()]
+        write_glyph(mut q, hand, i)
+        if q.px.len() == 0usize { continue }
+        let b = q.bounds()
+        let w = g.w.trunc_i32()
+        let h = g.h.trunc_i32()
+        r.resize(w, h)
+        r.press(q, EM, REACH + 1.0 - b.x * EM, REACH + 1.0 + b.w * EM)
+        for y in 0..h { for x in 0..w {
+            let v = byte(0.5 + 0.5 * r.d[(y * w + x).to_usize()] / REACH)
+            let at = ((g.y.trunc_i32() + y) * SHEET_W + g.x.trunc_i32() + x).to_usize()
+            words[at] = words[at] | (v << (hand * 8).to_u32()) } }
+    } }
+}

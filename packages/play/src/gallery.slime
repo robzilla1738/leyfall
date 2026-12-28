@@ -1,0 +1,148 @@
+//! Sheets of letters, signs and shapes on a plain ground, for judging the glass: tools/shoot.mjs call:gallery,N.
+use kit.*
+use wire.*
+use sim.*
+use pane.*
+use view.*
+
+/// Draws sheet `n` over nothing.
+pub fn sheet(mut pen: Pen, n: i32) {
+    let w = pen.w
+    let h = pen.h
+    pen.fill(rect(0.0, 0.0, w, h), 0.0, 0.0, tint(0x2a2640u32, 1.0), tint(0x15132au32, 1.0))
+    match n {
+        0 => hands(mut pen),
+        1 => small_print(mut pen),
+        2 => shapes(mut pen),
+        8 => pieces(mut pen),
+        9 => portraits(mut pen),
+        3 => { pen.text(20.0, 250.0, gilded(300.0), "LEYFALL")
+            pen.text(20.0, 520.0, carved(260.0, CREAM), "Rg&Qak")
+            pen.text(20.0, 780.0, plain(260.0, CREAM), "Rag6e8")
+            pen.text(20.0, 1010.0, strong(200.0, CREAM), "Rags 5629") }
+        _ => signs(mut pen, n - 4),
+    }
+}
+/// The ten faces as view.faces painted them.
+fn portraits(mut pen: Pen) {
+    for v in 0..10 { let r = rect(60.0 + (v % 5).to_f32() * 330.0, 60.0 + (v / 5).to_f32() * 380.0, 300.0, 300.0)
+        pen.face(r, v, 150.0, all_corners(C_ROUND), magic_deep(main_magic(v)), WHITE, 0.0, 0.0)
+        pen.hoop(r.mid_x(), r.mid_y(), 153.0, 5.0, 0.0, 1.0, GOLD_LIGHT, GOLD_DEEP, CLEAR, CLEAR)
+        pen.face(rect(r.x, r.foot() - 50.0, 50.0, 50.0), v, 25.0, all_corners(C_ROUND), magic_deep(main_magic(v)), WHITE, 0.0, 0.0) }
+}
+fn hands(mut pen: Pen) {
+    pen.text(40.0, 120.0, gilded(104.0), "LEYFALL Dawn Dusk")
+    pen.text(40.0, 210.0, carved(64.0, CREAM), "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    pen.text(40.0, 290.0, carved(64.0, CREAM), "abcdefghijklmnopqrstuvwxyz &!?")
+    pen.text(40.0, 370.0, carved(64.0, CREAM), "0123456789 .,:;-– “Kessa” Ysmere’s")
+    pen.text(40.0, 450.0, carved(44.0, CREAM), "Halvard, the Empty King · Wake the Valley · Grand Mechanism")
+    pen.text(40.0, 530.0, plain(56.0, CREAM), "ABCDEFGHIJKLMNOPQRSTUVWXYZ &")
+    pen.text(40.0, 600.0, plain(56.0, CREAM), "abcdefghijklmnopqrstuvwxyz (!?) @#$")
+    pen.text(40.0, 670.0, plain(56.0, CREAM), "0123456789 +-=%/ .,:;’“” × → ↑ ✓ ∞")
+    pen.text(40.0, 750.0, strong(56.0, CREAM), "ABCDEFGHIJKLMNOPQRSTUVWXYZ &")
+    pen.text(40.0, 820.0, strong(56.0, CREAM), "abcdefghijklmnopqrstuvwxyz (!?)")
+    pen.text(40.0, 890.0, strong(56.0, CREAM), "0123456789 +-=%/ Gravity Wave AVATAR")
+    pen.text(40.0, 960.0, plain(32.0, CREAM), "Slams the ground; roots erupt along a line, harming for 80 + 60% magic and slowing 30% for 1.5 s.")
+}
+fn small_print(mut pen: Pen) {
+    let u = pen.u
+    let mut y = 40.0
+    for px in 10..25 { let size = px.to_f32() / u
+        y += size * 0.75
+        pen.text(30.0, y, plain(size, CREAM), "{px} Slams; roots erupt along a line of 8, harming for 80 (+60% magic) and slowing 30% for 1.5 s. 1234567890")
+        y += size * 0.65 }
+    for px in 10..19 { let size = px.to_f32() / u
+        y += size * 0.75
+        pen.text(30.0, y, strong(size, CREAM), "{px} Move speed 385 · Armour 47 · Illumination, Wild will fill all. 3,250 gold")
+        y += size * 0.65 }
+    let mut x = 30.0
+    for px in 13..30 { if px % 3 != 1 { continue }
+        let size = px.to_f32() / u
+        x += pen.write(x, y + 40.0, carved(size, CREAM), "Mossgar {px}") + 24.0 }
+}
+fn shapes(mut pen: Pen) {
+    let e = enamel()
+    pen.shadow(rect(60.0, 60.0, 360.0, 220.0), 16.0, e.look, 22.0, vec4(0.0, 0.0, 0.02, 0.6))
+    pen.plate(rect(60.0, 60.0, 360.0, 220.0), e)
+    let mut f = e
+    f.second = 0.6
+    f.fade = FADE_DOWN
+    pen.plate(rect(460.0, 60.0, 360.0, 220.0), f)
+    f.fade = FADE_SIDES
+    f.radius = 24.0
+    f.look = all_corners(C_STEP)
+    pen.plate(rect(860.0, 60.0, 360.0, 220.0), f)
+    for m in 0..6 { let r = rect(60.0 + m.to_f32() * 130.0, 330.0, 100.0, 100.0)
+        let look = magic_corners(m)
+        pen.shine(r, 26.0, look, 18.0, thin(magic_ink(m), 0.45))
+        pen.fill(r, 26.0, look, magic_ink(m), magic_deep(m))
+        pen.sweep(r, 26.0, look, 0.15 + m.to_f32() * 0.15, thin(magic_light(m), 0.9))
+        let mut g = pit()
+        g.radius = 26.0
+        g.look = look
+        g.head = CLEAR
+        g.foot = CLEAR
+        g.line = GOLD
+        g.wide = 3.0
+        g.second = 0.7
+        g.gap = 3.0
+        pen.plate(r, g) }
+    pen.vessel(rect(60.0, 470.0, 560.0, 34.0), vec2(20.0, 20.0), 0.62, 0.74, 0.12, 0.05, 10.0, tint(0x9df06au32, 1.0), tint(0x1c6a3cu32, 1.0), GOLD, 1.0)
+    pen.vessel(rect(60.0, 520.0, 560.0, 20.0), vec2(12.0, 12.0), 0.8, 0.8, 0.0, 0.0, 0.0, tint(0x7fb8ffu32, 1.0), tint(0x2a3cb0u32, 1.0), GOLD, 1.0)
+    pen.vessel(rect(60.0, 560.0, 120.0, 11.0), vec2(5.0, 5.0), 0.6, 0.7, 0.0, 0.12, 10.0, side_ink(0), side_deep(0), GOLD_DEEP, 0.0)
+    pen.contest(rect(60.0, 600.0, 700.0, 26.0), 30.0, 0.44, 0.38)
+    pen.hoop(760.0, 400.0 + 160.0, 60.0, 9.0, 0.0, 0.7, GOLD_LIGHT, GOLD, thin(ENAMEL_PIT, 0.9), thin(GOLD_LIGHT, 0.5))
+    pen.hoop_ticks(900.0, 560.0, 60.0, 14.0, 0.0, 1.0, side_ink(1), side_deep(1), thin(ENAMEL_PIT, 0.9), CLEAR, 12.0)
+    for i in 0..5 { pen.gem(700.0 + i.to_f32() * 34.0, 680.0, 22.0, 30.0, i.to_f32() * 0.3, magic_ink(4), magic_deep(4), GOLD, thin(magic_ink(4), if i > 3 { 0.7 } else { 0.0 })) }
+    pen.wire(60.0, 700.0, 200.0, 640.0, 340.0, 700.0, 4.0, GOLD_LIGHT, GOLD, 0.8, 0.8)
+    pen.wire(340.0, 700.0, 440.0, 760.0, 480.0, 690.0, 3.0, GOLD, GOLD_DEEP, 0.0, 1.0)
+    pen.rule(60.0, 760.0, 600.0, 760.0, 1.5, thin(GOLD, 0.0), GOLD)
+    pen.chart(rect(980.0, 330.0, 280.0, 280.0), 22.0, all_corners(C_CUT), vec4(0.0, 0.0, 1.0, 1.0))
+}
+fn signs(mut pen: Pen, part: i32) {
+    let h = pen.h
+    let s = (h - 40.0) / 6.0
+    for i in 0..48 { let id = part * 48 + i
+        let r = rect(20.0 + (i % 8).to_f32() * (s + 8.0), 20.0 + (i / 8).to_f32() * s, s - 8.0, s - 8.0)
+        if id < SIGNS { pen.sign(r, id, WHITE) } }
+    // and as small as they are used
+    for i in 0..48 { let id = part * 48 + i
+        let x = 40.0 + 8.0 * (s + 8.0) + (i % 4).to_f32() * 56.0
+        let y = 30.0 + (i / 4).to_f32() * 56.0
+        if id < SIGNS { pen.sign(rect(x, y, 44.0, 44.0), id, WHITE) } }
+}
+fn pieces(mut pen: Pen) {
+    pen.panel(rect(60.0, 60.0, 760.0, 620.0), magic_ink(4))
+    pen.text(440.0, 128.0, gilded(38.0).middle(), "Settings")
+    pen.divide(160.0, 150.0, 560.0)
+    let tabs = ["Sound", "Play", "Picture", "Keys"]
+    for i in 0..4 { pen.tab(100 + i, rect(110.0 + i.to_f32() * 168.0, 170.0, 156.0, 40.0), tabs[i.to_usize()], i == 1); }
+    pen.text(110.0, 262.0, plain(20.0, CREAM), "Loudness")
+    pen.slider(110, rect(330.0, 242.0, 420.0, 28.0), 0.7);
+    pen.text(110.0, 312.0, plain(20.0, CREAM), "Cast at once")
+    pen.toggle(111, rect(330.0, 294.0, 62.0, 28.0), true);
+    pen.toggle(112, rect(420.0, 294.0, 62.0, 28.0), false);
+    pen.button(120, rect(110.0, 360.0, 200.0, 52.0), "Back to the match", B_MAIN, true);
+    pen.button(121, rect(330.0, 360.0, 200.0, 52.0), "Full screen", B_QUIET, true);
+    pen.button(122, rect(550.0, 360.0, 200.0, 52.0), "Leave", B_GRAVE, true);
+    pen.button(123, rect(110.0, 430.0, 200.0, 40.0), "Not now", B_QUIET, false);
+    for i in 0..5 { let r = rect(110.0 + i.to_f32() * 128.0, 500.0, 116.0, 140.0)
+        pen.card(130 + i, r, i == 1, magic_ink(i))
+        pen.sign(around(r.mid_x(), r.y + 56.0, 80.0, 80.0), SG_MAGIC + i, WHITE)
+        pen.text(r.mid_x(), r.y + 122.0, strong(17.0, CREAM).middle(), if i == 0 { "Ember" } else if i == 1 { "Frost" } else if i == 2 { "Storm" } else if i == 3 { "Wild" } else { "Astral" }) }
+    let r = rect(900.0, 80.0, 420.0, 330.0)
+    pen.note(r, magic_ink(3))
+    pen.sign_in(rect(922.0, 102.0, 64.0, 64.0), SG_ABILITY + 5, 12.0, magic_corners(3), WHITE, 0.0, 0.0)
+    pen.frame(rect(922.0, 102.0, 64.0, 64.0), 12.0, magic_corners(3), GOLD, 2.0)
+    pen.text(1002.0, 128.0, carved(27.0, GOLD_LIGHT), "Rootwave")
+    pen.text(1002.0, 156.0, plain(17.0, QUIET), "Wild · 50 mana · 9 s")
+    pen.divide(922.0, 184.0, 376.0)
+    let high = pen.prose(922.0, 196.0, 376.0, plain(18.5, tint(0xd8d2e2u32, 1.0)), "Slams the ground. Roots erupt along a line of 8, dealing 80 + 60% magic and slowing 30% for 1.5 s. At the far end they root for 0.8 s.\nHits prime with Wild: a second magic sets off a Surge and heals you.")
+    pen.key_cap(940.0, 230.0 + high, 26.0, "Q")
+    pen.key_cap(980.0, 230.0 + high, 26.0, "Tab")
+    pen.prose(900.0, 470.0, 420.0, plain(15.0, tint(0xd8d2e2u32, 1.0)), "Small print at 15: +25 attack, +200 health, 15% critical chance. Every third attack also sends a firefly for 25 + 35% attack. Illustrious. Wellspring will fill all five.");
+    pen.text(900.0, 640.0, gilded(64.0), "The Leyfall begins")
+    pen.text(900.0, 720.0, carved(48.0, magic_light(0)).lit(thin(magic_ink(0), 0.8)), "Detonate")
+    pen.text(900.0, 780.0, strong(40.0, tint(0xffb060u32, 1.0)).edged(), "1284")
+    pen.text(1010.0, 780.0, strong(26.0, VITAL).edged(), "+212")
+}

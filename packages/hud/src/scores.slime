@@ -1,0 +1,104 @@
+//! The board of all ten, while Tab is held.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use crate.desk.*
+use crate.board.{group_ink}
+use crate.plan.*
+
+const WIDE: f32 = 1120.0
+pub fn scores(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    let up = pen.warm(ID_SCORE, d.scores, 16.0)
+    if up < 0.01 { return }
+    // rows draw together on a low screen, so that the hand stays in sight
+    let row = clamp((p.low - 128.0 - 140.0) / 10.0, 43.0, 54.0)
+    let high = 140.0 + 10.0 * row
+    let r = rect(pen.w * 0.5 - WIDE * 0.5, max(min((pen.h - high) * 0.38, p.low - 46.0 - high), 82.0) - 14.0 * (1.0 - up), WIDE, high)
+    pen.fade = up
+    pen.panel(r, tint(0xa890ffu32, 1.0))
+    pen.spot(ID_BLOCK, r)
+    // heads of the columns
+    let col = columns(r)
+    let l = plain(14.5, QUIET).middle()
+    pen.text(col[1], r.y + 38.0, l, "Relics")
+    pen.text(col[2], r.y + 38.0, l, "Sigils")
+    pen.text(col[3], r.y + 38.0, l, "Takedowns")
+    pen.text(col[4], r.y + 38.0, l, "Minions")
+    pen.text(col[5], r.y + 38.0, l, "Surges")
+    pen.text(col[6], r.y + 38.0, l, "Land won")
+    pen.text(col[7], r.y + 38.0, l, "Gold")
+    let mut y = r.y + 50.0
+    for t in 0..2 { let c = side_ink(t)
+        // the head of a side: a ribbon of its light
+        pen.fill(rect(r.x + 16.0, y, r.w - 32.0, 30.0), 10.0, all_corners(C_CUT), thin(side_deep(t), 0.65), thin(side_deep(t), 0.05))
+        pen.sign(around(r.x + 40.0, y + 15.0, 32.0, 32.0), SG_DAWN + t, WHITE)
+        let hw = pen.write(r.x + 64.0, y + 22.5, carved(20.0, mingle(c, WHITE, 0.35)), side_name(t))
+        let n = w.score[t.to_usize()]
+        pen.text(r.x + 84.0 + hw, y + 22.0, strong(19.0, CREAM), "{n}")
+        let mut fell = 0
+        for i in 0usize..6usize { if w.down[(1 - t).to_usize()][i] { fell += 1 } }
+        pen.sign(around(r.right() - 190.0, y + 15.0, 24.0, 24.0), SG_SPIRE, WHITE)
+        pen.text(r.right() - 174.0, y + 21.5, strong(17.0, CREAM), "{fell}")
+        let mut gx = r.right() - 130.0
+        for m in 0..6 { if w.gifts[t.to_usize()][m.to_usize()] > 0 { pen.sign(around(gx, y + 15.0, 24.0, 24.0), SG_MAGIC + m, WHITE)
+            gx += 24.0 } }
+        y += 33.0
+        for j in 0..5 { line(mut d, w, mut pen, rect(r.x + 16.0, y, r.w - 32.0, row - 4.0), t * 5 + j, seat, col)
+            y += row }
+        y += 8.0 }
+    pen.fade = 1.0
+}
+fn columns(r: Rect) -> [f32; 8] { [r.x + 90.0, r.x + 440.0, r.x + 614.0, r.x + 738.0, r.x + 836.0, r.x + 906.0, r.x + 980.0, r.x + 1058.0] }
+fn line(mut d: Desk, w: World, mut pen: Pen, r: Rect, i: i32, seat: i32, col: [f32; 8]) {
+    let s = w.seats[i.to_usize()]
+    let u = w.units[i.to_usize()]
+    if !s.taken { return }
+    let c = side_ink(i / 5)
+    let own = i == seat
+    pen.fill(r, 9.0, all_corners(C_CUT), if own { vec4(0.95, 0.78, 0.45, 0.17) } else { vec4(0.55, 0.48, 0.85, 0.07) }, if own { vec4(0.95, 0.78, 0.45, 0.05) } else { vec4(0.55, 0.48, 0.85, 0.03) })
+    if own { pen.frame(r, 9.0, all_corners(C_CUT), thin(GOLD_LIGHT, 0.65), 1.3) }
+    let y = r.mid_y()
+    let down = s.back_in > 0.0
+    let x = r.x + 32.0
+    let big = min(r.h - 6.0, 44.0)
+    pen.fill(around(x, y, big, big), big * 0.5, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+    pen.face(around(x, y, big - 4.0, big - 4.0), s.champ, big * 0.5 - 2.0, all_corners(C_ROUND), magic_deep(main_magic(s.champ)), if down { vec4(0.5, 0.5, 0.6, 1.0) } else { WHITE }, if down { 1.0 } else { 0.0 }, 0.0)
+    pen.hoop(x, y, big * 0.5, 2.2, 0.0, 1.0, mingle(c, WHITE, 0.2), side_deep(i / 5), CLEAR, CLEAR)
+    if down { pen.text(x, y + 7.0, strong(19.0, WHITE).middle().edged(), wait_text(s.back_in)) }
+    let level = s.level
+    pen.text(r.x + 72.0, y + 7.0, strong(20.0, CREAM).middle(), "{level}")
+    pen.text(r.x + 94.0, y + 0.5, strong(17.5, if own { GOLD_LIGHT } else { CREAM }), champ_name(s.champ))
+    let role = type_name(type_of(s.champ))
+    pen.text(r.x + 94.0, y + 17.0, plain(13.5, FAINT), role)
+    pen.sign(around(r.x + 218.0, y, 24.0, 24.0), SG_MAGIC + main_magic(s.champ), WHITE)
+    pen.sign(around(r.x + 242.0, y, 24.0, 24.0), SG_MAGIC + second_magic(s.champ), WHITE)
+    pen.token(r.x + 276.0, y, 30.0, SG_SPELL + s.spell, GOLD_DEEP)
+    for k in 0..6 { let cell = around(col[1] + (k.to_f32() - 2.5) * 36.0, y, 33.0, 33.0)
+        let has = s.relics[k.to_usize()]
+        if has < 0 { pen.fill(cell, 7.0, all_corners(C_CUT), thin(ENAMEL_PIT, 0.8), thin(ENAMEL_PIT, 0.8))
+            continue }
+        pen.sign_in(cell, SG_RELIC + has, 7.0, all_corners(C_CUT), WHITE, 0.0, 0.0)
+        pen.frame(cell, 7.0, all_corners(C_CUT), mingle(group_ink(relic(has).group), GOLD_DEEP, 0.5), 1.3)
+        pen.spot(ID_SCORE + 100 + i * 10 + k, cell) }
+    for k in 0..3 { let at = col[2] + (k - 1).to_f32() * 36.0
+        let has = s.sigils[k.to_usize()]
+        if has < 0 { pen.gem(at, y, 7.0, 7.0, 0.0, FAINT, ENAMEL_PIT, GOLD_DEEP, CLEAR)
+            continue }
+        pen.sign(around(at, y, 32.0, 32.0), SG_SIGIL + has, WHITE)
+        pen.round_spot(ID_SCORE + 300 + i * 10 + k, around(at, y, 32.0, 32.0)) }
+    let n = strong(18.5, CREAM).middle()
+    let a = s.kills
+    let b = s.deaths
+    let e = s.assists
+    pen.text(col[3], y + 6.5, n, "{a} / {b} / {e}")
+    let hits = s.hits
+    pen.text(col[4], y + 6.5, n, "{hits}")
+    let surges = s.surges
+    pen.text(col[5], y + 6.5, n, "{surges}")
+    let land = (s.claimed + 0.5).trunc_i32()
+    pen.text(col[6], y + 6.5, n, "{land}")
+    // the gold of foes is theirs to know
+    if i / 5 == seat / 5 { let g = grouped(s.earned.trunc_i32())
+        pen.text(col[7], y + 6.5, strong(17.5, COIN).middle(), g) } else { pen.text(col[7], y + 6.5, plain(17.0, FAINT).middle(), "-") }
+}

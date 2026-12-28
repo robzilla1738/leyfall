@@ -1,0 +1,129 @@
+//! The map: the land with its Bloom and fog, everything standing on it, pings, and the part the camera sees. Click to look, right click to walk.
+use kit.*
+use field.*
+use sim.*
+use pane.*
+use view.{Stage}
+use crate.desk.*
+use crate.plan.*
+
+fn on_map(r: Rect, p: vec2) -> vec2 { vec2(r.x + (p.x / 120.0 + 0.5) * r.w, r.y + (p.y / 120.0 + 0.5) * r.h) }
+pub fn map(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, p: Plan, k: f32) {
+    let mine = seat / 5
+    let r = p.map
+    let look = corners(C_CUT, C_NICK, C_NICK, C_NICK)
+    let round = 26.0
+    let q = r.inset(0.0 - 7.0)
+    pen.shadow(q, round, look, 30.0, vec4(0.01, 0.005, 0.03, 0.7))
+    let mut e = enamel()
+    e.radius = round + 3.0
+    e.look = look
+    e.line = thin(GOLD, 0.95)
+    e.wide = 1.8
+    pen.plate(q, e)
+    pen.chart(r, round - 3.0, look, vec4(0.0, 0.0, 1.0, 1.0))
+    pen.frame(r, round - 3.0, look, thin(GOLD_LIGHT, 0.45), 1.0)
+    pen.spot(ID_MAP, r)
+    pen.clip(r)
+    let s = r.w / 270.0
+    // camps that wait for someone
+    for i in 0..CAMPS { let at = on_map(r, camp(i))
+        let beast = camp_beast(i)
+        let j = i.to_usize()
+        if w.camp_live[j] > 0 {
+            if beast >= 4 { pen.glow(at.x, at.y, 34.0 * s, 34.0 * s, thin(if beast == 4 { magic_ink(w.wyrm_magic) } else { tint(0xffd080u32, 1.0) }, 0.45))
+                pen.sign(around(at.x, at.y, 27.0 * s, 27.0 * s), SG_WYRM + beast - 4, WHITE) } else { pen.gem(at.x, at.y, 8.0 * s, 9.0 * s, 0.8, tint(0xffe6a8u32, 1.0), tint(0xa0703cu32, 1.0), ENAMEL_PIT, CLEAR) } }
+        else if beast >= 4 && w.camp_t[j] > 0.0 { let l = strong(12.0 * s + 1.0, thin(CREAM, 0.8)).middle().edged()
+            pen.text(at.x, at.y + 4.0, l, clock_text(w.camp_t[j])) } }
+    // Spires and Heartwells
+    for i in 10..UNITS { let u = w.units[i.to_usize()]
+        if u.act == A_DEATH { continue }
+        if u.kind == K_TOWER || u.kind == K_WELL { let at = on_map(r, u.pos)
+            let c = side_ink(u.team)
+            let size = if u.kind == K_WELL { 22.0 * s } else { 15.0 * s }
+            pen.fill(around(at.x, at.y, size + 3.0, size + 3.0), size * 0.6, all_corners(C_CUT), thin(ENAMEL_PIT, 0.85), thin(ENAMEL_PIT, 0.85))
+            pen.gem(at.x, at.y, size * 0.86, size, 0.75, mingle(c, WHITE, 0.4), side_deep(u.team), mingle(c, WHITE, 0.3), thin(c, 0.4))
+            let share = sat(u.hp / max(u.hp_max, 1.0))
+            if share < 0.999 { pen.hoop(at.x, at.y, size * 0.62 + 2.0, 1.8, 0.0, share, c, c, thin(ENAMEL_PIT, 0.9), CLEAR) } }
+        else if !u.seen[mine.to_usize()] { continue }
+        else if u.kind == K_MINION { let at = on_map(r, u.pos)
+            pen.fill(around(at.x, at.y, 5.4 * s, 5.4 * s), 3.0, all_corners(C_ROUND), ENAMEL_PIT, ENAMEL_PIT)
+            pen.fill(around(at.x, at.y, 3.8 * s, 3.8 * s), 2.0, all_corners(C_ROUND), mingle(side_ink(u.team), WHITE, 0.2), side_ink(u.team)) }
+        else if u.kind == K_CHILD && u.form == CHILD_EYE { let at = on_map(r, u.pos)
+            pen.token(at.x, at.y, 19.0 * s, SG_WATCHER, GOLD) } }
+    // what the camera sees
+    let a = on_map(r, st.air.under(0.0, 0.0))
+    let b = on_map(r, st.air.under(st.air.w, 0.0))
+    let c = on_map(r, st.air.under(st.air.w, st.air.h))
+    let f = on_map(r, st.air.under(0.0, st.air.h))
+    let ink = thin(CREAM, 0.75)
+    pen.rule(a.x, a.y, b.x, b.y, 1.5, ink, ink)
+    pen.rule(b.x, b.y, c.x, c.y, 1.5, ink, ink)
+    pen.rule(c.x, c.y, f.x, f.y, 1.5, ink, ink)
+    pen.rule(f.x, f.y, a.x, a.y, 1.5, ink, ink)
+    // where one is walking to
+    let me = w.units[seat.to_usize()]
+    if me.want == W_GO && me.act != A_DEATH && dist(me.goal, me.pos) > 6.0 { let x = on_map(r, me.pos)
+        let y = on_map(r, me.goal)
+        pen.rule(x.x, x.y, y.x, y.y, 1.4, thin(GOLD_LIGHT, 0.0), thin(GOLD_LIGHT, 0.8)) }
+    // champions as faces, foes first and oneself last
+    for n in 0..10 { let i = if n < 5 { (1 - mine) * 5 + n } else { mine * 5 + n - 5 }
+        if i == seat { continue }
+        head(w, mut pen, r, i, mine, k, s, false) }
+    head(w, mut pen, r, seat, mine, k, s, true)
+    // pings
+    for i in 0usize..12usize { let g = d.pings[i]
+        if !g.live { continue }
+        let at = on_map(r, g.at)
+        let c = ping_ink(g.kind)
+        for j in 0..2 { let t = g.age * 0.9 - j.to_f32() * 0.35
+            let f = t - floor(t)
+            if t > 0.0 && t < 3.0 { pen.hoop(at.x, at.y, (6.0 + 26.0 * ease_out(f)) * s, 2.4 * (1.0 - f) + 0.4, 0.0, 1.0, thin(c, 1.0 - f), thin(c, 1.0 - f), CLEAR, CLEAR) } }
+        pen.sign(around(at.x, at.y, 22.0 * s, 22.0 * s), SG_PING + g.kind, vec4(1.0, 1.0, 1.0, ramp(4.0, 3.2, g.age))) }
+    pen.unclip()
+    // corner stones
+    pen.gem(q.x + 9.0, q.y + 9.0, 15.0, 15.0, 0.8, GOLD_LIGHT, GOLD_DEEP, GOLD_LIGHT, CLEAR)
+}
+fn head(w: World, mut pen: Pen, r: Rect, i: i32, mine: i32, k: f32, s: f32, own: bool) {
+    let u = w.units[i.to_usize()]
+    let t = w.seats[i.to_usize()]
+    if u.kind != K_CHAMP || u.act == A_DEATH || t.back_in > 0.0 || !u.seen[mine.to_usize()] { return }
+    let at = on_map(r, u.old + (u.pos - u.old) * k)
+    let size = if own { 27.0 } else { 23.0 } * s
+    let c = if own { GOLD_LIGHT } else { side_ink(u.team) }
+    if own { pen.glow(at.x, at.y, size * 2.4, size * 2.4, vec4(1.0, 0.95, 0.75, 0.40)) }
+    pen.fill(around(at.x, at.y, size + 5.0, size + 5.0), size * 0.5 + 2.5, all_corners(C_ROUND), ENAMEL_PIT, ENAMEL_PIT)
+    pen.face(around(at.x, at.y, size, size), t.champ, size * 0.5, all_corners(C_ROUND), magic_deep(main_magic(t.champ)), WHITE, 0.0, 0.05)
+    pen.hoop(at.x, at.y, size * 0.5 + 2.0, 2.3, 0.0, 1.0, c, mingle(c, side_deep(u.team), 0.35), CLEAR, CLEAR)
+}
+pub fn ping_ink(kind: i32) -> vec4 { match kind { 0 => tint(0x8fe0ffu32, 1.0), 1 => tint(0xff5a50u32, 1.0), 2 => tint(0x8cf09au32, 1.0), 3 => tint(0xffd860u32, 1.0), _ => tint(0xd08cffu32, 1.0) } }
+
+/// Pings where they were made, and the mark of one's own last step.
+pub fn pings(mut d: Desk, st: Stage, mut pen: Pen, seat: i32) {
+    let u = pen.u
+    d.mark_t += pen.dt
+    for i in 0usize..12usize { if !d.pings[i].live { continue }
+        d.pings[i].age += pen.dt
+        let g = d.pings[i]
+        if g.age > 4.0 { d.pings[i].live = false
+            continue }
+        let q = st.air.onto(vec3(g.at.x, 0.0, g.at.y))
+        if q.z < 0.0 { continue }
+        let c = ping_ink(g.kind)
+        let drop = 1.0 - ease_over(sat(g.age / 0.35))
+        let hop = abs(sine(min(g.age * 5.0, 9.42))) * 12.0 * ramp(1.9, 0.2, g.age)
+        let mut x = q.x / u
+        let mut y = q.y / u
+        let out = x < 60.0 || x > pen.w - 60.0 || y < 90.0 || y > pen.h - 60.0
+        pen.fade = ramp(4.0, 3.4, g.age)
+        if out { x = clamp(x, 60.0, pen.w - 60.0)
+            y = clamp(y, 110.0, pen.h - 220.0) } else { for j in 0..3 { let t = g.age * 0.8 - j.to_f32() * 0.25
+                let f = t - floor(t)
+                if t > 0.0 && g.age < 3.0 { pen.hoop(x, y, 8.0 + 46.0 * ease_out(f), 3.0 * (1.0 - f) + 0.5, 0.0, 1.0, thin(c, 1.0 - f), thin(c, 1.0 - f), CLEAR, CLEAR) } }
+            pen.wire(x, y, x, y - 20.0, x, y - 44.0 - hop, 3.0, thin(c, 0.9), thin(mingle(c, WHITE, 0.5), 0.9), 1.0, 0.0) }
+        let s = 54.0 * (1.0 + 0.8 * drop)
+        let cy = if out { y } else { y - 66.0 - hop }
+        pen.glow(x, cy, s * 2.0, s * 2.0, thin(c, 0.45))
+        pen.sign(around(x, cy, s, s), SG_PING + g.kind, WHITE)
+        pen.fade = 1.0 }
+}

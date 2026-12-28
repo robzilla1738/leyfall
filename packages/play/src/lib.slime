@@ -1,4 +1,6 @@
 //! The game as the browser sees it: three calls. All state lives in `Game`, whose first field is the deck.
+//! One picture: the pen begins, the hands are read and give orders, orders travel through the link, the rules run as many
+//! ticks as came back, then the world, the glass over it, and what there is to hear.
 use kit.*
 use wire.*
 use field.*
@@ -6,7 +8,13 @@ use sim.*
 use view.*
 use pane.*
 use hud.*
-use net.{Link, world_sum}
+use net.{Link, WIRE_NONE}
+pub mod gallery
+pub mod trial
+
+const SHOW: i32 = 8        // `Game.scene`: 0 a match, SHOW one effect, MODEL one model, from SHEETS on the sheets of the glass
+const MODEL: i32 = 9
+const SHEETS: i32 = 20
 
 pub struct Game {
     pub deck: Deck,          // must stay first: web/host.mjs reads it by offset
@@ -14,8 +22,10 @@ pub struct Game {
     pub stage: Stage,
     pub pen: Pen,
     pub desk: Desk,
-    pub seat: i32, pub scene: i32,
+    pub seat: i32, pub scene: i32, pub debt: f32,
     pub model: Sitter,
+    pub show: Show,
+    pub frozen: bool,        // a made-up moment stands still
     pub link: Link,          // the other players, or nobody: orders go out and come back here
     pub log: [u32; 262144],   // the match so far, for `link`
 }
@@ -38,6 +48,7 @@ pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 
 pub fn boot(mut g: Game, kept: [u32], seed: u32) {
     open_stage(mut g.stage)
     open_desk(mut g.desk)
+    recall_wishes(mut g.desk, kept)
     let mut s = setup()
     s.seed = seed
     g.link.seed = seed
@@ -47,30 +58,61 @@ pub fn boot(mut g: Game, kept: [u32], seed: u32) {
 pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
     let w = keys[KEY_W]
     let h = keys[KEY_H]
+    let wide = w.trunc_i32()
+    let high = h.trunc_i32()
+    let dt = keys[KEY_DT]
     g.deck.clear()
-    if g.scene == 9 { portrait(mut g.stage, mut g.deck, g.model, w.trunc_i32(), h.trunc_i32())
+    if g.scene == MODEL { portrait(mut g.stage, mut g.deck, g.model, wide, high)
         return }
+    if g.scene == SHOW { g.debt += dt
+        while g.debt >= DT { play_show(mut g.stage.fx, mut g.world, mut g.show)
+            notice(mut g.stage, g.world, 0, mut g.deck)
+            g.debt -= DT }
+        draw(mut g.stage, g.world, mut g.deck, dt, g.debt / DT, 0, wide, high)
+        return }
+    let inputs = keys[KEY_COUNT].trunc_i32()
+    let mut events = [0.0; 256]
+    for i in 0usize..min(inputs * 4, 256).to_usize() { events[i] = keys[KEY_EVENTS + i] }
+    g.pen.hand.read(keys[KEY_X], keys[KEY_Y], keys[KEY_BUTTONS], keys[KEY_INSIDE], events, inputs)
+    g.pen.begin(w, h, keys[KEY_SCALE], g.desk.wish.size, dt)
+    if g.scene >= SHEETS { blank(mut g.stage, mut g.deck, wide, high)
+        gallery.sheet(mut g.pen, g.scene - SHEETS)
+        g.pen.send(mut g.deck)
+        return }
+    match_frame(mut g, post, dt, wide, high)
+}
+fn match_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
+    let alone = g.link.wire == WIRE_NONE
     g.link.hear(post)
-    for i in 0..keys[KEY_COUNT].trunc_i32() { let at = KEY_EVENTS + (i * 4).to_usize()
-        if keys[at] == 3.0 && keys[at + 1usize] == 2.0 { let p = g.stage.air.under(keys[at + 2usize], keys[at + 3usize])
-            g.link.order(Order { seat: g.seat, kind: O_MOVE, a: 0, target: -1, at: p }) } }
-    let ticks = g.link.advance(keys[KEY_DT], mut g.log)
+    control(mut g.desk, g.world, mut g.stage, mut g.pen, g.seat, g.link.between, alone)
+    for o in orders_of(mut g.desk, g.seat) { g.link.order(o) }
+    g.link.paused = alone && g.desk.paused
+    // a hard blow holds time for a moment, as long as nobody else has to wait for it
+    let slow = if alone && g.stage.fx.freeze > 0.0 { 0.15 } else { 1.0 }
+    let ticks = if g.frozen { 0 } else { g.link.advance(dt * slow, mut g.log) }
     if g.link.opens() { open_match(mut g.world, g.link.lobby.setup)
+        clear_desk(mut g.desk)
         g.seat = 0 }
     if g.link.lobby.seat() >= 0 { g.seat = g.link.lobby.seat() }
     for _ in 0..ticks { let orders = g.link.turn()
         step(mut g.world, orders)
-        if g.link.sums() { g.link.sum(world_sum(g.world)) }
-        if !g.link.hurry { notice(mut g.stage, g.world, g.seat, mut g.deck) } }
+        if g.link.sums() { g.link.sum(hash(g.world)) }
+        if !g.link.hurry { notice(mut g.stage, g.world, g.seat, mut g.deck)
+            hear_of(mut g.desk, g.world, g.seat) } }
     g.link.over(g.world.winner)
     mail(mut g.link, mut g.deck)
+    let k = g.link.between
+    look(mut g.stage, g.world, g.seat, g.desk.hands, dt, k)
+    g.stage.hover = g.desk.under + 1
     let me = g.world.units[g.seat.to_usize()]
-    let p = me.old + (me.pos - me.old) * g.link.between
-    g.stage.air.lens.focus = vec3(p.x, 0.0, p.y)
-    draw(mut g.stage, g.world, mut g.deck, keys[KEY_DT], g.link.between, g.seat, w.trunc_i32(), h.trunc_i32())
-    g.pen.begin(w, h)
-    match_glass(mut g.desk, g.world, g.stage, g.seat, mut g.pen)
+    let a = aiming(g.desk, g.world, g.stage, g.pen, g.seat)
+    if a.on && me.hp > 0.0 { show_aim(mut g.stage.fx, a.aim, me.old + (me.pos - me.old) * k, a.at) }
+    draw(mut g.stage, g.world, mut g.deck, dt, k, g.seat, wide, high)
+    glass(mut g.desk, g.world, g.stage, mut g.pen, mut g.deck, g.seat, k, alone)
     g.pen.send(mut g.deck)
+    glass_heard(mut g.stage.ear, g.pen.hot, g.pen.clicked, mut g.deck)
+    if g.desk.denied >= 0 && g.desk.denied_t <= 0.0 { glass_refused(mut g.deck, hindrance(g.world, g.seat, g.desk.denied) == 3) }
+    sound_levels(mut g.stage.ear, g.desk.wish.loud, g.desk.wish.under, g.desk.wish.effects, mut g.deck)
 }
 
 /// Hands to the page what the link wants to say to it and through it.
@@ -108,14 +150,14 @@ pub fn told(g: Game, what: i32) -> i32 { match what { 0 => g.link.wire, 1 => g.l
 /// Gives an order for the player's own seat, as a click or a key would.
 @export("give")
 pub fn give(mut g: Game, kind: i32, a: i32, target: i32, x: f32, y: f32) { g.link.order(Order { seat: g.seat, kind: kind, a: a, target: target, at: vec2(x, y) }) }
-@export("world_sum_now")
-pub fn world_sum_now(g: Game) -> u32 { world_sum(g.world) }
+@export("hash_now")
+pub fn hash_now(g: Game) -> u32 { hash(g.world) }
 
 // ---------------------------------------------------------------- for tools/atelier.mjs
 /// Shows one model instead of the game. Angles in radians.
 @export("sit")
 pub fn sit(mut g: Game, mesh: i32, act: i32, t: f32, n: i32, time: f32, yaw: f32, pitch: f32, away: f32, high: f32, team: i32, land: f32, pace: f32, whirl: f32) {
-    g.scene = 9
+    g.scene = MODEL
     g.model = sitter(mesh)
     g.model.act = act
     g.model.t = t
@@ -128,6 +170,76 @@ pub fn sit(mut g: Game, mesh: i32, act: i32, t: f32, n: i32, time: f32, yaw: f32
     g.model.whirl = whirl
     g.stage.air.lens = Lens { focus: vec3(0.0, high, 0.0), yaw: 0.0, pitch: pitch, away: away, fov: 0.44 }
 }
-/// The free numbers a kit keeps (see cast.Cue `charge`), for the model on show.
+/// The free numbers a kit keeps (see cast.Cue `charge`), for the model on show. From 4 on: white flash, dissolved, power, opacity,
+/// magic lying on it (see view.Sitter).
 @export("charge")
-pub fn charge(mut g: Game, i: i32, v: f32) { g.model.charge[i.to_usize()] = v }
+pub fn charge(mut g: Game, i: i32, v: f32) { match i { 4 => { g.model.flash = v }, 5 => { g.model.gone = v }, 6 => { g.model.power = v }, 7 => { g.model.clear = v }, 8 => { g.model.coat = v }, _ => { g.model.charge[(i % 4).to_usize()] = v } } }
+
+// ---------------------------------------------------------------- for tools/fxsheet.mjs
+/// Shows one effect instead of the game (see view/src/fx/stage.slime for the numbers), looked at from `away`, `x` and `z` beside the stage.
+@export("fx_try")
+pub fn fx_try(mut g: Game, what: i32, a: i32, b: i32, away: f32, pitch: f32, x: f32, z: f32) {
+    g.scene = SHOW
+    g.debt = 0.0
+    g.show = Show { what: what, a: a, b: b, tick: 0 }
+    begin_show(mut g.stage.fx, mut g.world, g.show)
+    g.stage.air.lens = Lens { focus: vec3(SITE.x + x, 0.0, SITE.y + z), yaw: 0.0, pitch: pitch, away: away, fov: 0.44 }
+}
+/// How much the last picture of effects held: 0 particles, 1 marks, 2 shapes, 3 corners of ribbon.
+@export("fx_load")
+pub fn fx_load(g: Game, i: i32) -> i32 { load_of(g.stage.fx)[i.to_usize()] }
+
+// ---------------------------------------------------------------- for tools/shoot.mjs
+/// A new match alone as champion `champ` in seat 0. `bot` 1-4 lets a bot of that strength play it, 0 leaves it to the hands.
+@export("begin")
+pub fn begin(mut g: Game, champ: i32, bot: i32, seed: u32) {
+    let mut s = setup()
+    s.seed = seed
+    for i in 0usize..10usize { if s.champs[i] == champ { s.champs[i] = s.champs[0] } }
+    s.champs[0] = champ
+    s.bots[0] = bot
+    g.scene = 0
+    g.frozen = false
+    g.link.alone_with(s)
+}
+
+// ---------------------------------------------------------------- for looking at the glass
+/// Shows a sheet of the glass instead of the game (gallery.slime).
+@export("gallery")
+pub fn gallery_scene(mut g: Game, n: i32) { g.scene = SHEETS + n }
+
+/// A made-up moment of a match (trial.slime), standing still so the glass can be judged. `mood` 0 is the fight itself.
+@export("moment")
+pub fn moment(mut g: Game, seat: i32, champ: i32, mood: i32) {
+    g.scene = 0
+    g.seat = seat
+    g.frozen = true
+    open_desk(mut g.desk)
+    g.desk.hints = 0xffffffffu32
+    trial.middle_of_match(mut g.world, seat, champ)
+    trial.mood_of(mut g.world, seat, mood)
+}
+/// Something happens in it: see `trial.uproar`.
+@export("uproar")
+pub fn uproar(mut g: Game, n: i32) { trial.uproar(mut g.world, g.seat, n)
+    hear_of(mut g.desk, g.world, g.seat) }
+/// Lets time run on, or shows hint `n` (from 0) by itself.
+@export("thaw")
+pub fn thaw(mut g: Game) { g.frozen = false }
+@export("hint")
+pub fn show_hint(mut g: Game, n: i32) { g.desk.hint = n
+    g.desk.hint_t = 0.0 }
+/// What waits for the rules, for tools/hands.mjs. `part` 0 kind, 1 a, 2 target, 3 and 4 the place; `i` below 0 gives how many there are and lets go of them.
+@export("ordered")
+pub fn ordered(mut g: Game, i: i32, part: i32) -> f32 {
+    if i < 0 { let n = g.desk.queue_n
+        g.desk.queue_n = 0
+        return n.to_f32() }
+    let o = g.desk.queue[i.to_usize()]
+    match part { 0 => o.kind.to_f32(), 1 => o.a.to_f32(), 2 => o.target.to_f32(), 3 => o.at.x, _ => o.at.y }
+}
+/// How many leaves the glass of the last picture was made of (room for pane.QUADS), and which page is open.
+@export("leaves")
+pub fn leaves(mut g: Game) -> i32 { g.pen.n }
+@export("page")
+pub fn page(mut g: Game) -> i32 { g.desk.page }

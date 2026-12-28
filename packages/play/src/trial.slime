@@ -1,0 +1,210 @@
+//! Made-up moments of a match, to look at the glass before the rules are there. Reached with tools/shoot.mjs: call:moment,seat,champion,mood and call:uproar,n.
+use kit.*
+use field.*
+use sim.*
+use hud.*
+
+fn at(x: f32, y: f32) -> vec2 { vec2(x, y) }
+fn place(mut w: World, i: i32, p: vec2, face: f32) { let k = i.to_usize()
+    w.units[k].pos = p
+    w.units[k].old = p
+    w.units[k].goal = p
+    w.units[k].face = face
+    w.units[k].old_face = face
+    w.units[k].seen = [true; 2] }
+fn say(mut w: World, kind: i32, who: i32, target: i32, a: i32, b: i32, amount: f32) { if w.event_n < EVENTS { let p = if target >= 0 { w.units[target.to_usize()].pos } else { vec2(0.0, 0.0) }
+    w.events[w.event_n.to_usize()] = Event { kind: kind, who: who, target: target, a: a, b: b, amount: amount, at: p, dir: vec2(0.0, 1.0) }
+    w.event_n += 1 } }
+
+/// A match some minutes in: everyone has levels, relics, ranks and waits; seat `me` stands in mid with a fight around.
+pub fn middle_of_match(mut w: World, me: i32, champ: i32) {
+    w.clock = 754.0
+    w.winner = -1
+    w.score = [14, 11]
+    let mine = me / 5
+    let mut team = [0, 1, 2, 3, 5, 4, 6, 7, 8, 9]
+    for i in 0usize..10usize { if team[i] == champ { team[i] = team[me.to_usize()] } }
+    team[me.to_usize()] = champ
+    for i in 0usize..10usize { w.units[i].form = team[i] }
+    for i in 0..10 { let k = i.to_usize()
+        let mut s = w.seats[k]
+        s.taken = true
+        s.champ = w.units[k].form
+        s.level = 9 + (i * 7) % 4
+        s.xp = xp_guess(s.level) * hash1(i, 7u32)
+        s.rank = [4, 2, 3, 1]
+        s.points = 0
+        s.offers = 0
+        s.armed = [0.0; 4]
+        s.going_home = 0.0
+        s.gold = 640.0 + 311.0 * i.to_f32()
+        s.earned = 6200.0 + 517.0 * ((i * 3) % 10).to_f32()
+        s.kills = (i * 5) % 7
+        s.deaths = (i * 3 + 1) % 5
+        s.assists = (i * 7 + 2) % 11
+        s.hits = 38 + (i * 23) % 91
+        s.surges = 12 + (i * 11) % 27
+        s.claimed = 210.0 + (i * 97 % 400).to_f32()
+        s.sigils = [(i * 3) % 8, 8 + (i * 5) % 8, -1]
+        s.spell = i % 4
+        for j in 0..6 { s.relics[j.to_usize()] = -1
+            s.relic_cool[j.to_usize()] = 0.0
+            s.relic_n[j.to_usize()] = 1 }
+        let row = [15 + i % 3, 18 + (i * 7) % 20, 18 + (i * 11 + 5) % 20, 5 + i % 10]
+        for j in 0usize..4usize { s.relics[j] = row[j] }
+        s.cool = [0.0; 7]
+        s.cool_max = [6.0, 12.0, 14.0, 90.0, 180.0, 120.0, 60.0]
+        s.charges = [0, 0, 0, 0, 0, 0, 2]
+        s.back_in = 0.0
+        w.seats[k] = s
+        let mut u = w.units[k]
+        u.act = A_IDLE
+        u.state = [0.0; 23]
+        u.shield = 0.0
+        u.hp_max = 1180.0 + 85.0 * (i % 5).to_f32()
+        u.hp = u.hp_max * (0.35 + 0.65 * hash1(i, 3u32))
+        u.mana_max = 820.0
+        u.mana = 260.0 + 500.0 * hash1(i, 4u32)
+        u.attack = 112.0
+        u.magic = 74.0
+        u.armor = 62.0
+        u.ward = 48.0
+        u.haste = 24.0
+        u.rate = 1.12
+        u.crit = 0.2
+        u.steal = 0.1
+        u.pierce = 0.08
+        u.regen = 3.4
+        u.mana_regen = 4.1
+        u.quiet = 0.4
+        w.units[k] = u }
+    // a fight in the middle
+    let o = if mine == 0 { 1.0 } else { -1.0 }
+    let spots = [at(-3.0, 4.0), at(-7.5, 2.0), at(-9.0, 7.0), at(1.5, 8.5), at(-22.0, 26.0), at(4.5, -1.5), at(8.5, 2.5), at(0.5, -5.5), at(10.0, -4.0), at(24.0, -20.0)]
+    for i in 0..10 { let q = spots[((i % 5) + if i / 5 == mine { 0 } else { 5 }).to_usize()] * o
+        place(mut w, i, q, if i / 5 == mine { 2.4 } else { -0.7 }) }
+    let own = spots[0]
+    place(mut w, me, own * o, 2.4)
+    let k = me.to_usize()
+    w.seats[k].cool = [0.0, 7.4, 0.0, 0.0, 41.0, 0.0, 0.0]
+    w.seats[k].cool_max = [5.5, 12.0, 14.0, 90.0, 180.0, 120.0, 60.0]
+    w.seats[k].gold = 1684.0
+    w.seats[k].kills = 5
+    w.seats[k].deaths = 2
+    w.seats[k].assists = 6
+    w.seats[k].hits = 118
+    w.seats[k].relics = [15, 18, 11, 5, 4, 27]
+    w.seats[k].relic_n = [1, 1, 1, 1, 3, 1]
+    w.seats[k].relic_cool = [0.0, 0.0, 0.0, 0.0, 0.0, 34.0]
+    w.seats[k].runes = [0.0, 52.0]
+    w.units[k].hp = w.units[k].hp_max * 0.72
+    w.units[k].shield = 160.0
+    w.units[k].state[S_SHIELD.to_usize()] = 2.4
+    w.units[k].state[S_HASTE.to_usize()] = 1.6
+    w.units[k].amount[S_HASTE.to_usize()] = 0.25
+    // foes carry magic, one of them is held
+    let foe = ((1 - mine) * 5).to_usize()
+    w.units[foe].prime = main_magic(champ)
+    w.units[foe].prime_t = 3.1
+    w.units[foe].prime_by = me
+    w.units[foe].hp = w.units[foe].hp_max * 0.38
+    w.units[foe + 1usize].state[S_ROOT.to_usize()] = 1.1
+    w.units[foe + 1usize].prime = 1
+    w.units[foe + 1usize].prime_t = 1.4
+    w.units[foe + 2usize].state[S_SLOW.to_usize()] = 1.7
+    w.units[foe + 2usize].state[S_BURN.to_usize()] = 2.2
+    w.seats[foe + 3usize].back_in = 21.0
+    w.units[foe + 3usize].act = A_DEATH
+    let friend = (mine * 5 + 2).to_usize()
+    w.units[friend].hp = w.units[friend].hp_max * 0.22
+    w.seats[(mine * 5 + 3).to_usize()].back_in = 12.6
+    w.units[(mine * 5 + 3).to_usize()].act = A_DEATH
+    // the land
+    for y in 0..96 { for x in 0..96 { let p = vec2((x.to_f32() + 0.5) * 1.25 - 60.0, (y.to_f32() + 0.5) * 1.25 - 60.0)
+        let i = (y * 96 + x).to_usize()
+        let line = (p.y - p.x) * 0.02 + 0.55 * (noise2(p.x * 0.09, p.y * 0.09, 5u32) - 0.5) * 2.0
+        w.land[i] = clamp(line * 2.2, -1.0, 1.0)
+        w.sight[i] = if line > -0.05 { 1 } else { 2 } } }
+    w.share = [0.46, 0.33]
+    w.down = [[true, false, false, false, false, false, false, false], [true, true, false, false, true, false, false, false]]
+    w.gifts = [[0, 0, 1, 0, 1, 0], [1, 0, 0, 0, 0, 0]]
+    w.crown = [0.0, 0.0]
+    w.wyrm_magic = 1
+    for i in 0usize..14usize { w.camp_live[i] = if i % 3usize == 1usize { 0 } else { 1 }
+        w.camp_t[i] = 45.0 }
+    w.camp_live[13] = 0
+    w.camp_t[13] = 71.0
+}
+fn xp_guess(level: i32) -> f32 { 180.0 + 100.0 * level.to_f32() }
+/// Things that have just happened: blows, a surge, a takedown.
+pub fn uproar(mut w: World, me: i32, n: i32) {
+    let foe = (1 - me / 5) * 5
+    w.event_n = 0
+    match n {
+        0 => { say(mut w, E_HIT, me, foe, 0, 2, 214.0)
+            say(mut w, E_HIT, me, foe + 1, -1, 1, 386.0)
+            say(mut w, E_HIT, me, foe + 2, -1, 0, 74.0)
+            say(mut w, E_SURGE, me, foe, 2, 3, 120.0)
+            say(mut w, E_HEAL, me, me, 0, 0, 62.0)
+            say(mut w, E_HIT, foe, me, 0, 2, 96.0) }
+        1 => { say(mut w, E_TAKEDOWN, me, foe + 3, 1, 2, 0.0)
+            say(mut w, E_LAST, me, foe + 3, 0, 0, 300.0) }
+        2 => say(mut w, E_TAKEDOWN, me, foe + 3, 3, 4, 0.0),
+        3 => say(mut w, E_TOWER, 30, me, 1 - me / 5, 0, 0.0),
+        4 => { say(mut w, E_BEAST, me + 1, -1, me / 5, 4, 0.0) }
+        5 => say(mut w, E_SAY, -1, -1, 4, 0, 0.0),
+        6 => say(mut w, E_LEVEL, me, me, 10, 0, 0.0),
+        7 => { let mut i = 0
+            while i < 5 { w.events[w.event_n.to_usize()] = Event { kind: E_PING, who: me, target: -1, a: i, b: 0, amount: 0.0, at: vec2(-9.0 + 5.0 * i.to_f32(), 1.0), dir: vec2(0.0, 0.0) }
+                w.event_n += 1
+                i += 1 } }
+        8 => { say(mut w, E_TAKEDOWN, foe + 1, me + 3, 0, 1, 0.0)
+            say(mut w, E_TAKEDOWN, me + 2, foe + 3, 0, 1, 0.0)
+            say(mut w, E_TOWER, 30, me, 1 - me / 5, 0, 0.0)
+            say(mut w, E_BEAST, me + 1, -1, me / 5, 1, 0.0) }
+        9 => { say(mut w, E_HIT, foe, me, 0, 2, 380.0)
+            say(mut w, E_HIT, foe + 1, me, 0, 2, 210.0)
+            say(mut w, E_HIT, 40, me, 0, 0, 90.0)
+            say(mut w, E_DEATH, me, foe, 1, 0, 0.0)
+            say(mut w, E_TAKEDOWN, foe, me, 0, 1, 0.0) }
+        10 | 11 => { let side = if n == 10 { me / 5 } else { 1 - me / 5 }
+            w.winner = side
+            say(mut w, E_END, -1, -1, side, 0, 0.0) }
+        _ => { let line = n - 100
+            say(mut w, E_SAY, -1, -1, line, 0, 0.0) }
+    }
+}
+/// Other states of the player on top of `middle_of_match`: 1 hurt badly, 2 fallen, 3 sigils to choose, 4 points to spend at the start, 5 at the spring.
+pub fn mood_of(mut w: World, me: i32, n: i32) {
+    let k = me.to_usize()
+    match n {
+        1 => { w.units[k].hp = w.units[k].hp_max * 0.13
+            w.units[k].shield = 0.0
+            w.units[k].mana = 34.0
+            w.units[k].struck = 0.2 }
+        2 => { w.units[k].act = A_DEATH
+            w.units[k].act_t = 1.0
+            w.units[k].hp = 0.0
+            w.seats[k].back_in = 17.3 }
+        3 => { w.seats[k].offers = 1
+            w.seats[k].offer = [2, 5, 7]
+            w.seats[k].level = 3
+            w.units[k].quiet = 6.0 }
+        4 => { w.seats[k].rank = [1, 0, 0, 0]
+            w.seats[k].level = 3
+            w.seats[k].points = 2
+            w.seats[k].cool = [0.0; 7] }
+        5 => { let p = seat(SPRING, me / 5)
+            place(mut w, me, p, 2.4)
+            w.units[k].hp = w.units[k].hp_max
+            w.units[k].quiet = 20.0 }
+        6 => { w.seats[k].going_home = 3.6
+            w.units[k].act = A_RETURN }
+        7 => { w.seats[k].armed = [0.0, 0.0, 3.2, 0.0]
+            w.units[k].state[S_SILENCE.to_usize()] = 0.0 }
+        8 => { w.units[k].state[S_STUN.to_usize()] = 1.3
+            w.units[k].state[S_WEAK.to_usize()] = 2.6
+            w.units[k].amount[S_WEAK.to_usize()] = 0.10 }
+        _ => {}
+    }
+}

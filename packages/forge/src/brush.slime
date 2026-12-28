@@ -1,0 +1,134 @@
+//! Turns outlines drawn with a quill into distances: how far each pixel lies inside (above zero) or outside the union of all shapes.
+use kit.*
+use pane.*
+use pane.quill.*
+
+/// A patch of picture that holds a distance for each pixel, true up to `reach` pixels from the edge.
+pub struct Relief { pub w: i32, pub h: i32, pub reach: f32, pub d: Vec<f32>, wind: Vec<i32>, near: Vec<f32>, inside: Vec<bool> }
+pub fn relief(w: i32, h: i32, reach: f32) -> Relief {
+    let mut r = Relief { w: w, h: h, reach: reach, d: Vec.new(), wind: Vec.new(), near: Vec.new(), inside: Vec.new() }
+    r.resize(w, h)
+    r
+}
+impl Relief {
+    pub fn resize(mut self, w: i32, h: i32) {
+        self.w = w
+        self.h = h
+        self.d.clear()
+        self.wind.clear()
+        self.near.clear()
+        self.inside.clear()
+        for _ in 0..w * h { self.d.push(0.0)
+            self.wind.push(0)
+            self.near.push(0.0)
+            self.inside.push(false) }
+    }
+    /// Works out the distances for everything `q` holds. A point `(x, y)` of the drawing lies at pixel `(ox + x * k, oy - y * k)`.
+    pub fn press(mut self, q: Quill, k: f32, ox: f32, oy: f32) {
+        let far = self.reach * self.reach
+        let n = (self.w * self.h).to_usize()
+        for i in 0usize..n { self.near[i] = far
+            self.inside[i] = false }
+        // what lies inside, shape by shape
+        let mut first = 0usize
+        for s in 0usize..q.shapes.len() { let end = q.shapes[s].to_usize()
+            for i in 0usize..n { self.wind[i] = 0 }
+            for e in first..end { let from = if e == 0usize { 0usize } else { q.ends[e - 1usize].to_usize() }
+                let till = q.ends[e].to_usize()
+                for i in from..till { let j = if i + 1usize == till { from } else { i + 1usize }
+                    self.cross(ox + q.px[i] * k, oy - q.py[i] * k, ox + q.px[j] * k, oy - q.py[j] * k) } }
+            for y in 0..self.h { let mut sum = 0
+                for x in 0..self.w { let i = (y * self.w + x).to_usize()
+                    sum += self.wind[i]
+                    if sum != 0 { self.inside[i] = true } } }
+            first = end }
+        // the edge: only the parts that no other shape covers
+        first = 0usize
+        for s in 0usize..q.shapes.len() { let end = q.shapes[s].to_usize()
+            for e in first..end { let from = if e == 0usize { 0usize } else { q.ends[e - 1usize].to_usize() }
+                let till = q.ends[e].to_usize()
+                for i in from..till { let j = if i + 1usize == till { from } else { i + 1usize }
+                    let ax = q.px[i]
+                    let ay = q.py[i]
+                    let bx = q.px[j]
+                    let by = q.py[j]
+                    let long = sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay))
+                    if long < 0.000001 { continue }
+                    let ex = (by - ay) / long * 0.03
+                    let ey = (ax - bx) / long * 0.03
+                    let parts = max(1, ceil(long * k / 1.6).trunc_i32())
+                    for p in 0..parts { let t0 = p.to_f32() / parts.to_f32()
+                        let t1 = (p + 1).to_f32() / parts.to_f32()
+                        let mx = blend(ax, bx, (t0 + t1) * 0.5)
+                        let my = blend(ay, by, (t0 + t1) * 0.5)
+                        // an edge with paint on both sides is no edge
+                        if covered(q, mx + ex, my + ey) && covered(q, mx - ex, my - ey) { continue }
+                        self.touch(ox + blend(ax, bx, t0) * k, oy - blend(ay, by, t0) * k, ox + blend(ax, bx, t1) * k, oy - blend(ay, by, t1) * k) } } }
+            first = end }
+        for i in 0usize..n { let d = sqrt(self.near[i])
+            self.d[i] = if self.inside[i] { d } else { 0.0 - d } }
+    }
+    fn cross(mut self, ax: f32, ay: f32, bx: f32, by: f32) {
+        if ay == by { return }
+        let down = by > ay
+        let lo = min(ay, by)
+        let hi = max(ay, by)
+        let y0 = max(0, ceil(lo - 0.5).trunc_i32())
+        let y1 = min(self.h - 1, (ceil(hi - 0.5) - 1.0).trunc_i32())
+        if hi < 0.5 { return }
+        for y in y0..y1 + 1 { let t = (y.to_f32() + 0.5 - ay) / (by - ay)
+            let x = max(0, ceil(ax + (bx - ax) * t - 0.5).trunc_i32())
+            if x < self.w { self.wind[(y * self.w + x).to_usize()] += if down { 1 } else { -1 } } }
+    }
+    fn touch(mut self, ax: f32, ay: f32, bx: f32, by: f32) {
+        let r = self.reach
+        let x0 = max(0, floor(min(ax, bx) - r).trunc_i32())
+        let x1 = min(self.w - 1, ceil(max(ax, bx) + r).trunc_i32())
+        let y0 = max(0, floor(min(ay, by) - r).trunc_i32())
+        let y1 = min(self.h - 1, ceil(max(ay, by) + r).trunc_i32())
+        let dx = bx - ax
+        let dy = by - ay
+        let l = dx * dx + dy * dy
+        let inv = if l > 0.0000001 { 1.0 / l } else { 0.0 }
+        for y in y0..y1 + 1 { let py = y.to_f32() + 0.5 - ay
+            for x in x0..x1 + 1 { let px = x.to_f32() + 0.5 - ax
+                let t = sat((px * dx + py * dy) * inv)
+                let ex = px - dx * t
+                let ey = py - dy * t
+                let s = ex * ex + ey * ey
+                let i = (y * self.w + x).to_usize()
+                if s < self.near[i] { self.near[i] = s } } }
+    }
+}
+/// Whether any shape covers the point.
+fn covered(q: Quill, x: f32, y: f32) -> bool {
+    let mut first = 0usize
+    for s in 0usize..q.shapes.len() { let end = q.shapes[s].to_usize()
+        let mut turns = 0
+        for e in first..end { let from = if e == 0usize { 0usize } else { q.ends[e - 1usize].to_usize() }
+            let till = q.ends[e].to_usize()
+            for i in from..till { let j = if i + 1usize == till { from } else { i + 1usize }
+                let ay = q.py[i]
+                let by = q.py[j]
+                if (ay <= y) == (by <= y) { continue }
+                let cx = q.px[i] + (q.px[j] - q.px[i]) * (y - ay) / (by - ay)
+                if cx > x { turns += if by > ay { 1 } else { -1 } } } }
+        if turns != 0 { return true }
+        first = end }
+    false
+}
+
+test "a ring keeps its hole and two bars become one" {
+    let mut q = quill(5.0, 5.0, 0.0)
+    q.oval(50.0, 50.0, 30.0, 30.0, 0.553)
+    let mut r = relief(100, 100, 12.0)
+    r.press(q, 1.0, 0.0, 100.0)
+    assert r.d[5050] < -11.0
+    assert abs(r.d[5020] - 5.0) < 0.8
+    q.wipe()
+    q.bar_at(50.0, 10.0, 90.0)
+    q.stem_at(50.0, 10.0, 90.0)
+    r.press(q, 1.0, 0.0, 100.0)
+    // in the crossing the nearest edge is a corner, further off than either bar is wide
+    assert r.d[5050] > 6.0
+}

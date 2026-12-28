@@ -1,0 +1,35 @@
+//! Stats of units and relics by the numbers of pane's SG_STAT: how much, how it is written, and its colour.
+use kit.*
+use sim.*
+use pane.*
+
+/// What relic `i` gives of stat `st`.
+pub fn relic_stat(r: Relic, st: i32) -> f32 {
+    match st { 0 => r.attack, 1 => r.magic, 2 => r.armor, 3 => r.ward, 4 => r.haste, 5 => r.rate, 6 => r.crit, 7 => r.speed, 8 => r.steal, 9 => r.pierce, 10 => r.health, 11 => r.mana, 12 => r.regen, _ => r.mana_regen }
+}
+pub fn unit_stat(u: Unit, st: i32) -> f32 {
+    match st { 0 => u.attack, 1 => u.magic, 2 => u.armor, 3 => u.ward, 4 => u.haste, 5 => u.rate, 6 => u.crit, 7 => u.speed * 100.0, 8 => u.steal, 9 => u.pierce, 10 => u.hp_max, 11 => u.mana_max, 12 => u.regen, _ => u.mana_regen }
+}
+/// The order in which stats are listed.
+pub fn stat_order(k: i32) -> i32 { match k { 0 => ST_ATTACK, 1 => ST_MAGIC, 2 => ST_HEALTH, 3 => ST_ARMOR, 4 => ST_WARD, 5 => ST_HASTE, 6 => ST_RATE, 7 => ST_CRIT, 8 => ST_STEAL, 9 => ST_PIERCE, 10 => ST_SPEED, 11 => ST_MANA, 12 => ST_REGEN, _ => ST_MANA_REGEN } }
+pub fn stat_ink(st: i32) -> vec4 {
+    match st { 0 => tint(0xff9a60u32, 1.0), 1 => tint(0xbf9cffu32, 1.0), 2 => tint(0xe8c070u32, 1.0), 3 => tint(0x84c4f4u32, 1.0), 4 => tint(0xf2ecdcu32, 1.0), 5 => tint(0xffd070u32, 1.0), 6 => tint(0xff7a58u32, 1.0), 7 => tint(0x9cf0d8u32, 1.0), 8 => tint(0xff6f86u32, 1.0), 9 => tint(0xffb48au32, 1.0), 10 | 12 => VITAL, _ => MANA_INK }
+}
+fn share(x: f32) -> String { let n = (x * 100.0 + 0.5).trunc_i32()
+    "{n}%" }
+/// A stat of a unit as it is shown.
+pub fn stat_shown(st: i32, v: f32) -> String {
+    if st == ST_CRIT || st == ST_STEAL || st == ST_PIERCE { return share(v) }
+    if st == ST_RATE { return "{v:.2}" }
+    if st == ST_REGEN || st == ST_MANA_REGEN { return "{v:.1}" }
+    let n = (v + 0.5).trunc_i32()
+    "{n}"
+}
+/// What a relic adds, with its sign.
+pub fn stat_added(st: i32, v: f32) -> String {
+    if st == ST_CRIT || st == ST_STEAL || st == ST_PIERCE || st == ST_RATE || st == ST_SPEED { let s = share(v)
+        return "+{s}" }
+    if st == ST_REGEN || st == ST_MANA_REGEN { return "+{v:.1}" }
+    let n = (v + 0.5).trunc_i32()
+    "+{n}"
+}

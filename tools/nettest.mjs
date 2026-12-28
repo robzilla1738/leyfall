@@ -108,7 +108,7 @@ class Player {
     }
     this.frames++
     if (this.told('playing')) { if (this.told('tick') < this.tick) this.sums.clear()       // another match, or the same from the start
-      this.tick = this.told('tick'); this.sums.set(this.tick, this.x.world_sum_now(this.state) >>> 0); if (this.told('stalled') > 0) this.stalls++ }
+      this.tick = this.told('tick'); this.sums.set(this.tick, this.x.hash_now(this.state) >>> 0); if (this.told('stalled') > 0) this.stalls++ }
     this.busy += performance.now() - now
   }
   async until(what, ok, seconds = 10) { const end = performance.now() + seconds * 1000; while (!ok(this)) { if (performance.now() > end) { expect(false, `${this.name}: ${what} did not happen in ${seconds} s (${Object.keys(TOLD).map(k => k + ' ' + this.told(k)).join(', ')})`); return false } await wait(15) } return true }

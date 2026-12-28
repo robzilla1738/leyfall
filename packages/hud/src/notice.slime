@@ -1,0 +1,74 @@
+//! Turns what happened in the last tick into numbers, news and big lines. Call `hear_of` after every step of the rules.
+use kit.*
+use field.*
+use sim.*
+use lore.*
+use cast.{tall}
+use view.{mesh_of}
+use pane.*
+use crate.desk.*
+use crate.heads.*
+
+/// Kinds of banner besides 0, a line of `lore.say_big`.
+pub const BIG_TAKEDOWN: i32 = 1    // a who, b whom: only for the player
+pub const BIG_MULTI: i32 = 2       // a who, b how many
+pub const BIG_STREAK: i32 = 3
+pub const BIG_TOWER: i32 = 4       // team that lost it
+pub const BIG_BEAST: i32 = 5       // team that took beast a
+pub const BIG_WAKE: i32 = 6        // beast a appears
+pub const BIG_END: i32 = 7         // team that won
+pub const BIG_FIRST_FALL: i32 = 8 // a who, b whom
+
+/// Kinds of news.
+pub const N_FALL: i32 = 1          // who took target
+pub const N_TOWER: i32 = 2
+pub const N_BEAST: i32 = 3
+
+pub fn hear_of(mut d: Desk, w: World, seat: i32) {
+    let mine = (seat / 5).to_usize()
+    for i in 0..w.event_n { let e = w.events[i.to_usize()]
+        let t = if e.target >= 0 && e.target < UNITS { e.target.to_usize() } else { seat.to_usize() }
+        let u = w.units[t]
+        let high = if u.kind == K_NONE { 1.5 } else if u.kind == K_WELL { 4.0 } else { tall(mesh_of(u)) * u.grow }
+        match e.kind {
+            2 => { // E_HIT
+                let from_me = e.who == seat || e.who >= 10 && e.who < UNITS && w.units[e.who.to_usize()].owner == seat
+                if e.target == seat && e.amount > 0.0 {
+                    let source = if e.who >= 0 && e.who < 10 { e.who } else if e.who >= 0 && e.who < UNITS && w.units[e.who.to_usize()].kind == K_CHILD && w.units[e.who.to_usize()].owner >= 0 { w.units[e.who.to_usize()].owner } else if e.who >= 0 && e.who < UNITS && w.units[e.who.to_usize()].kind == K_TOWER { 11 } else { 10 }
+                    d.harm[min(source, 11).to_usize()] += e.amount
+                    d.harm_t = 0.0
+                    if d.wish.numbers { rise(mut d, FL_MINE, u.pos, 1.0, e.amount, seat, -1) }
+                } else if from_me && e.target != seat && e.amount > 0.0 && d.wish.numbers && u.seen[mine] {
+                    let sort = if e.b % 2 == 1 { FL_CRIT } else if (e.b / 4) % 2 == 1 { FL_TRUE } else if (e.b / 2) % 2 == 1 { FL_MAGIC } else { FL_BODY }
+                    rise(mut d, sort, u.pos, high * 0.5, e.amount, e.target, -1) } }
+            3 => { if (e.target == seat || e.who == seat) && e.amount >= 5.0 && d.wish.numbers { rise(mut d, FL_HEAL, u.pos, high, e.amount, e.target, -1) } }
+            6 => { if e.who == seat { d.fallen = d.harm
+                d.fell_by = e.target
+                for k in 0usize..12usize { d.harm[k] = 0.0 } } }
+            7 => { if e.who == seat && e.amount > 0.0 { rise(mut d, FL_GOLD, u.pos, 1.4, e.amount, e.target, -1) } }
+            9 => { if u.seen[mine] { rise(mut d, FL_SURGE, u.pos, high + 0.5, 0.0, e.target, e.a) } }
+            10 => { if e.who == seat { d.level_t = 0.0 } }
+            11 => { // E_TAKEDOWN
+                d.tell(News { kind: N_FALL, who: e.who, target: e.target, team: if e.who >= 0 && e.who < 10 { e.who / 5 } else { 1 - e.target / 5 }, mark: -1, age: 0.0 })
+                let falls = w.score[0] + w.score[1]
+                if falls <= 1 && e.who >= 0 && e.who < 10 { d.announce(BIG_FIRST_FALL, e.who, e.target, e.who / 5) }
+                else if e.a >= 2 { d.announce(BIG_MULTI, e.who, e.a, e.who / 5) }
+                else if e.who == seat { d.announce(BIG_TAKEDOWN, e.who, e.target, e.who / 5) }
+                else if e.b >= 3 && e.who >= 0 && e.who < 10 { d.announce(BIG_STREAK, e.who, e.b, e.who / 5) } }
+            12 => { d.tell(News { kind: N_TOWER, who: -1, target: e.who, team: 1 - e.a, mark: -1, age: 0.0 })
+                d.announce(BIG_TOWER, 0, 0, e.a) }
+            13 => { d.tell(News { kind: N_BEAST, who: e.who, target: e.b, team: e.a, mark: w.wyrm_magic, age: 0.0 })
+                if e.b >= 4 { d.announce(BIG_BEAST, e.b, w.wyrm_magic, e.a) } }
+            14 => { if e.who == seat { d.bought_t = 0.0 } }
+            19 => { if e.who / 5 == seat / 5 { let k = (d.ping_n % 12).to_usize()
+                d.pings[k] = Ping { kind: e.a, at: e.at, who: e.who, age: 0.0, live: true }
+                d.ping_n += 1 } }
+            21 => { for k in 0usize..6usize { d.banners[k].live = false }
+                d.announce(BIG_END, 0, 0, e.a) }
+            20 => { // what falls, wakes and is taken has its own line above
+                match e.a { SAY_WELCOME | SAY_WAVES | SAY_LEYFALL_SOON | SAY_LEYFALL | SAY_WYRM_SOON | SAY_ALL_DOWN | SAY_HEART => { d.announce(0, e.a, e.b, e.b) }, _ => {} } }
+            22 => { if (e.target == seat || e.who == seat) && d.wish.numbers { rise(mut d, FL_BLOCK, u.pos, high, 0.0, e.target, -1) } }
+            23 => { let b = if e.b > 0 { e.b } else { e.a }
+                if b >= 4 { d.announce(BIG_WAKE, b, w.wyrm_magic, -1) } }
+            _ => {} } }
+}

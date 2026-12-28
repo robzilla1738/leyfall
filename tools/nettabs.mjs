@@ -16,7 +16,7 @@ async function wind(page) {
   await page.evaluate(() => { globalThis.sums = {}; let last = performance.now(), tick = 0
     const x = leyfall.x, s = leyfall.state
     setInterval(() => { const now = performance.now(); leyfall.frame(Math.min(.1, (now - last) / 1000), 320, 200, 1, true); last = now
-      const t = x.told(s, 5); if (t < tick) sums = {}; tick = t; if (x.told(s, 13)) sums[t] = x.world_sum_now(s) >>> 0 }, 16) })
+      const t = x.told(s, 5); if (t < tick) sums = {}; tick = t; if (x.told(s, 13)) sums[t] = x.hash_now(s) >>> 0 }, 16) })
 }
 async function open(context, address, query) {
   const page = await context.newPage()

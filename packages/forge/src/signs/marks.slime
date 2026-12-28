@@ -1,0 +1,567 @@
+//! The signs of magics, Surges and types, and all the small marks: stats, states, pings, spells and what the glass needs itself.
+//! Those that stand alone have no ground, so they can lie on anything.
+use kit.*
+use pane.signs.*
+use pane.quill.*
+use crate.easel.*
+use crate.signs.motifs.*
+use crate.signs.things.*
+
+pub fn great(mut e: Easel, id: i32) {
+    if id < SG_SURGE { magic(mut e, id, 50.0, 50.0, 84.0) }
+    else if id < SG_TYPE { surge(mut e, id - SG_SURGE) }
+    else { kind(mut e, id - SG_TYPE) }
+}
+/// The sign of a magic, free of any ground.
+pub fn magic(mut e: Easel, m: i32, x: f32, y: f32, size: f32) {
+    match m {
+        0 => a_flame(mut e, x, y, size, 0.0),
+        1 => { crystal(mut e.q, x, y, size, 0.0)
+            e.glow_on(0x6ec4ffu32, 0.7)
+            e.lay(paint(0xffffffu32, 0xbdefffu32, 0x5ea6ecu32).puffed(0.3)) }
+        2 => { bolt(mut e.q, x, y, size, 0.0)
+            e.glow_on(0x6f95ffu32, 0.9)
+            e.lay(spark().puffed(0.35)) }
+        3 => { leaf(mut e.q, x, y, size, 0.0)
+            e.glow_on(0x5ec83cu32, 0.45)
+            e.lay(green().puffed(0.35))
+            ribs(mut e.q, x, y, size, 0.0)
+            e.lay(flat(0xf0ffc0u32).thinner(0.85)) }
+        4 => a_star(mut e, x, y, size, 0.0),
+        _ => { crescent(mut e.q, x - size * 0.02, y, size * 0.98, 24.0)
+            e.glow_on(0xe03a80u32, 0.7)
+            e.lay(rose().puffed(0.4))
+            e.q.blot(x + size * 0.13, y + size * 0.05, size * 0.185, size * 0.185)
+            e.glow_on(0xff5a9cu32, 0.5)
+            e.lay(paint(0xffffffu32, 0xffc4dcu32, 0xff6aa4u32).puffed(0.5))
+            slit(mut e.q, x + size * 0.13, y + size * 0.05, size * 0.33, 24.0)
+            e.lay(flat(0x2a0822u32)) }
+    }
+}
+fn surge(mut e: Easel, m: i32) {
+    ground_of(mut e, m, 50.0, 50.0)
+    match m {
+        0 => { rays(mut e.q, 50.0, 50.0, 104.0, 11.0, 14, 13.0, 6.5)
+            e.glow_on(0xff6a20u32, 0.7)
+            e.lay(fire().puffed(0.1))
+            rays(mut e.q, 50.0, 50.0, 62.0, 24.0, 12, 13.0, 8.0)
+            e.lay(paint(0xfffff0u32, 0xffe890u32, 0xffb43cu32).puffed(0.0))
+            e.mote(50.0, 50.0, 30.0, 0xffffffu32, 1.0) }
+        1 => { crystal(mut e.q, 50.0, 50.0, 104.0, 0.0)
+            e.stand_lit(ice(), 0x8adcffu32, 0.7)
+            for k in 0..3 { let a = 90.0 + k.to_f32() * 120.0
+                let r = a * PI / 180.0
+                a_shard(mut e, 50.0 + cosine(r) * 19.0, 50.0 + sine(r) * 19.0, 46.0, a - 90.0) }
+            e.glint(56.0, 58.0, 17.0, 0xffffffu32, 10.0) }
+        2 => { lightning(mut e, 28.0, 54.0, 84.0, 24.0)
+            lightning(mut e, 74.0, 54.0, 84.0, -24.0)
+            lightning(mut e, 50.0, 46.0, 100.0, 0.0)
+            e.mote(50.0, 92.0, 34.0, 0xffffffu32, 1.0) }
+        3 => { for k in 0..5 { let a = -76.0 + k.to_f32() * 38.0
+                let r = (a + 90.0) * PI / 180.0
+                a_leaf(mut e, 50.0 + cosine(r) * 25.0, 34.0 + sine(r) * 27.0, 46.0, a + 45.0) }
+            heart(mut e.q, 50.0, 32.0, 42.0, 0.0)
+            e.stand_lit(paint(0xffffffu32, 0xe6ff9cu32, 0x7fd04au32).puffed(0.8), 0xd8ff8au32, 0.8) }
+        4 => { e.pen(6.0)
+            e.q.begin()
+            e.q.arc(50.0, 50.0, 37.0, 37.0, 60.0, 330.0, 0.8)
+            e.q.done(POINT, SQUARE)
+            e.q.patch([72.0, 24.0, 92.0, 28.0, 86.0, 46.0])
+            e.stand_lit(violet(), 0xb090ffu32, 0.6)
+            a_star(mut e, 50.0, 50.0, 62.0, 0.0)
+            e.glint(82.0, 78.0, 9.0, 0xffeab0u32, 45.0) }
+        _ => { for k in 0..7 { let a = k.to_f32() * TAU / 7.0 + 0.2
+                e.pen(5.0)
+                e.q.go(50.0 + cosine(a) * 26.0, 50.0 + sine(a) * 26.0, 1.0)
+                e.q.bend(50.0 + cosine(a + 0.3) * 36.0, 50.0 + sine(a + 0.3) * 36.0, 50.0 + cosine(a + 0.5) * 42.0, 50.0 + sine(a + 0.5) * 42.0, 50.0 + cosine(a + 0.3) * 50.0, 50.0 + sine(a + 0.3) * 50.0, 0.4)
+                e.q.done(SQUARE, POINT) }
+            e.stand(rose())
+            an_eye(mut e, 50.0, 50.0, 74.0, 0.0, paint(0xffd8e8u32, 0xe04a86u32, 0x5c1448u32), paint(0xffe0a0u32, 0xffa030u32, 0xb03030u32), 0xff3a86u32) }
+    }
+    e.close_in(0.55)
+}
+/// What kind of champion: a shield wall, crossed axes, a crescent knife, a staff's crystal, a bow, a cupped hand with a light.
+fn kind(mut e: Easel, t: i32) {
+    match t {
+        0 => { shield(mut e.q, 50.0, 50.0, 90.0, 0.0)
+            e.stand(gold())
+            shield(mut e.q, 50.0, 50.5, 70.0, 0.0)
+            e.lay(paint(0x8a94c4u32, 0x4f5890u32, 0x26264eu32))
+            e.q.patch([50.0, 74.0, 57.0, 60.0, 72.0, 60.0, 60.0, 49.0, 64.0, 33.0, 50.0, 41.0, 36.0, 33.0, 40.0, 49.0, 28.0, 60.0, 43.0, 60.0])
+            e.lay(gold()) }
+        1 => { a_sword(mut e, 50.0, 50.0, 104.0, 42.0, steel(), gold())
+            a_sword(mut e, 50.0, 50.0, 104.0, -42.0, steel(), gold()) }
+        2 => { crescent(mut e.q, 46.0, 54.0, 78.0, 218.0)
+            e.stand(steel().puffed(0.8))
+            e.pen(8.0)
+            e.q.go(22.0, 14.0, 1.0)
+            e.q.to(36.0, 30.0, 0.9)
+            e.q.done(ROUND, SQUARE)
+            e.stand(gold())
+            e.q.blot(37.0, 31.0, 6.5, 6.5)
+            e.stand(rose()) }
+        3 => { e.pen(7.0)
+            e.q.go(26.0, 6.0, 0.8)
+            e.q.bend(36.0, 26.0, 40.0, 36.0, 48.0, 50.0, 1.0)
+            e.q.done(ROUND, SQUARE)
+            e.stand(wood())
+            e.pen(5.0)
+            e.q.begin()
+            e.q.arc(59.0, 66.0, 22.0, 22.0, 200.0, 20.0, 1.0)
+            e.q.done(POINT, POINT)
+            e.q.begin()
+            e.q.arc(59.0, 66.0, 22.0, 22.0, 215.0, 330.0, 1.0)
+            e.q.done(POINT, POINT)
+            e.stand(gold())
+            a_star(mut e, 60.0, 67.0, 40.0, 0.0) }
+        4 => { e.pen(8.0)
+            e.q.go(20.0, 86.0, 0.5)
+            e.q.bend(66.0, 86.0, 86.0, 66.0, 86.0, 20.0, 0.5)
+            e.q.done(ROUND, ROUND)
+            e.stand(wood())
+            e.pen(1.6)
+            e.q.go(22.0, 86.0, 1.0)
+            e.q.to(34.0, 34.0, 1.0)
+            e.q.to(86.0, 22.0, 1.0)
+            e.q.done(SQUARE, SQUARE)
+            e.lay(flat(0xffeab0u32))
+            an_arrow(mut e, 54.0, 54.0, 88.0, -45.0, steel(), red()) }
+        _ => { e.q.go(10.0, 44.0, 1.0)
+            e.q.bend(14.0, 14.0, 36.0, 8.0, 50.0, 8.0, 1.0)
+            e.q.bend(64.0, 8.0, 86.0, 14.0, 90.0, 44.0, 1.0)
+            e.q.bend(76.0, 38.0, 66.0, 34.0, 50.0, 34.0, 1.0)
+            e.q.bend(34.0, 34.0, 24.0, 38.0, 10.0, 44.0, 1.0)
+            e.q.filled()
+            e.stand(gold())
+            heart(mut e.q, 50.0, 64.0, 50.0, 0.0)
+            e.stand_lit(paint(0xffffffu32, 0xb8f088u32, 0x45a058u32).puffed(0.9), 0x9cf070u32, 0.7) }
+    }
+}
+fn arrow_mark(mut q: Quill, x: f32, y: f32, size: f32, turn: f32) { q.place(x, y, size, turn)
+    q.patch([0.0, 50.0, 36.0, 10.0, 14.0, 10.0, 14.0, -50.0, -14.0, -50.0, -14.0, 10.0, -36.0, 10.0])
+    q.plain_frame() }
+/// Everything from SG_SPELL to the abilities.
+pub fn small(mut e: Easel, id: i32) {
+    match id {
+        // ------------------------------------------------------ spells, Blink, Watcher, home
+        80 => { ground_of(mut e, 3, 50.0, 50.0)
+            heart(mut e.q, 50.0, 48.0, 74.0, 0.0)
+            e.stand_lit(paint(0xffffffu32, 0xaef07au32, 0x3a9a58u32).puffed(0.9), 0xb8ff8au32, 0.7)
+            a_leaf(mut e, 50.0, 48.0, 40.0, 0.0)
+            e.glint(72.0, 74.0, 15.0, 0xffffffu32, 12.0)
+            e.close_in(0.5) }
+        81 => { e.ground(0x5fb8c8u32, 0x12264cu32, 60.0, 50.0)
+            for k in 0..3 { e.pen(4.0)
+                let y = 26.0 + k.to_f32() * 22.0
+                e.q.go(2.0, y, 0.2)
+                e.q.bend(20.0, y + 6.0, 34.0, y - 2.0, 52.0, y + 4.0, 1.2)
+                e.q.done(POINT, ROUND) }
+            e.lay(flat(0xd8f8ffu32).thinner(0.7))
+            boot(mut e.q, 58.0, 50.0, 64.0, 0.0)
+            e.stand(paint(0xffe9b0u32, 0xd8923cu32, 0x7a3a2cu32))
+            wing(mut e.q, 34.0, 64.0, 46.0, 160.0)
+            e.stand(paint(0xffffffu32, 0xd8f0ffu32, 0x7ca4e0u32))
+            e.close_in(0.5) }
+        82 => { ground_of(mut e, 4, 50.0, 55.0)
+            shield(mut e.q, 50.0, 49.0, 84.0, 0.0)
+            e.stand_lit(starlight(), 0xffe9a0u32, 0.8)
+            shield(mut e.q, 50.0, 49.0, 64.0, 0.0)
+            e.lay(paint(0xffe6a0u32, 0xe09a3cu32, 0x8a4a34u32))
+            a_star(mut e, 50.0, 50.0, 40.0, 0.0)
+            e.close_in(0.5) }
+        83 => { ground_of(mut e, 5, 50.0, 40.0)
+            e.mote(50.0, 46.0, 34.0, 0xff4a8cu32, 0.9)
+            e.pen(9.0)
+            e.q.oval(50.0, 46.0, 38.0, 30.0, 0.55)
+            e.stand(iron())
+            for k in 0..9 { let a = k.to_f32() * TAU / 9.0 + 0.17
+                barb(mut e.q, 50.0 + cosine(a) * 27.0, 46.0 + sine(a) * 20.0, 22.0, a * 180.0 / PI + 90.0) }
+            e.stand(steel())
+            star(mut e.q, 50.0, 46.0, 24.0, 0.0)
+            e.glow_on(0xff5a9cu32, 0.8)
+            e.lay(flat(0xffe0ecu32))
+            e.close_in(0.5) }
+        84 => { e.ground(0x8e7af0u32, 0x1a1044u32, 62.0, 56.0)
+            for k in 0..3 { let t = k.to_f32()
+                slit(mut e.q, 22.0 + t * 15.0, 46.0 + t * 3.0, 40.0 + t * 12.0, -24.0)
+                e.lay(flat(0xc8b8ffu32).thinner(0.18 + t * 0.16)) }
+            a_star(mut e, 68.0, 56.0, 72.0, -10.0)
+            e.sparks(34.0, 40.0, 26.0, 9, 1.8, 0xffeab8u32)
+            e.close_in(0.55) }
+        85 => { e.ground(0x4f8fa8u32, 0x10203cu32, 50.0, 60.0)
+            e.pen(6.0)
+            e.q.go(50.0, 2.0, 1.0)
+            e.q.to(50.0, 40.0, 0.8)
+            e.q.done(SQUARE, SQUARE)
+            e.q.go(50.0, 14.0, 0.8)
+            e.q.bend(38.0, 20.0, 32.0, 28.0, 30.0, 38.0, 0.4)
+            e.q.done(SQUARE, POINT)
+            e.q.go(50.0, 18.0, 0.8)
+            e.q.bend(62.0, 22.0, 70.0, 32.0, 70.0, 42.0, 0.4)
+            e.q.done(SQUARE, POINT)
+            e.stand(wood())
+            an_eye(mut e, 50.0, 60.0, 76.0, 0.0, paint(0xffffffu32, 0xc8f0e8u32, 0x5a9ab0u32), paint(0xd8ff9cu32, 0x4ab870u32, 0x185a5cu32), 0x8cf0d0u32)
+            e.close_in(0.5) }
+        86 => { e.ground(0xe0a860u32, 0x2a1640u32, 50.0, 46.0)
+            e.q.patch([14.0, -2.0, 14.0, 46.0, 50.0, 84.0, 86.0, 46.0, 86.0, -2.0])
+            e.stand(paint(0x7a5a90u32, 0x4a3468u32, 0x20143cu32))
+            e.q.go(34.0, -2.0, 1.0)
+            e.q.to(34.0, 26.0, 1.0)
+            e.q.bend(34.0, 50.0, 66.0, 50.0, 66.0, 26.0, 1.0)
+            e.q.to(66.0, -2.0, 1.0)
+            e.q.filled()
+            e.glow_on(0xffd070u32, 1.0)
+            e.lay(paint(0xffffe8u32, 0xffe08cu32, 0xffa84au32))
+            e.pen(4.0)
+            e.q.go(8.0, 42.0, 1.0)
+            e.q.to(50.0, 88.0, 1.0)
+            e.q.to(92.0, 42.0, 1.0)
+            e.q.done(ROUND, ROUND)
+            e.stand(gold())
+            e.close_in(0.5) }
+        87 => { for k in 0..2 { let x = 62.0 - k.to_f32() * 22.0
+                let y = 38.0 + k.to_f32() * 20.0
+                e.q.blot(x, y, 32.0, 32.0)
+                e.stand(gold().puffed(0.8))
+                e.q.blot(x, y, 22.0, 22.0)
+                e.lay(paint(0xffd878u32, 0xc88432u32, 0x8a4a26u32).from(305.0))
+                star(mut e.q, x, y, 32.0, 0.0)
+                e.lay(paint(0xfffbe0u32, 0xffdc88u32, 0xe0a040u32)) } }
+        // ------------------------------------------------------ stats
+        88 => a_sword(mut e, 50.0, 50.0, 112.0, -40.0, steel(), gold()),
+        89 => {
+            a_star(mut e, 50.0, 50.0, 86.0, 0.0)
+            e.q.blot(50.0, 50.0, 9.0, 9.0)
+            e.lay(violet()) }
+        90 => { shield(mut e.q, 50.0, 50.0, 90.0, 0.0)
+            e.stand(steel())
+            e.q.go(50.0, 84.0, 1.0)
+            e.q.to(50.0, 14.0, 1.0)
+            e.q.bend(28.0, 26.0, 20.0, 50.0, 21.0, 76.0, 1.0)
+            e.q.bend(34.0, 74.0, 42.0, 78.0, 50.0, 84.0, 1.0)
+            e.q.filled()
+            e.lay(paint(0xffc684u32, 0xc8783cu32, 0x73342cu32)) }
+        91 => { shield(mut e.q, 50.0, 50.0, 90.0, 0.0)
+            e.stand(violet())
+            star(mut e.q, 50.0, 50.0, 58.0, 0.0)
+            e.glow_on(0xe0c8ffu32, 0.5)
+            e.lay(starlight()) }
+        92 => { hourglass(mut e.q, 50.0, 50.0, 86.0, 0.0)
+            e.stand(paint(0xffffffu32, 0xbcd4f4u32, 0x5a6cb0u32))
+            e.q.patch([34.0, 18.0, 66.0, 18.0, 58.0, 30.0, 50.0, 38.0, 42.0, 30.0])
+            e.q.patch([38.0, 66.0, 62.0, 66.0, 52.0, 52.0, 48.0, 52.0])
+            e.lay(spark())
+            e.q.patch([20.0, 82.0, 80.0, 82.0, 80.0, 92.0, 20.0, 92.0])
+            e.q.patch([20.0, 8.0, 80.0, 8.0, 80.0, 18.0, 20.0, 18.0])
+            e.stand(gold()) }
+        93 => { for k in 0..3 { let t = k.to_f32()
+                fang(mut e.q, 26.0 + t * 23.0, 38.0 + t * 12.0, 56.0 + t * 6.0, 6.0)
+                e.stand(paint(0xffffffu32, 0xffd890u32, 0xc86a38u32)) } }
+        94 => { rays(mut e.q, 50.0, 50.0, 100.0, 22.0, 8, 15.0, 9.0)
+            e.stand(red())
+            star(mut e.q, 50.0, 50.0, 66.0, 0.0)
+            e.lay(starlight()) }
+        95 => { boot(mut e.q, 54.0, 48.0, 76.0, 0.0)
+            e.stand(paint(0xffe0a0u32, 0xb87a48u32, 0x5c2e3cu32))
+            e.pen(6.0)
+            for k in 0..3 { let y = 34.0 + k.to_f32() * 17.0
+                e.q.go(6.0, y, 0.2)
+                e.q.to(28.0 - k.to_f32() * 2.0, y + 2.0, 1.0)
+                e.q.done(POINT, ROUND) }
+            e.lay(flat(0xc8f4ffu32)) }
+        96 => { drop(mut e.q, 50.0, 46.0, 86.0, 0.0)
+            e.stand(red().puffed(0.9))
+            e.pen(6.0)
+            e.q.go(36.0, 34.0, 0.4)
+            e.q.bend(36.0, 24.0, 42.0, 18.0, 50.0, 16.0, 1.0)
+            e.q.done(ROUND, ROUND)
+            e.lay(flat(0xffd8d0u32)) }
+        97 => { shield(mut e.q, 56.0, 46.0, 76.0, 0.0)
+            e.stand(iron())
+            an_arrow(mut e, 46.0, 54.0, 104.0, -45.0, spark(), red()) }
+        98 => { heart(mut e.q, 50.0, 48.0, 88.0, 0.0)
+            e.stand(paint(0xe0ffc0u32, 0x62c85au32, 0x1c6648u32).puffed(0.9)) }
+        99 => { drop(mut e.q, 50.0, 48.0, 88.0, 0.0)
+            e.stand(paint(0xe0f4ffu32, 0x5a96f4u32, 0x2a3aa4u32).puffed(0.9))
+            e.glint(41.0, 40.0, 13.0, 0xffffffu32, 0.0) }
+        100 => { heart(mut e.q, 44.0, 46.0, 74.0, 0.0)
+            e.stand(paint(0xe0ffc0u32, 0x62c85au32, 0x1c6648u32).puffed(0.9))
+            e.q.patch([70.0, 92.0, 82.0, 92.0, 82.0, 80.0, 94.0, 80.0, 94.0, 68.0, 82.0, 68.0, 82.0, 56.0, 70.0, 56.0, 70.0, 68.0, 58.0, 68.0, 58.0, 80.0, 70.0, 80.0])
+            e.stand(paint(0xffffffu32, 0xe8ffc8u32, 0x9ae070u32)) }
+        101 => { drop(mut e.q, 42.0, 44.0, 76.0, 0.0)
+            e.stand(paint(0xe0f4ffu32, 0x5a96f4u32, 0x2a3aa4u32).puffed(0.9))
+            e.q.patch([70.0, 92.0, 82.0, 92.0, 82.0, 80.0, 94.0, 80.0, 94.0, 68.0, 82.0, 68.0, 82.0, 56.0, 70.0, 56.0, 70.0, 68.0, 58.0, 68.0, 58.0, 80.0, 70.0, 80.0])
+            e.stand(paint(0xffffffu32, 0xd8ecffu32, 0x86b4f4u32)) }
+        // ------------------------------------------------------ pings
+        102 => { e.q.place(50.0, 50.0, 100.0, 0.0)
+            e.q.go(0.0, -46.0, 1.0)
+            e.q.bend(-8.0, -22.0, -32.0, -8.0, -32.0, 14.0, 1.0)
+            e.q.bend(-32.0, 34.0, -18.0, 46.0, 0.0, 46.0, 1.0)
+            e.q.bend(18.0, 46.0, 32.0, 34.0, 32.0, 14.0, 1.0)
+            e.q.bend(32.0, -8.0, 8.0, -22.0, 0.0, -46.0, 1.0)
+            e.q.filled()
+            e.q.plain_frame()
+            e.stand(sky())
+            e.q.blot(50.0, 64.0, 13.0, 13.0)
+            e.lay(flat(0xffffffu32)) }
+        103 => { e.q.patch([50.0, 96.0, 97.0, 12.0, 3.0, 12.0])
+            e.stand(red())
+            e.q.patch([44.0, 70.0, 56.0, 70.0, 53.5, 38.0, 46.5, 38.0])
+            e.q.blot(50.0, 27.0, 6.0, 6.0)
+            e.lay(flat(0xffffffu32)) }
+        104 => { arrow_mark(mut e.q, 43.0, 50.0, 70.0, -90.0)
+            e.stand(paint(0xe6ffd0u32, 0x66c85cu32, 0x1e6a50u32))
+            e.pen(9.0)
+            e.q.go(82.0, 14.0, 0.7)
+            e.q.bend(94.0, 36.0, 94.0, 64.0, 82.0, 86.0, 0.7)
+            e.q.done(ROUND, ROUND)
+            e.stand(paint(0xe6ffd0u32, 0x66c85cu32, 0x1e6a50u32)) }
+        105 => { e.pen(13.0)
+            e.q.go(28.0, 66.0, 1.0)
+            e.q.bend(28.0, 98.0, 74.0, 96.0, 73.0, 66.0, 1.0)
+            e.q.bend(72.0, 48.0, 50.0, 52.0, 50.0, 32.0, 1.0)
+            e.q.done(ROUND, ROUND)
+            e.q.blot(50.0, 12.0, 8.5, 8.5)
+            e.stand(paint(0xfff6c0u32, 0xf4b83cu32, 0x9a5426u32)) }
+        106 => { palm(mut e.q, 50.0, 50.0, 92.0, 0.0)
+            e.stand(paint(0xffffffu32, 0x8ce4f0u32, 0x2e78b0u32)) }
+        // ------------------------------------------------------ marks of the glass
+        107 => { e.pen(9.0)
+            e.q.go(30.0, 46.0, 1.0)
+            e.q.bend(28.0, 96.0, 72.0, 96.0, 70.0, 46.0, 1.0)
+            e.q.done(SQUARE, SQUARE)
+            e.stand(steel())
+            e.q.patch([18.0, 52.0, 82.0, 52.0, 78.0, 8.0, 22.0, 8.0])
+            e.stand(gold())
+            e.q.blot(50.0, 34.0, 6.5, 6.5)
+            e.q.patch([47.0, 32.0, 53.0, 32.0, 55.0, 17.0, 45.0, 17.0])
+            e.lay(flat(0x2a1430u32)) }
+        108 => { for k in 0..8 { let a = k.to_f32() * 45.0
+                e.q.place(50.0, 50.0, 100.0, a)
+                e.q.patch([-9.0, 26.0, -7.0, 45.0, 7.0, 45.0, 9.0, 26.0]) }
+            e.q.plain_frame()
+            e.pen(19.0)
+            e.q.oval(50.0, 50.0, 23.0, 23.0, 0.55)
+            e.stand(gold()) }
+        109 => { e.q.patch([39.0, 92.0, 61.0, 92.0, 61.0, 61.0, 92.0, 61.0, 92.0, 39.0, 61.0, 39.0, 61.0, 8.0, 39.0, 8.0, 39.0, 39.0, 8.0, 39.0, 8.0, 61.0, 39.0, 61.0])
+            e.stand_lit(paint(0xffffffu32, 0xffe9a0u32, 0xf0a840u32), 0xffd060u32, 0.7) }
+        110 => { a_sword(mut e, 50.0, 48.0, 108.0, 44.0, steel(), red())
+            a_sword(mut e, 50.0, 48.0, 108.0, -44.0, steel(), red()) }
+        111 => { e.q.patch([30.0, 6.0, 38.0, 58.0, 26.0, 66.0, 34.0, 74.0, 50.0, 70.0, 66.0, 74.0, 74.0, 66.0, 62.0, 58.0, 70.0, 6.0])
+            e.stand(stone())
+            shard(mut e.q, 50.0, 78.0, 40.0, 0.0)
+            e.stand_lit(starlight(), 0xffe08au32, 0.8) }
+        112 => { skull(mut e.q, 50.0, 50.0, 88.0, 0.0)
+            e.stand(bone().puffed(0.8))
+            skull_holes(mut e.q, 50.0, 50.0, 88.0, 0.0)
+            e.lay(flat(0x1c0e26u32)) }
+        113 => wyrm(mut e),
+        114 => { // Hollowhorn: a great antlered skull
+            for s in 0..2 { let k = if s == 0 { 1.0 } else { -1.0 }
+                e.pen(9.0)
+                e.q.go(50.0 + 12.0 * k, 50.0, 1.0)
+                e.q.bend(50.0 + 34.0 * k, 54.0, 50.0 + 46.0 * k, 72.0, 50.0 + 34.0 * k, 96.0, 0.3)
+                e.q.done(SQUARE, POINT)
+                e.q.go(50.0 + 34.0 * k, 66.0, 0.8)
+                e.q.bend(50.0 + 24.0 * k, 72.0, 50.0 + 20.0 * k, 82.0, 50.0 + 20.0 * k, 92.0, 0.2)
+                e.q.done(SQUARE, POINT) }
+            e.stand(wood())
+            e.q.patch([36.0, 56.0, 50.0, 62.0, 64.0, 56.0, 66.0, 40.0, 58.0, 22.0, 56.0, 6.0, 44.0, 6.0, 42.0, 22.0, 34.0, 40.0])
+            e.stand(bone().puffed(0.8))
+            e.q.patch([38.0, 46.0, 48.0, 40.0, 46.0, 34.0, 39.0, 38.0])
+            e.q.patch([62.0, 46.0, 52.0, 40.0, 54.0, 34.0, 61.0, 38.0])
+            e.glow_on(0x7cf0c0u32, 0.7)
+            e.lay(flat(0x9cffd8u32)) }
+        115 => { crown(mut e.q, 50.0, 50.0, 92.0, 0.0)
+            e.stand(gold())
+            e.q.blot(50.0, 32.0, 7.0, 9.0)
+            e.lay(red())
+            e.q.blot(28.0, 32.0, 4.5, 5.5)
+            e.q.blot(72.0, 32.0, 4.5, 5.5)
+            e.lay(sky()) }
+        116 => { monolith(mut e.q, 50.0, 48.0, 92.0, 0.0)
+            e.stand(stone())
+            leaf(mut e.q, 51.0, 48.0, 34.0, 45.0)
+            e.glow_on(0x8cf060u32, 0.8)
+            e.lay(flat(0xd4ff9cu32)) }
+        117 => { monolith(mut e.q, 50.0, 48.0, 92.0, 0.0)
+            e.stand(paint(0xa08898u32, 0x5a4460u32, 0x2a1834u32))
+            flame(mut e.q, 51.0, 48.0, 36.0, 0.0)
+            e.glow_on(0xff7a30u32, 0.9)
+            e.lay(flat(0xffd880u32)) }
+        118 => { e.q.go(18.0, 10.0, 1.0)
+            e.q.bend(14.0, 52.0, 30.0, 80.0, 60.0, 92.0, 1.0)
+            e.q.bend(60.0, 76.0, 84.0, 54.0, 82.0, 10.0, 1.0)
+            e.q.filled()
+            e.stand(paint(0xc8b8e8u32, 0x7a64a8u32, 0x382a60u32))
+            e.q.blot(40.0, 38.0, 6.5, 9.0)
+            e.q.blot(62.0, 38.0, 6.5, 9.0)
+            e.glow_on(0xffe48au32, 0.6)
+            e.lay(flat(0xfff4c0u32)) }
+        119 => { // a paw print
+            e.q.go(50.0, 52.0, 1.0)
+            e.q.bend(70.0, 52.0, 82.0, 34.0, 78.0, 20.0, 1.0)
+            e.q.bend(72.0, 6.0, 60.0, 16.0, 50.0, 16.0, 1.0)
+            e.q.bend(40.0, 16.0, 28.0, 6.0, 22.0, 20.0, 1.0)
+            e.q.bend(18.0, 34.0, 30.0, 52.0, 50.0, 52.0, 1.0)
+            e.q.filled()
+            for k in 0..4 { let t = k.to_f32() - 1.5
+                e.q.blot(50.0 + t * 23.0, 74.0 - t * t * 7.0, 8.6, 12.0) }
+            e.stand(paint(0xffe0a8u32, 0xc08a50u32, 0x643a40u32)) }
+        120 => { heart(mut e.q, 50.0, 48.0, 88.0, 0.0)
+            e.stand(red().puffed(0.9)) }
+        121 => { e.q.patch([8.0, 36.0, 26.0, 36.0, 48.0, 14.0, 48.0, 86.0, 26.0, 64.0, 8.0, 64.0])
+            e.pen(8.0)
+            e.q.begin()
+            e.q.arc(48.0, 50.0, 18.0, 20.0, -48.0, 48.0, 0.9)
+            e.q.done(ROUND, ROUND)
+            e.q.begin()
+            e.q.arc(48.0, 50.0, 37.0, 38.0, -50.0, 50.0, 0.9)
+            e.q.done(ROUND, ROUND)
+            e.stand(gold()) }
+        122 => { almond(mut e.q, 50.0, 50.0, 96.0, 0.0)
+            e.stand(gold())
+            e.q.blot(50.0, 50.0, 17.0, 17.0)
+            e.lay(night())
+            e.q.blot(45.0, 56.0, 5.0, 5.0)
+            e.lay(flat(0xffffffu32)) }
+        123 => { e.q.patch([24.0, 94.0, 24.0, 22.0, 41.0, 36.0, 53.0, 8.0, 65.0, 14.0, 54.0, 40.0, 76.0, 42.0])
+            e.stand(gold()) }
+        124 => { e.q.go(14.0, 4.0, 1.0)
+            e.q.to(14.0, 60.0, 1.0)
+            e.q.bend(14.0, 104.0, 70.0, 104.0, 70.0, 60.0, 1.0)
+            e.q.to(70.0, 4.0, 1.0)
+            e.q.filled()
+            e.stand(wood())
+            e.q.blot(58.0, 42.0, 4.5, 4.5)
+            e.lay(gold())
+            arrow_mark(mut e.q, 76.0, 30.0, 42.0, -90.0)
+            e.stand(starlight()) }
+        125 => { e.pen(6.0)
+            e.q.go(24.0, 4.0, 1.0)
+            e.q.to(24.0, 96.0, 1.0)
+            e.q.done(ROUND, ROUND)
+            e.stand(wood())
+            e.q.go(27.0, 92.0, 1.0)
+            e.q.bend(48.0, 100.0, 58.0, 80.0, 88.0, 86.0, 1.0)
+            e.q.bend(76.0, 74.0, 78.0, 62.0, 88.0, 50.0, 1.0)
+            e.q.bend(60.0, 44.0, 48.0, 62.0, 27.0, 54.0, 1.0)
+            e.q.filled()
+            e.stand(red()) }
+        126 => { // Dawn: a sun half risen, its rays like blades
+            e.q.place(50.0, 40.0, 104.0, 0.0)
+            for k in 0..7 { let a = (12.0 + k.to_f32() * 26.0) * PI / 180.0
+                let c = cosine(a)
+                let s = sine(a)
+                let l = if k % 2 == 1 { 50.0 } else { 41.0 }
+                e.q.patch([c * 25.0 - s * 5.0, s * 25.0 + c * 5.0, c * l, s * l, c * 25.0 + s * 5.0, s * 25.0 - c * 5.0]) }
+            e.q.plain_frame()
+            e.stand(gold())
+            e.q.begin()
+            e.q.arc(50.0, 40.0, 22.0, 22.0, 0.0, 180.0, 1.0)
+            e.q.filled()
+            e.glow_on(0xff9a40u32, 0.6)
+            e.lay(paint(0xfff4c0u32, 0xffb04au32, 0xe05a30u32))
+            e.q.go(4.0, 34.0, 1.0)
+            e.q.bend(34.0, 38.0, 66.0, 38.0, 96.0, 34.0, 1.0)
+            e.q.bend(66.0, 28.0, 34.0, 28.0, 4.0, 34.0, 1.0)
+            e.q.filled()
+            e.q.go(20.0, 22.0, 1.0)
+            e.q.bend(40.0, 26.0, 60.0, 26.0, 80.0, 22.0, 1.0)
+            e.q.bend(60.0, 17.0, 40.0, 17.0, 20.0, 22.0, 1.0)
+            e.q.filled()
+            e.stand(gold()) }
+        127 => { crescent(mut e.q, 48.0, 50.0, 92.0, 28.0)
+            e.stand(paint(0xe8fbffu32, 0x62ccecu32, 0x3a3cb4u32).puffed(0.7))
+            star(mut e.q, 66.0, 60.0, 34.0, 0.0)
+            e.glow_on(0x7cd8ffu32, 0.6)
+            e.lay(paint(0xffffffu32, 0xd8f6ffu32, 0x8cc8ffu32))
+            star(mut e.q, 82.0, 36.0, 16.0, 0.0)
+            e.lay(flat(0xe8fbffu32)) }
+        _ => state(mut e, id - SG_STATE),
+    }
+}
+/// The Wyrm's head from the side, horns swept back, one lit eye.
+fn wyrm(mut e: Easel) {
+    e.pen(9.0)
+    e.q.go(56.0, 66.0, 1.1)
+    e.q.bend(70.0, 84.0, 84.0, 90.0, 97.0, 88.0, 0.2)
+    e.q.done(SQUARE, POINT)
+    e.q.go(64.0, 56.0, 1.0)
+    e.q.bend(78.0, 66.0, 88.0, 68.0, 98.0, 64.0, 0.2)
+    e.q.done(SQUARE, POINT)
+    e.stand(gold())
+    e.q.go(4.0, 40.0, 1.0)
+    e.q.bend(8.0, 54.0, 24.0, 58.0, 34.0, 66.0, 1.0)
+    e.q.bend(46.0, 76.0, 62.0, 74.0, 72.0, 60.0, 1.0)
+    e.q.bend(88.0, 44.0, 90.0, 22.0, 82.0, -2.0, 1.0)
+    e.q.to(46.0, -2.0, 1.0)
+    e.q.bend(54.0, 12.0, 52.0, 24.0, 42.0, 28.0, 1.0)
+    e.q.bend(30.0, 26.0, 18.0, 22.0, 10.0, 24.0, 1.0)
+    e.q.bend(16.0, 30.0, 24.0, 32.0, 32.0, 36.0, 1.0)
+    e.q.bend(20.0, 36.0, 12.0, 36.0, 4.0, 40.0, 1.0)
+    e.q.filled()
+    e.stand(paint(0xd8c4ffu32, 0x7c5cc8u32, 0x2e1c60u32).puffed(0.8))
+    e.q.patch([38.0, 54.0, 52.0, 60.0, 56.0, 54.0, 46.0, 51.0])
+    e.glow_on(0xffd050u32, 0.8)
+    e.lay(flat(0xfff2b0u32))
+}
+/// What has befallen a champion.
+fn state(mut e: Easel, s: i32) {
+    match s {
+        0 => { e.pen(7.0)
+            e.q.oval(50.0, 42.0, 38.0, 15.0, 0.55)
+            e.stand(gold())
+            for k in 0..3 { a_star(mut e, 18.0 + k.to_f32() * 32.0, if k == 1 { 34.0 } else { 58.0 }, 42.0, 10.0) } }
+        1 => { for s in 0..3 { let k = s.to_f32() - 1.0
+                e.pen(9.0)
+                e.q.go(50.0 + k * 32.0, 4.0, 1.2)
+                e.q.bend(50.0 + k * 40.0, 34.0, 50.0 + k * 6.0, 40.0, 50.0 + k * 20.0 + 6.0, 92.0 - abs(k) * 14.0, 0.2)
+                e.q.done(ROUND, POINT) }
+            e.stand(moss())
+            a_leaf(mut e, 74.0, 66.0, 34.0, 0.0)
+            a_leaf(mut e, 26.0, 56.0, 30.0, 90.0) }
+        2 => { // a closed mouth, struck out
+            e.q.go(8.0, 52.0, 1.0)
+            e.q.bend(28.0, 76.0, 40.0, 70.0, 50.0, 64.0, 1.0)
+            e.q.bend(60.0, 70.0, 72.0, 76.0, 92.0, 52.0, 1.0)
+            e.q.bend(70.0, 24.0, 30.0, 24.0, 8.0, 52.0, 1.0)
+            e.q.filled()
+            e.stand(rose())
+            e.pen(9.0)
+            e.q.go(16.0, 14.0, 1.0)
+            e.q.to(84.0, 88.0, 1.0)
+            e.q.done(ROUND, ROUND)
+            e.stand(paint(0xffffffu32, 0xd8c8f0u32, 0x7a64a8u32)) }
+        3 => { boot(mut e.q, 52.0, 56.0, 74.0, 0.0)
+            e.stand(paint(0xd8ecffu32, 0x7ca4dcu32, 0x34408cu32))
+            for k in 0..3 { shard(mut e.q, 26.0 + k.to_f32() * 25.0, 20.0, 42.0, 14.0 - k.to_f32() * 14.0) }
+            e.stand(ice()) }
+        4 => { for k in 0..2 { let x = 34.0 + k.to_f32() * 34.0
+                e.q.patch([x - 24.0, 88.0, x + 24.0, 50.0, x - 24.0, 12.0, x - 8.0, 50.0]) }
+            e.stand(paint(0xffffffu32, 0x8cf0d8u32, 0x2c94a4u32)) }
+        5 => { shield(mut e.q, 50.0, 50.0, 88.0, 0.0)
+            e.stand(paint(0xffffffu32, 0xd4dcf8u32, 0x7c84bcu32))
+            shield(mut e.q, 50.0, 50.0, 58.0, 0.0)
+            e.lay(paint(0xc0caf0u32, 0x7a86c0u32, 0x484c8cu32)) }
+        6 => { almond(mut e.q, 50.0, 50.0, 92.0, 0.0)
+            e.stand(night().rimmed(0.8))
+            e.pen(8.0)
+            e.q.go(14.0, 18.0, 1.0)
+            e.q.to(86.0, 82.0, 1.0)
+            e.q.done(ROUND, ROUND)
+            e.stand(violet()) }
+        7 => an_eye(mut e, 50.0, 50.0, 94.0, 0.0, paint(0xffffffu32, 0xffe6b0u32, 0xd89a50u32), red(), 0xffc060u32),
+        8 => a_flame(mut e, 50.0, 50.0, 90.0, 0.0),
+        9 => { a_sword(mut e, 42.0, 48.0, 100.0, 0.0, paint(0xffffffu32, 0xffc890u32, 0xc85a30u32), gold())
+            arrow_mark(mut e.q, 78.0, 60.0, 42.0, 0.0)
+            e.stand(fire()) }
+        10 => { a_sword(mut e, 42.0, 50.0, 100.0, 180.0, iron(), iron())
+            arrow_mark(mut e.q, 78.0, 40.0, 42.0, 180.0)
+            e.stand(violet()) }
+        _ => { crescent(mut e.q, 50.0, 50.0, 88.0, 0.0)
+            e.stand(rose())
+            e.q.blot(56.0, 50.0, 13.0, 13.0)
+            e.stand_lit(paint(0xffffffu32, 0xffb0ccu32, 0xe0407eu32), 0xff5a98u32, 0.6) }
+    }
+}

@@ -1,0 +1,684 @@
+//! The face of the game: names, titles, great moments. Cut with a crescent blade: stems flare and are a little hollow at
+//! the ends, rounds are two crescents whose points cross, level strokes rise like runes.
+//! Widths here are true half widths in hundredths of an em, so the pen itself has weight 1.
+use kit.*
+use crate.quill.*
+
+const CAP: f32 = 70.0
+const XH: f32 = 49.0
+const ASC: f32 = 76.0
+const DESC: f32 = -21.0
+const FAT: f32 = 5.9       // stems of capitals
+const FULL: f32 = 5.2      // stems of small letters
+const FINE: f32 = 1.75     // hairlines
+pub const CARVED_DIGIT: f32 = 55.0
+
+impl Quill {
+    /// A flared stem.
+    fn post(mut self, x: f32, y0: f32, y1: f32, w: f32) {
+        let f = min(18.0, (y1 - y0) * 0.36)
+        self.go(x, y0, w * 1.46)
+        self.to(x, y0 + f, w)
+        self.to(x, y1 - f, w * 0.96)
+        self.to(x, y1, w * 1.40)
+        self.done(LEVEL, LEVEL)
+    }
+    /// A stem that comes to a blade's point at the foot.
+    fn spike(mut self, x: f32, y0: f32, y1: f32, w: f32) {
+        self.go(x - 0.6, y0, 0.3)
+        self.to(x, y0 + (y1 - y0) * 0.34, w * 0.94)
+        self.to(x, y1 - 15.0, w)
+        self.to(x, y1, w * 1.42)
+        self.done(POINT, LEVEL)
+    }
+    /// A slanted stroke that flares at both ends.
+    fn beam(mut self, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, a: f32, b: f32) {
+        self.go(x0, y0, a)
+        self.to(blend(x0, x1, 0.26), blend(y0, y1, 0.26), w)
+        self.to(blend(x0, x1, 0.74), blend(y0, y1, 0.74), w)
+        self.to(x1, y1, b)
+        self.done(if a < 0.8 { POINT } else { LEVEL }, if b < 0.8 { POINT } else { LEVEL })
+    }
+    /// A level arm of a stem from `x0`, with a wedge at its end that hangs (`drop` below 0) or stands.
+    fn arm(mut self, x0: f32, x1: f32, y: f32, drop: f32) {
+        if drop == 0.0 {
+            self.go(x0, y, FINE)
+            self.to(x1 - 9.0, y + 0.6, FINE)
+            self.to(x1, y + 1.2, FINE + 1.0)
+            self.done(PLUMB, slant(78.0))
+            return
+        }
+        let up = if drop > 0.0 { 1.0 } else { -1.0 }
+        self.go(x0, y - FINE * up, 1.0)
+        self.to(x1 + 0.6, y - FINE * up, 1.0)
+        self.to(x1 + 3.0, y + drop, 1.0)
+        self.bend(x1 - 1.0, y + drop * 0.84, x1 - 3.4, y + FINE * up, x1 - 13.0, y + FINE * up, 1.0)
+        self.to(x0, y + FINE * up, 1.0)
+        self.filled()
+    }
+    /// The two crescents of a round letter about `(x, y)`.
+    fn moons(mut self, x: f32, y: f32, rx: f32, ry: f32, w: f32) {
+        self.go(x + rx * 0.50, y + ry * 1.10, 0.25)
+        self.bend(x - rx * 0.16, y + ry * 1.05, x - rx, y + ry * 0.66, x - rx, y - ry * 0.02, w)
+        self.bend(x - rx, y - ry * 0.60, x - rx * 0.52, y - ry * 0.985, x + rx * 0.10, y - ry * 0.985, 1.3)
+        self.done(POINT, SQUARE)
+        self.go(x - rx * 0.50, y - ry * 1.10, 0.25)
+        self.bend(x + rx * 0.16, y - ry * 1.05, x + rx, y - ry * 0.66, x + rx, y + ry * 0.02, w)
+        self.bend(x + rx, y + ry * 0.60, x + rx * 0.52, y + ry * 0.985, x - rx * 0.10, y + ry * 0.985, 1.3)
+        self.done(POINT, SQUARE)
+    }
+    /// A bowl on the right of a stem at `x`: from height `y1` out to `r` and back at `y0`.
+    fn bowl(mut self, x: f32, r: f32, y0: f32, y1: f32, w: f32) {
+        let h = (y1 - y0) * 0.5
+        let m = y0 + h
+        self.go(x - 7.0, y1, FINE)
+        self.to(x + (r - x) * 0.34, y1, FINE)
+        self.bend(x + (r - x) * 0.76, y1, r, m + h * 0.60, r, m, w)
+        self.bend(r, m - h * 0.60, x + (r - x) * 0.72, y0, x + (r - x) * 0.30, y0, FINE)
+        self.to(x - 2.0, y0, FINE)
+        self.done(SQUARE, SQUARE)
+    }
+    /// Small bowls: thin where they leave the stem.
+    fn cup_right(mut self, x: f32, r: f32) {
+        self.go(x + 1.0, 34.0, 1.0)
+        self.bend(x + 4.0, 43.0, x + 10.0, XH + 0.6, x + 17.5, XH + 0.6, 2.0)
+        self.bend(r - 5.0, XH + 0.6, r, 40.0, r, 25.0, FULL * 1.12)
+        self.bend(r, 9.0, r - 7.0, -0.6, x + 15.0, -0.6, 1.9)
+        self.bend(x + 8.0, -0.6, x + 3.4, 2.4, x, 7.0, 1.2)
+        self.done(SQUARE, SQUARE)
+    }
+    fn cup_left(mut self, x: f32, l: f32) {
+        self.go(x - 1.0, 41.0, 1.6)
+        self.bend(x - 5.0, 46.6, x - 11.0, XH + 0.6, x - 17.0, XH + 0.6, 1.9)
+        self.bend(l + 7.0, XH + 0.6, l, 40.0, l, 24.4, FULL * 1.12)
+        self.bend(l, 9.0, l + 6.0, -0.8, x - 18.0, -0.8, 2.0)
+        self.bend(x - 11.0, -0.8, x - 4.6, 5.0, x - 1.0, 13.0, 1.1)
+        self.done(SQUARE, SQUARE)
+    }
+    fn arch(mut self, x: f32, r: f32, foot: f32) {
+        let d = r - x
+        self.go(x + 0.6, 32.0, 1.0)
+        self.bend(x + 3.6, 42.0, x + d * 0.36, XH + 0.8, x + d * 0.60, XH + 0.8, 2.6)
+        self.bend(x + d * 0.88, XH + 0.8, r, 43.0, r, 31.0, FULL)
+        self.to(r, 15.0, FULL * 0.98)
+        self.to(r, foot, FULL * 1.44)
+        self.done(SQUARE, LEVEL)
+    }
+    /// The stem of a small letter, with a blade's notch at the head.
+    fn staff(mut self, x: f32, y0: f32, y1: f32) {
+        let f = min(15.0, (y1 - y0) * 0.36)
+        self.go(x, y0, FULL * 1.44)
+        self.to(x, y0 + f, FULL)
+        self.to(x, y1 - f, FULL)
+        self.to(x - 1.2, y1, FULL * 1.36)
+        self.done(LEVEL, slant(24.0))
+    }
+    /// A lozenge for dots.
+    fn stud(mut self, x: f32, y: f32, r: f32) { self.patch([x - r * 0.92, y, x, y - r * 1.12, x + r * 0.92, y, x, y + r * 1.12]) }
+}
+
+/// Draws the letter with this code. Returns the width it wants when that is not to be judged by its shape, else 0.
+pub fn carved_letter(mut q: Quill, code: u32) -> f32 {
+    match code {
+        65 => {     // A
+            q.go(26.6, 74.5, 0.4)
+            q.to(33.0, 58.0, FAT * 0.84)
+            q.to(50.6, 14.0, FAT)
+            q.to(56.4, 0.0, FAT * 1.62)
+            q.done(POINT, LEVEL)
+            q.go(31.0, 66.0, 1.0)
+            q.to(15.0, 24.0, FINE)
+            q.to(6.2, 0.0, 4.3)
+            q.done(SQUARE, LEVEL)
+            q.go(7.4, 19.6, 0.3)
+            q.to(47.0, 25.4, FINE)
+            q.done(POINT, SQUARE) }
+        66 => { q.post(8.4, 0.0, CAP, FAT)      // B
+            q.bowl(8.4, 37.0, 38.4, CAP - FINE, FAT * 1.0)
+            q.bowl(8.4, 42.4, FINE, 38.8, FAT * 1.12) }
+        67 => {     // C
+            q.go(54.6, 53.0, 5.0)
+            q.bend(52.4, 63.0, 46.0, CAP - 0.6, 36.2, CAP - 0.6, FINE)
+            q.bend(17.0, CAP - 0.6, 7.2, 55.0, 7.2, 34.6, FAT * 1.12)
+            q.bend(7.2, 13.0, 19.6, 0.4, 37.4, 0.4, 2.2)
+            q.bend(46.6, 0.4, 53.2, 5.0, 58.6, 14.0, 0.4)
+            q.done(slant(84.0), POINT) }
+        68 => { q.post(8.4, 0.0, CAP, FAT)      // D
+            q.bowl(8.4, 57.4, FINE, CAP - FINE, FAT * 1.16) }
+        69 => { q.post(8.4, 0.0, CAP, FAT)      // E
+            q.arm(0.6, 42.0, CAP - FINE, -11.0)
+            q.arm(8.4, 35.0, 35.6, 0.0)
+            q.arm(0.6, 45.0, FINE, 12.0) }
+        70 => { q.post(8.4, 0.0, CAP, FAT)      // F
+            q.arm(0.6, 41.6, CAP - FINE, -11.0)
+            q.arm(8.4, 34.6, 34.0, 0.0) }
+        71 => {     // G
+            q.go(55.6, 53.6, 5.0)
+            q.bend(53.4, 63.4, 46.6, CAP - 0.6, 36.6, CAP - 0.6, FINE)
+            q.bend(17.0, CAP - 0.6, 7.2, 55.0, 7.2, 34.6, FAT * 1.12)
+            q.bend(7.2, 13.0, 19.6, 0.4, 37.0, 0.4, 2.0)
+            q.bend(44.6, 0.4, 51.0, 2.4, 55.0, 6.4, 2.4)
+            q.done(slant(84.0), SQUARE)
+            q.go(55.0, 1.4, 5.0)
+            q.to(55.0, 20.0, FAT)
+            q.to(55.0, 33.6, FAT * 1.4)
+            q.done(LEVEL, slant(8.0))
+            q.go(37.6, 31.0, 1.0)
+            q.to(55.0, 32.6, FINE)
+            q.done(PLUMB, SQUARE) }
+        72 => { q.post(8.4, 0.0, CAP, FAT)      // H
+            q.post(56.4, 0.0, CAP, FAT)
+            q.go(8.4, 33.6, FINE)
+            q.to(56.4, 38.4, FINE)
+            q.done(PLUMB, PLUMB) }
+        73 => q.post(8.4, 0.0, CAP, FAT),      // I
+        74 => {     // J
+            q.go(17.0, CAP, FAT * 1.4)
+            q.to(17.0, 53.0, FAT)
+            q.to(17.0, 12.0, FAT)
+            q.bend(17.0, -3.0, 9.0, -12.0, -3.4, -15.0, 0.4)
+            q.done(LEVEL, POINT) }
+        75 => { q.post(8.4, 0.0, CAP, FAT)      // K
+            q.go(10.0, 31.0, 1.2)
+            q.to(36.0, 57.4, FINE)
+            q.to(48.0, CAP, 4.4)
+            q.done(SQUARE, LEVEL)
+            q.go(19.0, 40.4, 2.0)
+            q.bend(28.0, 29.0, 38.0, 10.0, 45.0, 2.6, FAT * 1.02)
+            q.bend(49.0, -1.6, 54.0, -4.4, 62.0, -5.2, 0.3)
+            q.done(SQUARE, POINT) }
+        76 => { q.post(8.4, 0.0, CAP, FAT)      // L
+            q.arm(0.6, 42.6, FINE, 13.0) }
+        77 => {     // M
+            q.go(5.4, 0.0, 4.2)
+            q.to(8.0, 20.0, FINE)
+            q.to(13.2, CAP, FINE)
+            q.done(LEVEL, LEVEL)
+            q.go(8.6, 73.0, 0.6)
+            q.to(17.0, 58.0, FAT * 0.92)
+            q.to(35.8, 12.0, FAT * 0.88)
+            q.to(40.0, -1.0, 0.4)
+            q.done(POINT, POINT)
+            q.go(38.6, 5.0, 1.0)
+            q.to(62.0, 63.0, FINE)
+            q.done(SQUARE, SQUARE)
+            q.go(63.4, 73.5, 0.5)
+            q.to(65.2, 54.0, FAT * 0.90)
+            q.to(69.4, 18.0, FAT)
+            q.to(71.4, 0.0, FAT * 1.46)
+            q.done(POINT, LEVEL) }
+        78 => {     // N
+            q.go(7.6, 0.0, 4.2)
+            q.to(7.6, 16.0, FINE)
+            q.to(7.6, 64.0, FINE)
+            q.done(LEVEL, SQUARE)
+            q.go(2.4, 74.0, 0.4)
+            q.to(11.4, 60.0, FAT * 0.94)
+            q.to(48.6, 11.0, FAT * 0.94)
+            q.to(56.4, -4.4, 0.4)
+            q.done(POINT, POINT)
+            q.go(55.0, 5.0, 1.0)
+            q.to(55.0, 54.0, FINE)
+            q.to(55.0, CAP, 4.2)
+            q.done(SQUARE, LEVEL) }
+        79 => q.moons(35.6, CAP * 0.5, 28.6, CAP * 0.5 + 0.2, FAT * 1.14),      // O
+        80 => { q.post(8.4, 0.0, CAP, FAT)      // P
+            q.bowl(8.4, 41.0, 29.0, CAP - FINE, FAT * 1.10) }
+        81 => { q.moons(35.6, CAP * 0.5, 28.6, CAP * 0.5 + 0.2, FAT * 1.14)      // Q
+            q.go(28.0, 13.0, 0.5)
+            q.bend(38.0, 13.6, 45.0, 3.0, 52.0, -5.6, 4.6)
+            q.bend(57.0, -11.4, 64.0, -14.0, 73.0, -13.4, 0.3)
+            q.done(POINT, POINT) }
+        82 => { q.post(8.4, 0.0, CAP, FAT)      // R
+            q.bowl(8.4, 39.6, 33.0, CAP - FINE, FAT * 1.08)
+            q.go(21.0, 33.6, 1.8)
+            q.bend(29.0, 25.0, 37.0, 9.0, 44.0, 2.4, FAT * 1.02)
+            q.bend(48.4, -1.6, 54.0, -4.6, 62.0, -5.2, 0.3)
+            q.done(SQUARE, POINT) }
+        83 => {     // S
+            q.go(41.8, 54.4, 4.6)
+            q.bend(39.4, 64.0, 33.6, CAP - 0.6, 25.6, CAP - 0.6, FINE)
+            q.bend(14.0, CAP - 0.6, 8.4, 62.6, 8.4, 53.6, 5.0)
+            q.bend(8.4, 40.0, 41.6, 36.6, 41.6, 18.0, 6.2)
+            q.bend(41.6, 7.4, 34.0, 0.6, 23.0, 0.6, FINE)
+            q.bend(13.4, 0.6, 7.2, 6.4, 5.4, 17.4, 4.8)
+            q.done(slant(84.0), slant(96.0)) }
+        84 => { q.post(28.4, 0.0, CAP - 2.0, FAT)      // T
+            q.go(4.0, CAP - FINE - 1.4, FINE + 0.3)
+            q.to(52.8, CAP - FINE + 0.8, FINE + 0.3)
+            q.done(slant(80.0), slant(80.0))
+            q.patch([3.4, CAP - 1.6, 14.0, CAP - FINE - 1.0, 5.0, CAP - 13.6, 1.4, CAP - 14.6])
+            q.patch([53.2, CAP + 1.0, 42.8, CAP - FINE + 0.4, 51.8, CAP - 11.6, 55.4, CAP - 12.4]) }
+        85 => {     // U
+            q.go(8.4, CAP, FAT * 1.42)
+            q.to(8.4, 53.0, FAT)
+            q.to(8.4, 26.0, FAT)
+            q.bend(8.4, 9.0, 17.6, 0.6, 31.0, 0.6, 2.6)
+            q.bend(44.6, 0.6, 52.6, 9.0, 52.6, 26.0, FINE)
+            q.to(52.6, 53.0, FINE)
+            q.to(52.6, CAP, 4.2)
+            q.done(LEVEL, LEVEL) }
+        86 => {     // V
+            q.go(6.0, CAP, FAT * 1.5)
+            q.to(12.0, 55.0, FAT)
+            q.to(28.4, 12.0, FAT * 0.86)
+            q.to(32.4, -3.6, 0.4)
+            q.done(LEVEL, POINT)
+            q.go(31.2, 3.0, 1.0)
+            q.to(49.0, 55.0, FINE)
+            q.to(54.6, CAP, 4.2)
+            q.done(SQUARE, LEVEL) }
+        87 => {     // W
+            q.go(6.0, CAP, FAT * 1.5)
+            q.to(11.0, 55.0, FAT)
+            q.to(23.4, 12.0, FAT * 0.86)
+            q.to(26.6, -3.6, 0.4)
+            q.done(LEVEL, POINT)
+            q.go(25.4, 3.0, 1.0)
+            q.to(43.0, 64.0, FINE)
+            q.done(SQUARE, SQUARE)
+            q.go(38.6, 73.6, 0.4)
+            q.to(44.0, 58.0, FAT * 0.92)
+            q.to(56.0, 12.0, FAT * 0.86)
+            q.to(59.2, -3.6, 0.4)
+            q.done(POINT, POINT)
+            q.go(58.0, 3.0, 1.0)
+            q.to(73.4, 55.0, FINE)
+            q.to(78.6, CAP, 4.2)
+            q.done(SQUARE, LEVEL) }
+        88 => { q.beam(6.6, CAP, 53.4, 0.0, FAT, FAT * 1.55, FAT * 1.6)      // X
+            q.beam(5.6, 0.0, 51.4, CAP, FINE, 4.2, 4.0) }
+        89 => {     // Y
+            q.go(6.0, CAP, FAT * 1.5)
+            q.to(12.4, 57.0, FAT)
+            q.to(30.0, 24.4, FAT * 0.92)
+            q.done(LEVEL, SQUARE)
+            q.go(25.6, 22.0, FINE)
+            q.to(45.0, 58.0, FINE)
+            q.to(51.4, CAP, 4.2)
+            q.done(SQUARE, LEVEL)
+            q.go(28.2, 0.0, FAT * 1.46)
+            q.to(28.2, 15.0, FAT)
+            q.to(28.4, 29.0, FAT * 0.94)
+            q.done(LEVEL, SQUARE) }
+        90 => { q.beam(9.4, 2.0, 42.4, CAP - 2.0, FAT * 0.98, FAT * 1.1, FAT * 1.1)      // Z
+            q.go(4.6, CAP - FINE - 1.0, FINE + 0.2)
+            q.to(46.0, CAP - FINE, FINE + 0.2)
+            q.done(slant(80.0), PLUMB)
+            q.patch([4.2, CAP - 0.8, 14.4, CAP - FINE - 0.6, 5.4, CAP - 13.0, 2.0, CAP - 14.0])
+            q.arm(6.0, 46.4, FINE, 13.0) }
+        // ---------------------------------------------------- small letters
+        97 => {     // a
+            q.go(8.4, 36.6, 4.0)
+            q.bend(9.4, 44.4, 14.6, XH + 0.6, 21.8, XH + 0.6, 2.0)
+            q.bend(30.6, XH + 0.6, 35.0, 44.6, 35.0, 34.0, FULL)
+            q.to(35.0, 13.0, FULL)
+            q.bend(35.0, 5.0, 37.4, 1.6, 44.4, 1.4, 0.4)
+            q.done(slant(86.0), POINT)
+            q.go(35.0, 29.4, 1.4)
+            q.bend(24.0, 27.6, 6.8, 26.4, 6.8, 12.6, FULL)
+            q.bend(6.8, 4.4, 11.8, -0.6, 18.6, -0.6, 2.0)
+            q.bend(25.8, -0.6, 32.0, 4.0, 35.0, 11.0, 1.1)
+            q.done(SQUARE, SQUARE) }
+        98 => { q.go(7.6, 1.6, FULL * 0.9)      // b
+            q.to(7.6, 16.0, FULL)
+            q.to(7.6, ASC - 16.0, FULL)
+            q.to(6.4, ASC, FULL * 1.36)
+            q.done(slant(-24.0), slant(24.0))
+            q.cup_right(7.6, 41.6) }
+        99 => {     // c
+            q.go(36.4, 38.0, 4.2)
+            q.bend(34.6, 45.4, 29.8, XH + 0.4, 23.0, XH + 0.4, FINE)
+            q.bend(12.6, XH + 0.4, 6.4, 39.6, 6.4, 24.2, FULL * 1.10)
+            q.bend(6.4, 8.8, 13.6, -0.6, 24.4, -0.6, 2.0)
+            q.bend(31.0, -0.6, 35.8, 3.0, 39.6, 9.6, 0.4)
+            q.done(slant(86.0), POINT) }
+        100 => {     // d
+            q.go(37.0, 0.0, FULL * 1.30)
+            q.to(37.0, 14.0, FULL)
+            q.to(37.0, ASC - 16.0, FULL)
+            q.to(35.8, ASC, FULL * 1.36)
+            q.done(slant(14.0), slant(24.0))
+            q.cup_left(37.0, 6.4) }
+        101 => {     // e
+            q.go(6.8, 26.0, FINE * 0.9)
+            q.to(37.0, 30.4, FINE)
+            q.done(SQUARE, SQUARE)
+            q.go(36.4, 28.0, 4.6)
+            q.bend(36.4, 42.0, 31.0, XH + 0.4, 23.0, XH + 0.4, 2.2)
+            q.bend(12.8, XH + 0.4, 6.4, 39.6, 6.4, 24.2, FULL * 1.10)
+            q.bend(6.4, 8.8, 13.6, -0.6, 24.4, -0.6, 2.0)
+            q.bend(31.0, -0.6, 36.2, 3.2, 40.2, 10.2, 0.4)
+            q.done(LEVEL, POINT) }
+        102 => {     // f
+            q.go(12.6, 0.0, FULL * 1.44)
+            q.to(12.6, 15.0, FULL)
+            q.to(12.6, 56.0, FULL)
+            q.bend(12.6, 70.0, 19.0, ASC + 1.0, 27.0, ASC + 1.0, 2.2)
+            q.bend(30.0, ASC + 1.0, 32.6, ASC, 34.4, ASC - 3.6, 3.6)
+            q.done(LEVEL, slant(80.0))
+            q.go(2.4, XH - 3.0, FINE * 0.8)
+            q.to(28.6, XH - 0.6, FINE)
+            q.done(PLUMB, slant(76.0)) }
+        103 => {     // g
+            q.cup_left(37.0, 6.4)
+            q.go(35.8, XH + 1.0, FULL * 1.30)
+            q.to(37.0, 36.0, FULL)
+            q.to(37.0, 2.0, FULL)
+            q.bend(37.0, -13.0, 28.0, DESC + 0.6, 18.6, DESC + 0.6, 2.2)
+            q.bend(11.0, DESC + 0.6, 5.0, DESC + 5.0, 3.0, DESC + 12.4, 4.0)
+            q.done(slant(24.0), slant(100.0)) }
+        104 => { q.staff(7.6, 0.0, ASC)      // h
+            q.arch(7.6, 36.4, 0.0) }
+        105 => { q.staff(7.6, 0.0, XH + 0.6)      // i
+            q.stud(7.4, 65.6, 7.2) }
+        106 => {     // j
+            q.go(8.8, XH + 0.6, FULL * 1.36)
+            q.to(10.0, 34.0, FULL)
+            q.to(10.0, 0.0, FULL)
+            q.bend(10.0, -12.0, 4.0, -18.6, -5.4, DESC - 0.4, 0.4)
+            q.done(slant(24.0), POINT)
+            q.stud(9.8, 65.6, 7.2) }
+        107 => { q.staff(7.6, 0.0, ASC)      // k
+            q.go(9.0, 20.6, 1.0)
+            q.to(27.0, 40.0, FINE)
+            q.to(35.4, XH, 3.6)
+            q.done(SQUARE, LEVEL)
+            q.go(16.2, 28.0, 1.8)
+            q.bend(23.0, 20.0, 29.0, 7.0, 34.4, 2.0, FULL)
+            q.bend(38.0, -1.4, 42.0, -3.4, 48.0, -3.8, 0.3)
+            q.done(SQUARE, POINT) }
+        108 => q.staff(7.6, 0.0, ASC),      // l
+        109 => { q.staff(7.6, 0.0, XH + 0.6)      // m
+            q.arch(7.6, 34.8, 0.0)
+            q.arch(34.8, 62.0, 0.0) }
+        110 => { q.staff(7.6, 0.0, XH + 0.6)      // n
+            q.arch(7.6, 36.4, 0.0) }
+        111 => q.moons(24.6, XH * 0.5, 18.4, XH * 0.5 + 0.4, FULL * 1.10),      // o
+        112 => { q.staff(7.6, DESC, XH + 0.6)      // p
+            q.cup_right(7.6, 41.6) }
+        113 => { q.cup_left(37.0, 6.4)      // q
+            q.go(37.0, DESC, FULL * 1.44)
+            q.to(37.0, DESC + 15.0, FULL)
+            q.to(37.0, 34.0, FULL)
+            q.to(35.8, XH + 1.0, FULL * 1.30)
+            q.done(LEVEL, slant(24.0)) }
+        114 => { q.staff(7.6, 0.0, XH + 0.6)      // r
+            q.go(8.6, 30.0, 1.0)
+            q.bend(11.0, 41.0, 16.0, XH + 0.8, 22.6, XH + 0.8, 2.2)
+            q.bend(26.0, XH + 0.8, 28.4, 47.4, 30.0, 43.4, 4.0)
+            q.done(SQUARE, slant(82.0)) }
+        115 => {     // s
+            q.go(29.6, 38.4, 3.8)
+            q.bend(28.0, 45.4, 24.0, XH + 0.4, 18.4, XH + 0.4, FINE)
+            q.bend(10.6, XH + 0.4, 6.8, 44.0, 6.8, 37.6, 4.0)
+            q.bend(6.8, 28.0, 30.4, 25.6, 30.4, 12.6, 5.0)
+            q.bend(30.4, 5.0, 24.8, -0.4, 17.0, -0.4, FINE)
+            q.bend(10.0, -0.4, 5.6, 3.8, 4.2, 11.8, 4.0)
+            q.done(slant(84.0), slant(96.0)) }
+        116 => {     // t
+            q.go(14.6, 66.0, 0.4)
+            q.to(11.8, 50.0, FULL * 0.96)
+            q.to(11.8, 13.0, FULL)
+            q.bend(11.8, 4.2, 15.6, -0.4, 22.0, -0.4, 2.0)
+            q.bend(26.0, -0.4, 29.0, 1.8, 31.4, 6.0, 0.4)
+            q.done(POINT, POINT)
+            q.go(2.0, XH - 3.0, FINE * 0.8)
+            q.to(28.4, XH - 0.6, FINE)
+            q.done(PLUMB, slant(76.0)) }
+        117 => {     // u
+            q.go(6.4, XH + 0.6, FULL * 1.36)
+            q.to(7.6, 35.0, FULL)
+            q.to(7.6, 17.0, FULL)
+            q.bend(7.6, 5.6, 12.4, -0.6, 20.0, -0.6, 2.4)
+            q.bend(27.4, -0.6, 33.0, 5.0, 36.0, 14.0, 1.1)
+            q.done(slant(24.0), SQUARE)
+            q.go(36.6, 0.0, FULL * 1.36)
+            q.to(36.6, 14.0, FULL)
+            q.to(36.6, 35.0, FULL)
+            q.to(35.4, XH + 0.6, FULL * 1.36)
+            q.done(slant(14.0), slant(24.0)) }
+        118 => {     // v
+            q.go(5.4, XH, FULL * 1.5)
+            q.to(9.8, 37.0, FULL)
+            q.to(21.6, 9.0, FULL * 0.86)
+            q.to(24.8, -3.0, 0.4)
+            q.done(LEVEL, POINT)
+            q.go(23.8, 2.6, 1.0)
+            q.to(37.0, 38.0, FINE)
+            q.to(41.4, XH, 3.6)
+            q.done(SQUARE, LEVEL) }
+        119 => {     // w
+            q.go(5.4, XH, FULL * 1.5)
+            q.to(9.0, 37.0, FULL)
+            q.to(18.4, 9.0, FULL * 0.86)
+            q.to(21.0, -3.0, 0.4)
+            q.done(LEVEL, POINT)
+            q.go(20.0, 2.6, 1.0)
+            q.to(33.6, 44.0, FINE)
+            q.done(SQUARE, SQUARE)
+            q.go(30.0, 52.4, 0.4)
+            q.to(34.6, 39.0, FULL * 0.92)
+            q.to(43.6, 9.0, FULL * 0.86)
+            q.to(46.2, -3.0, 0.4)
+            q.done(POINT, POINT)
+            q.go(45.2, 2.6, 1.0)
+            q.to(56.8, 38.0, FINE)
+            q.to(60.8, XH, 3.6)
+            q.done(SQUARE, LEVEL) }
+        120 => { q.beam(6.0, XH, 38.4, 0.0, FULL, FULL * 1.5, FULL * 1.55)      // x
+            q.beam(4.6, 0.0, 37.0, XH, FINE, 3.6, 3.4) }
+        121 => {     // y
+            q.go(5.4, XH, FULL * 1.5)
+            q.to(9.8, 37.0, FULL)
+            q.to(23.6, 4.0, FULL * 0.84)
+            q.done(LEVEL, SQUARE)
+            q.go(41.4, XH, 3.6)
+            q.to(37.0, 38.0, FINE)
+            q.to(22.0, -3.0, FINE * 1.2)
+            q.bend(17.4, -14.0, 11.0, -19.6, 0.0, DESC - 0.6, 0.4)
+            q.done(LEVEL, POINT) }
+        122 => { q.beam(8.4, 1.6, 31.6, XH - 1.6, FULL * 0.96, FULL * 1.1, FULL * 1.1)      // z
+            q.go(4.4, XH - FINE - 0.8, FINE + 0.1)
+            q.to(35.0, XH - FINE, FINE + 0.1)
+            q.done(slant(80.0), PLUMB)
+            q.patch([4.0, XH - 0.8, 12.4, XH - FINE - 0.4, 5.0, XH - 10.4, 2.2, XH - 11.2])
+            q.arm(5.0, 34.6, FINE, 10.4) }
+        // ---------------------------------------------------- digits, all as wide
+        48 => { q.moons(27.0, CAP * 0.5, 19.6, CAP * 0.5 + 0.2, FAT * 1.0)
+            return CARVED_DIGIT }
+        49 => { q.post(29.0, 0.0, CAP - 3.0, FAT)
+            q.go(33.4, CAP + 1.0, 1.0)
+            q.bend(27.0, 64.0, 20.0, 60.0, 11.0, 57.0, 1.6)
+            q.done(LEVEL, PLUMB)
+            return CARVED_DIGIT }
+        50 => {
+            q.go(9.4, 53.0, 4.4)
+            q.bend(11.0, 63.4, 17.0, CAP - 0.6, 25.6, CAP - 0.6, 2.0)
+            q.bend(37.0, CAP - 0.6, 42.6, 62.0, 42.6, 51.4, 5.6)
+            q.bend(42.6, 35.0, 24.0, 20.0, 7.6, 3.4, 2.4)
+            q.done(slant(96.0), SQUARE)
+            q.arm(6.0, 45.4, FINE + 0.5, 13.0)
+            return CARVED_DIGIT }
+        51 => {
+            q.go(10.4, 56.6, 4.0)
+            q.bend(12.6, 65.4, 18.4, CAP - 0.6, 25.4, CAP - 0.6, 2.0)
+            q.bend(35.0, CAP - 0.6, 40.6, 63.4, 40.6, 54.4, 5.0)
+            q.bend(40.6, 45.4, 32.0, 39.4, 19.6, 38.4, 1.2)
+            q.done(slant(96.0), SQUARE)
+            q.go(19.6, 38.4, 1.2)
+            q.bend(36.0, 39.0, 44.0, 31.6, 44.0, 19.4, 5.8)
+            q.bend(44.0, 7.0, 35.0, 0.4, 23.6, 0.4, 2.0)
+            q.bend(15.0, 0.4, 9.6, 5.0, 7.6, 14.4, 4.2)
+            q.done(SQUARE, slant(84.0))
+            return CARVED_DIGIT }
+        52 => { q.post(36.4, 0.0, CAP - 6.0, FAT)
+            q.go(35.6, CAP + 3.0, 0.8)
+            q.to(8.0, 20.0, 2.0)
+            q.done(LEVEL, SQUARE)
+            q.go(5.4, 17.6, FINE + 0.2)
+            q.to(49.0, 19.8, FINE + 0.2)
+            q.done(PLUMB, slant(76.0))
+            return CARVED_DIGIT }
+        53 => {
+            q.go(12.0, CAP - 1.0, 1.6)
+            q.to(10.0, 37.0, 1.8)
+            q.done(LEVEL, LEVEL)
+            q.go(11.4, CAP - 3.6, 2.6)
+            q.to(36.0, CAP - 3.0, 3.0)
+            q.bend(39.6, CAP - 3.0, 41.6, CAP - 1.0, 43.6, CAP + 4.0, 0.4)
+            q.done(PLUMB, POINT)
+            q.go(10.0, 37.4, 1.4)
+            q.bend(15.0, 42.0, 19.6, 43.4, 24.4, 43.4, 2.2)
+            q.bend(36.6, 43.4, 43.8, 34.6, 43.8, 22.4, 5.9)
+            q.bend(43.8, 8.4, 34.4, 0.4, 22.6, 0.4, 2.0)
+            q.bend(14.4, 0.4, 9.2, 4.6, 7.2, 13.4, 4.2)
+            q.done(SQUARE, slant(84.0))
+            return CARVED_DIGIT }
+        54 => {
+            q.go(41.8, 72.6, 0.4)
+            q.bend(21.0, 66.0, 7.8, 48.0, 7.8, 24.6, FAT * 1.0)
+            q.bend(7.8, 9.0, 15.8, 0.2, 27.0, 0.2, 2.0)
+            q.done(POINT, SQUARE)
+            q.go(21.0, 0.0, 1.0)
+            q.bend(36.8, -1.4, 46.0, 8.6, 46.0, 22.6, 5.6)
+            q.bend(46.0, 35.6, 38.0, 43.6, 28.0, 43.6, 2.2)
+            q.bend(20.4, 43.6, 13.4, 39.0, 9.6, 31.0, 1.0)
+            q.done(SQUARE, SQUARE)
+            return CARVED_DIGIT }
+        55 => {
+            q.go(6.6, CAP - 2.8, 2.6)
+            q.to(45.6, CAP - 2.0, 2.6)
+            q.done(slant(80.0), LEVEL)
+            q.patch([6.0, CAP - 1.0, 15.4, CAP - 4.4, 7.4, CAP - 15.0, 4.2, CAP - 16.0])
+            q.go(44.0, CAP - 3.0, 2.4)
+            q.bend(33.0, 46.0, 24.0, 24.0, 21.0, 0.0, FAT * 1.36)
+            q.done(LEVEL, LEVEL)
+            return CARVED_DIGIT }
+        56 => {
+            q.go(38.4, 60.6, 4.2)
+            q.bend(36.4, 67.0, 32.0, CAP - 0.6, 26.4, CAP - 0.6, 2.0)
+            q.bend(17.0, CAP - 0.6, 11.4, 63.4, 11.4, 55.0, 4.8)
+            q.bend(11.4, 40.0, 44.6, 38.4, 44.6, 18.4, 6.0)
+            q.bend(44.6, 7.0, 37.0, 0.4, 26.4, 0.4, 2.0)
+            q.bend(15.6, 0.4, 8.4, 7.0, 8.4, 17.4, 4.6)
+            q.bend(8.4, 34.0, 38.4, 37.4, 39.0, 55.0, 3.4)
+            q.bend(39.0, 57.4, 38.8, 59.0, 38.4, 60.6, 4.2)
+            q.joined()
+            return CARVED_DIGIT }
+        57 => {
+            q.go(12.2, -2.6, 0.4)
+            q.bend(33.0, 4.0, 46.2, 22.0, 46.2, 45.4, FAT * 1.0)
+            q.bend(46.2, 61.0, 38.2, CAP - 0.2, 27.0, CAP - 0.2, 2.0)
+            q.done(POINT, SQUARE)
+            q.go(33.0, CAP, 1.0)
+            q.bend(17.2, CAP + 1.4, 8.0, 61.4, 8.0, 47.4, 5.6)
+            q.bend(8.0, 34.4, 16.0, 26.4, 26.0, 26.4, 2.2)
+            q.bend(33.6, 26.4, 40.6, 31.0, 44.4, 39.0, 1.0)
+            q.done(SQUARE, SQUARE)
+            return CARVED_DIGIT }
+        // ---------------------------------------------------- the rest
+        32 => return 21.0,
+        33 => { q.go(8.0, CAP + 2.0, FAT * 1.5)      // !
+            q.to(8.0, 48.0, FAT)
+            q.to(8.0, 18.0, 0.8)
+            q.done(LEVEL, SQUARE)
+            q.stud(8.0, 6.4, 7.2) }
+        38 => {     // &
+            q.go(57.0, 41.0, 3.4)
+            q.bend(52.0, 16.0, 40.0, 0.2, 23.0, 0.2, 2.0)
+            q.bend(12.0, 0.2, 6.6, 8.0, 6.6, 17.0, 5.0)
+            q.bend(6.6, 34.0, 37.0, 38.0, 37.0, 56.4, 2.0)
+            q.bend(37.0, 65.0, 32.6, CAP - 0.4, 26.2, CAP - 0.4, 2.0)
+            q.bend(19.0, CAP - 0.4, 14.2, 65.0, 14.2, 57.4, 4.6)
+            q.bend(14.2, 42.0, 40.0, 14.0, 48.0, 5.0, FAT)
+            q.bend(52.0, 0.6, 57.0, -1.4, 64.0, -1.0, 0.3)
+            q.done(SQUARE, POINT) }
+        39 | 8217 => { q.go(9.0, CAP + 2.0, 5.4)
+            q.to(5.0, 50.0, 0.5)
+            q.done(LEVEL, POINT) }
+        34 => { q.go(7.0, CAP + 2.0, 5.0)
+            q.to(5.6, 50.0, 0.5)
+            q.done(LEVEL, POINT)
+            q.go(22.0, CAP + 2.0, 5.0)
+            q.to(20.6, 50.0, 0.5)
+            q.done(LEVEL, POINT) }
+        8216 => { q.go(9.0, CAP + 2.0, 0.5)
+            q.to(6.0, 52.0, 5.4)
+            q.done(POINT, LEVEL) }
+        8220 => { q.go(9.0, CAP + 2.0, 0.5)
+            q.to(6.0, 52.0, 5.2)
+            q.done(POINT, LEVEL)
+            q.go(24.0, CAP + 2.0, 0.5)
+            q.to(21.0, 52.0, 5.2)
+            q.done(POINT, LEVEL) }
+        8221 => { q.go(9.0, CAP + 2.0, 5.2)
+            q.to(5.0, 50.0, 0.5)
+            q.done(LEVEL, POINT)
+            q.go(24.0, CAP + 2.0, 5.2)
+            q.to(20.0, 50.0, 0.5)
+            q.done(LEVEL, POINT) }
+        40 => { q.go(21.0, 80.0, 0.4)
+            q.bend(2.0, 58.0, 2.0, 10.0, 21.0, -13.0, 0.4)
+            q.done(POINT, POINT)
+            q.go(12.6, 58.0, 1.0)
+            q.bend(5.0, 44.0, 5.0, 24.0, 12.6, 10.0, 1.0)
+            q.done(SQUARE, SQUARE) }
+        41 => { q.go(2.0, 80.0, 0.4)
+            q.bend(21.0, 58.0, 21.0, 10.0, 2.0, -13.0, 0.4)
+            q.done(POINT, POINT)
+            q.go(10.4, 58.0, 1.0)
+            q.bend(18.0, 44.0, 18.0, 24.0, 10.4, 10.0, 1.0)
+            q.done(SQUARE, SQUARE) }
+        43 => { q.go(4.0, 33.0, 2.6)
+            q.to(44.0, 33.0, 2.6)
+            q.done(PLUMB, PLUMB)
+            q.go(24.0, 13.0, 2.6)
+            q.to(24.0, 53.0, 2.6)
+            q.done(LEVEL, LEVEL) }
+        44 => { q.go(9.6, 9.0, 5.6)
+            q.to(4.6, -13.0, 0.5)
+            q.done(LEVEL, POINT) }
+        45 => { q.go(2.0, 24.0, 2.6)
+            q.to(24.0, 26.0, 2.6)
+            q.done(slant(76.0), slant(76.0)) }
+        46 => q.stud(7.4, 6.4, 7.2),
+        47 => { q.go(4.0, -10.0, 1.6)
+            q.to(32.0, 78.0, 1.6)
+            q.done(LEVEL, LEVEL) }
+        58 => { q.stud(7.4, 6.4, 7.0)
+            q.stud(7.4, 40.0, 7.0) }
+        59 => { q.go(9.6, 9.0, 5.6)
+            q.to(4.6, -13.0, 0.5)
+            q.done(LEVEL, POINT)
+            q.stud(7.8, 40.0, 7.0) }
+        63 => {
+            q.go(7.0, 54.0, 4.2)
+            q.bend(8.6, 63.6, 14.0, CAP - 0.6, 21.6, CAP - 0.6, 2.0)
+            q.bend(31.6, CAP - 0.6, 37.0, 63.0, 37.0, 53.6, 5.4)
+            q.bend(37.0, 40.0, 20.6, 38.0, 20.0, 19.0, 0.8)
+            q.done(slant(96.0), SQUARE)
+            q.stud(20.0, 6.4, 7.2) }
+        37 => { q.moons(15.0, 52.0, 9.6, 17.0, 3.4)
+            q.moons(58.0, 18.0, 9.6, 17.0, 3.4)
+            q.go(20.0, -2.0, 1.4)
+            q.to(53.0, 72.0, 1.4)
+            q.done(LEVEL, LEVEL) }
+        8211 => { q.go(1.0, 24.6, 2.3)
+            q.to(40.0, 26.6, 2.3)
+            q.done(slant(76.0), slant(76.0)) }
+        8212 => { q.go(1.0, 24.0, 2.3)
+            q.to(76.0, 27.6, 2.3)
+            q.done(slant(76.0), slant(76.0)) }
+        8230 => { for i in 0..3 { q.stud(7.4 + i.to_f32() * 20.0, 6.4, 6.6) } }
+        215 => { q.go(8.0, 15.0, 2.6)
+            q.to(40.0, 48.0, 2.6)
+            q.done(SQUARE, SQUARE)
+            q.go(8.0, 48.0, 2.0)
+            q.to(40.0, 15.0, 2.0)
+            q.done(SQUARE, SQUARE) }
+        183 => q.stud(8.0, 30.0, 6.8),
+        _ => {}
+    }
+    0.0
+}

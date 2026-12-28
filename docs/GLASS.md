@@ -1,0 +1,113 @@
+# The glass
+
+Everything between the player and the world: letters, signs, panels, and what a match shows on top of the picture. Dusk-coloured enamel, old gold wire, crystal with light in it. Quiet at rest, precise, never a row of equal boxes.
+
+| where | what |
+|---|---|
+| `packages/pane` | pieces: shapes, letters, signs, buttons, the pointer and the keys (`Pen`, `Hand`) |
+| `packages/hud` | a match: bars, hand, top, map, news, whoever was clicked, shop, scores, sigils, settings, hints, tooltips (`Desk`) |
+| `packages/lore/src/voice.slime` | words that only the glass says |
+| `packages/forge/src/letters.slime`, `signs.slime`, `signs/` | paint the two sheets: X_LETTERS and X_SIGNS |
+| `packages/view/src/faces.slime` | renders the ten portraits into X_FACES once |
+| `shaders/pane` | one shader for all of it |
+
+## One picture
+
+`packages/play/src/lib.slime` does this, in this order:
+
+```
+g.pen.hand.read(x, y, buttons, inside, events, count)     // what the page heard, see hand.slime in pane
+g.pen.begin(w, h, scale, g.desk.wish.size, dt)            // from here `hot` and `clicked` are true
+control(mut desk, world, mut stage, mut pen, seat, k, alone)   // keys and clicks to orders, and the camera
+each step: let orders = orders_of(mut desk, seat)  ->  step(mut world, orders)  ->  hear_of(mut desk, world, seat)
+draw(...)                                                 // the world
+faces(mut deck, stage.air)                                // once, when the models are ready
+glass(mut desk, world, stage, mut pen, mut deck, seat, k, alone)
+g.pen.send(mut deck, g.faced)
+```
+
+At the start: `open_desk(mut desk)`, then `recall_wishes(mut desk, kept)`. For a new match `clear_desk(mut desk)`; wishes and hints already given stay. `desk.paused` stops the rules (only alone), `desk.leaving` says the player gave up. `desk.wish.loud`, `under`, `effects` (0 to 1) are for the sound. `covered(desk)` tells whether a page lies over the world. `aiming(desk, world, stage, pen, seat)` is what to draw on the ground while an ability is held, or while the pointer rests on its cell: shape, reach, place, target, ready or not.
+
+Orders wait in the desk until a step takes them, however many pictures lie between two steps. The hud never writes the world.
+
+**When the rules change**, change `packages/hud/src/facts.slime` and nothing else: how a slot is aimed, what it costs, ranks by level, experience, prices, what a champion should buy. It guesses all that from `docs/BIBLE.md`; wherever the rules have a function of their own, call that one. Ability words come from `lore.ability_text`, and from `ability_line` while that is empty.
+
+## Drawing with `Pen`
+
+Units: the screen is about 1000 high and at least 1240 wide, whatever its size (`pen.w`, `pen.h`). `pen.px` is one pixel. Nothing is kept: draw everything every picture, back to front. `pen.fade` makes all that follows fainter; put it back to 1.
+
+- **Sheets**: `plate(r, enamel())` with the fields of `Enamel` changed at will: corners, two colours, the gold line, how that line fades (`FADE_*`), a second line, light from within. `pit()` is a hollow. `fill`, `frame`, `shadow` below, `shine` around, `glow` a pool of light, `gloom` a pool of dusk (put it behind words that stand on the world).
+- **Corners**: `corners(a, b, c, d)` of `C_SHARP C_ROUND C_CUT C_SCOOP C_STEP C_SOFT C_NICK C_SLIDE`. `magic_corners(m)` is how each magic frames its own.
+- **Light and gold**: `vessel` a crystal that fills (health, mana, any bar), `hoop` part of a ring, `sweep` a wait, `gem`, `wire` a tapering curve, `rule` a straight line, `contest` the land bar, `chart` the map, `verge` the edge of the screen.
+- **Pictures**: `sign(r, SG_..., ink)` free, `sign_in` cut to a shape, `token` whichever of the two the sign needs, `face(r, champion, ...)`.
+- **Colours** are in `tones.slime`: `GOLD GOLD_LIGHT GOLD_DEEP CREAM QUIET FAINT COIN GOOD BAD`, `side_ink(team)`, `magic_ink(m)`, `magic_light`, `magic_deep`; `thin`, `deepen`, `mingle`, `tint(0xrrggbb, a)`.
+
+**Words.** Three hands, all drawn here: `carved` and `gilded` for titles, `plain` to read, `strong` for names and numbers. `.middle() .right() .edged() .lit(colour)`. `text(x, base, look, s)`, `text_in(rect, look, s)`, `fit` makes a look small enough, `prose(x, top, width, look, s)` breaks lines and returns the height; numbers and words such as *Surge*, *Bloom* or *heal* take their colour by themselves (`learn` in `draw.slime`). Put names of things through `text`, not `prose`, or "The Long Dusk" turns blue.
+
+**Pieces** for menus (`parts.slime`, all to be seen on sheet 8):
+
+```
+pen.panel(r, stone)                       the large sheet with a stone at its head
+pen.crest(x, y, reach, stone)             that stone and its wires alone
+pen.divide(x, y, w)
+pen.button(id, r, label, B_MAIN | B_QUIET | B_GRAVE, ready) -> bool     pressed just now
+pen.tab(id, r, label, on) -> bool
+pen.slider(id, r, value) -> f32           what it should be now
+pen.toggle(id, r, on) -> bool             how it should stand now (not: whether it was pressed)
+pen.card(id, r, on, ink) -> f32           ground of a card, gives its warmth; ask pen.clicked == id
+pen.note(r, ink)                          ground of a tooltip
+pen.key_cap(x, y, size, "Q")
+hud.settings(mut desk, mut pen, mut deck, r)     the whole page of settings, 560 by 420 or more
+```
+
+**Pointing.** `pen.spot(id, r)` (or `round_spot`) makes a place answer; later ones lie on top, `ID_BLOCK` (-1) only stops clicks. Then `pen.hot`, `pen.clicked`, `pen.right_clicked`, `pen.grip` (still held) name it, `in_x in_y` say where in it. They speak of the places of the picture before, so ask anywhere. Numbers of the match are in `desk.slime` (1000 to 4999): menus should take theirs from 5000 on. `warm(id, on, rate)`, `heat(id, also)` and `toward(id, goal, rate)` move softly without a field of their own.
+
+**Keys.** `pen.hand.holds(KY_TAB)`, `pen.hand.takes(81)`: the first to ask gets a key, nobody after. Letters typed into a field arrive as `DEED_LETTER`.
+
+## Painting a sign
+
+Numbers are in `packages/pane/src/signs.slime` (sixteen across, twelve down, 128 pixels; 190 and 191 are free, more need another row: `SIGN_ROWS`). The arm that paints it is in `packages/forge/src/signs/`: `marks` (magics, surges, types, spells, stats, pings, states), `relics`, `sigils`, `kessa`, `mossgar`, `others`. The sheet of paper is 100 by 100, y upward.
+
+```
+3 => { ground_of(mut e, 3, 50.0, 50.0)                 // a painted ground; leave it out for a sign that stands alone
+    leaf(mut e.q, 50.0, 48.0, 70.0, 20.0)              // a shape from motifs.slime, or your own:
+    e.pen(6.0)                                         //   e.pen(width), e.q.go / to / bend / arc, e.q.done(ROUND, POINT)
+    e.q.go(20.0, 20.0, 1.0)                            //   or e.q.patch([x, y, ...]) for a filled outline
+    e.q.bend(30.0, 60.0, 60.0, 70.0, 80.0, 50.0, 0.4)
+    e.q.done(ROUND, POINT)
+    e.stand(paint(0xffffffu32, 0xaef07au32, 0x3a9a58u32))       // lays what was drawn, with its shadow: light, body, shade
+    e.glint(72.0, 74.0, 15.0, 0xffffffu32, 12.0)
+    e.close_in(0.5) }                                  // darkens the edge
+```
+
+`lay` paints without a shadow, `stand_lit` with light behind, `glow_on` only light, `cut` takes away, `hold` and `free` keep paint inside a shape. One idea to a sign, large, with light from the top left; it must still read at 30 pixels. New signs with a full ground belong into `has_ground`.
+
+Letters: `carved_face.slime` and `plain_face.slime` in pane, one arm for each character, measured and painted from the same strokes. `$SLIME test packages/pane --backend jit` says whether the sheet still holds them all.
+
+## Portraits
+
+`view.faces` renders each champion's own model. `framing(v)` holds for every one: height of the middle of the picture and half its height as shares of the model's height, turn, tilt. **It was set for stand-in models: look at sheet 9 once the real ones are there, and change that table.**
+
+## Looking at it
+
+`packages/play/src/trial.slime` makes up moments of a match, standing still. `gallery.slime` has the sheets.
+
+```
+node tools/shoot.mjs 1280x720 run:0.4 call:moment,SEAT,CHAMPION,MOOD run:0.6 shot:a
+   mood   0 a fight  1 nearly dead  2 fallen  3 sigils to choose  4 points to spend  5 at the spring  6 going home  7 E armed  8 stunned
+call:uproar,N   0 blows and a Surge  1 a takedown  2 three at once  3 a tower  4 the Wyrm  5 the Leyfall  6 a level  7 pings  8 news  9 what killed me  10 victory  11 defeat  100+n a line of the announcer
+call:hint,N     one of the hints          call:thaw   lets time run on
+call:gallery,N  0 letters  1 small print  2 shapes  3 large letters  4-7 signs  8 pieces  9 portraits
+key:p hold:tab key:esc hold:g at:510,642
+node tools/hands.mjs                      presses keys and buttons without a browser and checks the orders, two seconds
+```
+
+`run` draws nothing, so what is painted only once (the portraits) is painted again before every picture: that is what the export `fresh` is for.
+
+Costs: 700 to 1100 leaves a picture (room for 9000) in one draw, and no memory left behind.
+
+## Things to know
+
+- **Ctrl+W closes the tab** in every browser and no page can stop it, so Shift with Q W E R raises an ability too, and that is what the hints say.
+- `Game` is larger in memory than `slime inspect layout` says (a byte in an array takes four on the web). `tools/bundle.mjs` leaves 4 MB to spare; without them the page's own buffers lay on the end of `Game` and letters went missing.
+- What a `mut` method is given may not be read from its own receiver: `let n = d.ground` first, then `d.order_at(..., n)`.

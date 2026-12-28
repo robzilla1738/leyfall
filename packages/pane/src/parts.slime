@@ -1,0 +1,189 @@
+//! The pieces that panels are made of: panels, buttons, tabs, sliders, switches, tooltips. Each is drawn and answers in one call.
+use kit.*
+use crate.tones.*
+use crate.signs.*
+use crate.draw.*
+use crate.hand.*
+
+pub const B_QUIET: i32 = 0
+pub const B_MAIN: i32 = 1      // the one thing to press
+pub const B_GRAVE: i32 = 2     // leaves or gives something up
+
+impl Pen {
+    /// The large sheet everything else lies on: shadow, enamel, a double line that thins toward the foot, and a cut stone at the head.
+    pub fn panel(mut self, r: Rect, ink: vec4) {
+        self.shadow(r.shift(0.0, 8.0), 30.0, corners(C_CUT, C_CUT, C_CUT, C_CUT), 46.0, vec4(0.01, 0.005, 0.03, 0.72))
+        let mut e = enamel()
+        e.radius = 26.0
+        e.look = corners(C_CUT, C_CUT, C_CUT, C_CUT)
+        e.head = tint(0x231d3cu32, 0.975)
+        e.foot = tint(0x0d0a1cu32, 0.985)
+        e.second = 0.55
+        e.gap = 5.0
+        e.wide = 1.8
+        e.fade = FADE_WHOLE
+        e.glow = vec4(0.42, 0.34, 0.74, 0.22)
+        e.deep = 40.0
+        self.plate(r, e)
+        self.crest(r.mid_x(), r.y, min(r.w * 0.30, 220.0), ink)
+    }
+    /// A stone set in the middle of an edge with gold wire running out to both sides.
+    pub fn crest(mut self, x: f32, y: f32, reach: f32, ink: vec4) {
+        for k in 0..2 { let s = if k == 0 { 1.0 } else { -1.0 }
+            self.wire(x + 15.0 * s, y, x + reach * 0.34 * s, y - 13.0, x + reach * s, y - 0.5, 2.6, GOLD_LIGHT, thin(GOLD, 0.6), 0.2, 1.0)
+            self.wire(x + 13.0 * s, y + 3.0, x + reach * 0.24 * s, y + 13.0, x + reach * 0.58 * s, y + 1.0, 2.0, GOLD, thin(GOLD, 0.5), 0.2, 1.0)
+            self.gem(x + reach * 0.36 * s, y - 7.6, 5.0, 7.0, 0.8, GOLD_LIGHT, GOLD_DEEP, GOLD, CLEAR) }
+        self.gem(x, y, 21.0, 27.0, 0.85, mingle(ink, WHITE, 0.35), deepen(ink, 0.35), GOLD_LIGHT, thin(ink, 0.55))
+    }
+    /// A thin line with a small stone in the middle, to part one thing from the next.
+    pub fn divide(mut self, x: f32, y: f32, w: f32) {
+        self.rule(x, y, x + w * 0.5 - 9.0, y, 1.2, thin(GOLD, 0.0), thin(GOLD, 0.75))
+        self.rule(x + w * 0.5 + 9.0, y, x + w, y, 1.2, thin(GOLD, 0.75), thin(GOLD, 0.0))
+        self.gem(x + w * 0.5, y, 6.0, 8.0, 0.8, GOLD_LIGHT, GOLD_DEEP, GOLD, CLEAR)
+    }
+    /// A button. True when it was pressed just now.
+    pub fn button(mut self, id: i32, r: Rect, label: str, sort: i32, ready: bool) -> bool {
+        let hot = ready && self.hot == id
+        let k = self.warm(id, hot, 14.0)
+        let held = self.grip == id && ready
+        let b = if held { r.shift(0.0, 1.5) } else { r }
+        let look = corners(C_CUT, C_CUT, C_CUT, C_CUT)
+        let round = min(r.h * 0.34, 14.0)
+        let mut e = enamel()
+        e.radius = round
+        e.look = look
+        e.deep = 12.0
+        e.wide = 1.6
+        let mut words = strong(r.h * 0.40, CREAM).middle()
+        if sort == B_MAIN && ready {
+            if k > 0.01 { self.shine(b, round, look, 20.0, thin(tint(0xffb850u32, 1.0), 0.30 + 0.35 * k)) }
+            e.head = mingle(tint(0xf0c070u32, 1.0), tint(0xffe2a0u32, 1.0), k)
+            e.foot = mingle(tint(0xa85e34u32, 1.0), tint(0xc87a3cu32, 1.0), k)
+            e.line = tint(0xffefc0u32, 1.0)
+            e.glow = vec4(1.0, 0.95, 0.75, 0.35)
+            words.head = tint(0x2a1424u32, 1.0)
+            words.foot = tint(0x2a1424u32, 1.0)
+        } else {
+            let warm_ink = if sort == B_GRAVE { tint(0xc23a52u32, 1.0) } else { tint(0x7a62c8u32, 1.0) }
+            if k > 0.01 { self.shine(b, round, look, 16.0, thin(warm_ink, 0.40 * k)) }
+            e.head = mingle(ENAMEL_HIGH, thin(warm_ink, 0.96), 0.12 + 0.35 * k)
+            e.foot = mingle(ENAMEL, thin(deepen(warm_ink, 0.4), 0.96), 0.10 + 0.35 * k)
+            e.line = mingle(thin(GOLD, 0.75), GOLD_LIGHT, k)
+            e.glow = thin(warm_ink, 0.20 + 0.3 * k)
+            words = words.faded(if ready { 1.0 } else { 0.42 })
+            if !ready { e.line = thin(GOLD_DEEP, 0.6) }
+        }
+        self.plate(b, e)
+        words = self.fit(words, label, r.w - r.h * 0.6)
+        self.text_in(b, words, label)
+        self.spot(id, r)
+        ready && self.clicked == id
+    }
+    /// One of a row of tabs.
+    pub fn tab(mut self, id: i32, r: Rect, label: str, on: bool) -> bool {
+        let k = self.heat(id, on)
+        let j = self.warm(id + 1000000, on, 12.0)
+        if j > 0.01 { self.glow(r.mid_x(), r.foot(), r.w * 0.9, 26.0, thin(tint(0xffb860u32, 1.0), 0.30 * j)) }
+        let words = self.fit(strong(r.h * 0.42, mingle(QUIET, GOLD_LIGHT, k)).middle(), label, r.w - 8.0)
+        self.text_in(r, words, label)
+        let half = r.w * (0.18 + 0.28 * j)
+        self.rule(r.mid_x() - half, r.foot(), r.mid_x(), r.foot(), 2.0, thin(GOLD, 0.0), thin(GOLD_LIGHT, 0.25 + 0.75 * j))
+        self.rule(r.mid_x(), r.foot(), r.mid_x() + half, r.foot(), 2.0, thin(GOLD_LIGHT, 0.25 + 0.75 * j), thin(GOLD, 0.0))
+        if j > 0.3 { self.gem(r.mid_x(), r.foot(), 7.0 * j, 9.0 * j, 1.0, GOLD_LIGHT, GOLD_DEEP, GOLD, CLEAR) }
+        self.spot(id, r)
+        self.clicked == id
+    }
+    /// A bar to drag. Returns the value it should have, 0 to 1.
+    pub fn slider(mut self, id: i32, r: Rect, value: f32) -> f32 {
+        let mut v = value
+        if self.grip == id || self.clicked == id { v = sat((self.x - r.x - r.h * 0.5) / max(r.w - r.h, 1.0)) }
+        let k = self.heat(id, false)
+        let y = r.mid_y()
+        let x0 = r.x + r.h * 0.5
+        let long = r.w - r.h
+        let bar = around(r.mid_x(), y, r.w, r.h * 0.36)
+        self.vessel(bar, vec2(bar.h * 0.7, bar.h * 0.7), (r.h * 0.5 + long * v) / r.w, 0.0, 0.0, 0.0, 0.0, tint(0xffd48au32, 1.0), tint(0x9c4c3cu32, 1.0), GOLD_DEEP, 0.0)
+        if k > 0.01 { self.glow(x0 + long * v, y, r.h * 2.0, r.h * 2.0, thin(tint(0xffc060u32, 1.0), 0.35 * k)) }
+        self.gem(x0 + long * v, y, r.h * (0.62 + 0.10 * k), r.h * (0.86 + 0.12 * k), 0.95, tint(0xfff2d0u32, 1.0), tint(0xb06a3cu32, 1.0), GOLD_LIGHT, CLEAR)
+        self.spot(id, r)
+        v
+    }
+    /// A switch. Returns how it should stand.
+    pub fn toggle(mut self, id: i32, r: Rect, on: bool) -> bool {
+        let now = if self.clicked == id { !on } else { on }
+        let k = self.warm(id, now, 16.0)
+        let hot = self.hot == id
+        let j = self.warm(id + 1000000, hot, 14.0)
+        let mut e = pit()
+        e.radius = r.h * 0.5
+        e.look = all_corners(C_CUT)
+        e.line = mingle(thin(GOLD_DEEP, 0.9), GOLD, max(k, j))
+        e.head = mingle(ENAMEL_PIT, tint(0x6a3a30u32, 1.0), k)
+        e.foot = mingle(ENAMEL_LOW, tint(0xc07a3cu32, 1.0), k)
+        self.plate(r, e)
+        let x = blend(r.x + r.h * 0.55, r.right() - r.h * 0.55, k)
+        self.gem(x, r.mid_y(), r.h * 0.56, r.h * 0.74, 0.35 + 0.65 * k, mingle(QUIET, tint(0xfff2d0u32, 1.0), k), mingle(FAINT, tint(0xb06a3cu32, 1.0), k), mingle(GOLD_DEEP, GOLD_LIGHT, k), thin(tint(0xffc870u32, 1.0), 0.5 * k))
+        self.spot(id, r)
+        now
+    }
+    /// A place in a list or a card to pick. Draws its ground and returns how warm it is, 0 to 1. Ask `clicked` yourself.
+    pub fn card(mut self, id: i32, r: Rect, on: bool, ink: vec4) -> f32 {
+        let k = self.heat(id, false)
+        let j = self.warm(id + 1000000, on, 12.0)
+        let much = max(k * 0.7, j)
+        let mut e = enamel()
+        e.radius = min(16.0, r.h * 0.3)
+        e.look = all_corners(C_CUT)
+        e.head = mingle(tint(0x332a5cu32, 0.97), thin(deepen(ink, 0.55), 0.97), 0.16 + 0.30 * much)
+        e.foot = mingle(tint(0x120e25u32, 0.97), thin(deepen(ink, 0.22), 0.97), 0.12 + 0.35 * much)
+        e.line = mingle(thin(GOLD, 0.95), GOLD_LIGHT, much)
+        e.wide = 1.3 + 0.5 * j
+        e.glow = thin(ink, 0.12 + 0.30 * much)
+        e.deep = 18.0
+        if much > 0.02 { self.shine(r, e.radius, e.look, 20.0, thin(ink, 0.32 * much)) }
+        self.plate(r, e)
+        self.spot(id, r)
+        k
+    }
+    /// Any sign as a small thing by itself about `(x, y)`: one with a painted ground is cut and framed, others stand free.
+    pub fn token(mut self, x: f32, y: f32, size: f32, sign: i32, ink: vec4) {
+        if !has_ground(sign) { self.sign(around(x, y, size, size), sign, WHITE)
+            return }
+        let r = around(x, y, size * 0.92, size * 0.92)
+        let cut = max(size * 0.22, 4.0)
+        self.sign_in(r, sign, cut, all_corners(C_CUT), WHITE, 0.0, 0.0)
+        self.frame(r, cut, all_corners(C_CUT), mingle(ink, GOLD, 0.4), max(size * 0.035, 1.2)) }
+    /// The ground of a tooltip.
+    pub fn note(mut self, r: Rect, ink: vec4) {
+        self.shadow(r.shift(0.0, 5.0), 16.0, all_corners(C_CUT), 24.0, vec4(0.01, 0.005, 0.03, 0.75))
+        let mut e = enamel()
+        e.radius = 13.0
+        e.look = all_corners(C_CUT)
+        e.head = tint(0x261f40u32, 0.985)
+        e.foot = tint(0x0f0c1eu32, 0.985)
+        e.line = thin(mingle(GOLD, ink, 0.25), 0.95)
+        e.wide = 1.4
+        e.fade = FADE_DOWN
+        e.second = 0.35
+        e.gap = 3.5
+        e.glow = thin(ink, 0.22)
+        e.deep = 26.0
+        self.plate(r, e)
+    }
+    /// The cap of a key, for telling which one to press.
+    pub fn key_cap(mut self, x: f32, y: f32, size: f32, label: str) {
+        let l = strong(size * 0.62, tint(0xf6ead2u32, 1.0)).middle()
+        let w = max(size, self.wide(l, label) + size * 0.5)
+        let r = around(x, y, w, size)
+        let mut e = enamel()
+        e.radius = size * 0.24
+        e.look = all_corners(C_SOFT)
+        e.head = tint(0x3a3158u32, 0.96)
+        e.foot = tint(0x141026u32, 0.96)
+        e.line = thin(GOLD, 0.65)
+        e.wide = 1.0
+        e.glow = CLEAR
+        self.plate(r, e)
+        self.text_in(r, l, label)
+    }
+}

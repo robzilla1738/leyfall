@@ -1,0 +1,274 @@
+//! The shop: what suits you on top, everything by kind below, and beside it what one relic is made of and becomes.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use crate.desk.*
+use crate.facts.*
+use crate.stats.*
+use crate.board.{group_ink}
+use crate.plan.*
+
+const WIDE: f32 = 990.0
+const HIGH: f32 = 640.0
+const CELL: f32 = 50.0
+fn need_stat(i: i32) -> i32 { match i { 1 => ST_ATTACK, 2 => ST_MAGIC, 3 => ST_HEALTH, 4 => ST_ARMOR, 5 => ST_WARD, 6 => ST_HASTE, 7 => ST_RATE, 8 => ST_CRIT, 9 => ST_STEAL, 10 => ST_SPEED, _ => ST_MANA } }
+
+pub fn shop(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    let up = pen.warm(ID_SHOP + 900, d.page == PAGE_SHOP, 14.0)
+    if up < 0.01 { return }
+    let live = d.page == PAGE_SHOP
+    let s = w.seats[seat.to_usize()]
+    let u = w.units[seat.to_usize()]
+    let here = at_spring(w, seat) || s.back_in > 0.0 || u.act == A_DEATH
+    let r = rect(clamp(pen.w * 0.5 - WIDE * 0.5 - 60.0, 14.0, 260.0) - 60.0 * (1.0 - up), max((pen.h - HIGH) * 0.40, 66.0), WIDE, HIGH)
+    pen.fade = up
+    pen.panel(r, COIN)
+    pen.spot(ID_BLOCK, r)
+    // ---- head
+    pen.text(r.x + 30.0, r.y + 43.0, gilded(28.0), "Relics")
+    let gold = grouped(s.gold.trunc_i32())
+    let at = r.x + 158.0
+    pen.sign(around(at + 14.0, r.y + 33.0, 30.0, 30.0), SG_GOLD, WHITE)
+    let gw = pen.write(at + 34.0, r.y + 41.0, strong(23.0, COIN), gold)
+    if !here { pen.token(at + gw + 66.0, r.y + 33.0, 28.0, SG_HOME, GOLD_LIGHT)
+        pen.text(at + gw + 84.0, r.y + 39.5, plain(17.0, HOLD_INK), "You can buy at your spring. Press B to go home.") }
+    let x = around(r.right() - 34.0, r.y + 33.0, 34.0, 34.0)
+    pen.spot(ID_SHOP + 901, x)
+    let hot = pen.heat(ID_SHOP + 901, false)
+    let c = mingle(QUIET, GOLD_LIGHT, hot)
+    pen.rule(x.mid_x() - 7.0, x.mid_y() - 7.0, x.mid_x() + 7.0, x.mid_y() + 7.0, 2.6, c, c)
+    pen.rule(x.mid_x() + 7.0, x.mid_y() - 7.0, x.mid_x() - 7.0, x.mid_y() + 7.0, 2.6, c, c)
+    if pen.clicked == ID_SHOP + 901 { d.page = PAGE_NONE }
+    let left = rect(r.x + 26.0, r.y + 66.0, 628.0, r.h - 90.0)
+    let side = rect(left.right() + 18.0, r.y + 66.0, r.w - 628.0 - 26.0 - 18.0 - 24.0, r.h - 90.0)
+    advice(mut d, mut pen, w, seat, s, left, here && live)
+    needs(mut d, mut pen, left)
+    let over = wares(mut d, mut pen, w, seat, s, left, here && live)
+    let want = next_wish(s)
+    let show = if over >= 0 { over } else if d.shop_pick >= 0 { d.shop_pick } else if want >= 0 { want } else { 18 }
+    detail(mut d, mut pen, w, seat, s, u, side, show, here && live)
+    pen.fade = 1.0
+}
+/// The next relic that suits the champion, at one press; and the way after it.
+fn advice(mut d: Desk, mut pen: Pen, w: World, seat: i32, s: Seat, r: Rect, here: bool) {
+    let q = rect(r.x, r.y, r.w, 88.0)
+    let want = next_wish(s)
+    let mut e = enamel()
+    e.radius = 18.0
+    e.look = all_corners(C_CUT)
+    e.head = tint(0x4a3344u32, 0.96)
+    e.foot = tint(0x1a1226u32, 0.96)
+    e.line = thin(COIN, 0.75)
+    e.glow = thin(COIN, 0.22)
+    e.deep = 24.0
+    pen.plate(q, e)
+    if want < 0 { pen.text_in(q, carved(20.0, GOLD_LIGHT).middle(), "Nothing left to want")
+        return }
+    let step = affordable_step(w, seat, want)
+    let shown = if step >= 0 { step } else { want }
+    let icon = rect(q.x + 14.0, q.y + 14.0, 60.0, 60.0)
+    ware(mut d, mut pen, w, seat, s, icon, shown, ID_SHOP + 700, here)
+    let of = relic_name(shown)
+    pen.text(icon.right() + 16.0, q.y + 34.0, plain(15.0, QUIET), "Good for you now")
+    let name = pen.fit(strong(21.0, CREAM), of, 178.0)
+    pen.text(icon.right() + 16.0, q.y + 60.0, name, of)
+    if shown != want { let whole_name = relic_name(want)
+        let l = pen.fit(plain(14.0, FAINT), whole_name, 178.0)
+        pen.text(icon.right() + 16.0, q.y + 78.0, l, "for {whole_name}") }
+    let cost_now = price_for(w, seat, shown)
+    let ready = here && step >= 0 && has_room(w, seat, shown)
+    if pen.button(ID_SHOP + 701, rect(q.x + 276.0, q.y + 23.0, 128.0, 42.0), if here && step >= 0 && !ready { "No room".to_string() } else { "Buy  {cost_now}" }, B_MAIN, ready) { d.order(O_BUY, shown) }
+    // what comes later
+    let mut n = 0
+    for k in 1..7 { let i = wish(s.champ, k)
+        let cell = rect(q.x + 420.0 + n.to_f32() * 34.0, q.y + 29.0, 30.0, 30.0)
+        n += 1
+        let have = carries(s, i) > 0
+        let id = ID_SHOP + 710 + k
+        pen.spot(id, cell)
+        let warm = pen.heat(id, false)
+        pen.sign_in(cell, SG_RELIC + i, 7.0, all_corners(C_CUT), if have { WHITE } else { vec4(0.72, 0.70, 0.80, 1.0) }, if have { 0.0 } else { 0.45 }, 0.15 * warm)
+        pen.frame(cell, 7.0, all_corners(C_CUT), if have { GOOD } else { mingle(GOLD_DEEP, GOLD_LIGHT, warm) }, 1.4)
+        if have { pen.gem(cell.mid_x(), cell.foot() + 7.0, 7.0, 7.0, 1.0, GOOD, deepen(GOOD, 0.4), GOLD_LIGHT, CLEAR) }
+        if pen.clicked == id { d.shop_pick = i } }
+}
+fn needs(mut d: Desk, mut pen: Pen, r: Rect) {
+    let y = r.y + 102.0
+    pen.text(r.x + 2.0, y + 23.0, plain(15.5, QUIET), "I want")
+    let mut x = r.x + 62.0
+    for i in 0..12 { let cell = rect(x, y, if i == 0 { 62.0 } else { 40.0 }, 34.0)
+        let id = ID_SHOP + 800 + i
+        let on = d.shop_need == i
+        let warm = pen.heat(id, false)
+        let much = max(warm * 0.6, flag(on))
+        let ink = if i == 0 { GOLD_LIGHT } else { stat_ink(need_stat(i)) }
+        let mut e = pit()
+        e.radius = 9.0
+        e.look = all_corners(C_CUT)
+        e.head = mingle(ENAMEL_LOW, thin(deepen(ink, 0.5), 1.0), much * 0.8)
+        e.line = mingle(thin(GOLD_DEEP, 0.7), ink, much)
+        e.wide = 1.0 + 0.6 * much
+        pen.plate(cell, e)
+        if i == 0 { pen.text_in(cell, strong(14.5, mingle(QUIET, CREAM, much)).middle(), "All") } else { pen.sign(around(cell.mid_x(), cell.mid_y(), 27.0, 27.0), SG_STAT + need_stat(i), mingle(vec4(0.8, 0.78, 0.88, 1.0), WHITE, much)) }
+        pen.spot(id, cell)
+        if pen.clicked == id { d.shop_need = if on { 0 } else { i } }
+        x += cell.w + 6.0 }
+}
+fn row_name(i: i32) -> str { match i { 0 => "Begin", 1 => "Parts", 2 => "Attack", 3 => "Magic", _ => "Guard" } }
+/// All relics by kind. Gives the one under the pointer, -1 when there is none.
+fn wares(mut d: Desk, mut pen: Pen, w: World, seat: i32, s: Seat, r: Rect, here: bool) -> i32 {
+    let mut over = -1
+    let top = r.y + 152.0
+    for row in 0..5 { let y = top + row.to_f32() * 78.0
+        pen.text(r.x + 2.0, y + 31.0, carved(16.0, GOLD), row_name(row))
+        let (a, b) = match row { 0 => (0, 5), 1 => (5, 15), 2 => (18, 24), 3 => (24, 30), _ => (30, 35) }
+        let mut x = r.x + 74.0
+        for i in a..b { if ware(mut d, mut pen, w, seat, s, rect(x, y, CELL, CELL), i, ID_SHOP + i, here) { over = i }
+            x += CELL + 5.5 }
+        // a second kind shares the row where there is room
+        if row == 0 || row == 4 { let (c, f) = if row == 0 { (15, 18) } else { (35, 38) }
+            x = r.x + 74.0 + 5.0 * (CELL + 5.5) + 84.0
+            pen.text(x - 76.0, y + 31.0, carved(16.0, GOLD), if row == 0 { "Shoes" } else { "Friends" })
+            for i in c..f { if ware(mut d, mut pen, w, seat, s, rect(x, y, CELL, CELL), i, ID_SHOP + i, here) { over = i }
+                x += CELL + 5.5 } }
+        if row < 4 { pen.rule(r.x, y + 72.5, r.right(), y + 72.5, 1.0, thin(GOLD, 0.35), thin(GOLD, 0.0)) } }
+    over
+}
+/// One relic with its price. True when the pointer is on it. A click picks it; twice, or the right button, buys it.
+fn ware(mut d: Desk, mut pen: Pen, w: World, seat: i32, s: Seat, r: Rect, i: i32, id: i32, here: bool) -> bool {
+    let q = relic(i)
+    let ink = group_ink(q.group)
+    let warm = pen.heat(id, false)
+    let on = d.shop_pick == i
+    let lit = pen.warm(id + 1000000, on, 14.0)
+    let cost_now = price_for(w, seat, i)
+    let pay = s.gold >= cost_now.to_f32()
+    let fits = d.shop_need == 0 || relic_stat(q, need_stat(d.shop_need)) > 0.0
+    let dim = pen.warm(id + 2000000, !fits, 12.0)
+    let look = corners(C_CUT, C_NICK, C_CUT, C_NICK)
+    let keep = pen.fade
+    pen.fade = keep * (1.0 - 0.78 * dim)
+    if warm > 0.02 || lit > 0.02 { pen.shine(r, 10.0, look, 15.0, thin(ink, max(warm * 0.4, lit * 0.6))) }
+    pen.shadow(r.shift(0.0, 2.0), 10.0, look, 6.0, vec4(0.0, 0.0, 0.02, 0.7))
+    pen.sign_in(r, SG_RELIC + i, 10.0, look, if pay { WHITE } else { vec4(0.70, 0.68, 0.80, 1.0) }, if pay { 0.0 } else { 0.35 }, 0.12 * warm)
+    pen.frame(r, 10.0, look, mingle(if pay { mingle(ink, GOLD, 0.35) } else { GOLD_DEEP }, GOLD_LIGHT, max(warm, lit)), 1.6 + 0.8 * lit)
+    if carries(s, i) > 0 { pen.gem(r.right() - 5.0, r.y + 5.0, 12.0, 12.0, 1.0, GOOD, deepen(GOOD, 0.4), GOLD_LIGHT, CLEAR) }
+    if id < ID_SHOP + 700 { pen.text(r.mid_x(), r.foot() + 14.5, strong(13.5, if pay { COIN } else { FAINT }).middle(), "{cost_now}") }
+    pen.fade = keep
+    pen.spot(id, r)
+    if pen.clicked == id { if on && here && pay && pen.time - d.shop_click < 0.45 { d.order(O_BUY, i) }
+        d.shop_click = pen.time
+        d.shop_pick = i }
+    if pen.right_clicked == id && here && pay && has_room(w, seat, i) { d.order(O_BUY, i) }
+    pen.hot == id
+}
+/// Everything about one relic: what it gives, its parts, what it becomes; and what one carries, to sell.
+fn detail(mut d: Desk, mut pen: Pen, w: World, seat: i32, s: Seat, u: Unit, r: Rect, i: i32, here: bool) {
+    let q = relic(i)
+    let ink = group_ink(q.group)
+    let mut e = pit()
+    e.radius = 18.0
+    e.look = all_corners(C_CUT)
+    e.head = tint(0x171229u32, 0.96)
+    e.foot = tint(0x0c0918u32, 0.96)
+    e.glow = thin(ink, 0.16)
+    e.deep = 30.0
+    pen.plate(r, e)
+    let x = r.x + 18.0
+    let icon = rect(x, r.y + 18.0, 62.0, 62.0)
+    let look = corners(C_CUT, C_NICK, C_CUT, C_NICK)
+    pen.glow(icon.mid_x(), icon.mid_y(), 130.0, 130.0, thin(ink, 0.35))
+    pen.sign_in(icon, SG_RELIC + i, 13.0, look, WHITE, 0.0, 0.0)
+    pen.frame(icon, 13.0, look, mingle(ink, GOLD_LIGHT, 0.4), 2.0)
+    let name = relic_name(i)
+    let l = pen.fit(strong(21.0, CREAM), name, r.w - 112.0)
+    pen.text(icon.right() + 14.0, icon.y + 25.0, l, name)
+    let whole_cost = q.cost
+    let now = price_for(w, seat, i)
+    pen.sign(around(icon.right() + 24.0, icon.y + 46.0, 21.0, 21.0), SG_GOLD, WHITE)
+    let wide = pen.write(icon.right() + 39.0, icon.y + 52.0, strong(17.5, COIN), "{now}")
+    if now != whole_cost { pen.text(icon.right() + 47.0 + wide, icon.y + 51.5, plain(14.5, FAINT), "of {whole_cost}") }
+    let mut y = icon.foot() + 14.0
+    // stats, two in a line
+    let mut n = 0
+    for k in 0..14 { let st = stat_order(k)
+        let v = relic_stat(q, st)
+        if v <= 0.0 { continue }
+        let sx = x + (n % 2).to_f32() * 132.0
+        let sy = y + (n / 2).to_f32() * 25.0
+        pen.sign(around(sx + 10.0, sy + 11.0, 21.0, 21.0), SG_STAT + st, WHITE)
+        let w1 = pen.write(sx + 24.0, sy + 16.5, strong(15.5, stat_ink(st)), stat_added(st, v))
+        let label = stat_name(st)
+        let small = pen.fit(plain(14.0, QUIET), label, 100.0 - w1)
+        pen.text(sx + 29.0 + w1, sy + 16.0, small, label)
+        n += 1 }
+    y += ((n + 1) / 2).to_f32() * 25.0 + 5.0
+    let words = relic_text(i)
+    if words.len() > 0usize { y += pen.prose(x, y, r.w - 34.0, plain(15.5, CREAM), words) + 4.0 }
+    // made of
+    let carry = r.foot() - 86.0
+    let mut parts = 0
+    for k in q.parts { if k >= 0 { parts += 1 } }
+    if parts > 0 { let py = max(y + 24.0, carry - 144.0)
+        pen.text(x, py - 5.0, plain(14.0, FAINT), "Made of")
+        let mid = r.mid_x()
+        let mut have = s.relics
+        let mut k = 0
+        for part in q.parts { if part < 0 { continue }
+            let px = mid + (k.to_f32() - (parts - 1).to_f32() * 0.5) * 74.0
+            k += 1
+            let mut held = false
+            for j in 0usize..6usize { if have[j] == part && !held { have[j] = -1
+                held = true } }
+            let cell = around(px, py + 29.0, 44.0, 44.0)
+            small_ware(mut d, mut pen, w, seat, s, cell, part, ID_SHOP + 300 + k, held, here) } }
+    // becomes
+    else { let mut k = 0
+        let py = max(y + 24.0, carry - 144.0)
+        for j in 0..RELICS { let t = relic(j)
+            if t.parts[0] != i && t.parts[1] != i && t.parts[2] != i { continue }
+            if k == 0 { pen.text(x, py - 5.0, plain(14.0, FAINT), "Becomes a part of") }
+            if k < 14 { let cell = rect(x + (k % 7).to_f32() * 37.0, py + 6.0 + (k / 7).to_f32() * 38.0, 33.0, 33.0)
+                tiny_ware(mut d, mut pen, cell, j, ID_SHOP + 320 + k) }
+            k += 1 } }
+    let ready = here && s.gold >= now.to_f32() && has_room(w, seat, i)
+    let lack = now - s.gold.trunc_i32()
+    let label = if here && lack > 0 { "{lack} gold more" } else { (if !here { "Only at the spring" } else if !has_room(w, seat, i) { "No room" } else { "Buy" }).to_string() }
+    if pen.button(ID_SHOP + 702, rect(x, carry - 52.0, r.w - 36.0, 38.0), label, B_MAIN, ready) { d.order(O_BUY, i) }
+    // what one carries
+    pen.divide(x, carry, r.w - 36.0)
+    pen.text(x, carry + 21.0, plain(14.0, FAINT), "Yours. Right click sells.")
+    for k in 0..6 { let cell = rect(x + k.to_f32() * 43.0, carry + 32.0, 38.0, 38.0)
+        let has = s.relics[k.to_usize()]
+        let mut h = pit()
+        h.radius = 8.0
+        h.look = all_corners(C_CUT)
+        pen.plate(cell, h)
+        if has < 0 { continue }
+        let id = ID_SHOP + 340 + k
+        let warm = pen.heat(id, false)
+        pen.sign_in(cell.inset(1.0), SG_RELIC + has, 7.0, all_corners(C_CUT), WHITE, 0.0, 0.12 * warm)
+        pen.frame(cell, 8.0, all_corners(C_CUT), mingle(GOLD, GOLD_LIGHT, warm), 1.4)
+        pen.spot(id, cell)
+        if pen.clicked == id { d.shop_pick = has }
+        if pen.right_clicked == id && here { d.order(O_SELL, k) } }
+}
+fn small_ware(mut d: Desk, mut pen: Pen, w: World, seat: i32, s: Seat, r: Rect, i: i32, id: i32, held: bool, here: bool) {
+    let warm = pen.heat(id, false)
+    let look = all_corners(C_CUT)
+    pen.sign_in(r, SG_RELIC + i, 9.0, look, if held { WHITE } else { vec4(0.70, 0.68, 0.78, 1.0) }, if held { 0.0 } else { 0.4 }, 0.12 * warm)
+    pen.frame(r, 9.0, look, if held { GOOD } else { mingle(GOLD_DEEP, GOLD_LIGHT, warm) }, 1.6)
+    let c = relic(i).cost
+    if held { pen.gem(r.mid_x(), r.foot() + 9.0, 8.0, 8.0, 1.0, GOOD, deepen(GOOD, 0.4), GOLD_LIGHT, CLEAR) } else { pen.text(r.mid_x(), r.foot() + 14.5, strong(13.0, if s.gold >= c.to_f32() { COIN } else { FAINT }).middle(), "{c}") }
+    pen.spot(id, r)
+    if pen.clicked == id { d.shop_pick = i }
+    if pen.right_clicked == id && here && s.gold >= c.to_f32() && has_room(w, seat, i) { d.order(O_BUY, i) }
+}
+fn tiny_ware(mut d: Desk, mut pen: Pen, r: Rect, i: i32, id: i32) {
+    let warm = pen.heat(id, false)
+    pen.sign_in(r, SG_RELIC + i, 7.0, all_corners(C_CUT), WHITE, 0.0, 0.15 * warm)
+    pen.frame(r, 7.0, all_corners(C_CUT), mingle(GOLD_DEEP, GOLD_LIGHT, warm), 1.3)
+    pen.spot(id, r)
+    if pen.clicked == id { d.shop_pick = i }
+}

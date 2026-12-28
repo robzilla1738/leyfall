@@ -1,0 +1,44 @@
+//! Small questions the glass asks about the rules that the rules do not answer in one call.
+use kit.*
+use sim.*
+use sim.bots.{wish_of}
+
+/// Slots after the four abilities.
+pub const S_BLINK: i32 = BLINK_SLOT
+pub const S_SPELL: i32 = SPELL_SLOT
+pub const S_WATCHER: i32 = EYE_SLOT
+
+/// Harm of one plain attack of `u` on `v`.
+pub fn strike(u: Unit, v: Unit) -> f32 { u.attack * 100.0 / (100.0 + max(v.armor * (1.0 - u.pierce), 0.0)) }
+/// How many of relic `i` a seat carries.
+pub fn carries(s: Seat, i: i32) -> i32 { let mut n = 0
+    for k in 0usize..6usize { if s.relics[k] == i { n += 1 } }
+    n }
+/// The `k`th relic that suits a champion: 0 to begin with, then the way through a match.
+pub fn wish(champ: i32, k: i32) -> i32 { let l = wish_of(champ)
+    l[k.to_usize()] }
+/// What to buy next: the first wish not yet carried. -1 when there is nothing left to want.
+pub fn next_wish(s: Seat) -> i32 {
+    let begun = s.earned < 1200.0 && carries(s, wish(s.champ, 0)) == 0
+    for k in 0..7 { if k == 0 && !begun { continue }
+        let i = wish(s.champ, k)
+        if carries(s, i) == 0 { return i } }
+    -1
+}
+/// The wish itself when there is gold for it, or else its dearest missing part that can be paid. -1 for none.
+pub fn affordable_step(w: World, seat: i32, want: i32) -> i32 {
+    if want < 0 { return -1 }
+    let s = w.seats[seat.to_usize()]
+    if s.gold >= price_for(w, seat, want).to_f32() { return want }
+    let r = relic(want)
+    let mut best = -1
+    let mut have = s.relics
+    for p in r.parts { if p < 0 { continue }
+        let mut held = false
+        for k in 0usize..6usize { if have[k] == p && !held { have[k] = -1
+            held = true } }
+        if held { continue }
+        let c = price_for(w, seat, p)
+        if s.gold >= c.to_f32() && (best < 0 || c > price_for(w, seat, best)) { best = p } }
+    best
+}
