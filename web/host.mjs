@@ -1,10 +1,10 @@
-// The browser side of Evensong. It starts the forge workers, passes input to Slime, and carries out the tape.
+// The browser side of Leyfall. It starts the forge workers, passes input to Slime, and carries out the tape.
 // All rules, pictures, words and sounds are made in Slime.
 const view = document.getElementById('view'), word = document.getElementById('word')
 const query = new URLSearchParams(location.search)
 const harness = bundle.harness = query.has('harness')
 function fail(error) { console.error(error); word.textContent = String(error?.message ?? error); word.hidden = false; api.error = String(error?.stack ?? error) }
-const api = globalThis.evensong = {ready:false, error:null}
+const api = globalThis.leyfall = {ready:false, error:null}
 const bytes = id => Uint8Array.from(atob(document.getElementById(id).textContent), c => c.charCodeAt(0))
 
 function memory(x) {
@@ -104,8 +104,8 @@ function input() {
 
 // ------------------------------------------------------------------ small things the page keeps for the game
 const store = {
-  read() { const words = []; try { for (const k of Object.keys(localStorage).filter(k => k.startsWith('evensong.'))) { const v = JSON.parse(localStorage[k]); words.push(+k.slice(9), v.length, ...v) } } catch {} return Uint32Array.from(words) },
-  write(key, words) { try { localStorage['evensong.' + key] = JSON.stringify([...words]) } catch {} },
+  read() { const words = []; try { for (const k of Object.keys(localStorage).filter(k => k.startsWith('leyfall.'))) { const v = JSON.parse(localStorage[k]); words.push(+k.slice(9), v.length, ...v) } } catch {} return Uint32Array.from(words) },
+  write(key, words) { try { localStorage['leyfall.' + key] = JSON.stringify([...words]) } catch {} },
 }
 
 async function launch() {

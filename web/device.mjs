@@ -2,7 +2,7 @@
 // There is no game knowledge here: pipelines come from shaders/pipes.json, everything else from the tape.
 export function device(canvas, bundle) {
   const gl = canvas.getContext('webgl2', {alpha:false, depth:false, antialias:false, powerPreference:'high-performance', preserveDrawingBuffer:bundle.harness})
-  if (!gl) throw Error('Evensong needs WebGL 2. Turn on hardware acceleration and open this page again.')
+  if (!gl) throw Error('Leyfall needs WebGL 2. Turn on hardware acceleration and open this page again.')
   gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
   gl.getExtension('OES_texture_float_linear')
   const crisp = gl.getExtension('EXT_texture_filter_anisotropic')

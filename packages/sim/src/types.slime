@@ -4,12 +4,12 @@ use kit.*
 
 pub const RATE: i32 = 30
 pub const DT: f32 = 0.033333335
-pub const DAWN: i32 = 0        // Aubade
-pub const DUSK: i32 = 1        // Nocturne
+pub const DAWN: i32 = 0        // Dawn
+pub const DUSK: i32 = 1        // Dusk
 pub const WILD: i32 = 2
 
 pub const SEATS: i32 = 10
-pub const VOICES: i32 = 10
+pub const CHAMPS: i32 = 10
 pub const UNITS: i32 = 300
 pub const BOLTS: i32 = 256
 pub const ZONES: i32 = 128
@@ -19,16 +19,18 @@ pub const NAV: i32 = 240       // the walking grid is NAV x NAV, half a unit a c
 
 // ---------------------------------------------------------------- what a unit is
 pub const K_NONE: i32 = 0
-pub const K_VOICE: i32 = 1     // form = voice 0..9; unit i is seat i for the first ten units
-pub const K_MINION: i32 = 2    // form = 0 Bud, 1 Puff, 2 Bulb, 3 Elder
+pub const K_CHAMP: i32 = 1     // form = champ 0..9; unit i is seat i for the first ten units
+pub const K_MINION: i32 = 2    // form = 0 Scrapper, 1 Sparker, 2 Lobber, 3 Brute
 pub const K_BEAST: i32 = 3     // form = beast 0..5, `home` = camp
 pub const K_TOWER: i32 = 4     // form = 0-7 as in field.tower
-pub const K_BELL: i32 = 5
-pub const K_CHILD: i32 = 6     // something a Voice made; form = CHILD_*, owner = its unit
+pub const K_WELL: i32 = 5
+pub const K_CHILD: i32 = 6     // something a champion made; form = CHILD_*, owner = its unit
 pub const CHILD_SENTRY: i32 = 0
 pub const CHILD_HUSK: i32 = 1
 pub const CHILD_SLIMELING: i32 = 2
 pub const CHILD_DOUBLE: i32 = 3
+pub const CHILD_EYE: i32 = 4   // a Watcher: sees, cannot act
+pub const CHILD_PUDDLE: i32 = 5
 
 // ---------------------------------------------------------------- what a unit is doing: picks the animation
 pub const A_IDLE: i32 = 0
@@ -43,12 +45,12 @@ pub const A_DEATH: i32 = 8
 pub const A_RETURN: i32 = 9    // going home
 pub const A_JOY: i32 = 10
 pub const A_SPAWN: i32 = 11
-pub const A_LEAP: i32 = 12
+pub const A_BLINK: i32 = 12
 
 // ---------------------------------------------------------------- boons and banes on a unit
 pub const S_STUN: i32 = 0      // nothing works
 pub const S_ROOT: i32 = 1      // cannot walk or dash
-pub const S_HUSH: i32 = 2      // cannot cast
+pub const S_SILENCE: i32 = 2      // cannot cast
 pub const S_SLOW: i32 = 3      // amount 0..1
 pub const S_HASTE: i32 = 4     // move speed, amount 0..1
 pub const S_SHIELD: i32 = 5    // amount = health it absorbs
@@ -59,9 +61,9 @@ pub const S_SAFE: i32 = 9      // cannot be chosen or hurt
 pub const S_TOUGH: i32 = 10    // takes `amount` less damage, 0..1
 pub const S_BURN: i32 = 11     // amount a second
 pub const S_MIGHT: i32 = 12    // attack, amount
-pub const S_WIT: i32 = 13      // spirit, amount
+pub const S_FOCUS: i32 = 13      // magic, amount
 pub const S_FRENZY: i32 = 14   // attack speed, amount 0..
-pub const S_WARD: i32 = 15     // armour and veil, amount
+pub const S_GUARD: i32 = 15     // armour and ward, amount
 pub const S_MEND: i32 = 16     // health a second
 pub const S_MARK: i32 = 17     // belongs to `source`, whose kit says what it means
 pub const S_WEAK: i32 = 18     // takes `amount` more damage, 0..
@@ -75,7 +77,7 @@ pub struct Unit {
     pub lift: f32, pub old_lift: f32,      // height above the ground when tossed or leaping
     pub radius: f32, pub grow: f32,        // drawn size, 1 is normal
     pub hp: f32, pub hp_max: f32, pub mana: f32, pub mana_max: f32, pub shield: f32,
-    pub attack: f32, pub spirit: f32, pub armor: f32, pub veil: f32,
+    pub attack: f32, pub magic: f32, pub armor: f32, pub ward: f32,
     pub speed: f32, pub reach: f32, pub rate: f32,      // attacks a second
     pub crit: f32, pub steal: f32, pub pierce: f32, pub haste: f32, pub regen: f32, pub mana_regen: f32,
     pub sight: f32,
@@ -84,7 +86,8 @@ pub struct Unit {
     pub wind: f32, pub cool: f32,                       // attack in the air, and until the next
     pub path_n: i32, pub path_i: i32, pub path_age: f32,
     pub state: [f32; 19], pub amount: [f32; 19], pub source: [i32; 19],   // by S_*: seconds left, how much, from whom
-    pub note: [f32; 3], pub note_by: [i32; 3], pub chord_rest: f32,       // Root, Third, Fifth: seconds left on this unit
+    pub prime: i32, pub prime_t: f32, pub prime_by: i32,    // the magic on this unit (magic.slime), -1 none; seconds left; who put it there
+    pub surge_rest: f32,                                // seconds until it can surge again
     pub quiet: f32,                                     // seconds since it last fought
     pub struck: f32,                                    // seconds since it was last hurt
     pub dash_t: f32, pub dash_v: vec2, pub dash_kind: i32,
@@ -100,25 +103,25 @@ pub const W_PROWL: i32 = 3     // walk to `goal`, attacking what comes near
 pub const W_HOLD: i32 = 4
 pub const W_CAST: i32 = 5      // walk into range, then cast
 
-/// A player or bot. Seats 0-4 are Aubade, 5-9 Nocturne. The unit of seat i is units[i].
+/// A player or bot. Seats 0-4 are Dawn, 5-9 Dusk. The unit of seat i is units[i].
 @copy
 pub struct Seat {
-    pub taken: bool, pub voice: i32, pub bot: i32,      // bot: 0 a person, 1-4 how good
+    pub taken: bool, pub champ: i32, pub bot: i32,      // bot: 0 a person, 1-4 how good
     pub gold: f32, pub earned: f32, pub xp: f32, pub level: i32,
     pub rank: [i32; 4], pub points: i32,
-    pub cool: [f32; 6], pub cool_max: [f32; 6],         // Q W E R, Leap, Grace
-    pub charges: [i32; 6], pub armed: [f32; 4],         // armed > 0: pressing again does the second part
-    pub grace: i32,
+    pub cool: [f32; 7], pub cool_max: [f32; 7],         // Q W E R, Blink, the chosen spell, Watcher
+    pub charges: [i32; 7], pub armed: [f32; 4],         // armed > 0: pressing again does the second part
+    pub spell: i32,
     pub relics: [i32; 6], pub relic_n: [i32; 6], pub relic_cool: [f32; 6],   // -1 is an empty place; relic_n counts sips
-    pub verses: [i32; 3], pub offer: [i32; 3], pub offers: i32,     // `offers` waiting to be chosen
+    pub sigils: [i32; 3], pub offer: [i32; 3], pub offers: i32,     // `offers` waiting to be chosen
     pub kills: i32, pub deaths: i32, pub assists: i32, pub hits: i32, pub streak: i32, pub multi: i32, pub multi_t: f32,
-    pub dealt: f32, pub taken_dmg: f32, pub healed: f32, pub chords: i32, pub sung: f32,   // land won
+    pub dealt: f32, pub taken_dmg: f32, pub healed: f32, pub surges: i32, pub claimed: f32,   // land won for one's side
     pub back_in: f32,                                   // seconds until alive again
-    pub going_home: f32,                                // seconds of the return song left, 0 none
+    pub going_home: f32,                                // seconds of the way home left, 0 none
     pub credit: [f32; 10],                              // seconds since seat j hurt me or helped my foe
-    pub refrain: [f32; 2],                              // Stone and Ember, seconds left
+    pub runes: [f32; 2],                                // Rune of Stone and Rune of Ember, seconds left
     pub mind: [f32; 16], pub plan: [i32; 8],            // the bot's
-    pub trail: [vec2; 24], pub trail_n: i32,            // Sumi's wet path and the like
+    pub trail: [vec2; 24], pub trail_n: i32,            // Azhur's charged path and the like
 }
 
 /// Something flying. `look` says how to draw it: L_*.
@@ -141,17 +144,17 @@ pub struct Zone {
 }
 /// Damage kinds.
 pub const H_BODY: i32 = 0      // against armour
-pub const H_SONG: i32 = 1      // against veil
+pub const H_MAGIC: i32 = 1      // against ward
 pub const H_TRUE: i32 = 2
 
-/// Looks of bolts and zones: voice * 10 + number, as each kit says. From 100: common ones.
+/// Looks of bolts and zones: champ * 10 + number, as each kit says. From 100: common ones.
 pub const L_TOWER: i32 = 100
-pub const L_PUFF: i32 = 101
-pub const L_BULB: i32 = 102
+pub const L_SPARKER: i32 = 101
+pub const L_LOBBER: i32 = 102
 pub const L_BEAST: i32 = 103
 pub const L_SNARE: i32 = 104
-pub const L_KOI: i32 = 105
-pub const L_MASTER: i32 = 106
+pub const L_WYRM: i32 = 105
+pub const L_HOLLOWHORN: i32 = 106
 
 // ---------------------------------------------------------------- how an ability is aimed: for the pointer, the marks on the ground and the bots
 pub const AIM_SELF: i32 = 0    // no place needed
@@ -164,33 +167,33 @@ pub const AIM_ANY: i32 = 6     // either
 pub const AIM_DASH: i32 = 7    // the caster goes there: up to `range`, `width` wide
 @copy
 pub struct Aim { pub shape: i32, pub range: f32, pub width: f32, pub speed: f32, pub delay: f32,   // speed of the bolt (0 at once), seconds until it lands
-    pub harm: bool, pub heal: bool, pub holds: bool, pub moves: bool }                             // what a bot should use it for
+    pub magic: i32, pub harm: bool, pub heal: bool, pub holds: bool, pub moves: bool }                             // what a bot should use it for
 
 // ---------------------------------------------------------------- what happened this tick: pictures, sounds and words are made from these
 pub const E_ATTACK: i32 = 1    // who winds up to strike target
-pub const E_HIT: i32 = 2       // who hurt target: amount, a = slot or -1, b = bits 1 crit, 2 song, 4 true, 8 burn, 16 chord
+pub const E_HIT: i32 = 2       // who hurt target: amount, a = slot or -1, b = bits 1 crit, 2 magic, 4 true, 8 burn, 16 surge
 pub const E_HEAL: i32 = 3
 pub const E_CAST: i32 = 4      // who, a = slot, at = where, dir
 pub const E_FIRE: i32 = 5      // a zone went off: a = look, amount = radius
 pub const E_DEATH: i32 = 6     // who died, target = who did it (-1), a = kind
 pub const E_LAST: i32 = 7      // who took a last hit on target: amount = gold
-pub const E_NOTE: i32 = 8      // who left note a on target
-pub const E_CHORD: i32 = 9     // on target, by who
+pub const E_PRIME: i32 = 8     // who primed target with magic a
+pub const E_SURGE: i32 = 9     // on target, finished by who: a = the magic that finished, b = the magic that primed
 pub const E_LEVEL: i32 = 10
 pub const E_TAKEDOWN: i32 = 11 // who, target the fallen, a = multi, b = streak
 pub const E_TOWER: i32 = 12    // tower fell: who = unit, a = team it belonged to
 pub const E_BEAST: i32 = 13    // team a took beast b
 pub const E_BUY: i32 = 14
 pub const E_RELIC: i32 = 15    // relic a woke
-pub const E_LEAP: i32 = 16
+pub const E_BLINK: i32 = 16
 pub const E_HOME: i32 = 17     // a = 0 begun, 1 arrived, 2 broken off
 pub const E_SPAWN: i32 = 18
 pub const E_PING: i32 = 19     // seat who, a = kind, at
-pub const E_SAY: i32 = 20      // the herald: a = line
+pub const E_SAY: i32 = 20      // the announcer: a = line
 pub const E_END: i32 = 21      // team a won
 pub const E_BLOCK: i32 = 22    // something was parried or absorbed
 pub const E_WAKE: i32 = 23     // a beast appears
-pub const E_VERSE: i32 = 24
+pub const E_SIGIL: i32 = 24
 pub const E_KIT: i32 = 25      // for a kit's own pictures: who, a = number
 @copy
 pub struct Event { pub kind: i32, pub who: i32, pub target: i32, pub a: i32, pub b: i32, pub amount: f32, pub at: vec2, pub dir: vec2 }
@@ -201,11 +204,11 @@ pub const O_MOVE: i32 = 1
 pub const O_HIT: i32 = 2       // target
 pub const O_PROWL: i32 = 3
 pub const O_STOP: i32 = 4
-pub const O_CAST: i32 = 5      // a = slot 0-5, at, target
+pub const O_CAST: i32 = 5      // a = slot 0-6, at, target
 pub const O_RANK: i32 = 6      // a = slot
 pub const O_BUY: i32 = 7       // a = relic
 pub const O_SELL: i32 = 8      // a = place
-pub const O_VERSE: i32 = 9     // a = which of the three
+pub const O_SIGIL: i32 = 9     // a = which of the three
 pub const O_HOME: i32 = 10
 pub const O_PING: i32 = 11     // a = kind
 pub const O_GIVE_UP: i32 = 12
@@ -222,12 +225,13 @@ pub struct World {
     pub bolts: [Bolt; 256],
     pub zones: [Zone; 128],
     pub events: [Event; 512], pub event_n: i32,
-    pub land: [f32; 9216],             // -1 Nocturne .. +1 Aubade
+    pub land: [f32; 9216],             // -1 Dusk .. +1 Dawn
     pub share: [f32; 2],               // of the open land
-    pub sight: [u8; 9216],             // bit 1 seen by Aubade, bit 2 by Nocturne
+    pub sight: [u8; 9216],             // bit 1 seen by Dawn, bit 2 by Dusk
     pub wave: i32, pub wave_t: f32,
     pub camp_t: [f32; 14], pub camp_live: [i32; 14],
-    pub stacks: [i32; 2], pub crescendo: [f32; 2],     // beasts' gifts to a team
+    pub gifts: [[i32; 6]; 2], pub crown: [f32; 2],     // the Wyrm's gifts by magic, and seconds of the Hollow Crown, for each team
+    pub wyrm_magic: i32,               // which magic the Wyrm carries now or next
     pub down: [[bool; 8]; 2],          // towers fallen
     pub score: [i32; 2], pub first: bool,
     pub paths: [[vec2; 48]; 300],

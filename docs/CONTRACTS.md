@@ -28,7 +28,7 @@ Look at the pictures you make. Software rendering here is slow (about a second f
 | `wire` | the tape, packed corners, mesh, texture and pipeline numbers | kit |
 | `field` | where one can walk, lanes, towers, camps, reeds, height | kit |
 | `sim` | the rules. `types.slime` is the whole state. No drawing, no sound, no text | kit field |
-| `lore` | names, tooltips, all words about Voices, relics, verses; numbers come from `sim` | kit sim |
+| `lore` | names, tooltips, all words about champions, relics, sigils; numbers come from `sim` | kit sim |
 | `sculpt` | the potter's bench: shapes from numbers | kit wire |
 | `cast` | skeleton, body, movement of every creature: one file each | kit wire sculpt |
 | `land` | scenery: ground, water, stones, plants | kit wire field sculpt |
@@ -36,8 +36,8 @@ Look at the pictures you make. Software rendering here is slow (about a second f
 | `view` | camera, light, passes, effects (`fx`), sound orders (`ear`) | all above |
 | `pane` | interface kit: shapes, letters, signs | kit wire |
 | `hud` | what is on the glass: bars, hand, map, shop, menus | pane view sim lore |
-| `tune` | the instruments, the score, sound numbers | kit |
-| `band` | wasm: runs `tune` in the audio thread | tune |
+| `audio` | how every sound and the music are made, sound numbers | kit |
+| `speaker` | wasm: runs `audio` in the browser's audio thread | audio |
 | `net` | lockstep and the words sent between players | kit sim |
 | `play` | wasm: `boot` and `frame`, ties all together | all |
 
@@ -68,11 +68,11 @@ Look at the pictures you make. Software rendering here is slow (about a second f
 
 ## Formats
 
-**Corner** (32 bytes, `sculpt.Shape.corner`): place, normal with `bend`, painted colour with crease shade, surface (gloss, glow, thinness, material class `M_*`), four bones and shares. Triangles wind counterclockwise from outside. Models face `+z`, `+x` is their own left, feet at `y = 0`. A Voice is about 1.6 to 2.4 tall, a minion 0.8, a tower 6.
+**Corner** (32 bytes, `sculpt.Shape.corner`): place, normal with `bend`, painted colour with crease shade, surface (gloss, glow, thinness, material class `M_*`), four bones and shares. Triangles wind counterclockwise from outside. Models face `+z`, `+x` is their own left, feet at `y = 0`. A champion is about 1.6 to 2.4 tall, a minion 0.8, a tower 6.
 
 **Figure instance** (four vec4): place and size; sine and cosine of the heading, bone row (-1 none), phase; tint and how much of it; white flash, dissolve, extra glow, opacity.
 
-**Budgets**, on screen at once at 60 frames on a laptop: 400 000 triangles, 250 draws. A Voice up to 14 000 triangles and 40 bones, a minion up to 1 800 and 12 bones, a beast up to 9 000, a tower up to 7 000. Each model within 2 s in the forge.
+**Budgets**, on screen at once at 60 frames on a laptop: 400 000 triangles, 250 draws. A champion up to 14 000 triangles and 40 bones, a minion up to 1 800 and 12 bones, a beast up to 9 000, a tower up to 7 000. Each model within 2 s in the forge.
 
 **Shader bindings**: 0 `Frame`, 1 `Knobs`; textures 2 bloom field, 3 bones, 4 shadow, 5 and 6 pass inputs, 7 pigment, 8 ground map, 9 letters, 10 signs, 11 sprites, 12 depth of the scene; samplers 13 smooth, 14 comparing. `d.tap(slot, texture)` puts a texture there until changed.
 

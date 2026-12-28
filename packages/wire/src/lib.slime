@@ -120,14 +120,14 @@ impl Deck {
         self.sayi(w)
         self.sayi(h) }
     // ------------------------------------------------------------ not graphics
-    /// Plays a sound; the meaning of the numbers belongs to `tune`.
+    /// Plays a sound; the meaning of the numbers belongs to `audio`.
     pub fn sound(mut self, kind: i32, gain: f32, pan: f32, pitch: f32, extra: f32) { self.say(20u32)
         self.sayi(kind)
         self.sayf(gain)
         self.sayf(pan)
         self.sayf(pitch)
         self.sayf(extra) }
-    /// Tells the band how things stand (see `tune.Mood`), eight numbers.
+    /// Tells the music how things stand (see `audio.Mood`), eight numbers.
     pub fn mood(mut self, m: [f32; 8]) { self.say(21u32)
         for i in 0usize..8usize { self.sayf(m[i]) } }
     /// Sends words from the pool to the other players.
@@ -180,39 +180,45 @@ pub fn paint(c: u32, a: f32) -> u32 { ((c >> 16u32) & 255u32) | (c & 65280u32) |
 
 // ---------------------------------------------------------------- material classes (the `surface` w byte)
 /// How `shaders/figure` paints a surface. Every class still takes colour, gloss, glow and thinness.
-pub const M_PLAIN: i32 = 0      // gouache: soft broken value groups
-pub const M_PAPER: i32 = 1      // washi: fibres, light comes through
-pub const M_STONE: i32 = 2      // river stone: layered washes, lichen on top faces
+pub const M_PLAIN: i32 = 0      // painted matter: skin, clay, horn, mushroom
+pub const M_BONE: i32 = 1       // old bone and antler: warm, hairline cracks, dark in the hollows
+pub const M_STONE: i32 = 2      // layered river stone, lichen on top faces
 pub const M_MOSS: i32 = 3       // velvet of moss, soft bright edge
-pub const M_PEARL: i32 = 4      // mother of pearl, colour slides with the view
+pub const M_ICE: i32 = 4        // clear ice: facets, white fractures inside, blue depth
 pub const M_JELLY: i32 = 5      // clear flesh, lit edge, dark core
-pub const M_VELVET: i32 = 6     // dark face, glowing rim
-pub const M_EMBER: i32 = 7      // charcoal with light in the cracks (glow sets how much)
+pub const M_VELVET: i32 = 6     // dark face, glowing rim, powder
+pub const M_EMBER: i32 = 7      // charcoal and cooling lava, light in the cracks (glow sets how much)
 pub const M_FLAME: i32 = 8      // living fire, unlit, flows upward
-pub const M_CLOUD: i32 = 9      // soft billow, light scattered inside
-pub const M_BRONZE: i32 = 10    // dark warm metal
+pub const M_CLOUD: i32 = 9      // thundercloud: soft billow, light flashing inside (glow)
+pub const M_BRONZE: i32 = 10    // dark warm metal, worn edges
 pub const M_BRASS: i32 = 11     // polished yellow metal
 pub const M_GLASS: i32 = 12     // stained glass lit from behind
-pub const M_INK: i32 = 13       // wet black, gold flecks, sharp sheen
+pub const M_SHADOW: i32 = 13    // smoke and shadow: near black, edges that boil, violet light deep inside
 pub const M_PORCELAIN: i32 = 14 // white glaze, deep soft shine
-pub const M_PETAL: i32 = 15     // thin, veined, light through it
-pub const M_LACQUER: i32 = 16   // deep colour under a hard clear coat
+pub const M_PETAL: i32 = 15     // thin leaf, petal or wing: veined, light through it
+pub const M_STEEL: i32 = 16     // dark steel plate, scratched, cold edges
 pub const M_SLIME: i32 = 17     // refracting body, bubbles
-pub const M_WOOD: i32 = 18      // bark and bamboo, grain along y
+pub const M_WOOD: i32 = 18      // bark and staff, grain along y
 pub const M_CORE: i32 = 19      // a light, takes the team colour
-pub const M_TEAM: i32 = 20      // cloth or petal that takes the team colour
+pub const M_TEAM: i32 = 20      // cloth that takes the team colour
 pub const M_FEATHER: i32 = 21   // fine barbs along the surface
+pub const M_CRYSTAL: i32 = 22   // raw magic crystal: hard facets, light inside
+pub const M_FUR: i32 = 23       // short thick fur, soft bright edge
+pub const M_CLOTH: i32 = 24     // woven cloth, soft folds
+pub const M_GOLD: i32 = 25      // old gold, warm deep reflections
+pub const M_RUNE: i32 = 26      // a carved sign filled with light (glow), colour as painted
+pub const MATERIALS: i32 = 27
 
 // ---------------------------------------------------------------- meshes
-/// 0-9 the ten Voices, then two more shapes for each (sentries, bells, husks): `mesh_extra(voice, 0 or 1)`.
+/// 0-9 the ten champions, then two more shapes for each (sentries, trees, husks): `mesh_extra(champ, 0 or 1)`.
 pub const MESHES: i32 = 160
-pub fn mesh_extra(voice: i32, k: i32) -> i32 { 10 + voice * 2 + k }
+pub fn mesh_extra(champ: i32, k: i32) -> i32 { 10 + champ * 2 + k }
 /// Minions: `mesh_minion(kind 0..3, team 0..1)`.
 pub fn mesh_minion(kind: i32, team: i32) -> i32 { 30 + kind * 2 + team }
-/// Beasts of the Wild 0..5: Grumblestone, Emberback, Glimmerjack, Reedstalker, Moon Koi, Choirmaster.
+/// Monsters 0..5: Grumblestone, Emberback, Wisp, Reedstalker, the Wyrm, Hollowhorn.
 pub fn mesh_beast(kind: i32) -> i32 { 38 + kind }
 pub fn mesh_tower(team: i32) -> i32 { 46 + team }
-pub fn mesh_bell(team: i32) -> i32 { 48 + team }
+pub fn mesh_well(team: i32) -> i32 { 48 + team }
 pub fn mesh_ruin(team: i32) -> i32 { 50 + team }
 /// Simple shapes for effects: see `forge`.
 pub const MESH_SWATCH: i32 = 55    // every material side by side
@@ -232,7 +238,7 @@ pub fn mesh_flora(kind: i32) -> i32 { 110 + kind }   // up to 40 kinds of small 
 
 // ---------------------------------------------------------------- textures
 pub const X_WHITE: i32 = 1
-pub const X_BLOOM_FIELD: i32 = 2    // 96x96, who holds the land: r Aubade, g Nocturne, b recent change, a seen by the viewer
+pub const X_BLOOM_FIELD: i32 = 2    // 96x96, who holds the land: r Dawn, g Dusk, b recent change, a seen by the viewer
 pub const X_BONES: i32 = 3          // 120 wide, one row per posed figure
 pub const X_PIGMENT: i32 = 4        // 512, tiling paint noises: r broad wash, g grain, b strokes, a cells
 pub const X_LETTERS: i32 = 5        // the glyph sheet

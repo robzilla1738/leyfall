@@ -1,254 +1,274 @@
-# Evensong: the bible
+# Leyfall: the bible
 
-> Twilight has gone silent. Two choirs sing the land back to life, each in its own colours, and only one song can finish the evening.
+> Where three ley lines meet, magic runs wild. Six schools of magic have come to take it. Champions from every one of them fight on both sides, and the side that breaks the other's Heartwell keeps it all.
 
-A 5v5 arena game: three lanes, a wild garden between them, towers, minions, levels, items and one great bell to break at the far end. Played alone with bots, or with friends in lockstep.
+A 5v5 arena game of the League of Legends kind: three lanes, a jungle between them, towers, minions, monsters, levels, gold, relics, and an enemy base to break. Champions of very different types, each with their own magic. Played alone with bots, or with friends.
 
-Three things make it its own game and not a copy of another one.
+What makes it its own game:
 
-1. **The land is the scoreboard.** The world begins silent and colourless: the *Hush*. Where a team fights, its *Bloom* grows. Flowers push out of the ground, moss changes colour, the light itself turns. You can read the whole match from the ground.
-2. **Abilities are notes.** Each one that hits a foe leaves a Root, a Third or a Fifth on them. Three different notes make a **Chord**, which bursts. One player can play a chord with a perfect combo. Two players do it faster.
-3. **Nobody is a person.** The fighters are *Voices*: living things made of paper, ink, ember, brass, pearl, cloud, moss and slime.
+1. **Six magics that react.** Every champion wields two of six magics. The first magic to hit a foe *primes* it. A different magic sets off a **Surge**, and the magic that finishes decides what the Surge does: fire detonates, frost freezes, storm arcs, wild heals, astral refunds, shade hexes. One champion can do it with a good combo. Two do it faster.
+2. **The land takes sides.** Where a team fights, its magic seeps into the ground and the land changes: golden and blossoming for Dawn, moonlit and crystalline for Dusk. You are faster on your own ground, and you can read the match from it.
+3. **It looks like nothing else.** Painted, luminous, strange. Champions are archers with bird skulls, walking hills, empty suits of armour, foxes with tails of fire, djinns of thundercloud. Never ordinary people.
+
+No musical theme anywhere: not in names, abilities, shapes or story.
 
 ---
 
 ## 1. Look
 
-**In one line: a lantern-lit diorama of living materials, painted in gouache.**
+**In one line: painted wild magic. Bold sculpted shapes, gouache light, and magic that glows through everything.**
 
-Not realistic, not cel-shaded, not chunky-fantasy. No human figures, no faces with noses and lips, no armour, no swords, no medieval houses. If a screenshot could be from another game, it is wrong.
+Stylised, never realistic. No ordinary human faces: heroes on two legs wear masks, skulls, hoods and helms, or have something better than a face. If a screenshot could be from another game, it is wrong.
 
 ### Principles
 
-- **Big calm shape, one sharp accent.** Every form is a large smooth volume (egg, shell, seed pod, river stone) with one calligraphic accent (a crest, a hook, a frond, a horn). Silhouette first: each Voice must be known from a 60-pixel black cut-out.
-- **Lit from inside.** Every living thing has a *song-core*: a warm or cool light inside its body that leaks through thin places, brightens when it casts and dims when it is hurt.
-- **Shadows have colour.** Never grey or black. Shadows fall to plum, deep teal or indigo; lights rise to apricot, cream or pale aqua. The hue moves as the value moves.
-- **Painted, not plastic.** Broad value groups with soft, slightly broken edges, as if laid with a wide brush. Light fine-grain pigment in the mid-tones. No noisy photo textures, no uniform speckle.
-- **Quiet ground, loud actors.** The ground sits in the middle of the value range with low contrast. Voices carry the darkest darks, the lightest lights and the most saturated colour. Effects are brighter than everything, and brief.
-- **Depth through air.** Thin luminous mist in low places, drifting motes and petals, a soft falloff at the far edge of the view.
+- **Heroic silhouettes.** One huge readable idea per champion (the bow taller than the archer, the hat bigger than the wizard, the cape of an empty king). Big calm masses, then a few sharp accents: horns, blades, crests, claws. Each must be known from a 60-pixel black cut-out.
+- **Exaggerate.** Big hands, big weapons, big shoulders or none at all, tiny waists, long necks. Push proportions until they are fun.
+- **Lit by magic.** Every living thing has a *core* of magic: light inside that leaks through cracks, eyes, runes and thin places, brightens when it casts and dims when it is hurt.
+- **Shadows have colour.** Never grey or black. Shadows fall to plum, deep teal or indigo; lights rise to apricot, cream or pale aqua. Hue moves as value moves.
+- **Painted, not plastic.** Broad value groups with soft, slightly broken edges, as if laid with a wide brush. Light pigment grain in the mid-tones. No photo textures, no uniform speckle.
+- **Quiet ground, loud actors.** The ground sits in the middle of the value range with low contrast. Champions carry the darkest darks, the lightest lights and the most saturated colour. Spells are brighter than everything, and brief.
+- **Depth through air.** Thin luminous mist in low places, drifting motes and leaves, soft falloff at the far edge.
 
 ### Palette (sRGB)
 
 | Use | Colours |
 | --- | --- |
-| Hush (unclaimed) | moss `#5b6b68`, stone `#8a8f93`, pale lichen `#a9b3a6`, shade `#2f3447`, mist `#b9c3d1` |
-| **Aubade** (dawn, team 0) | coral `#ff7a5c`, apricot `#ffb26b`, saffron `#ffd166`, rose `#f2688b`, leaf `#8fae4e`, shade `#6b2f4a`, light `#ffe9c9` |
-| **Nocturne** (night, team 1) | cyan `#4fe0e6`, ultramarine `#3f63e8`, violet `#9a6bff`, orchid `#d77bff`, leaf `#1f7f86`, shade `#1b2250`, light `#cfeaff` |
-| Wild (neutral) | jade `#6fd6a0`, bone `#e9e2cf`, amber `#e0a24a` |
+| Untouched land | moss `#5b6b58`, stone `#868c8f`, pale lichen `#a9b39a`, path `#a59a80`, shade `#2c3344`, mist `#a9b8c9` |
+| **Dawn** (team 0, south-west) | gold `#ffc14d`, coral `#ff7a5c`, apricot `#ffb26b`, rose `#f2688b`, leaf `#8fae3e`, shade `#6b2f4a`, light `#ffe9c9` |
+| **Dusk** (team 1, north-east) | cyan `#4fe0e6`, ultramarine `#3f63e8`, violet `#8f6bff`, orchid `#c77bff`, leaf `#1f7f86`, shade `#1b2250`, light `#cfeaff` |
+| Neutral monsters | jade `#6fd6a0`, bone `#e9e2cf`, amber `#e0a24a` |
 | Gold / reward | `#ffd98a` on `#5a3b1e` |
-| Danger (enemy telegraphs) | `#ff4d6d` with a white-hot edge |
+| Danger (enemy telegraphs) | `#ff3d5e` with a white-hot edge |
 
-Team colour is always readable from three things at once: health bar, ground ring, and the tint of the song-core. A Voice keeps its own material colours on either team.
+Team colour is always readable from three things at once: health bar, ground ring, and the tint of small core and cloth parts. A champion keeps its own colours on either team.
 
 ### Light
 
-Two suns that never move: a low **dawn** light from the Aubade corner (south-west), warm, and a cool **moon** from the Nocturne corner (north-east). The key light and its shadow come from the north-west, high, neutral-warm, so shadows fall down-right on screen. The Bloom under a surface decides which ambient it receives: apricot bounce on Aubade ground, teal-violet bounce on Nocturne ground, silver-grey in the Hush.
+Two lights that never move: a low **dawn** from the south-west, warm, and a cool **moon** from the north-east. The key light and its shadow come from the north-west, high, neutral-warm, so shadows fall down-right on screen. The magic in the ground decides which bounce light a thing receives: apricot on Dawn ground, teal-violet on Dusk ground, soft green-grey on untouched land.
 
 ### Motion
 
 - Nothing alive is ever still: breath, sway, blink, drift.
 - Every action has **anticipation, strike, settle**. The strike is fast (2 to 4 frames), the settle long.
-- Loose parts (tails, ribbons, ears, bells, leaves) follow late. Springs, not keyframes.
-- Weight reads through timing: Tumulus lands every step, Vesper never quite touches the ground.
+- Loose parts (tails, capes, feathers, flames, ears) follow late. Springs, not keyframes.
+- Weight reads through timing: Mossgar lands every step, Veyra never quite touches the ground.
 - Impact: flash, brief freeze, squash, particles thrown along the hit direction, then quiet.
 
 ---
 
-## 2. The place
+## 2. The six magics
 
-The **Hushlands**: a round basin 120 units across, an ancient garden asleep under dusk. Smooth river-stones the size of houses, giant half-buried seashells, seed pods, arching roots, standing chimes, still mirror-water. Walls between paths are made of these, never of masonry bricks or fantasy ruins.
+| Id | Magic | Colour | Sign | Comes from | Looks and moves like | When it finishes a Surge |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | **Ember** | `#ff5a24` with `#ffd166` cores | flame | the Cinderlands, forges on a burning mountain | fire, lava, sparks, ash; licks upward, bursts | **Detonate**: 60 + 15 a level around the target, radius 2.4 |
+| 1 | **Frost** | `#9fe8ff` with white cores | snow crystal | the Pale Reach, a sea frozen mid-wave | ice, snow, cold water; grows in facets, shatters | **Freeze**: holds the target 0.8 s |
+| 2 | **Storm** | `#ffe14a` and `#7fb2ff` | lightning bolt | the High Crags, islands adrift above the clouds | lightning, wind, cloud; snaps, forks, whirls | **Arc**: jumps to three more foes within 5 for 40 + 10 a level |
+| 3 | **Wild** | `#6fdc4a` with `#d8ff9a` cores | leaf | the Old Grove, a forest older than names | roots, leaves, stone, beasts; grows, coils, erupts | **Overgrow**: heals the finisher and the nearest friend 40 + 10 a level |
+| 4 | **Astral** | `#a77bff` with `#ffe9b0` stars | four-pointed star | the Orrery, a tower that maps the sky | stars, runes, gravity, bent space; orbits, folds, falls | **Realign**: the finisher's Q, W and E return 25% sooner |
+| 5 | **Shade** | `#e23b7a` on near-black `#1a0f24` | crescent eye | the Hollow, the city under the city | shadow, spirits, smoke, eyes; creeps, slices, vanishes | **Hex**: silenced 0.6 s and takes 10% more for 3 s |
 
-Coordinates: `x` east, `z` south (down the screen), `y` up. The sim uses `vec2(x, z)`. Playable field is `-60..60` on both axes. The map is symmetric under a half turn, `(x, z) -> (-x, -z)`.
-
-| Place | Where (Aubade side, the other is the half-turn) |
-| --- | --- |
-| Aubade heart (the **Heartbell**) | `(-46, 46)` |
-| Aubade fountain | `(-54, 54)` |
-| Top lane | from the heart north along `x = -45`, rounding the corner near `(-42, -42)`, then east along `z = -45` |
-| Mid lane | straight from `(-46, 46)` to `(46, -46)` |
-| Bottom lane | from the heart east along `z = 45`, rounding near `(42, 42)`, then north along `x = 45` |
-| Towers, camps, reeds, roads | see `packages/field`, the one place that defines them |
-| **The Still** (river) | from `(-42, -42)` to `(42, 42)`, about 9 wide, ankle deep, crossing mid at the origin |
-| Moon Koi pool | `(25.5, 19.5)`, beside the river, bottom half |
-| Choirmaster's stage | `(-25.5, -19.5)`, beside the river, top half |
-
-The land between lanes is the **Wild**: winding paths between stones and roots, tall reeds that hide whoever stands in them, and camps.
+- An ability that strikes an enemy champion or an epic monster **primes** it with that ability's magic for 4 seconds. The sign floats over its head.
+- A *different* magic on a primed target, from anyone on your side, sets off a **Surge**: 40 + 10 a level magic damage plus the effect above. Then that target cannot surge again for 5 seconds.
+- An ultimate (R) surges with any prime, even its own magic.
+- Plain attacks never prime, unless a champion's text says so.
+- Each champion has a main magic (Q, E, R) and a second one (marked below), so a clean combo can surge alone.
 
 ---
 
-## 3. Rules of play
+## 3. The place
 
-Tick rate 30 per second. One unit is about a metre. A Voice walks about 3.9 units a second, melee reach is about 1.7, ranged reach about 5.5 to 6.
+**The Leylands**: a round basin 120 units across, once the seat of wizard-kings, long since taken back by the forest. Under the three lanes run the ley lines: where the old paving is broken, light shows through the cracks in slow pulses.
+
+Between the paths stand ancient trees with trunks like towers and arching roots, rune-carved standing stones, outcrops of raw crystal, ruined arches, fallen colossal statues half swallowed by moss, giant mushrooms, floating shards of broken masonry. Everything big, sculpted, simple in shape.
+
+Coordinates: `x` east, `z` south (down the screen), `y` up. The rules use `vec2(x, z)`. The field is `-60..60` on both axes and the same after a half turn, `(x, z) -> (-x, -z)`. `packages/field` is the one place that defines lanes, towers, camps, tall grass and where one can walk.
+
+| Place | Where (Dawn's side; Dusk's is the half turn) |
+| --- | --- |
+| Dawn's **Heartwell** | `(-46, 46)` |
+| Dawn's spring (start, shop) | `(-54, 54)` |
+| Top, mid, bottom lane | along `x = -45.5` then `z = -45.5`; the diagonal; along `z = 45.5` then `x = 45.5` |
+| **The Veilwater** (river) | from `(-42, -42)` to `(42, 42)`, ankle deep, crossing mid at the origin |
+| The Wyrm's pool | `(25.5, 19.5)`, beside the river, bottom half |
+| Hollowhorn's hollow | `(-25.5, -19.5)`, beside the river, top half |
+
+Dawn's land when it blossoms: golden grass, coral and rose flowers, amber crystals, sunlit moss, warm light in the cracks. Dusk's: blue-violet grass, glowing mushrooms, crystal blooms, star moss, cold light in the cracks. Dawn's base is sunlit stone and gold leaf; Dusk's is moonlit slate and crystal.
+
+---
+
+## 4. Rules of play
+
+30 ticks a second. One unit is about a metre. A champion walks about 3.9 units a second, melee reach is about 1.7, ranged reach about 5.5 to 6.
 
 ### A match
 
-- About 15 minutes. Minion waves from 0:20, every 25 seconds, three lanes.
-- Break the enemy Heartbell to win. A lane's inner tower must fall before the heart towers can be hurt; both heart towers before the bell.
-- At 14:00 **Evensong** begins: Bloom spreads twice as fast, towers lose armour every minute, respawns lengthen. No match goes forever.
+- About 15 to 20 minutes. Minion waves from 0:20, every 25 seconds, three lanes.
+- Break the enemy Heartwell to win. A lane's inner tower must fall before the well towers can be hurt; both well towers before the Heartwell.
+- At 14:00 comes the **Leyfall**: the ley lines overload. Magic spreads over the land twice as fast, towers lose armour every minute, respawns lengthen. No match goes forever.
 
-### Bloom
+### The land
 
-A grid of 96 x 96 cells holding a value from -1 (Nocturne) to +1 (Aubade).
+A grid of 96 x 96 cells holding a value from -1 (Dusk) to +1 (Dawn). In the code and in tooltips it is called **Bloom**.
 
-- Champions, minions, towers and the bell radiate their colour. Abilities, last hits and takedowns *burst* it. It creeps outward from strong growth and slowly fades where nobody sings, except round standing towers.
-- **On your own Bloom:** +8% move speed, faster health and mana regeneration out of combat, and your team sees that ground.
-- **On theirs:** no regeneration out of combat, and they see you unless you stand in reeds.
-- The share of land each side holds is shown in the duet bar at the top of the screen and drives the music.
-
-### Notes and chords
-
-- Q is a **Root** (circle, `#ffb26b`), W a **Third** (triangle, `#4fe0e6`), E a **Fifth** (diamond, `#d77bff`). R fills whichever is missing.
-- An ability that strikes an enemy Voice or an epic beast leaves its note for 4 seconds.
-- Three different notes: **Chord**. It deals `50 + 14 x level` plus 5% of max health as spirit damage, and everyone who gave a note gets 1.5 s of +25% speed and 12% of max mana. The same target cannot be chorded again for 6 seconds.
+- Champions, minions, towers and the wells radiate their side's magic. Abilities, last hits and takedowns *burst* it. It creeps outward from strong growth and slowly fades where nobody fights, except round standing towers.
+- **On your own Bloom:** +8% move speed, faster health and mana return out of combat, and your team sees that ground.
+- **On theirs:** no return out of combat, and they see you unless you stand in tall grass.
+- The share of land each side holds shows in a bar at the top of the screen.
 
 ### Growth
 
 - Level 1 to 15 by experience shared nearby. Q, W, E have 4 ranks, R has 3 (levels 5, 9, 13).
-- Gold from last hits (a chime in key), takedowns, assists, towers, beasts and a slow trickle.
-- **Relics**: six slots. Components (300 to 500 gold) build into finished relics (2200 to 3200). Bought at the fountain.
-- **Verses**: at levels 3, 7 and 11 the match offers three small rule changes; pick one. (*Every third cast costs nothing. Your Bloom slows enemies. Takedowns reset your Leap.*)
-- Everyone has **Leap** on D (short blink, 180 s) and one chosen **Grace** on F: *Mend* (heal self and nearest ally), *Hurry* (haste), *Hollow* (brief shield), *Snare* (slow and reveal a target).
+- Gold from last hits, takedowns, assists, towers, monsters and a slow trickle.
+- **Relics**: six places. Parts (300 to 500 gold) build into finished relics (2200 to 3200). Bought at the spring.
+- **Sigils**: at levels 3, 7 and 11 the match offers three; pick one. Each changes a rule for you.
+- **Spells**: everyone has *Blink* on D (a short jump through space, 180 s) and picks one for F: *Mend* (heals you and the most hurt friend near), *Rush* (speed), *Barrier* (brief shield), *Snare* (slows and shows one foe).
+- **Watcher** on 4: a small stone eye, planted in the ground, that sees around it for 90 s. Two at a time.
+
+### Types of champion
+
+*Tank* (starts fights, soaks), *Fighter* (stays in, brawls), *Assassin* (picks one off), *Mage* (big spells from afar), *Marksman* (steady damage from afar), *Support* (keeps friends alive). Bots and the choosing screen know the type; a good team has several.
 
 ### Numbers
 
-Attack, Spirit, Armor, Veil (spirit armour), Haste (ability cooldown), Attack speed, Crit, Move speed, Life steal, Penetration. Damage after armour is `100 / (100 + armour)`.
+Attack, Magic, Armor, Ward (armour against magic), Haste (shorter waits), Attack speed, Crit, Move speed, Life steal, Pierce. Damage after armour is `100 / (100 + armour)`.
 
-A level 1 Voice has about 600 health and 60 attack. Trades should take two or three exchanges to become lethal; a full combo from an equal opponent takes about 60% of a soft target's health, never 100% before level 9.
+A level 1 champion has about 600 health and 60 attack. Trades should take two or three exchanges to become lethal; a full combo from an equal opponent takes about 60% of a soft target's health, never 100% before level 9.
 
 ---
 
-## 4. The Voices
+## 5. The champions
 
-Id, name, title, role. *Look* is the brief for the sculptor. *Kit* is the brief for the rules. Keep both; numbers may be tuned.
+Id, name, title, type, magics (main / second). *Look* is the brief for the sculptor, *Moves* for the animator, *Kit* for the rules. Q, E, R use the main magic unless marked. Numbers may be tuned.
 
-### 0 · Oru, the Lantern Heron · marksman
-**Look.** A tall heron built like a paper lantern: ribs of dark bamboo, body of cream washi paper that glows from the flame inside its chest, folded-paper wings, black stilt legs, a long S neck, a crest of three curling paper ribbons, brass beak tip. Light flickers through the paper with each breath; feathers are pleated fans.
-**Moves.** Slow, precise, one-legged idle. Runs with long bouncing strides, wings half open. Attacks by snapping the neck forward, flinging a burning quill.
+### 0 · Kessa, the Stormstring · Marksman · Storm / Wild
+**Look.** A tall, lean hawk-folk archer. A carved bird-skull mask with a long hooked beak and a crest of feathers swept back like a pennant, two bright eyes deep in the sockets. A mantle of layered slate and teal feathers that opens like wings. Thin raptor legs with gold-banded talons. A bow of living antler, taller than she is, whose string is a crackling arc of lightning. Gold thread, one crimson sash.
+**Moves.** Precise and light, stands on one leg to aim, long springing strides with the mantle half open. The bowstring crackles brighter with charge.
 **Kit.**
-- *Wick (passive)*: attacks and ability hits feed the flame, up to 5. At 5 the next attack throws three quills.
-- *Q Quillfall*: a piercing line of burning quills, range 9.
-- *W Paper Moon*: floats a lantern to a spot; it lights a 2.6 radius for 5 s, revealing and slowing; Oru has +1.2 range against enemies inside.
-- *E Updraft*: a short wing-hop; gust shoves adjacent foes, next attack is empowered.
-- *R Thousand Lanterns*: channels 2.5 s while drifting slowly, releasing five waves of lanterns in a long cone; the last wave bursts.
+- *Static (passive)*: attacks and ability hits build charge, up to 5. At 5 the next attack leaps on to two more foes.
+- *Q Skyshot*: a piercing bolt in a line, range 9.
+- *W Thornfall* (Wild): an arrow that grows into brambles of radius 2.6 for 5 s, showing and slowing foes; Kessa has +1.2 range against anyone inside.
+- *E Downdraft*: hops 3.2 on a gust that shoves foes next to her; her next attack is empowered.
+- *R Tempest Volley*: stands and looses five waves of lightning arrows over 2.5 s in a long cone; the last wave bursts.
 
-### 1 · Tumulus, the Walking Hill · tank
-**Look.** A tortoise-bear made of boulders, the size of a shed, with a small garden on its back: moss, ferns, a crooked blossoming bonsai, a tiny stone lantern that is lit. Deep-set amber eyes in a cave of a face. Root-bound joints. Tiny birds sit on it and scatter when it attacks.
-**Moves.** Every footfall lands. Shell sways. The tree lags behind the body.
+### 1 · Mossgar, the Walking Hill · Tank · Wild / Ember
+**Look.** A colossal tortoise-bear of boulders with a small forest on its back: moss, ferns, a crooked blossoming tree, one toppled rune-stone. Deep-set molten eyes in a cave of a face, lava light in the cracks between the stones, root-bound joints, huge forepaws. Small birds sit on it and scatter when it attacks.
+**Moves.** Every footfall lands. The shell sways, the tree lags behind the body.
 **Kit.**
-- *Perennial (passive)*: under 35% health the tree blooms and he regenerates 18% over 5 s (60 s).
-- *Q Rootwave*: slam; roots erupt in a line of 8, damaging and slowing, rooting for 0.8 s at the far end.
-- *W Bastion*: draws into the shell for 1.8 s: 45% less damage, then releases what was stored as a shockwave.
-- *E Landslide*: rolls like a boulder 6.5 units, carrying the first Voice hit; into a wall it stuns 1.2 s.
-- *R Wake the Valley*: monoliths rise in a ring of radius 5 for 4 s, enemies inside are tossed up and cannot walk out.
+- *Perennial (passive)*: under 35% health the tree blooms and he heals 18% over 5 s (60 s).
+- *Q Rootwave*: slams; roots erupt along a line of 8, harming and slowing, rooting for 0.8 s at the far end.
+- *W Magma Shell* (Ember): draws in for 1.8 s, taking 45% less, then lets out what it stored as a ring of lava.
+- *E Landslide*: rolls like a boulder 6.5 units, carrying the first champion hit; into a wall it stuns 1.2 s.
+- *R Wake the Valley*: monoliths rise in a ring of radius 5 for 4 s; enemies inside are tossed up and cannot walk out.
 
-### 2 · Nacre, the Tide Oracle · mage
-**Look.** A floating nautilus: spiral shell of mother-of-pearl that shifts pink to green to gold, ribbon tentacles of clear glassy jelly with lit edges, one calm oval eye, three pearls of water in orbit. No legs.
-**Moves.** Bobs, trails, turns shell-first. Casting makes the ribbons fan like a flower.
+### 2 · Ysmere, the Winter Oracle · Mage · Frost / Astral
+**Look.** She floats: a tall gown of overlapping ice petals like an upturned frozen lily, hollow, lit blue from within. A smooth white mask without a mouth, one golden tear, three closed eyelids. A crown of long icicles standing in a halo. No arms: four large hands of clear ice drift around her and do the work. A veil of falling snow.
+**Moves.** Glides and tilts, gown petals open and fold like breathing. The hands gesture in pairs, slowly, then very fast.
 **Kit.**
-- *Undertow (passive)*: each cast leaves a tidepool for 4 s; Nacre recovers mana in it, enemies are slowed 15%.
-- *Q Pearlshot*: a pearl skips three times along a line, each splash wider and stronger.
-- *W Moonpull*: after 0.6 s an area drags enemies to its centre.
-- *E Glasswave*: a crescent wave pushes enemies back and carries allies faster.
-- *R Drowned Moon*: a sphere of water hangs over a place 1.2 s, then falls: huge damage, toss-up, leaves a lake for 5 s.
+- *Frostwake (passive)*: each cast leaves a sheet of ice for 4 s; Ysmere recovers mana on it, enemies are slowed 15%.
+- *Q Shatterstar*: a star of ice skips three times along a line, each burst wider and stronger.
+- *W Starwell* (Astral): after 0.6 s a place pulls enemies to its centre.
+- *E Glacier Crest*: a crescent wave of ice pushes enemies back and carries friends faster.
+- *R Falling Moon*: a frozen moon hangs over a place for 1.2 s, then falls: huge damage, tosses up, leaves a field of ice for 5 s.
 
-### 3 · Vesper, the Dusk Moth · assassin
-**Look.** A velvet moth: plush plum body with a cream ruff, broad wings with luminous eyespots, feathered antennae, four thin dark limbs, trailing hindwing tails. Powder falls from the wings and glows.
-**Moves.** Never touches the ground. Quick darting stops. Wings snap shut into a cloak when idle, burst open to strike.
+### 3 · Veyra, the Night Moth · Assassin · Shade / Astral
+**Look.** A slender figure wrapped in moth wings worn as a cloak: plum velvet with two luminous eyespots, a thick cream ruff, feathered antennae rising from a dark hood with two narrow lit eyes and nothing else. Long black gloves, twin crescent blades. Tattered hindwing tails trail behind. Powder falls from the wings and glows.
+**Moves.** Barely touches the ground. Quick darts, sudden stops. Wings shut into a cloak when idle, burst open to strike.
 **Kit.**
 - *Eyespot (passive)*: hits from behind the target deal 25% more; the eyespots flare when she is behind.
-- *Q Scaledust*: a fan of three dust blades, range 4.5, marking what they hit for 4 s.
-- *W Moult*: leaves a still husk and is unseen for 1.3 s with haste; the husk bursts when struck or after 2 s.
-- *E Flit*: dashes 4.5 through enemies; hitting a marked one refunds 70% of the cooldown.
-- *R Eclipse Waltz*: vanishes round one Voice, striking five times from five sides, more to the wounded.
+- *Q Duskblades*: a fan of three crescent blades, range 4.5, marking what they hit for 4 s.
+- *W Moult* (Astral): leaves a still husk and is unseen for 1.3 s with haste; the husk bursts into stardust when struck or after 2 s.
+- *E Flit*: dashes 4.5 through enemies; hitting a marked one returns 70% of the wait.
+- *R Eclipse*: vanishes round one champion, striking five times from five sides, more to the wounded.
 
-### 4 · Kindle, the Ember Fox · skirmisher
-**Look.** A lean fox of cracked charcoal with ember light in the cracks, white-ash muzzle and socks, bright coal eyes, and **three tails of living flame**. Ash drifts off the back.
+### 4 · Kindle, the Ember Fox · Fighter · Ember / Shade
+**Look.** A lean, wolf-sized fox of cracked charcoal with ember light in the cracks, white-ash muzzle and socks, coal-bright eyes, tall ears with burning tips, and **three huge tails of living flame**. A broken iron collar with a trailing chain. Ash drifts off the back.
 **Moves.** Low, quick, playful. Gallops. Tails stream and lick. Pounces.
 **Kit.**
 - *Three Tails (passive)*: abilities spend a tail; tails return every 4 s, faster when attacking. Each tail held gives 5% attack speed and 2% move speed. Tails visibly go and come.
 - *Q Pounce*: leaps up to 4.5 and bites the first enemy near the landing, burning over 3 s.
-- *W Cinder Ring*: whirls tails for damage around; heals for each Voice hit.
-- *E Afterimage*: leaves a fire double; press again within 4 s to swap places, exploding where she was.
-- *R Wildfire Nine*: nine tails for 8 s: no tail cost, burning footprints, takedowns extend it.
+- *W Cinder Ring*: whirls the tails for damage around; heals for each champion hit.
+- *E Foxfire* (Shade): leaves a double of violet flame; press again within 4 s to swap places, and it explodes where she was.
+- *R Ninefold*: nine tails for 8 s: abilities cost none, burning footprints, takedowns make it longer.
 
-### 5 · Bellwether, the Cloud Ram · support
-**Look.** A stocky ram whose fleece is a real cloud (lit from inside, softly billowing), slate legs and face, enormous double-curled horns of dark bronze hung with bells of different sizes. Small lightning inside the cloud when casting.
-**Moves.** Trots with a bob; bells swing late. Stamps before a charge.
+### 5 · Thimble, the Lantern Keeper · Support · Astral / Wild
+**Look.** A knee-high wizard who is mostly hat: an enormous crooked mushroom-cap hat, midnight violet with gold-leaf stars and pale gills underneath, folding over at the tip. Under the brim, darkness and two round bright eyes. A mossy little cloak, oversized boots, big mittens, and a crooked staff twice his height with a glass lantern that holds a captive star. Fireflies follow him.
+**Moves.** Bustles. The hat has a life of its own and lags behind every move. The lantern swings.
 **Kit.**
-- *Toll (passive)*: every 8 s the next attack rings: heals the most hurt ally nearby.
-- *Q Chime*: a ring of sound that hops between up to four targets, hurting foes and healing friends.
-- *W Fleece*: wraps an ally or self in cloud, a shield for 3 s; what is left at the end heals.
-- *E Headlong*: charges 5.5, knocking foes aside; friends touched get haste.
-- *R Great Bell*: a colossal bell drops: stuns 1.25 s in radius 3.6, then tolls three times, healing friends inside.
+- *Starkeeper (passive)*: every 8 s the next attack sets a small star free: it heals the most hurt friend nearby.
+- *Q Skipping Star*: a star hops between up to four targets, hurting foes and healing friends.
+- *W Moss Cloak* (Wild): wraps a friend or himself in a shield of moss for 3 s; what is left at the end heals.
+- *E Hat Trick*: dives into his own hat and pops out up to 5.5 away, knocking foes aside; friends he passes run faster.
+- *R Open the Lantern*: lets the star out over a place: stuns 1.25 s in radius 3.6, then shines three times, healing friends inside.
 
-### 6 · Sumi, the Living Ink · mage, trickster
-**Look.** A serpent of wet black ink that moves like one brushstroke, thick to thin, edges feathering into spatter; a smooth white porcelain mask with one red seal mark and two narrow slits; brush-tip tail. Inside the ink, faint gold flecks.
-**Moves.** Flows. The body rewrites itself in S curves. Idles by drawing circles in the air.
+### 6 · Azhur, the Thunder Djinn · Mage · Storm / Frost
+**Look.** A djinn: a mighty torso of dark thundercloud over a tapering whirlwind instead of legs. A cracked golden mask with lightning behind it, a beard and topknot of living lightning. Broad golden collar and bracers set with blue stones; huge hands that float free of the wrists. The cloud flashes from inside.
+**Moves.** Looms, folds his arms, laughs. Leans into flight, the whirlwind bending behind him. Casts with whole-body throws.
 **Kit.**
-- *Wet Ink (passive)*: her path stays wet for 3 s; enemies touching ink take 8% more from her for 3 s.
-- *Q Brushstroke*: a stroke of ink 7 long appears and cuts after 0.3 s; crossing a Blot sets it off.
-- *W Blot*: throws a pool, silencing 0.8 s, staying 4 s.
-- *E Dive*: sinks and rises 4.5 away, or at any own Blot within 9.
-- *R Masterpiece*: paints a great circle of radius 4.2; after 1.4 s it closes, for heavy damage; crossing its line stuns 0.9 s.
+- *Charged Air (passive)*: his path stays charged for 3 s; foes who touch it take 8% more from him for 3 s.
+- *Q Forked Bolt*: lightning 7 long strikes a line after 0.3 s; where it crosses a hailcloud, the cloud bursts.
+- *W Hailcloud* (Frost): throws a cloud that hangs 4 s, silencing for 0.8 s when it lands, then slowing.
+- *E Thunderstep*: becomes lightning and strikes down 4.5 away, or at any hailcloud of his within 9.
+- *R Eye of the Storm*: a wall of storm of radius 4.2 closes after 1.4 s for heavy damage; crossing it stuns 0.9 s.
 
-### 7 · Tock, the Brass Scarab · zone control
-**Look.** A stag beetle of polished brass with wing cases of stained glass (teal, ruby, amber panes, lit from behind), a clock face in the thorax, six jointed legs, two big curved mandibles with filigree. Ticks.
-**Moves.** Precise mechanical gait in tripod steps, moves in ticks. Wing cases open to cast, showing gears.
+### 7 · Tock, the Brass Scarab · Specialist (Mage) · Ember / Storm
+**Look.** A clockwork stag beetle of polished brass and black iron, the size of a cart. Wing cases of stained glass (teal, ruby, amber, lit by the furnace inside), a round dial in the thorax, six jointed legs, two big curved mandibles, a chimney that puffs, a winding key turning on its back.
+**Moves.** Precise mechanical gait in tripod steps, moves in ticks. Wing cases open to cast, showing gears and fire.
 **Kit.**
 - *Overwind (passive)*: near his sentries he has +15 haste; they fire faster after he casts.
-- *Q Chime Sentry*: plants a little music-box turret (up to 3, 30 s).
-- *W Resonant Beam*: Tock and all sentries fire a beam at one point.
+- *Q Spark Sentry* (Storm): plants a coil turret (up to 3, 30 s).
+- *W Furnace Beam*: Tock and all sentries fire a beam at one point.
 - *E Spring Trap*: a coil that tosses the first foe up; friends who step on it bounce over walls.
-- *R Grand Movement*: a clock field of radius 5.5 for 4 s: foes inside are slowed 35%, sentries double speed; at twelve, those inside are stunned 1 s.
+- *R Grand Mechanism*: a field of turning gears of radius 5.5 for 4 s: foes inside are slowed 35%, sentries double speed; when the hand comes round, those inside are stunned 1 s.
 
-### 8 · Sael, the Orchid Mantis · duellist
-**Look.** An orchid mantis: ivory to deep pink petal plates, long black-lacquer scythe forelegs with a red edge, slender raised thorax, petal skirts that open and close, large teal compound eyes.
-**Moves.** Absolute stillness, then instant motion. Sways like a flower when idle. Sidesteps when running.
+### 8 · Halvard, the Empty King · Fighter · Frost / Shade
+**Look.** An enormous suit of ancient armour with no one inside: dark steel and tarnished gold, a crowned helm full of cold blue fire that streams out of the visor and joints. Vast shoulders, narrow waist, gauntlets that float a little apart from the arms. A long torn cape that becomes smoke. A broken greatsword as tall as he is, its missing half made of blue light.
+**Moves.** Absolute stillness, then crushing motion. Drags the sword, its tip scratching sparks. The cape boils.
 **Kit.**
-- *Bloom and Blade (passive)*: every third attack cuts twice and heals.
-- *Q Petal Step*: a dash of 2.6 that slices; two charges.
-- *W Stillness*: 0.75 s parry of attacks and one ability; if something was caught, a stunning counter-cut.
-- *E Scythe Line*: a thrust of 4.5; the last third cuts deepest and slows.
-- *R Falling Orchid*: leaps up and crashes down in radius 2.8; for 6 s petals orbit her, cutting everyone within 2.6, and she heals from it.
+- *Oathbound (passive)*: every third attack cleaves twice and heals.
+- *Q Grave Step*: a short surge of 2.6 that slashes; two charges.
+- *W Kingsguard* (Shade): stands 0.75 s behind his blade and catches attacks and one ability; if anything was caught, answers with a stunning blow.
+- *E Winter's Reach*: a thrust of 4.5; the last third cuts deepest and slows.
+- *R Last Crown*: leaps and crashes down in radius 2.8; for 6 s ghostly swords circle him, cutting everyone within 2.6, and he heals from it.
 
-### 9 · Oolo, the Slime King · tank, playmaker
-**Look.** A big wobbling dome of translucent jade slime with a crown of floating droplets, and things swallowed long ago drifting inside: a little moon, a fish skeleton, a silver key, a seashell. Two dark bead eyes, a wide soft mouth. Everything refracts.
-**Moves.** Squash and stretch, every hop. Ripples when struck.
+### 9 · Oolo, the Slime King · Tank · Wild / Astral
+**Look.** A big wobbling dome of translucent jade slime under a small crooked golden crown, with things swallowed long ago drifting inside: a little glowing moon, a fish skeleton, a silver key, a sword. Two dark bead eyes, a wide soft mouth. Everything refracts.
+**Moves.** Squash and stretch, every hop. Ripples when struck. The crown is always late.
 **Kit.**
-- *Soft Body (passive)*: when struck he sheds droplets; collecting them heals. Once every 180 s death splits him into three slimelings; if one lives 4 s he re-forms with 30% health.
-- *Q Gloop*: stretches a pseudopod 6.5 and drags the first foe to him.
-- *W Swallow*: engulfs a foe for 1.4 s (damage, held) or a friend (safe), then spits them toward the pointer.
+- *Soft Body (passive)*: when struck he sheds droplets; gathering them heals. Once every 180 s, instead of dying he melts into a puddle with 25% health; if it lasts 3.5 s he rises again with 30%.
+- *Q Gloop*: stretches an arm of slime 6.5 and drags the first foe to him.
+- *W Swallow* (Astral): engulfs a foe for 1.4 s (harmed, held) or a friend (safe), then spits them toward the pointer.
 - *E Big Bounce*: slings himself up to 7 and tosses those he lands on.
 - *R Royal Jelly*: grows huge for 8 s: more health, attacks splash, the ground turns to his Bloom.
 
 ---
 
-## 5. Others on the field
+## 6. Others on the field
 
-**Minions** are seedlings the choirs grow. Same shapes, different flower: Aubade's wear sun petals, Nocturne's wear moonbell caps.
-- *Bud* (melee): a round seed with stubby legs, hits by head-butting.
-- *Puff* (ranged): a slim stalk with a puffball head, spits a spark.
-- *Bulb* (siege, every third wave): a snail-like bulb with an organ-pipe shell, slow, long reach against towers.
-- *Elder* (from a broken lane): a big walking flower.
+**Minions** are *runelings*: little golems woken from old paving, each with one glowing rune for a face. Dawn's are sandstone and gold leaf with a sun rune, Dusk's are slate and crystal with a moon rune.
+- *Scrapper* (melee): squat, big fists, a paving slab for a shield.
+- *Sparker* (ranged): a floating hood of stone with a wand of light.
+- *Lobber* (siege, every third wave): a stone snail with a mortar for a shell, slow, long reach against towers.
+- *Brute* (from a lane whose inner tower fell): a big one, all shoulders.
 
-**Towers** are *Bellspires*: tall slender shell-and-stone stems that hold a singing glass bell in curled fronds. They charge visibly before firing. When they fall they wilt, crack and shatter.
+**Towers** are *Spires*: tall claws of carved stone that hold a floating crystal. Runes light up the stem before it fires. When one falls, the crystal cracks and drops and the claws crumble.
 
-**Heartbell**: an enormous bell-flower rooted in a stone basin, petals moving slowly, light rising from it.
+**The Heartwell**: a great crystal turning slowly over a well of light, inside broken rings of carved stone that orbit it.
 
-**Beasts of the Wild** (each gives gold, experience and sometimes a *Refrain*):
-- *Grumblestone*: a toad of river stone, big mouth, moss. Refrain of Stone: shield when out of combat, 90 s.
-- *Emberback*: a boar-shaped seed pod with a row of glowing coals. Refrain of Ember: attacks burn and slow, 90 s.
-- *Glimmerjacks*: three jellyfish-lantern bugs.
-- *Reedstalkers*: a pair of thin wading birds made of reeds.
-- **The Moon Koi** (from 4:00, returns after 4:00): a huge ribbon-finned carp of moonlight that swims through the air over its pool. Whole team: *Reflection*, +6% attack and spirit, stacking.
-- **The Choirmaster** (from 9:00, returns after 5:00): a towering hooded owl-stag with a crown of candles that conducts with long fronds. Whole team: *Crescendo* for 120 s: nearby minions are empowered, Bloom radius doubled, faster return.
+**Monsters** (each gives gold, experience and sometimes a rune):
+- *Grumblestone*: a toad of river stone, big mouth, moss. **Rune of Stone**: a shield whenever out of combat, 90 s.
+- *Emberback*: a boar with a hide of cooling lava and glowing coals down its spine. **Rune of Ember**: attacks burn and slow, 90 s.
+- *Wisps*: three will-o'-the-wisps, jellyfish of light with trailing threads.
+- *Reedstalkers*: a pair of thin wading birds made of reeds and bone.
+- **The Wyrm** (from 4:00, returns after 4:00): a long dragon of moonlit scale and mist, antlered, with ribbon whiskers, that swims through the air over its pool. Each time it rises it carries one of the six magics, seen in its colour, and gives the whole team that magic's gift for the rest of the match, stacking: Ember +5% attack and magic, Frost attacks slow 6%, Storm +4% move speed, Wild returns 1% health every 5 s, Astral +8 haste, Shade 4% of damage comes back as health.
+- **Hollowhorn** (from 9:00, returns after 5:00): a towering stag-skull spirit cloaked in dead leaves, with a crown of floating candles between its antlers and long clawed arms. Whole team: **Hollow Crown** for 120 s: nearby minions are empowered, Bloom spreads twice as wide, faster return home.
 
 ---
 
-## 6. Sound
+## 7. Sound
 
-Everything is in **D dorian**, 88 beats a minute. Last hits, note hits and chords are pitched from the current harmony, so a good fight is literally in tune. The music is a duet: Aubade is plucked strings, wooden flute, small bells; Nocturne is glass, low choir, bowed metal. Land share balances the two; danger brings the drums.
+Cinematic fantasy. Deep drums, low strings, horns far away, breathy winds, shimmering magic. Calm and mysterious while the land is quiet, driving when champions clash, vast during the Leyfall. Every magic has a sound of its own: fire roars and spits, frost cracks and rings, storm snaps and rolls, wild creaks and rustles, astral hums and folds, shade whispers and slices. Hits have weight. Music supports the fight and never explains it.
 
-## 7. Words in the game
+## 8. Words in the game
 
 Plain and short. Say what a thing does: "Slows 25% for 2 s." No lore in tooltips beyond one line. Never show an internal name.

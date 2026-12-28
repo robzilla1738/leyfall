@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Evensong into one file, dist/index.html. Usage: tools/build.sh [fast]
+# Builds Leyfall into one file, dist/index.html. Usage: tools/build.sh [fast]
 #   SLIME=path/to/slime   the Slime 0.0.9 compiler (default: slime on the PATH)
 #   fast                  only rebuild what changed since the last build
 set -euo pipefail
@@ -19,7 +19,7 @@ wasm() { # name
 pids=()
 wasm play & pids+=($!)
 wasm forge & pids+=($!)
-if [[ -d packages/band ]]; then wasm band & pids+=($!); fi
+if [[ -d packages/speaker ]]; then wasm speaker & pids+=($!); fi
 if [[ ${FAST:-} != 1 ]] || stale build/shade/figure/figure.manifest.json shaders; then tools/shaders.sh & pids+=($!); fi
 bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done
 [[ $bad == 0 ]] || exit 1

@@ -1,6 +1,6 @@
-//! The shape of the Hushlands: one place that says where one can walk. The rules, the minimap and the
+//! The shape of the Leylands: one place that says where one can walk. The rules, the minimap and the
 //! scenery all read it, so they cannot disagree. Points are `(x, z)` with z down the screen.
-//! Everything is the same after a half turn about the middle, so only Aubade's half is written down.
+//! Everything is the same after a half turn about the middle, so only Dawn's half is written down.
 use kit.*
 
 pub const HALF: f32 = 60.0
@@ -13,7 +13,7 @@ pub struct Cut { pub ax: f32, pub az: f32, pub bx: f32, pub bz: f32, pub r: f32 
 fn cut(ax: f32, az: f32, bx: f32, bz: f32, r: f32) -> Cut { Cut { ax: ax, az: az, bx: bx, bz: bz, r: r } }
 
 pub const CUTS: i32 = 31
-/// Aubade's half and what lies on the middle. Use `open` rather than reading these.
+/// Dawn's half and what lies on the middle. Use `open` rather than reading these.
 pub fn passage(i: i32) -> Cut {
     match i {
         // the home ground
@@ -26,7 +26,7 @@ pub fn passage(i: i32) -> Cut {
         5 => cut(0.0, -45.5, 36.0, -45.5, 5.6),
         // mid lane
         6 => cut(-40.0, 40.0, 0.0, 0.0, 5.6),
-        // the Still
+        // the Veilwater
         7 => cut(-42.0, -42.0, 0.0, 0.0, 5.0),
         // west wild
         8 => cut(-40.0, 33.0, -36.0, 22.0, 2.7),
@@ -42,7 +42,7 @@ pub fn passage(i: i32) -> Cut {
         18 => cut(-19.5, 1.0, -14.5, 11.5, 2.6),
         19 => cut(-19.5, 1.0, -13.0, -10.0, 2.7),
         20 => cut(-28.0, 22.0, -32.0, 10.0, 2.4),
-        // the stage of the Choirmaster, open to the river
+        // Hollowhorn's hollow, open to the river
         21 => cut(-25.5, -19.5, -25.5, -19.5, 5.4),
         22 => cut(-25.5, -20.5, -24.0, -25.0, 3.6),
         // south wild, the west one folded over the mid lane
@@ -66,7 +66,7 @@ fn passage_b(i: i32) -> Cut {
     }
 }
 pub fn half_turn(p: vec2) -> vec2 { vec2(0.0 - p.x, 0.0 - p.y) }
-/// The place `p` belongs to Aubade's half as it stands for `team`.
+/// The place `p` belongs to Dawn's half as it stands for `team`.
 pub fn seat(p: vec2, team: i32) -> vec2 { if team == 1 { half_turn(p) } else { p } }
 
 /// How far inside open ground `p` is, in units. Below zero is solid. Edges wander a little so nothing is straight.
@@ -92,14 +92,14 @@ fn reach(best: f32, c: Cut, p: vec2, q: vec2) -> f32 {
     let m = blend(best, s, h) + 0.75 * h * (1.0 - h)
     m
 }
-/// Distance from the middle line of the Still.
-pub fn still(p: vec2) -> f32 {
+/// Distance from the middle line of the Veilwater.
+pub fn river(p: vec2) -> f32 {
     let along = seg_dist(p, vec2(-43.0, -43.0), vec2(43.0, 43.0))
     let pool = dist(p, vec2(25.5, 19.5)) - 1.5
     if pool < along { pool } else { along }
 }
 /// 1 in the deep of the water, 0 on dry ground.
-pub fn wet(p: vec2) -> f32 { ramp(4.6, 2.6, still(p)) }
+pub fn wet(p: vec2) -> f32 { ramp(4.6, 2.6, river(p)) }
 /// 1 on the worn path of a lane, 0 off it.
 pub fn lane_wear(p: vec2) -> f32 {
     let q = half_turn(p)
@@ -138,7 +138,7 @@ pub const TOP: i32 = 0
 pub const MID: i32 = 1
 pub const LOW: i32 = 2
 pub const STEPS: i32 = 6
-/// Aubade's road along a lane, step 0 at home, 5 at the far bell. Nocturne walks the half turn of `LOW` for `TOP`.
+/// Dawn's road along a lane, step 0 at home, 5 at the far well. Dusk walks the half turn of `LOW` for `TOP`.
 pub fn road(team: i32, lane: i32, step: i32) -> vec2 {
     if team == 1 { return half_turn(road(0, 2 - lane, step)) }
     match lane {
@@ -148,7 +148,7 @@ pub fn road(team: i32, lane: i32, step: i32) -> vec2 {
     }
 }
 pub const TOWERS: i32 = 8
-/// Aubade's towers: 0-2 outer (top, mid, low), 3-5 inner, 6-7 beside the bell.
+/// Dawn's towers: 0-2 outer (top, mid, low), 3-5 inner, 6-7 beside the well.
 pub fn tower(team: i32, i: i32) -> vec2 {
     let p = match i {
         0 => vec2(-43.0, -12.0), 1 => vec2(-13.5, 10.5), 2 => vec2(12.0, 43.0),
@@ -158,7 +158,7 @@ pub fn tower(team: i32, i: i32) -> vec2 {
     seat(p, team)
 }
 pub const CAMPS: i32 = 14
-/// Camps of the Wild. 0-5 Aubade's half, 6-11 the half turn, 12 the Moon Koi, 13 the Choirmaster.
+/// Monster camps. 0-5 Dawn's half, 6-11 the half turn, 12 the Wyrm, 13 Hollowhorn.
 pub fn camp(i: i32) -> vec2 {
     if i == 12 { return vec2(25.5, 19.5) }
     if i == 13 { return vec2(-25.5, -19.5) }
@@ -168,7 +168,7 @@ pub fn camp(i: i32) -> vec2 {
     }
     if i >= 6 { half_turn(p) } else { p }
 }
-/// What lives there: 0 Grumblestone, 1 Emberback, 2 Glimmerjacks, 3 Reedstalkers, 4 Moon Koi, 5 Choirmaster.
+/// What lives there: 0 Grumblestone, 1 Emberback, 2 Wisps, 3 Reedstalkers, 4 the Wyrm, 5 Hollowhorn.
 pub fn camp_beast(i: i32) -> i32 {
     if i == 12 { return 4 }
     if i == 13 { return 5 }
@@ -178,7 +178,7 @@ pub fn camp_beast(i: i32) -> i32 {
 /// Height of the ground to stand on. The rules are flat; only what is drawn follows this.
 pub fn height(p: vec2) -> f32 {
     let roll = (layers(p.x * 0.07 + 11.0, p.y * 0.07 + 31.0, 3, 9u32) - 0.5) * 0.9
-    let w = ramp(6.5, 3.0, still(p))
+    let w = ramp(6.5, 3.0, river(p))
     roll * (1.0 - w) - 0.55 * w
 }
 
@@ -187,7 +187,7 @@ test "both halves agree" {
     for i in 0..400 {
         let p = vec2(d.span(-58.0, 58.0), d.span(-58.0, 58.0))
         assert abs(open(p) - open(half_turn(p))) < 0.001
-        assert abs(still(p) - still(half_turn(p))) < 12.0
+        assert abs(river(p) - river(half_turn(p))) < 12.0
     }
 }
 test "standing places are open" {
