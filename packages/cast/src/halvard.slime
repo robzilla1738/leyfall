@@ -1,19 +1,368 @@
-//! Placeholder: a small marker body until the real one is sculpted.
+//! 8 · Halvard, the Empty King. A dead king's armour, kept on its feet by the cold fire of an oath: shoulders like a black flower,
+//! a waist one could close a hand round, a crown of thorns with fire for hair, and a broken greatsword made whole with light.
 use kit.*
 use wire.*
 use sculpt.*
 use crate.rig.*
+
+// singles
+const ROOT: i32 = 0
+const HIPS: i32 = 1
+const CHEST: i32 = 2
+const NECK: i32 = 3
+const HEAD: i32 = 4
+const CROWN: i32 = 5
+const MANE: i32 = 6      // two: the fire that streams from the helm
+const CAPE: i32 = 8      // three strings of three, from his right to his left
+const RING: i32 = 17     // the five swords of the Last Crown
+// pairs, left first
+const THIGH: i32 = 22
+const SHIN: i32 = 24
+const FOOT: i32 = 26
+const WING: i32 = 28     // the plates on his shoulders
+const ARM: i32 = 30
+const FORE: i32 = 32
+const HAND: i32 = 34
+const SKIRT: i32 = 36    // the plates over his hips
+// held
+const SWORD: i32 = 38
+const GHOST: i32 = 39    // the half of the blade that is only light
+
+const GRIP: vec3 = vec3(0.66, 0.97, 0.14)     // where the left hand is at rest; the right one, with the sword, is its mirror image
+const BREAK: f32 = 0.92                       // how far from the hand the steel ends
+const SWORDS: i32 = 5
+const ROUND: f32 = 2.2                        // how far from him they circle
+
 pub fn rig() -> Rig { let mut r = rig_new()
-    let root = r.joint(-1, 0.0, 0.0, 0.0)
-    r.joint(root, 0.0, 0.9, 0.0)
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(ROOT, 0.0, 1.10, 0.0)
+    r.joint(HIPS, 0.0, 1.27, 0.0)
+    r.joint(CHEST, 0.0, 1.82, 0.01)
+    r.joint(NECK, 0.0, 1.93, 0.03)
+    r.joint(HEAD, 0.0, 2.28, 0.02)
+    r.string(HEAD, [vec4(0.0, 2.24, -0.02, 0.0), vec4(0.0, 2.50, -0.28, 0.0), vec4(0.0, 2.52, -0.78, 0.0)], 2)
+    for k in 0..3 { let x = (k - 1).to_f32()
+        r.string(CHEST, [vec4(0.34 * x, 1.80, -0.17, 0.0), vec4(0.50 * x, 1.05, -0.38, 0.0), vec4(0.70 * x, 0.12, -0.64, 0.0)], 3) }
+    for k in 0..SWORDS { let q = ring_at(k, 0.0)
+        r.joint(ROOT, q.x, q.y, q.z) }
+    r.pair(HIPS, 0.16, 1.06, 0.0)
+    r.pair(THIGH, 0.21, 0.62, 0.07)
+    r.pair(SHIN, 0.23, 0.11, -0.02)
+    r.pair(CHEST, 0.28, 1.80, -0.02)
+    r.pair(CHEST, 0.43, 1.70, 0.0)
+    r.pair(ARM, 0.63, 1.35, -0.06)
+    r.pair(FORE, GRIP.x, GRIP.y, GRIP.z)
+    r.pair(HIPS, 0.17, 1.13, 0.0)
+    let sword = r.joint(HAND + 1, 0.0 - GRIP.x, GRIP.y, GRIP.z)
+    r.joint(sword, 0.0 - GRIP.x, GRIP.y, GRIP.z + BREAK)
     r }
-pub fn body(mut s: Shape) { ball(mut s, vec3(0.0, 0.6, 0.0), vec3(0.45, 0.6, 0.45), glaze(0xd8c8a8u32, M_BONE, 0), 20, 12)
-    ball(mut s, vec3(0.0, 1.35, 0.1), vec3(0.28, 0.28, 0.3), glaze(0xffffffu32, M_CORE, 1), 16, 10) }
-/// Its two other shapes, if it has any (see wire.extra).
-pub fn other(k: i32, mut s: Shape) { ball(mut s, vec3(0.0, 0.3, 0.0), vec3(0.3, 0.3, 0.3), glaze(0xffffffu32, M_CORE, 0), 12, 8) }
-pub fn pose(c: Cue, mut p: Pose) { p.bend(1, 0.1 * sine(c.time * 2.0), 0.0, 0.0)
-    p.slide(0, vec3(0.0, 0.08 * abs(sine(c.stride * PI)) * c.pace, 0.0)) }
+/// Where sword `k` of the Last Crown is once the ring has turned by `a`.
+fn ring_at(k: i32, a: f32) -> vec3 { let b = a + k.to_f32() / SWORDS.to_f32() * TAU
+    vec3(sine(b) * ROUND, 1.0, cosine(b) * ROUND) }
+
+const STEEL: u32 = 0x3a4662u32     // the plate
+const NIGHT: u32 = 0x262d42u32     // plate that lies deeper
+const PALE: u32 = 0x73869eu32      // ground edges, the face
+const GOLD: u32 = 0xb08a3cu32      // tarnished
+const WINE: u32 = 0x86203fu32
+const INK: u32 = 0x232840u32       // the good side of the cape
+const FIRE: u32 = 0x4aa6ffu32
+const WHITE: u32 = 0xdaf4ffu32
+
+pub fn body(mut s: Shape) {
+    let mut c = clay(0.0165, THIGH)
+    let steel = glaze(STEEL, M_STEEL, CHEST).glossy(0.6)
+    let night = glaze(NIGHT, M_STEEL, CHEST).glossy(0.5)
+    let gold = glaze(GOLD, M_GOLD, CHEST).glossy(0.6)
+    let fire = glaze(FIRE, M_FLAME, CHEST).lit(0.55)
+
+    // ---- the breastplate: a hollow bell, wide as a door above and narrow as a wrist below
+    c.open()
+    c.add(egg(vec3(0.0, 1.585, 0.0), vec3(0.345, 0.335, 0.225)).pinched(0.42).walled(0.036).crisp(), steel)
+    c.add(tube([vec4(0.0, 1.80, 0.150, 0.030), vec4(0.0, 1.62, 0.232, 0.036), vec4(0.0, 1.44, 0.165, 0.030), vec4(0.0, 1.29, 0.075, 0.020)]).oval(0.7, 1.0, vec3(0.0, 0.0, 1.0)).melt(0.05), steel)
+    c.cut(cone(vec3(0.0, 1.80, 0.0), vec3(0.0, 2.05, 0.0), 0.15, 0.17, 0.01))
+    c.cut(half(vec3(0.0, 1.30, 0.0), vec3(0.0, 1.0, 0.0)))
+    // split from the collar to the ribs, and light behind it
+    c.carve(plate(vec3(0.0, 1.60, 0.24), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), 0.24, [vec2(0.085, 0.215), vec2(0.045, 0.10), vec2(0.075, 0.085), vec2(0.012, -0.02), vec2(0.035, -0.035), vec2(-0.045, -0.20), vec2(-0.022, -0.055), vec2(-0.042, -0.045), vec2(0.008, 0.055), vec2(-0.012, 0.075), vec2(0.045, 0.215)]), fire.lit(1.0).inked(WHITE))
+    c.close(0.0)
+    c.add(egg(vec3(0.0, 1.57, 0.0), vec3(0.21, 0.24, 0.125)), fire.lit(0.9))
+    // ---- belt and hips
+    c.add(egg(vec3(0.0, 1.06, 0.0), vec3(0.170, 0.095, 0.135)).crisp(), night.on(HIPS))
+    c.add(hoop(vec3(0.0, 1.150, 0.0), 0.128, 0.020, 0.030).oval(1.0, 0.86, vec3(0.0)), gold.on(HIPS))
+
+    c.twin = true
+    // ---- legs: long, hard, every joint of them empty
+    c.add(tube([vec4(0.155, 1.05, 0.0, 0.092), vec4(0.182, 0.90, 0.035, 0.108), vec4(0.206, 0.71, 0.062, 0.062)]).crisp(), night.on(THIGH))
+    c.add(tube([vec4(0.212, 0.575, 0.052, 0.058), vec4(0.222, 0.42, 0.020, 0.092), vec4(0.230, 0.19, -0.018, 0.054)]).oval(0.9, 1.1, vec3(0.0, 0.0, 1.0)).crisp(), steel.on(SHIN))
+    c.add(tube([vec4(0.230, 0.065, -0.105, 0.050), vec4(0.234, 0.082, 0.02, 0.072), vec4(0.246, 0.058, 0.18, 0.052), vec4(0.262, 0.030, 0.345, 0.003)]).oval(1.05, 0.9, vec3(0.0, 1.0, 0.0)).crisp(), night.on(FOOT))
+    c.add(hoop(vec3(0.230, 0.200, -0.016), 0.056, 0.014, 0.014), gold.on(SHIN))
+    // ---- arms
+    c.add(tube([vec4(0.440, 1.69, 0.0, 0.078), vec4(0.535, 1.545, -0.030, 0.088), vec4(0.602, 1.415, -0.050, 0.054)]).crisp(), night.on(ARM))
+    c.add(tube([vec4(0.633, 1.305, -0.040, 0.058), vec4(0.645, 1.200, 0.020, 0.098), vec4(0.655, 1.075, 0.085, 0.064)]).crisp(), steel.on(FORE))
+    c.add(hoop(vec3(0.654, 1.092, 0.077), 0.066, 0.013, 0.013).along(vec3(0.02, -0.30, 0.16)), gold.on(FORE))
+    // ---- gauntlets: fists round a bar that runs along z
+    let g = GRIP
+    c.add(cone(vec3(g.x - 0.003, g.y + 0.100, g.z - 0.022), vec3(g.x + 0.002, g.y + 0.040, g.z), 0.086, 0.060, 0.012), steel.on(HAND))
+    c.add(brick(vec3(g.x + 0.036, g.y + 0.012, g.z), vec3(0.032, 0.062, 0.082), 0.020).turned(0.0, 0.0, -0.18), steel.on(HAND))
+    for i in 0..4 { let z = g.z + (i.to_f32() - 1.5) * 0.042
+        c.add(tube([vec4(g.x + 0.060, g.y - 0.012, z, 0.0245), vec4(g.x + 0.034, g.y - 0.066, z, 0.0235), vec4(g.x - 0.030, g.y - 0.058, z, 0.0215), vec4(g.x - 0.046, g.y - 0.008, z, 0.018)]), night.on(HAND)) }
+    c.add(tube([vec4(g.x + 0.010, g.y + 0.050, g.z + 0.060, 0.026), vec4(g.x - 0.042, g.y + 0.030, g.z + 0.074, 0.022), vec4(g.x - 0.058, g.y - 0.020, g.z + 0.050, 0.017)]), steel.on(HAND))
+    c.twin = false
+    c.shadow(egg(vec3(0.0, 1.20, -0.30), vec3(0.45, 0.60, 0.08)))
+    c.fire(mut s, 4300)
+
+    helm(mut s)
+    let all = s.mark()
+    shoulders(mut s)
+    collar(mut s)
+    skirt(mut s)
+    s.hush(all, c)
+    flames(mut s)
+    crown(mut s)
+    cape(mut s)
+    sword(mut s)
+    for k in 0..SWORDS { ghost_sword(mut s, ring_at(k, 0.0), k.to_f32() / SWORDS.to_f32() * TAU, RING + k) }
+}
+/// The great helm: tall, narrow, drawn out to a point below, its face split like a tree of light.
+fn helm(mut s: Shape) {
+    let mut h = clay(0.0125, THIGH)
+    let face = glaze(0x52607cu32, M_STEEL, HEAD).glossy(0.7)
+    let light = glaze(WHITE, M_FLAME, HEAD).lit(1.0)
+    h.open()
+    h.add(lathe(vec3(0.0, 1.905, 0.025), [vec2(0.098, 0.0), vec2(0.128, 0.05), vec2(0.158, 0.17), vec2(0.166, 0.27), vec2(0.150, 0.385)]).walled(0.026).crisp(), face)
+    // the prow
+    h.add(tube([vec4(0.0, 2.255, 0.165, 0.030), vec4(0.0, 2.12, 0.205, 0.042), vec4(0.0, 1.97, 0.205, 0.036), vec4(0.0, 1.845, 0.165, 0.004)]).oval(0.72, 1.0, vec3(0.0, 0.0, 1.0)).melt(0.05), face)
+    h.twin = true
+    h.add(tube([vec4(0.135, 2.05, 0.075, 0.030), vec4(0.120, 1.94, 0.105, 0.028), vec4(0.085, 1.835, 0.120, 0.003)]).oval(0.5, 1.4, vec3(0.0, 0.0, 1.0)).melt(0.03), face)
+    // eyes that slant up and out
+    h.carve(egg(vec3(0.078, 2.108, 0.175), vec3(0.072, 0.0175, 0.10)).turned(0.0, 0.55, 0.50).melt(0.004).fine(2.0), light)
+    h.twin = false
+    h.carve(plate(vec3(0.0, 2.03, 0.20), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), 0.24, [vec2(0.0, 0.085), vec2(-0.016, 0.03), vec2(-0.011, -0.06), vec2(0.0, -0.165), vec2(0.011, -0.06), vec2(0.016, 0.03)]).fine(2.0), light)
+    h.close(0.0)
+    h.add(egg(vec3(0.0, 2.08, 0.025), vec3(0.108, 0.17, 0.108)), light)
+    h.fire(mut s, 1900)
+}
+/// The left shoulder and its mirror image: three plates, one over the other, each drawn out to a thorn.
+fn shoulders(mut s: Shape) {
+    let from = s.mark()
+    let gold = glaze(GOLD, M_GOLD, WING).glossy(0.6)
+    lame(mut s, vec3(0.34, 1.47, -0.01), 0.42, vec2(0.17, 0.20), 1.45, 0.34, -0.05, glaze(NIGHT, M_STEEL, WING).glossy(0.5), gold, 0.10)
+    lame(mut s, vec3(0.27, 1.60, -0.01), 0.60, vec2(0.21, 0.25), 1.50, 0.30, 0.02, glaze(0x303a54u32, M_STEEL, WING).glossy(0.55), gold, 0.13)
+    lame(mut s, vec3(0.13, 1.68, -0.01), 0.78, vec2(0.25, 0.30), 1.45, 0.10, 0.26, glaze(STEEL, M_STEEL, WING).glossy(0.65), gold, 0.20)
+    s.mirror(from, THIGH)
+}
+/// One plate of the shoulder, bent over it from back to front. `long` is how far it reaches outward, `round` its radii up and forward, `wrap` how
+/// far it goes round in radians to each side; `drop` lets the outer edge fall, `flare` lifts the point again. A thorn of `thorn` ends it.
+fn lame(mut s: Shape, at: vec3, long: f32, round: vec2, wrap: f32, drop: f32, flare: f32, g: Glaze, trim: Glaze, thorn: f32) {
+    let form = |u: f32, v: f32| { let w = abs(u * 2.0 - 1.0)
+        let peak = 1.0 - w * sqrt(w)
+        let a = (u * 2.0 - 1.0) * wrap
+        let r = 0.72 + 0.28 * sine(min(v * 1.5, 1.0) * PI * 0.5) - 0.34 * v * v * peak
+        let out = long * (0.52 + 0.48 * peak) * v
+        at + vec3(out, cosine(a) * round.x * r - drop * v * v * (0.6 + 0.4 * peak) + flare * v * v * v * peak, sine(a) * round.y * r) }
+    s.sheet(8, 5, form, 0.022, g, g.inked(0x1b2030u32), 1)
+    let mut rim: Vec<vec4> = Vec.new()
+    for i in 0..9 { let p = form(i.to_f32() / 8.0, 1.0)
+        rim.push(vec4(p.x, p.y, p.z, 0.017)) }
+    s.rod(rim, trim, 4, 14)
+    let tip = form(0.5, 1.0)
+    let way = dir3(tip - form(0.5, 0.8))
+    s.rod([on3(tip - way * 0.05, 0.030), on3(tip + way * (thorn * 0.5) + vec3(0.0, thorn * 0.10, 0.0), 0.019), on3(tip + way * thorn + vec3(0.0, thorn * 0.45, 0.0), 0.0)], trim, 5, 4)
+}
+fn on3(p: vec3, r: f32) -> vec4 { vec4(p.x, p.y, p.z, r) }
+/// Thorns of plate that stand round the empty neck, highest behind it.
+fn collar(mut s: Shape) {
+    for i in 0..7 { let k = (i.to_f32() - 3.0) / 3.0
+        let a = PI + k * 2.35
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let high = 0.25 - 0.12 * abs(k)
+        s.slab(vec3(d.x * 0.185, 1.765, d.z * 0.155), d * 1.0 + vec3(0.0, -0.45, 0.0), vec3(d.x * 0.5, 1.0, d.z * 0.5), [vec2(-0.070, -0.04), vec2(0.070, -0.04), vec2(0.066, high * 0.45), vec2(0.0, high), vec2(-0.066, high * 0.45)], 0.014, 2.2, 0.012, 0.012, glaze(NIGHT, M_STEEL, CHEST).glossy(0.5), glaze(GOLD, M_GOLD, CHEST).glossy(0.6)) }
+    // the split sun on his breast, its halves no longer level
+    let gold = glaze(0xc79a45u32, M_GOLD, CHEST).glossy(0.7)
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        let at = vec3(0.068 * x, 1.635 + 0.020 * x, 0.212)
+        let face = vec3(0.50 * x, 0.10, 1.0)
+        let q = facing(face, vec3(0.0, 1.0, 0.0))
+        for i in 0..5 { let a = (i.to_f32() - 2.0) * 0.62
+            let d = vec3(cosine(a) * x, sine(a), 0.0)
+            s.gem(at + qrot(q, d * 0.050), at + qrot(q, d * (if i % 2 == 0 { 0.135 } else { 0.105 })), 0.013, 4, 0.8, gold, i.to_u32() + 3u32) }
+        let half = if e == 0 { [vec2(-0.022, -0.052), vec2(0.018, -0.046), vec2(0.044, 0.0), vec2(0.018, 0.046), vec2(-0.022, 0.052)] } else { [vec2(0.022, -0.052), vec2(0.022, 0.052), vec2(-0.018, 0.046), vec2(-0.044, 0.0), vec2(-0.018, -0.046)] }
+        s.slab(at, face, vec3(0.0, 1.0, 0.0), half, 0.016, 0.0, 0.010, 0.010, gold, gold) }
+}
+/// Pointed plates over his hips, and a torn cloth in the colour of his side between them.
+fn skirt(mut s: Shape) {
+    let from = s.mark()
+    let gold = glaze(GOLD, M_GOLD, SKIRT).glossy(0.6)
+    for i in 0..3 { let a = 0.62 + i.to_f32() * 0.86
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let long = [0.40, 0.52, 0.44][i.to_usize()]
+        s.slab(vec3(d.x * 0.155, 1.135, d.z * 0.130), d + vec3(0.0, 0.42, 0.0), vec3(d.x * -0.42, 1.0, d.z * -0.42), [vec2(0.0, 0.0 - long), vec2(0.085, long * -0.62), vec2(0.100, -0.10), vec2(0.066, 0.03), vec2(-0.066, 0.03), vec2(-0.100, -0.10), vec2(-0.085, long * -0.62)], 0.016, 2.6, 0.016, 0.014, glaze(if i == 1 { STEEL } else { 0x303a54u32 }, M_STEEL, SKIRT).glossy(0.6), gold) }
+    // knees and elbows end in thorns
+    s.slab(vec3(0.212, 0.640, 0.130), vec3(0.05, 0.12, 1.0), vec3(0.0, 1.0, 0.0), [vec2(0.0, -0.12), vec2(0.062, -0.03), vec2(0.056, 0.045), vec2(0.0, 0.15), vec2(-0.056, 0.045), vec2(-0.062, -0.03)], 0.018, 5.0, 0.020, 0.012, glaze(STEEL, M_STEEL, SHIN).glossy(0.6), gold.on(SHIN))
+    s.rod([vec4(0.640, 1.350, -0.090, 0.040), vec4(0.690, 1.400, -0.190, 0.024), vec4(0.700, 1.480, -0.285, 0.0)], glaze(STEEL, M_STEEL, FORE).fade(GOLD, 0.4, 0.6), 6, 4)
+    s.mirror(from, THIGH)
+    let cloth = glaze(0x9a9a9au32, M_TEAM, HIPS).swaying(0.5)
+    s.sheet(4, 6, |u, v| { let w = (u - 0.5) * (0.15 + 0.07 * v)
+        vec3(w, 1.140 - (0.60 - 0.16 * abs(sine(u * 7.0 + 0.6))) * v, 0.130 + 0.07 * sine(v * 1.6) - w * w * 2.0) }, 0.010, cloth, cloth, 1)
+}
+/// The fire that is all there is of him: in the waist, the neck, the elbows, the wrists, and streaming from the open helm.
+fn flames(mut s: Shape) {
+    let f = glaze(WHITE, M_FLAME, CHEST).lit(0.8)
+    ball(mut s, vec3(0.0, 1.225, 0.0), vec3(0.060, 0.105, 0.052), f.on(HIPS), 8, 6)
+    ball(mut s, vec3(0.0, 1.845, 0.010), vec3(0.070, 0.095, 0.066), f, 8, 6)
+    for i in 0..5 { let a = i.to_f32() / 5.0 * TAU
+        let d = vec3(sine(a), 0.0, cosine(a))
+        s.vane(V_TONGUE, vec3(d.x * 0.045, 1.17, d.z * 0.040), vec3(d.x * 0.5, 1.0, d.z * 0.5), d, 0.17, 0.075, -0.2, glaze(FIRE, M_FLAME, HIPS).lit(0.5).swaying(0.3), 3) }
+    let from = s.mark()
+    ball(mut s, vec3(0.630, 1.355, -0.055), vec3(0.046, 0.050, 0.046), f.on(FORE), 7, 5)
+    ball(mut s, vec3(0.658, 1.050, 0.100), vec3(0.036, 0.046, 0.036), f.on(HAND), 7, 5)
+    ball(mut s, vec3(0.210, 0.635, 0.070), vec3(0.044, 0.050, 0.044), f.on(SHIN), 7, 5)
+    s.mirror(from, THIGH)
+    // hair of fire: a crown of tongues that stands, a mane that streams
+    for i in 0..7 { let a = i.to_f32() * 2.4
+        let r = 0.028 * sqrt(i.to_f32())
+        s.vane(V_TONGUE, vec3(sine(a) * r, 2.18, 0.03 + cosine(a) * r), vec3(sine(a) * 0.25, 1.0, cosine(a) * 0.2 - 0.25), vec3(sine(a), 0.2, cosine(a)), 0.44 - 0.035 * i.to_f32(), 0.115, 0.15, glaze(WHITE, M_FLAME, MANE).chained(2, 1).lit(0.95).fade(FIRE, 0.35, 1.0).swaying(0.5), 4) }
+    let line = [vec4(0.0, 2.22, -0.03, 0.0), vec4(0.0, 2.42, -0.18, 0.0), vec4(0.0, 2.53, -0.45, 0.0), vec4(0.0, 2.50, -0.78, 0.0)]
+    let n = 20
+    for i in 0..n { let u = i.to_f32() / n.to_f32()
+        let a = i.to_f32() * 2.4
+        let q = curve(line, u * 0.72)
+        let t = dir3(curve(line, u * 0.72 + 0.06).xyz - q.xyz)
+        let d = vec3(sine(a), cosine(a), 0.0)
+        s.vane(V_TONGUE, q.xyz + d * (0.055 * (1.0 - u)), t + d * 0.30, d, 0.46 - 0.10 * u + 0.08 * hash1(i, 5u32), 0.135 - 0.03 * u, 0.12, glaze(if i % 3 == 0 { WHITE } else { 0x8accffu32 }, M_FLAME, if u < 0.35 { MANE } else { MANE + 1 }).lit(0.75 - 0.4 * u).fade(if i % 2 == 0 { FIRE } else { 0x3a62f0u32 }, 0.25, 1.0).swaying(0.75), 4) }
+}
+/// Nine thorns of old gold. One has broken off.
+fn crown(mut s: Shape) {
+    let gold = glaze(0xbb9142u32, M_GOLD, CROWN).glossy(0.75)
+    s.turned(vec3(0.0, 2.262, 0.025), vec3(0.0, 1.0, 0.0), [vec2(0.146, 0.0), vec2(0.172, 0.006), vec2(0.178, 0.026), vec2(0.170, 0.050), vec2(0.150, 0.056)], 18, gold)
+    for i in 0..9 { let a = i.to_f32() / 9.0 * TAU
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let front = 0.5 + 0.5 * cosine(a)
+        let high = if i % 2 == 0 { 0.24 + 0.12 * front } else { 0.17 + 0.07 * front }
+        let at = |r: f32, y: f32, w: f32| vec4(d.x * r, 2.30 + y, 0.025 + d.z * r, w)
+        if i == 7 { s.rod([at(0.165, -0.02, 0.026), at(0.192, 0.045, 0.024), at(0.196, 0.085, 0.020)], gold, 5, 2)
+            continue }
+        s.rod([at(0.162, -0.02, 0.027), at(0.205, high * 0.35, 0.023), at(0.196, high * 0.70, 0.014), at(0.235, high, 0.0)], gold.fade(0xf0d48au32, 0.4, 1.0), 5, 6)
+        let e = vec3(d.z, 0.0, 0.0 - d.x) * (if i % 4 < 2 { 1.0 } else { -1.0 })
+        let q = at(0.203, high * 0.38, 0.015)
+        s.rod([q, on3(q.xyz + e * 0.045 + vec3(0.0, 0.025, 0.0), 0.009), on3(q.xyz + e * 0.065 + vec3(0.0, 0.070, 0.0), 0.0)], gold, 4, 2) }
+    // one stone in the brow, in the light of his side
+    s.gem(vec3(0.0, 2.245, 0.196), vec3(0.0, 2.345, 0.206), 0.024, 5, -0.4, glaze(0xffffffu32, M_CORE, CROWN).lit(1.0), 5u32)
+}
+/// Torn cloth, night outside and wine inside, that comes to smoke below.
+fn cape(mut s: Shape) {
+    let torn = |u: f32| 0.05 * sine(u * 23.0) + 0.07 * sine(u * 11.0 + 1.0) + 0.10 * abs(sine(u * 5.3 + 0.4))
+    let hang = |u: f32, v: f32| { let x = u * 2.0 - 1.0
+        let long = 1.0 - torn(u) * 0.9
+        let y = v * long
+        let fold = (0.012 + 0.055 * v) * sine(u * 24.0 + v * 1.4)
+        vec3(x * (0.40 + 0.38 * y), 1.80 - 1.62 * y + 0.03 * (1.0 - x * x) * (1.0 - v), -0.165 - 0.46 * y * (0.55 + 0.45 * y) + 0.13 * x * x * (1.0 - 0.3 * v) + fold) }
+    let cloth = glaze(INK, M_CLOTH, CAPE).chained(3, 1).swaying(0.8)
+    s.sheet(16, 11, hang, 0.012, cloth.fade(0x14182cu32, 0.5, 1.0), cloth.inked(WINE).fade(0x4a1030u32, 0.45, 1.0), 3)
+    for i in 0..13 { let u = (i.to_f32() + 0.5) / 13.0
+        let p = hang(u, 0.97)
+        let k = min((u * 3.0).trunc_i32(), 2)
+        s.vane(V_TONGUE, p + vec3(0.0, 0.05, 0.0), vec3(0.35 * (u - 0.5), -0.75, -0.65 + 0.3 * hash1(i, 4u32)), vec3(0.0, 0.6, -0.8), 0.24 + 0.14 * hash1(i, 9u32), 0.16, 0.2 - 0.4 * hash1(i, 6u32), glaze(0x1c2248u32, M_SHADOW, CAPE + k * 3 + 2).lit(0.4).fade(0x3a4a90u32, 0.3, 1.0).swaying(1.0), 3) }
+}
+/// The greatsword, straight ahead through his right hand, edges up and down: steel as far as it goes, then light.
+fn sword(mut s: Shape) {
+    let o = vec3(0.0 - GRIP.x, GRIP.y, GRIP.z)
+    let at = |y: f32, z: f32, w: f32| vec4(o.x, o.y + y, o.z + z, w)
+    let gold = glaze(GOLD, M_GOLD, SWORD).glossy(0.7)
+    let steel = glaze(0x4c5a78u32, M_STEEL, SWORD).glossy(0.8)
+    let edge = glaze(0xa9bdd2u32, M_STEEL, SWORD).glossy(1.0)
+    let up = vec3(0.0, 1.0, 0.0)
+    s.rod([at(0.0, -0.36, 0.026), at(0.0, -0.18, 0.031), at(0.0, 0.10, 0.028)], glaze(0x4a1a30u32, M_CLOTH, SWORD), 7, 6)
+    // the pommel: three thorns that hold a light
+    s.gem(at(0.0, -0.47, 0.0).xyz, at(0.0, -0.36, 0.0).xyz, 0.036, 6, -0.45, glaze(0xffffffu32, M_CORE, SWORD).lit(1.0), 9u32)
+    s.turned(at(0.0, -0.375, 0.0).xyz, vec3(0.0, 0.0, 1.0), [vec2(0.030, 0.0), vec2(0.046, 0.012), vec2(0.040, 0.034), vec2(0.030, 0.042)], 9, gold)
+    for i in 0..3 { let a = i.to_f32() / 3.0 * TAU
+        let d = vec3(cosine(a), sine(a), 0.0)
+        let j = |r: f32, z: f32, w: f32| vec4(o.x + d.x * r, o.y + d.y * r, o.z + z, w)
+        s.rod([j(0.036, -0.365, 0.014), j(0.056, -0.42, 0.012), j(0.030, -0.49, 0.0)], gold, 4, 3) }
+    // the guard: half a sun on each side of the blade, all rays
+    for e in 0..2 { let y = 1.0 - 2.0 * e.to_f32()
+        for i in 0..4 { let a = 0.10 + i.to_f32() * 0.44
+            let far = [0.36, 0.25, 0.21, 0.16][i.to_usize()]
+            let d = vec2(cosine(a) * y, sine(a) * 0.9)
+            s.rod([at(0.02 * y, 0.105, 0.034), at(d.x * far * 0.5, 0.105 + d.y * far * 0.5, 0.024), at(d.x * far, 0.105 + d.y * far + 0.02, 0.0)], gold.fade(0xe8c878u32, 0.4, 1.0), 4, 3) } }
+    s.turned(vec3(o.x - 0.050, o.y, o.z + 0.115), vec3(1.0, 0.0, 0.0), [vec2(0.0, 0.0), vec2(0.058, 0.012), vec2(0.066, 0.05), vec2(0.058, 0.088), vec2(0.0, 0.10)], 12, gold)
+    // three splinters of one broad blade
+    s.blade([at(0.0, 0.13, 0.150), at(0.0, 0.40, 0.142), at(0.0, 0.66, 0.146)], up, 0.050, 0.26, steel, edge, 4)
+    s.blade([at(0.085, 0.64, 0.066), at(0.082, 0.80, 0.060), at(0.110, 1.04, 0.0)], up, 0.040, 0.30, steel, edge, 4)
+    s.blade([at(-0.010, 0.64, 0.052), at(-0.012, 0.76, 0.036), at(-0.030, 0.88, 0.0)], up, 0.046, 0.12, steel, edge, 3)
+    s.blade([at(-0.098, 0.64, 0.052), at(-0.100, 0.73, 0.044), at(-0.070, 0.90, 0.0)], up, 0.040, 0.36, steel, edge, 3)
+    // what is missing
+    let light = glaze(0x7cc8ffu32, M_RUNE, GHOST).lit(0.95)
+    s.blade([at(0.0, BREAK - 0.24, 0.120), at(0.0, BREAK + 0.15, 0.136), at(0.0, BREAK + 0.62, 0.128), at(0.0, BREAK + 0.92, 0.082), at(0.0, BREAK + 1.16, 0.0)], up, 0.026, 0.30, light, glaze(WHITE, M_RUNE, GHOST).lit(1.0), 9)
+    for i in 0..3 { let z = BREAK + 0.02 + 0.13 * i.to_f32()
+        let y = [0.165, -0.172, 0.180][i.to_usize()]
+        s.gem(at(y, z, 0.0).xyz, at(y * 0.95, z + 0.13 - 0.02 * i.to_f32(), 0.0).xyz, 0.022, 4, -0.5, edge.on(GHOST), 20u32 + i.to_u32()) }
+}
+/// One of the swords that circle him: all light, point up, its flat side outward.
+fn ghost_sword(mut s: Shape, at: vec3, a: f32, bone: i32) {
+    let from = s.mark()
+    let light = glaze(0x7cc8ffu32, M_RUNE, bone).lit(0.85)
+    let edge = glaze(WHITE, M_RUNE, bone).lit(1.0)
+    let x = vec3(1.0, 0.0, 0.0)
+    s.blade([vec4(0.0, -0.18, 0.0, 0.075), vec4(0.0, 0.25, 0.0, 0.070), vec4(0.0, 0.62, 0.0, 0.0)], x, 0.022, 0.34, light, edge, 4)
+    s.rod([vec4(0.0, -0.50, 0.0, 0.016), vec4(0.0, -0.18, 0.0, 0.018)], light, 4, 1)
+    s.rod([vec4(-0.19, -0.13, 0.0, 0.0), vec4(-0.08, -0.19, 0.0, 0.024), vec4(0.08, -0.19, 0.0, 0.024), vec4(0.19, -0.13, 0.0, 0.0)], edge, 4, 5)
+    s.place(from, at, euler(0.0, a, 0.0), 1.0)
+}
+pub fn other(k: i32, mut s: Shape) { ghost_sword(mut s, vec3(0.0, 0.5, 0.0), 0.0, 0) }
+
+// ---------------------------------------------------------------- movement
+// what `more` means here
+//   x: how much the left hand holds the hilt   y: how much of the missing half is there   z: how high the fire stands   w: how far down the hilt his hands are, 1 at the pommel
+
+/// At rest: the sword planted before him, both hands on its hilt, nothing moving but the fire.
+fn stand(c: Cue) -> Puppet {
+    let b = breath(c, 0.18)
+    Puppet { hips: vec3(0.0, -0.02, 0.0), hips_turn: vec3(0.0, 0.0, 0.0), chest: vec3(0.02 - 0.015 * b, 0.0, 0.0), neck: vec3(0.05, 0.0, 0.0), head: vec3(0.10, 0.0, 0.0),
+        foot_l: vec3(0.27, 0.0, 0.02), foot_r: vec3(-0.27, 0.0, -0.02), sole_l: vec3(0.0, 0.35, 0.0), sole_r: vec3(0.0, -0.35, 0.0),
+        hand_l: vec3(0.0, 1.35, 0.44), hand_r: vec3(0.0, 1.42, 0.44), elbow_l: vec3(1.0, 0.15, -0.3), elbow_r: vec3(-1.0, 0.15, -0.3),
+        held: vec3(1.5708, 0.0, 1.5708), steady: 0.0, open: 0.0, more: vec4(1.0, 0.62, 0.0, 1.0) }
+}
+pub fn pose(c: Cue, mut p: Pose) { let r = rig()
+    let base = stand(c)
+    let a = base
+    settle(r, c, a, mut p)
+}
+const BEHIND: f32 = 0.17      // how far behind the right hand the left one holds the hilt
+
+/// From strings to joints.
+fn settle(r: Rig, c: Cue, a: Puppet, mut p: Pose) {
+    p.slide(HIPS, a.hips)
+    p.tilt(HIPS, a.hips_turn)
+    p.tilt(CHEST, a.chest)
+    p.tilt(NECK, a.neck)
+    p.tilt(HEAD, a.head)
+    for side in 0..2 { let x = 1.0 - 2.0 * side.to_f32()
+        let foot = if side == 0 { a.foot_l } else { a.foot_r }
+        let sole = if side == 0 { a.sole_l } else { a.sole_r }
+        let q = euler(sole.x, sole.y, sole.z)
+        // the heel lifts, the ball of the foot stays
+        let goal = foot + vec3(0.0, 0.0, 0.10) + qrot(q, vec3(0.0, 0.11, -0.10))
+        r.reach(mut p, THIGH + side, SHIN + side, FOOT + side, goal, vec3(0.30 * x, 0.1, 1.0))
+        r.face(mut p, FOOT + side, q) }
+    // the right hand goes where it should, the sword goes with it, and the left hand finds the hilt
+    let held = euler(a.held.x, a.held.y, a.held.z)
+    let right = blend3(r.carry(p, CHEST, a.hand_r), a.hand_r, a.steady)
+    r.reach(mut p, ARM + 1, FORE + 1, HAND + 1, right, a.elbow_r)
+    r.face(mut p, HAND + 1, held)
+    r.face(mut p, SWORD, held)
+    let fist = r.stand(p, HAND + 1).at + qrot(held, vec3(0.0, 0.0, 0.24 * a.more.w))
+    r.put(mut p, SWORD, fist)
+    let hilt = fist - qrot(held, vec3(0.0, 0.0, BEHIND + 0.24 * a.more.w - 0.02))
+    let free = blend3(r.carry(p, CHEST, a.hand_l), a.hand_l, a.steady)
+    r.reach(mut p, ARM, FORE, HAND, blend3(free, hilt, a.more.x), a.elbow_l)
+    let loose = r.stand(p, HAND).turn
+    r.face(mut p, HAND, qmix(loose, held, a.more.x))
+    p.swell(GHOST, vec3(1.0, 0.6 + 0.4 * a.more.y, max(a.more.y, 0.001)))
+    for k in 0..SWORDS { p.grow[(RING + k).to_usize()] = vec3(0.001) }
+}
 /// How tall it stands, for the health bar, and how wide a shadow it needs.
-pub const TALL: f32 = 1.8
+pub const TALL: f32 = 2.6
 /// For the portrait: how high the middle of the face is and half the height of the picture, both as shares of TALL, and how far it turns away.
-pub const FACE_AT: vec3 = vec3(0.78, 0.34, 0.45)
+pub const FACE_AT: vec3 = vec3(0.82, 0.20, 0.45)
