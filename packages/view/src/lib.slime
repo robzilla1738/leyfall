@@ -28,6 +28,7 @@ pub struct Stage {
     pub air: Air, pub fx: Fx, pub ear: Ear, pub camera: Camera, pub troupe: Troupe, pub yard: Yard,
     pub w: i32, pub h: i32, pub made: bool,
     pub hover: i32,         // the unit to outline, plus one; 0 for none
+    pub seat: i32,          // whose eyes these are
     pub crackle: f32, pub next_bolt: f32, pub blow: f32,
 }
 /// Fills a stage that starts out as zeros.
@@ -131,7 +132,10 @@ fn weather(mut s: Stage, w: World, seat: i32, dt: f32) {
 }
 /// Moves the camera of a match by what the hands do. Call it once before `draw`; whoever would rather place the lens
 /// himself sets `s.air.lens` instead.
-pub fn look(mut s: Stage, w: World, seat: i32, h: Hands, dt: f32, k: f32) { steer(mut s.camera, mut s.air, w, seat, h, dt, k) }
+pub fn look(mut s: Stage, w: World, seat: i32, h: Hands, dt: f32, k: f32) {
+    s.seat = seat
+    steer(mut s.camera, mut s.air, w, seat, h, dt, k)
+}
 
 /// Draws the match. `k` is how far between the last two ticks we are, 0..1.
 pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, width: i32, height: i32) {
@@ -276,12 +280,12 @@ pub fn faces(mut s: Stage, mut d: Deck) {
 }
 
 // ---------------------------------------------------------------- for the pointer and the interface
-/// Which unit is under a place on the screen, in pixels; -1 for none. Creatures close to the pointer count too, since they are small.
+/// Which unit is under a place on the screen, in pixels; -1 for none, and never one's own champion. Creatures close to the pointer count too, since they are small.
 pub fn pick(s: Stage, w: World, x: f32, y: f32) -> i32 {
     let mut best = 1.0
     let mut found = -1
     for i in 0usize..300usize { let b = s.troupe.body[i]
-        if b.kind == K_NONE || b.show < 0.5 || w.units[i].act == A_DEATH { continue }
+        if b.kind == K_NONE || b.show < 0.5 || w.units[i].act == A_DEATH || i.to_i32() == s.seat { continue }
         let high = tall(b.mesh) * b.size
         let low = s.air.onto(b.at)
         let top = s.air.onto(b.at + vec3(0.0, high, 0.0))

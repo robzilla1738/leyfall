@@ -74,7 +74,11 @@ pub fn swell(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4,
     @binding(0, 0) @uniform f: Frame, @binding(0, 3) rows: texture2d<f32>) -> Body {
     let mut v = body(p, n, ink, mat, j, w, a, b, tint, fx, f, rows)
     let d = v.at - f.eye.xyz
-    v.clip = f.view * vec4(v.at + unit(v.n) * (sqrt(dot(d, d)) * tint.w * 0.001), 1.0)
+    let away = sqrt(dot(d, d))
+    let clip = f.view * vec4(v.at + unit(v.n) * (away * tint.w * 0.001), 1.0)
+    // as deep as something behind the figure, but above the ground: so the line runs round the whole and not round every feather
+    let back = f.view * vec4(v.at + d * (min(max(v.at.y - a.y, 0.0) * 0.75, 2.2 * max(a.w, 0.5)) / away), 1.0)
+    v.clip = vec4(clip.xy, back.z / back.w * clip.w, clip.w)
     v
 }
 @gpu(fragment)
