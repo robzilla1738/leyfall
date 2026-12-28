@@ -1,0 +1,47 @@
+//! What both the matches and the trials need: room for a world, who plays in it, and whether all is well with it.
+//! A world is far too big to be passed around by value, so a place for one is taken and filled with zeros.
+use kit.*
+use sim.*
+
+extern "c" fn memmove(data: [World], n: usize) -> usize
+extern "c" fn memcpy(data: [Vec<World>], n: usize) -> usize
+extern "c" fn memset(at: usize, byte: i32, n: usize) -> usize
+extern "c" fn malloc_usable_size(at: usize) -> usize
+
+/// One empty world: `let mut p = place()`, then `p[0][0]` is it.
+pub fn place() -> [Vec<World>; 1] {
+    let mut pool: [Vec<World>; 1] = [Vec.with_capacity(1usize)]
+    let at = memmove(pool[0], 0usize)
+    let _ = memset(at, 0, malloc_usable_size(at))
+    let head = memcpy(pool, 0usize)
+    let _ = memset(head + 8usize, 1, 1usize)
+    pool
+}
+/// Everyone once, shuffled over the ten seats; or the same five on both sides.
+pub fn draw(seed: i32, mirror: bool, skill: i32) -> Setup {
+    let mut d = dice((seed * 7919 + 17).to_u32())
+    let mut s = setup()
+    s.seed = seed.to_u32()
+    for i in 0..10 { s.champs[i] = i
+        s.spells[i] = d.below(4)
+        s.bots[i] = skill }
+    for i in 0..9 { let j = i + d.below(10 - i)
+        let t = s.champs[i]
+        s.champs[i] = s.champs[j]
+        s.champs[j] = t }
+    if mirror { for i in 0..5 { s.champs[i + 5] = s.champs[i]
+        s.spells[i + 5] = s.spells[i] } }
+    s
+}
+/// What is wrong with the world right now, 0 when all is well.
+pub fn ill(w: World) -> i32 {
+    for i in 0..UNITS { if w.units[i].kind == K_NONE { continue }
+        let p = w.units[i].pos
+        if !(p.x > -60.0 && p.x < 60.0 && p.y > -60.0 && p.y < 60.0) { return 1 }
+        if !(w.units[i].hp > -100000.0 && w.units[i].hp < 100000.0) { return 2 }
+        if !(w.units[i].mana > -1.0 && w.units[i].mana < 100000.0) { return 3 } }
+    0
+}
+pub fn mmss(t: f32) -> String { let m = (t / 60.0).trunc_i32()
+    let s = t.trunc_i32() % 60
+    if s < 10 { "{m}:0{s}" } else { "{m}:{s}" } }

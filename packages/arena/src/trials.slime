@@ -1,0 +1,434 @@
+//! Trials: small scenes and whole matches that show the rules do what the bible says. `arena trials` runs them all and says what fails.
+//! They run in the native program because a world is too big for the stack of the test runner; what needs no world is tested in `packages/sim` itself.
+use kit.*
+use field.*
+use sim.*
+use sim.body.*
+use sim.ground.*
+use sim.state.*
+use sim.fight.*
+use sim.walk.*
+use sim.verbs.*
+use sim.growth.*
+use sim.shop.*
+use crate.place.{draw, ill, mmss}
+
+pub struct Tally { pub ok: i32, pub bad: i32 }
+fn expect(mut t: Tally, yes: bool, what: str) { if yes { t.ok += 1 } else { t.bad += 1
+    println("  WRONG: {what}") } }
+fn close_to(a: f32, b: f32, by: f32) -> bool { abs(a - b) <= by }
+
+// ---------------------------------------------------------------- setting a scene
+const ALL: [i32; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+/// A match nobody plays by itself: every seat waits for orders.
+fn quiet(mut w: World) {
+    let mut s = setup()
+    s.champs = ALL
+    s.bots = [0; 10]
+    open_match(mut w, s)
+}
+fn wait(mut w: World, secs: f32) { let none: Vec<Order> = []
+    for _ in 0..(secs * 30.0).trunc_i32() { step(mut w, none) } }
+fn bid(mut w: World, seat: i32, kind: i32, a: i32, target: i32, at: vec2) { let mut l: Vec<Order> = []
+    l.push(Order { seat: seat, kind: kind, a: a, target: target, at: at })
+    step(mut w, l) }
+fn put(mut w: World, i: i32, at: vec2) { w.units[i].pos = at
+    w.units[i].old = at
+    halt(mut w, i)
+    w.units[i].want = W_NONE
+    regrid(mut w) }
+/// Everything one can know at level `lv`, all of it ready.
+fn grown(mut w: World, i: i32, lv: i32) {
+    w.seats[i].level = lv
+    let basic = if lv >= 12 { 4 } else { lv / 3 + (if lv % 3 > 0 { 1 } else { 0 }) }
+    for q in 0..3 { w.seats[i].rank[q] = if basic > 4 { 4 } else { basic } }
+    w.seats[i].rank[3] = if lv >= 13 { 3 } else if lv >= 9 { 2 } else if lv >= 5 { 1 } else { 0 }
+    w.seats[i].points = 0
+    for q in 0..4 { w.seats[i].cool[q] = 0.0
+        w.seats[i].charges[q] = ability_of(w, i, q).charges }
+    reckon_numbers(mut w, i)
+    w.units[i].hp = w.units[i].hp_max
+    w.units[i].mana = w.units[i].mana_max }
+fn well_placed(w: World, i: i32) -> bool { let p = w.units[i].pos
+    p.x > -60.0 && p.x < 60.0 && p.y > -60.0 && p.y < 60.0 && room_at(w, p) > min(w.units[i].radius, 0.95) - 0.55 }
+fn anywhere(w: World, mut d: Dice, r: f32) -> vec2 { loop { let p = vec2(d.span(-57.0, 57.0), d.span(-57.0, 57.0))
+    if room_at(w, p) > r { return p } } }
+
+// ---------------------------------------------------------------- walking
+fn walking_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    let mut d = dice(11u32)
+    // an order counts in the tick it arrives
+    put(mut w, 0, vec2(0.0, 0.0))
+    bid(mut w, 0, O_MOVE, 0, -1, vec2(6.0, -6.0))
+    expect(mut t, dist(w.units[0].pos, vec2(0.0, 0.0)) > 0.1, "a move order counts in the tick it arrives")
+    // everywhere to everywhere, thin and stout alike, never in the rock, and always there in the end
+    let mut in_rock = 0
+    let mut late = 0
+    for _ in 0..40 {
+        let mut ways = [0.0; 10]
+        let mut l: Vec<Order> = []
+        for i in 0..10 { let from = anywhere(w, mut d, 1.0)
+            put(mut w, i, from)
+            w.units[i].hp = w.units[i].hp_max
+            let to = anywhere(w, mut d, 1.2)
+            l.push(Order { seat: i, kind: O_MOVE, a: 0, target: -1, at: to }) }
+        // nobody disturbs them
+        for i in 10..UNITS { if w.units[i].kind != K_TOWER && w.units[i].kind != K_WELL { w.units[i].kind = K_NONE } else { w.units[i].cool = 99.0 } }
+        step(mut w, l)
+        for i in 0..10 { ways[i] = way_left(w, i) }
+        let none: Vec<Order> = []
+        let mut longest = 0.0
+        for i in 0..10 { longest = max(longest, ways[i]) }
+        for _ in 0..((longest / 3.4 + 2.0) * 30.0).trunc_i32() {
+            for i in 10..28 { w.units[i].cool = 99.0 }
+            for i in 0..10 { w.units[i].hp = w.units[i].hp_max }
+            step(mut w, none)
+            for i in 0..10 { if !well_placed(w, i) { in_rock += 1 } } }
+        for i in 0..10 { if dist(w.units[i].pos, w.units[i].goal) > 1.8 { late += 1
+            println("    {i} at {w.units[i].pos.x:.2},{w.units[i].pos.y:.2} wants {w.units[i].goal.x:.2},{w.units[i].goal.y:.2}, way {ways[i]:.1} left {way_left(w, i):.1} act {w.units[i].act} room there {room_at(w, w.units[i].goal):.2} room here {room_at(w, w.units[i].pos):.2}") } } }
+    expect(mut t, in_rock == 0, "nobody walks into the rock ({in_rock} times)")
+    expect(mut t, late == 0, "everybody arrives ({late} of 400 did not)")
+}
+fn crowd_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    // ten bodies through the same gate to the same place
+    for i in 0..10 { put(mut w, i, seat(SPRING, 0) + vec2((i % 5).to_f32() * 1.6 - 3.0, (i / 5).to_f32() * 1.6))
+        w.units[i].team = 0 }
+    let mut l: Vec<Order> = []
+    for i in 0..10 { l.push(Order { seat: i, kind: O_MOVE, a: 0, target: -1, at: vec2(-20.0, 20.0) }) }
+    step(mut w, l)
+    wait(mut w, 17.0)
+    let mut far = 0
+    let mut inside = 0
+    for i in 0..10 { if dist(w.units[i].pos, vec2(-20.0, 20.0)) > 5.0 { far += 1 }
+        for j in 0..i { if dist(w.units[i].pos, w.units[j].pos) < (w.units[i].radius + w.units[j].radius) * 0.6 { inside += 1 } } }
+    expect(mut t, far == 0, "a crowd gets through a gate ({far} did not)")
+    expect(mut t, inside < 3, "bodies part from each other ({inside} pairs did not)")
+}
+/// Every champion uses everything toward walls and people for a while.
+fn dash_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    let mut d = dice(5u32)
+    let mut wrong = 0
+    let mut used = 0
+    for _ in 0..40 {
+        for i in 0..10 { grown(mut w, i, 13)
+            w.units[i].hp_max = 9000.0
+            w.units[i].hp = 9000.0
+            let at = anywhere(w, mut d, 0.9)
+            put(mut w, i, at) }
+        for q in 0..4 { let mut l: Vec<Order> = []
+            for i in 0..10 { let foe = (i + 5) % 10
+                if q == 1 { let p = w.units[i].pos + vec2(1.5, 0.0)
+                    let near_him = open_spot(w, p, 0.9)
+                    put(mut w, foe, near_him) }
+                l.push(Order { seat: i, kind: O_CAST, a: q, target: foe, at: w.units[i].pos + vec2(d.span(-7.0, 7.0), d.span(-7.0, 7.0)) }) }
+            step(mut w, l)
+            for i in 0..10 { if w.units[i].job >= 0 || w.seats[i].cool[q] > 0.0 { used += 1 } }
+            let none: Vec<Order> = []
+            for _ in 0..24 { step(mut w, none)
+                for i in 0..10 { let p = w.units[i].pos
+                    if !(p.x > -60.0 && p.x < 60.0 && p.y > -60.0 && p.y < 60.0) { wrong += 1 }
+                    if w.units[i].dash_t <= 0.0 && w.units[i].hp > 0.0 && !held(w, i) && !well_placed(w, i) { wrong += 1 } } } }
+        wait(mut w, 1.0) }
+    expect(mut t, used > 600, "champions can use what they know ({used} casts)")
+    expect(mut t, wrong == 0, "every dash, push and pull ends on open ground ({wrong} did not)")
+}
+
+// ---------------------------------------------------------------- fighting
+fn armour_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    put(mut w, 0, vec2(0.0, 0.0))
+    put(mut w, 7, vec2(2.0, 0.0))
+    w.units[7].hp_max = 5000.0
+    w.units[7].hp = 5000.0
+    w.units[7].armor = 100.0
+    w.units[7].ward = 25.0
+    w.units[0].pierce = 0.0
+    expect(mut t, close_to(harm(mut w, 0, 7, 100.0, H_BODY, -1, 0), 50.0, 0.1), "100 armour halves a blow")
+    expect(mut t, close_to(harm(mut w, 0, 7, 100.0, H_MAGIC, ASIDE, 0), 80.0, 0.1), "25 ward takes a fifth of magic")
+    expect(mut t, close_to(harm(mut w, 0, 7, 100.0, H_TRUE, ASIDE, 0), 100.0, 0.1), "true harm ignores both")
+    w.units[0].pierce = 0.4
+    expect(mut t, close_to(harm(mut w, 0, 7, 100.0, H_BODY, -1, 0), 62.5, 0.1), "40% pierce leaves 60 of 100 armour")
+    let hp = w.units[7].hp
+    shield(mut w, 7, 7, 70.0, 3.0)
+    let _ = harm(mut w, 0, 7, 100.0, H_TRUE, ASIDE, 0)
+    expect(mut t, close_to(hp - w.units[7].hp, 30.0, 0.5), "a shield is used up first")
+    give(mut w, 7, S_SAFE, 1.0, 1.0, 7)
+    expect(mut t, harm(mut w, 0, 7, 100.0, H_TRUE, ASIDE, 0) == 0.0, "whoever is safe is not hurt")
+}
+/// Attacks can be called off until they are let go, and not afterwards.
+fn windup_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    put(mut w, 1, vec2(0.0, 0.0))
+    put(mut w, 7, vec2(2.4, 0.0))
+    let full = w.units[7].hp
+    bid(mut w, 1, O_HIT, 0, 7, vec2(0.0, 0.0))
+    wait(mut w, 0.10)
+    expect(mut t, w.units[1].wind > 0.0, "an attack winds up")
+    bid(mut w, 1, O_MOVE, 0, -1, vec2(-4.0, 0.0))
+    wait(mut w, 0.6)
+    expect(mut t, w.units[7].hp >= full - 0.01, "moving off before the blow calls it off")
+    put(mut w, 1, vec2(0.0, 0.0))
+    bid(mut w, 1, O_HIT, 0, 7, vec2(0.0, 0.0))
+    let mut n = 0
+    while w.units[7].hp >= full - 0.01 && n < 60 { wait(mut w, 0.034)
+        n += 1 }
+    expect(mut t, n > 3 && n < 20, "the blow falls after the wind-up ({n} ticks)")
+    let hit = full - w.units[7].hp
+    expect(mut t, hit > 25.0 && hit < 80.0, "an attack at level 1 takes a tenth or less ({hit})")
+    // from afar: once the bolt flies one may walk
+    put(mut w, 0, vec2(-3.0, 0.0))
+    put(mut w, 1, vec2(-20.0, 20.0))
+    wait(mut w, 0.5)       // until its side sees again
+    let now = w.units[7].hp
+    bid(mut w, 0, O_HIT, 0, 7, vec2(0.0, 0.0))
+    let mut k = 0
+    let mut flies = false
+    while !flies && k < 60 { wait(mut w, 0.034)
+        k += 1
+        for b in 0..BOLTS { if w.bolts[b].live && w.bolts[b].owner == 0 { flies = true } } }
+    bid(mut w, 0, O_MOVE, 0, -1, vec2(-9.0, 0.0))
+    wait(mut w, 0.7)
+    expect(mut t, flies && w.units[7].hp < now - 10.0, "a bolt on its way still strikes when the archer walks off")
+}
+fn surge_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    put(mut w, 0, vec2(0.0, 0.0))
+    put(mut w, 7, vec2(4.0, 0.0))
+    put(mut w, 5, vec2(20.0, 0.0))
+    for i in 0..10 { w.units[i].hp_max = 5000.0
+        w.units[i].hp = 5000.0 }
+    let _ = harm(mut w, 0, 7, 10.0, H_BODY, -1, 0)
+    expect(mut t, w.units[7].prime_t <= 0.0, "an attack does not prime")
+    let _ = harm(mut w, 0, 7, 10.0, H_MAGIC, 0, 0)
+    expect(mut t, w.units[7].prime == STORM && w.units[7].prime_t > 3.5, "an ability primes with its magic")
+    let _ = harm(mut w, 0, 7, 10.0, H_MAGIC, 2, 0)
+    expect(mut t, w.seats[0].surges == 0, "the same magic does not surge")
+    w.units[0].hp = 1000.0
+    let hp = w.units[7].hp
+    let _ = harm(mut w, 0, 7, 10.0, H_MAGIC, 1, 0)
+    expect(mut t, w.seats[0].surges == 1 && w.units[7].prime_t <= 0.0, "a different one does, and uses the prime up")
+    expect(mut t, w.units[0].hp > 1040.0, "Wild heals whoever finishes")
+    let took = hp - w.units[7].hp
+    expect(mut t, took > 40.0 && took < 60.0, "a Surge at level 1 is worth about 50 before ward ({took})")
+    let _ = harm(mut w, 0, 7, 10.0, H_MAGIC, 0, 0)
+    let _ = harm(mut w, 0, 7, 10.0, H_MAGIC, 1, 0)
+    expect(mut t, w.seats[0].surges == 1, "the target rests before it can surge again")
+    w.units[7].surge_rest = 0.0
+    w.units[7].prime_t = 0.0
+    let _ = harm(mut w, 0, 7, 10.0, H_MAGIC, 0, 0)
+    let _ = harm(mut w, 0, 7, 10.0, H_MAGIC, 3, 0)
+    expect(mut t, w.seats[0].surges == 2, "an ultimate surges with its own magic too")
+    // each of the six does what it says: a friend primes, the one with that magic finishes
+    let who = [4, 2, 0, 1, 5, 3]
+    for m in 0..6 { let s = who[m]
+        let foe = (s + 5) % 10
+        let other = if s % 5 == 0 { s + 1 } else { s - 1 }
+        put(mut w, s, vec2(0.0, 0.0))
+        put(mut w, foe, vec2(2.0, 0.0))
+        put(mut w, other, vec2(-1.0, 1.0))
+        free(mut w, foe)
+        w.units[foe].surge_rest = 0.0
+        w.units[foe].prime = (m + 1) % 6
+        w.units[foe].prime_t = 3.0
+        w.units[foe].prime_by = other
+        for q in 0..3 { w.seats[s].cool[q] = 10.0
+            w.seats[s].cool_max[q] = 10.0 }
+        w.units[s].hp = 1000.0
+        let slot = if main_magic(s) == m { 0 } else { 1 }
+        let _ = harm(mut w, s, foe, 10.0, H_MAGIC, slot, 0)
+        let ok = match m { 1 => w.units[foe].state[S_STUN] > 0.7, 3 => w.units[s].hp > 1040.0, 4 => w.seats[s].cool[2] < 8.0, 5 => w.units[foe].state[S_SILENCE] > 0.5 && w.units[foe].state[S_WEAK] > 2.5, _ => true }
+        expect(mut t, ok && magic_of(s, slot) == m, "magic {m} finishes the way it should") }
+}
+fn tower_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    let at = |k: i32| tower_unit(1, k)
+    expect(mut t, !guarded(w, at(0)) && !guarded(w, at(1)) && !guarded(w, at(2)), "outer towers can be hurt")
+    expect(mut t, guarded(w, at(3)) && guarded(w, at(6)) && guarded(w, well_unit(1)), "the rest cannot yet")
+    expect(mut t, harm(mut w, 0, at(4), 500.0, H_BODY, -1, 0) == 0.0, "a guarded tower takes nothing")
+    let gold = w.seats[3].earned
+    // an outer tower falls to seat 0, then the way is open
+    let pos = w.units[at(1)].pos + vec2(3.0, 3.0)
+    put(mut w, 0, pos)
+    w.units[at(1)].hp = 1.0
+    let _ = harm(mut w, 0, at(1), 500.0, H_BODY, -1, 0)
+    wait(mut w, 0.1)
+    expect(mut t, w.down[1][1], "it falls")
+    expect(mut t, w.seats[3].earned > gold + 90.0, "everybody of the side is paid for it")
+    expect(mut t, !guarded(w, at(4)) && guarded(w, at(3)), "the inner one of that lane is next")
+    w.units[at(4)].hp = 1.0
+    let _ = harm(mut w, 0, at(4), 500.0, H_BODY, -1, 0)
+    wait(mut w, 0.1)
+    expect(mut t, !guarded(w, at(6)) && !guarded(w, at(7)) && guarded(w, well_unit(1)), "then both beside the well")
+    for k in 6..8 { w.units[at(k)].hp = 1.0
+        let _ = harm(mut w, 0, at(k), 500.0, H_BODY, -1, 0)
+        wait(mut w, 0.1) }
+    expect(mut t, !guarded(w, well_unit(1)), "and at last the well")
+    w.units[well_unit(1)].hp = 1.0
+    let _ = harm(mut w, 0, well_unit(1), 500.0, H_BODY, -1, 0)
+    wait(mut w, 0.1)
+    expect(mut t, w.winner == 0, "whoever breaks it wins")
+}
+/// Minions are shot first, unless a champion strikes a champion.
+fn aim_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    let k = tower_unit(1, 1)
+    let p = w.units[k].pos
+    wait(mut w, 21.0)
+    let mut m = -1
+    for i in OTHERS..UNITS { if m < 0 && w.units[i].kind == K_MINION && w.units[i].team == 0 { m = i } }
+    let from = open_spot(w, p + vec2(-4.5, 4.5), 0.5)
+    put(mut w, m, from)
+    let left = open_spot(w, p + vec2(-4.0, 3.0), 0.9)
+    put(mut w, 1, left)
+    let ahead = open_spot(w, p + vec2(-2.5, 1.5), 0.9)
+    put(mut w, 7, ahead)
+    w.units[m].hp_max = 4000.0
+    w.units[m].hp = 4000.0
+    w.units[1].hp_max = 4000.0
+    w.units[1].hp = 4000.0
+    for _ in 0..30 { put(mut w, m, from)
+        step(mut w, []) }
+    expect(mut t, w.units[k].target == m, "a tower shoots minions first")
+    bid(mut w, 1, O_HIT, 0, 7, vec2(0.0, 0.0))
+    for _ in 0..30 { put(mut w, m, from)
+        step(mut w, []) }
+    expect(mut t, w.units[k].target == 1, "but whoever strikes a champion of its side is shot")
+}
+fn worth_of(u: Unit) -> f32 { u.attack + u.magic + u.hp_max * 0.1 + u.armor + u.ward + u.haste + u.rate * 100.0 + u.crit * 100.0 + u.speed * 10.0 + u.steal * 100.0 + u.pierce * 100.0 }
+fn shop_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    wait(mut w, 0.2)
+    // find a finished relic made of parts
+    let mut id = -1
+    for r in 0..RELICS { if id < 0 && relic(r).group > G_SHOES && relic(r).parts[1] >= 0 { id = r } }
+    let r = relic(id)
+    let whole = price_for(w, 0, id)
+    expect(mut t, whole == r.cost, "without parts it costs what it says")
+    w.seats[0].gold = relic(r.parts[0]).cost.to_f32()
+    bid(mut w, 0, O_BUY, id, -1, vec2(0.0, 0.0))
+    expect(mut t, w.seats[0].relics[0] == -1, "nobody buys what he cannot pay")
+    bid(mut w, 0, O_BUY, r.parts[0], -1, vec2(0.0, 0.0))
+    expect(mut t, w.seats[0].relics[0] == r.parts[0] && w.seats[0].gold < 5.0, "a part is paid and carried")
+    expect(mut t, price_for(w, 0, id) == whole - relic(r.parts[0]).cost, "a part comes off the price")
+    w.seats[0].gold = price_for(w, 0, id).to_f32() + 1.0
+    let before = worth_of(w.units[0])
+    bid(mut w, 0, O_BUY, id, -1, vec2(0.0, 0.0))
+    let mut n = 0
+    for k in 0..6 { if w.seats[0].relics[k] >= 0 { n += 1 } }
+    expect(mut t, w.seats[0].relics[0] == id && n == 1, "the part goes into the finished piece")
+    wait(mut w, 0.1)
+    expect(mut t, worth_of(w.units[0]) > before, "it makes one stronger")
+    w.seats[0].gold = 0.0
+    bid(mut w, 0, O_SELL, 0, -1, vec2(0.0, 0.0))
+    expect(mut t, close_to(w.seats[0].gold, r.cost.to_f32() * 0.7, 2.0) && w.seats[0].relics[0] < 0, "seven tenths come back")
+    put(mut w, 0, vec2(0.0, 0.0))
+    w.seats[0].gold = 9000.0
+    bid(mut w, 0, O_BUY, id, -1, vec2(0.0, 0.0))
+    expect(mut t, w.seats[0].relics[0] < 0, "the shop is at the spring")
+}
+fn end_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    for s in 0..4 { bid(mut w, s, O_GIVE_UP, 1, -1, vec2(0.0, 0.0)) }
+    expect(mut t, w.winner < 0, "four of five are not enough to give up")
+    bid(mut w, 4, O_BOT, 3, -1, vec2(0.0, 0.0))
+    bid(mut w, 3, O_GIVE_UP, 1, -1, vec2(0.0, 0.0))
+    expect(mut t, w.winner == 1, "all persons of a side are")
+    expect(mut t, respawn_time(1, 60.0) < respawn_time(9, 600.0) && respawn_time(15, 700.0) < respawn_time(15, 1200.0), "waiting to return grows with level and time")
+}
+/// Going home takes six seconds and a blow breaks it off; a fallen champion returns.
+fn home_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    put(mut w, 0, vec2(-20.0, 20.0))
+    bid(mut w, 0, O_HOME, 0, -1, vec2(0.0, 0.0))
+    wait(mut w, 5.5)
+    expect(mut t, !at_spring(w, 0), "the way home takes six seconds")
+    wait(mut w, 0.7)
+    expect(mut t, at_spring(w, 0), "and ends at the spring")
+    put(mut w, 0, vec2(-20.0, 20.0))
+    bid(mut w, 0, O_HOME, 0, -1, vec2(0.0, 0.0))
+    wait(mut w, 3.0)
+    let _ = harm(mut w, 7, 0, 5.0, H_TRUE, ASIDE, 0)
+    wait(mut w, 4.0)
+    expect(mut t, !at_spring(w, 0), "a blow breaks it off")
+    let gold = w.seats[7].gold
+    w.seats[8].credit[0] = 99.0
+    let _ = harm(mut w, 8, 0, 5.0, H_TRUE, ASIDE, 0)
+    let _ = harm(mut w, 7, 0, 9999.0, H_TRUE, ASIDE, 0)
+    wait(mut w, 0.1)
+    expect(mut t, w.seats[7].kills == 1 && w.seats[8].assists == 1 && w.seats[0].deaths == 1 && w.score[1] == 1, "takedown, help and fall are counted")
+    expect(mut t, w.seats[7].gold > gold + 295.0, "and paid")
+    let rest = w.seats[0].back_in + 0.2
+    wait(mut w, rest)
+    expect(mut t, w.units[0].hp > 0.0 && at_spring(w, 0), "the fallen return at the spring")
+}
+
+// ---------------------------------------------------------------- whole matches
+fn whole_match(mut w: World, seed: i32, mirror: bool, minutes: f32, mut t: Tally) -> u32 {
+    let s = draw(seed, mirror, 3)
+    open_match(mut w, s)
+    let none: Vec<Order> = []
+    let mut wrong = 0
+    let mut spots = 0
+    while w.winner < 0 && w.clock < minutes * 60.0 { step(mut w, none)
+        if w.tick % 10 == 0 { if ill(w) > 0 { wrong += 1 }
+            for i in 0..SEATS { if w.units[i].hp > 0.0 && w.units[i].dash_t <= 0.0 && !held(w, i) && !well_placed(w, i) { spots += 1
+                println("    {i} champion {w.units[i].form} at {mmss(w.clock)} {w.units[i].pos.x:.2},{w.units[i].pos.y:.2} room {room_at(w, w.units[i].pos):.2} act {w.units[i].act} dash {w.units[i].dash_kind}") } } } }
+    expect(mut t, wrong == 0, "match {seed}: every number stays a number, everybody on the map ({wrong} times not)")
+    expect(mut t, spots == 0, "match {seed}: nobody stands in the rock ({spots} times)")
+    hash(w)
+}
+fn match_trial(mut w: World, mut t: Tally) {
+    let a = whole_match(mut w, 77, false, 6.0, mut t)
+    let b = whole_match(mut w, 77, false, 6.0, mut t)
+    let c = whole_match(mut w, 78, false, 6.0, mut t)
+    expect(mut t, a == b, "the same seed gives the same match")
+    expect(mut t, a != c, "another seed another one")
+    let _ = whole_match(mut w, 79, false, 45.0, mut t)
+    expect(mut t, w.winner >= 0 && w.clock > 720.0 && w.clock < 1680.0, "a match ends by itself in good time ({w.clock / 60.0:.1} minutes)")
+}
+/// The same five on both sides: over some matches neither side may be better off.
+fn fair_trial(mut w: World, mut t: Tally) {
+    let mut gold = [0.0; 2]
+    let mut land = [0.0; 2]
+    let mut ahead = 0
+    for m in 0..10 { let _ = whole_match(mut w, 500 + m, true, 7.0, mut t)
+        let mut g = [0.0; 2]
+        for i in 0..10 { g[i / 5] += w.seats[i].earned }
+        for q in 0..2 { gold[q] += g[q]
+            land[q] += w.share[q] }
+        if g[0] > g[1] { ahead += 1 } }
+    let more = gold[0] / gold[1]
+    println("  mirrored: Dawn has {more:.3} times the gold of Dusk, {land[0] / land[1]:.3} times the land, is ahead in {ahead} of 10")
+    expect(mut t, more > 0.92 && more < 1.08, "neither side earns more ({more:.3})")
+    expect(mut t, ahead >= 2 && ahead <= 8, "neither side is ahead more often ({ahead} of 10)")
+}
+
+pub fn trials(mut w: World) -> i32 uses { Clock } {
+    let mut t = Tally { ok: 0, bad: 0 }
+    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "whole matches", "fairness"]
+    for k in 0..13 { let from = Clock.now_ns()
+        let before = t.bad
+        match k {
+            0 => { walking_trial(mut w, mut t) }
+            1 => { crowd_trial(mut w, mut t) }
+            2 => { dash_trial(mut w, mut t) }
+            3 => { armour_trial(mut w, mut t) }
+            4 => { windup_trial(mut w, mut t) }
+            5 => { surge_trial(mut w, mut t) }
+            6 => { tower_trial(mut w, mut t) }
+            7 => { aim_trial(mut w, mut t) }
+            8 => { shop_trial(mut w, mut t) }
+            9 => { home_trial(mut w, mut t) }
+            10 => { end_trial(mut w, mut t) }
+            11 => { match_trial(mut w, mut t) }
+            _ => { fair_trial(mut w, mut t) }
+        }
+        let word = if t.bad == before { "good" } else { "WRONG" }
+        let secs = (Clock.now_ns() - from).to_f32() / 1000000000.0
+        println("{word}  {names[k]}, {secs:.1} s") }
+    println("{t.ok} good, {t.bad} wrong")
+    t.bad
+}

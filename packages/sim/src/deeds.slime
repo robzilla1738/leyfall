@@ -42,6 +42,7 @@ pub fn obey(mut w: World, o: Order) {
         8 => { sell(mut w, i, o.a) }
         9 => { choose(mut w, i, o.a) }
         11 => { note(mut w, event(E_PING, i, to, o.a, 0, 0.0, at, vec2(0.0, 0.0))) }
+        12 => { give_up(mut w, i, o.a != 0) }
         13 => { w.seats[i].bot = clamp(o.a.to_f32(), 0.0, 4.0).trunc_i32() }
         _ => {}
     }
@@ -76,6 +77,16 @@ pub fn obey(mut w: World, o: Order) {
         14 => { use_relic(mut w, i, o.a, at, to) }
         _ => {}
     }
+}
+/// Bots go along with whatever the people of their side decide.
+fn give_up(mut w: World, i: i32, yes: bool) {
+    w.seats[i].gave_up = yes
+    let team = side_of(i)
+    for s in team * 5..team * 5 + 5 { if w.seats[s].bot == 0 && !w.seats[s].gave_up { return } }
+    w.winner = 1 - team
+    let well = well_unit(team)
+    let p = w.units[well].pos
+    note(mut w, event(E_END, well, -1, 1 - team, 1, 0.0, p, vec2(0.0, 0.0)))
 }
 /// A new order calls off an attack that is not let go yet, a press that is waiting, and the way home.
 fn stop_winding(mut w: World, i: i32) {
