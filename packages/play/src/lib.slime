@@ -1,0 +1,88 @@
+//! The game as the browser sees it: three calls. All state lives in `Game`, whose first field is the deck.
+use kit.*
+use wire.*
+use field.*
+use sim.*
+use view.*
+use pane.*
+use hud.*
+
+pub struct Game {
+    pub deck: Deck,          // must stay first: web/host.mjs reads it by offset
+    pub world: World,
+    pub stage: Stage,
+    pub pen: Pen,
+    pub desk: Desk,
+    pub seat: i32, pub debt: f32, pub scene: i32,
+    pub model: Sitter,
+}
+/// What the page hands over each frame, before the events: see web/host.mjs.
+pub const KEY_DT: usize = 0usize
+pub const KEY_W: usize = 1usize       // drawing size in pixels
+pub const KEY_H: usize = 2usize
+pub const KEY_SCALE: usize = 3usize   // interface scale
+pub const KEY_X: usize = 4usize       // pointer, in drawing pixels
+pub const KEY_Y: usize = 5usize
+pub const KEY_BUTTONS: usize = 6usize
+pub const KEY_INSIDE: usize = 7usize  // 1 while the pointer is over the page and the page has focus
+pub const KEY_READY: usize = 8usize   // 0..1, how much the forge has finished
+pub const KEY_SEED: usize = 9usize
+pub const KEY_NET: usize = 10usize    // 0 alone, 1 connecting, 2 in a room, 3 lost
+pub const KEY_COUNT: usize = 15usize  // events
+pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 key up, 3 button down, 4 button up, 5 wheel, 6 letter, 7 focus lost), code, x, y
+
+@export("boot")
+pub fn boot(mut g: Game, kept: [u32], seed: u32) {
+    open_stage(mut g.stage)
+    open_desk(mut g.desk)
+    g.seat = 0
+    g.debt = 0.0
+    let mut s = setup()
+    s.seed = seed
+    open_match(mut g.world, s)
+}
+@export("frame")
+pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
+    let w = keys[KEY_W]
+    let h = keys[KEY_H]
+    g.deck.clear()
+    if g.scene == 9 { portrait(mut g.stage, mut g.deck, g.model, w.trunc_i32(), h.trunc_i32())
+        return }
+    let mut orders: Vec<Order> = Vec.new()
+    for i in 0..keys[KEY_COUNT].trunc_i32() { let at = KEY_EVENTS + (i * 4).to_usize()
+        if keys[at] == 3.0 && keys[at + 1usize] == 2.0 { let p = g.stage.air.under(keys[at + 2usize], keys[at + 3usize])
+            orders.push(Order { seat: g.seat, kind: O_MOVE, a: 0, target: -1, at: p }) } }
+    g.debt = min(g.debt + keys[KEY_DT], 0.25)
+    while g.debt >= DT { step(mut g.world, orders)
+        notice(mut g.stage, g.world, g.seat, mut g.deck)
+        orders = Vec.new()
+        g.debt -= DT }
+    let me = g.world.units[g.seat.to_usize()]
+    let p = me.old + (me.pos - me.old) * (g.debt / DT)
+    g.stage.air.lens.focus = vec3(p.x, 0.0, p.y)
+    draw(mut g.stage, g.world, mut g.deck, keys[KEY_DT], g.debt / DT, g.seat, w.trunc_i32(), h.trunc_i32())
+    g.pen.begin(w, h)
+    match_glass(mut g.desk, g.world, g.stage, g.seat, mut g.pen)
+    g.pen.send(mut g.deck)
+}
+
+// ---------------------------------------------------------------- for tools/atelier.mjs
+/// Shows one model instead of the game. Angles in radians.
+@export("sit")
+pub fn sit(mut g: Game, mesh: i32, act: i32, t: f32, n: i32, time: f32, yaw: f32, pitch: f32, away: f32, high: f32, team: i32, land: f32, pace: f32, whirl: f32) {
+    g.scene = 9
+    g.model = sitter(mesh)
+    g.model.act = act
+    g.model.t = t
+    g.model.n = n
+    g.model.time = time
+    g.model.yaw = yaw
+    g.model.team = team
+    g.model.land = land
+    g.model.pace = pace
+    g.model.whirl = whirl
+    g.stage.air.lens = Lens { focus: vec3(0.0, high, 0.0), yaw: 0.0, pitch: pitch, away: away, fov: 0.44 }
+}
+/// The free numbers a kit keeps (see cast.Cue `charge`), for the model on show.
+@export("charge")
+pub fn charge(mut g: Game, i: i32, v: f32) { g.model.charge[i.to_usize()] = v }

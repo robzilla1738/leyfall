@@ -1,0 +1,90 @@
+//! Creatures, stones, bells: every solid model. Eight-word corners, bones from a texture.
+use common.*
+
+fn bones(t: texture2d<f32>, line: i32, j: vec4u, w: vec4, k: i32) -> vec4 {
+    let mut r = t.load(vec2i(j.x.to_i32() * 3 + k, line), 0) * w.x
+    if w.y > 0.0 { r = r + t.load(vec2i(j.y.to_i32() * 3 + k, line), 0) * w.y }
+    if w.z > 0.0 { r = r + t.load(vec2i(j.z.to_i32() * 3 + k, line), 0) * w.z }
+    if w.w > 0.0 { r = r + t.load(vec2i(j.w.to_i32() * 3 + k, line), 0) * w.w }
+    r
+}
+@copy
+struct Stood { at: vec3, n: vec3 }
+/// `a` is place and size, `b` is sine and cosine of the heading, bone row (-1 for none) and a free phase.
+fn standing(p: vec3, n: vec3, j: vec4u, w: vec4, a: vec4, b: vec4, t: texture2d<f32>) -> Stood {
+    let mut q = p
+    let mut m = n
+    if b.z >= 0.0 {
+        let line = b.z.trunc_i32()
+        let x = bones(t, line, j, w, 0)
+        let y = bones(t, line, j, w, 1)
+        let z = bones(t, line, j, w, 2)
+        let h = vec4(p, 1.0)
+        q = vec3(dot(x, h), dot(y, h), dot(z, h))
+        m = vec3(dot(x.xyz, n), dot(y.xyz, n), dot(z.xyz, n))
+    }
+    let s = b.x
+    let c = b.y
+    Stood { at: vec3(q.x * c + q.z * s, q.y, q.z * c - q.x * s) * a.w + a.xyz, n: vec3(m.x * c + m.z * s, m.y, m.z * c - m.x * s) }
+}
+
+@gpu(vertex)
+pub fn stand(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
+    @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4,
+    @binding(0, 0) @uniform f: Frame, @binding(0, 3) rows: texture2d<f32>) -> Skin {
+    let s = standing(p, n.xyz, j, w, a, b, rows)
+    Skin { clip: f.view * vec4(s.at, 1.0), at: s.at, n: s.n, ink: vec4(lin(ink.xyz), ink.w), mat: vec4(mat.xyz, mat.w * 255.0), rest: p, tint: tint, fx: fx }
+}
+@gpu(vertex)
+pub fn swell(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
+    @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4,
+    @binding(0, 0) @uniform f: Frame, @binding(0, 3) rows: texture2d<f32>) -> Skin {
+    let s = standing(p, n.xyz, j, w, a, b, rows)
+    let at = s.at + unit(s.n) * 0.045
+    Skin { clip: f.view * vec4(at, 1.0), at: at, n: s.n, ink: ink, mat: mat, rest: p, tint: tint, fx: fx }
+}
+@gpu(fragment)
+pub fn rim(v: Skin) -> @location(0) vec4 { vec4(v.tint.xyz * 2.2, 1.0) }
+
+@gpu(vertex)
+pub fn cast(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
+    @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4,
+    @binding(0, 0) @uniform f: Frame, @binding(0, 3) rows: texture2d<f32>) -> Screen {
+    let s = standing(p, n.xyz, j, w, a, b, rows)
+    let c = f.shade * vec4(s.at, 1.0)
+    Screen { clip: vec4(c.xyz * 2.0 - vec3(c.w), c.w), uv: vec2(fx.y, 0.0) }
+}
+@gpu(fragment)
+pub fn dark(v: Screen) -> @location(0) vec4 { vec4(1.0) }
+
+fn sunlit(f: Frame, p: vec3, depth: depth_texture2d, tap: comparison_sampler) -> f32 {
+    let c = (f.shade * vec4(p, 1.0)).xyz
+    let e = f.key.w
+    let z = c.z - f.key_ink.w
+    let mut s = 0.0
+    for y in 0..3 { for x in 0..3 { s = s + depth.compare(tap, c.xy + vec2(x.to_f32() - 1.0, y.to_f32() - 1.0) * e, z) } }
+    s / 9.0
+}
+
+@gpu(fragment)
+pub fn paint(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler,
+    @binding(0, 4) shade_map: depth_texture2d, @binding(0, 14) tap: comparison_sampler) -> @location(0) vec4 {
+    let n = unit(v.n)
+    let view = unit(f.eye.xyz - v.at)
+    let land = field.sample_level(soft, field_uv(f, v.at), 0.0)
+    let lit = sunlit(f, v.at + n * 0.04, shade_map, tap)
+    let k = sat(dot(n, f.key.xyz) * 0.6 + 0.4)
+    let body = ambient(f, n, land.x, land.y) * v.ink.w + f.key_ink.xyz * (k * k * (0.25 + 0.75 * lit)) + suns(f, n, 0.3) + lamps(f, v.at, n)
+    let edge = sq(1.0 - sat(dot(n, view)))
+    let core = if v.mat.w > 18.5 && v.mat.w < 20.5 { mix3(v.ink.xyz, v.tint.xyz, v.tint.w) } else { v.ink.xyz }
+    let c = core * body + core * (v.mat.y * (3.0 + v.fx.z * 3.0)) + (f.moon_ink.xyz + f.dawn_ink.xyz) * (edge * 0.25) + vec3(v.fx.x)
+    vec4(mist(f, c, v.at), 1.0)
+}
+@gpu(fragment)
+pub fn ghost(v: Skin, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 {
+    let n = unit(v.n)
+    let view = unit(f.eye.xyz - v.at)
+    let edge = sq(1.0 - sat(dot(n, view)))
+    let a = sat(0.35 + edge) * v.fx.w
+    vec4(v.ink.xyz * (0.6 + edge * 2.0) * a, a)
+}

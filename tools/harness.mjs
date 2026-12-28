@@ -1,0 +1,53 @@
+// Opens the built game in a headless browser that only moves when told to, and takes pictures of it.
+// Software rendering is slow here (a 1280x720 frame takes about a second); that says nothing about a real graphics card.
+import {createRequire} from 'node:module'
+import fs from 'node:fs'
+import path from 'node:path'
+const {chromium} = createRequire(import.meta.url)('playwright')
+const KEYS = {enter:13, esc:27, tab:9, space:32, shift:16, alt:18, ctrl:17, back:8, left:37, up:38, right:39, down:40}
+export const keyCode = k => KEYS[k.toLowerCase()] ?? k.toUpperCase().charCodeAt(0)
+
+export async function open({file = 'dist/index.html', width = 1280, height = 720, scale = 1, query = '', quiet = false} = {}) {
+  const browser = await chromium.launch({args:['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']})
+  const page = await (await browser.newContext({viewport:{width, height}})).newPage()
+  const errors = []
+  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning' && !/GPU stall|swiftshader|fallback/i.test(m.text())) { errors.push(m.text()); if (!quiet) console.error('page:', m.text()) } })
+  page.on('pageerror', e => { errors.push(String(e)); if (!quiet) console.error('page:', e) })
+  await page.goto('file://' + path.resolve(file) + '?harness=1' + (query ? '&' + query : ''))
+  await page.waitForFunction(() => evensong.ready || evensong.error, null, {timeout:240000, polling:100})
+  const check = async () => { const e = await page.evaluate(() => evensong.error); if (e) throw Error(e) }
+  await check()
+  const g = {
+    browser, page, errors, width, height, scale,
+    /// Moves on by `n` frames of `dt` seconds. Only the last is drawn, unless `dry` is true: then none is.
+    async frames(n = 1, dt = 1 / 30, dry = false) {
+      // in slices, so the page stays answerable
+      while (n > 0) {
+        const m = Math.min(n, 300)
+        await page.evaluate(([m, dt, w, h, s, skipLast]) => { for (let i = 0; i < m; i++) evensong.frame(dt, w, h, s, i < m - 1 || skipLast) }, [m, dt, width, height, scale, dry || n > m])
+        n -= m
+      }
+      await check()
+    },
+    /// Moves on by some seconds without drawing.
+    run(seconds) { return g.frames(Math.round(seconds * 30), 1 / 30, true) },
+    at(x, y) { return page.evaluate(([x, y]) => { evensong.hand.at.x = x; evensong.hand.at.y = y; evensong.hand.at.inside = 1 }, [x, y]) },
+    /// button: 0 left, 1 middle, 2 right
+    async click(x, y, button = 0) { await g.at(x, y); await page.evaluate(b => evensong.hand.put(3, b), button); await g.frames(1, 1 / 30, true); await page.evaluate(b => evensong.hand.put(4, b), button); await g.frames(1, 1 / 30, true) },
+    async key(k) { const c = keyCode(k); await page.evaluate(c => evensong.hand.put(1, c), c); await g.frames(1, 1 / 30, true); await page.evaluate(c => evensong.hand.put(2, c), c); await g.frames(1, 1 / 30, true) },
+    async hold(k, down = true) { await page.evaluate(([c, d]) => evensong.hand.put(d ? 1 : 2, c), [keyCode(k), down]) },
+    /// Calls an export of play.wasm with the game state first. Returns its number.
+    call(name, ...args) { return page.evaluate(([n, a]) => { const f = evensong.x[n]; if (!f) throw Error('play has no export ' + n); return f(evensong.state, ...a) }, [name, args]) },
+    /// Draws one more frame that takes no time and saves it. Returns the pixels as a PNG buffer.
+    async shot(name) {
+      const url = await page.evaluate(([w, h, s]) => { evensong.frame(0, w, h, s); return document.getElementById('view').toDataURL('image/png') }, [width, height, scale])
+      await check()
+      const png = Buffer.from(url.slice(22), 'base64')
+      if (name) { const f = name.includes('/') ? name : 'shots/' + name; fs.mkdirSync(path.dirname(f), {recursive:true}); fs.writeFileSync(f.endsWith('.png') ? f : f + '.png', png) }
+      return png
+    },
+    stats() { return page.evaluate(() => ({...evensong.gpu.stats, times:evensong.times})) },
+    close() { return browser.close() },
+  }
+  return g
+}

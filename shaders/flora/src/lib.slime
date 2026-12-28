@@ -1,0 +1,35 @@
+//! Small plants. They rise where a song is held and sink where it is lost.
+use common.*
+@copy
+struct Grown { at: vec3, n: vec3 }
+/// `a`: place xz, size, heading. `b`: which song it belongs to (0 Hush, 1 Aubade, 2 Nocturne), hue shift, phase, height of the ground.
+fn grown(p: vec3, n: vec4, a: vec4, b: vec4, f: Frame, field: texture2d<f32>) -> Grown {
+    let uv = a.xy * (0.5 / f.world.x) + vec2(0.5)
+    let land = field.load(vec2i((uv.x * 96.0).trunc_i32(), (uv.y * 96.0).trunc_i32()), 0)
+    let held = if b.x < 0.5 { 1.0 - max(land.x, land.y) } else if b.x < 1.5 { land.x } else { land.y }
+    let size = a.z * ramp(0.12 + 0.35 * b.z, 0.45 + 0.35 * b.z, held)
+    let s = sin(a.w)
+    let c = cos(a.w)
+    let q = vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s)
+    let sway = sin(f.eye.w * 1.7 + a.x * 0.6 + a.y * 0.5 + b.z * 6.0) * f.wind.z * n.w
+    Grown { at: q * size + vec3(a.x + sway * f.wind.x, b.w, a.y + sway * f.wind.y), n: vec3(n.x * c + n.z * s, n.y, n.z * c - n.x * s) }
+}
+@gpu(vertex)
+pub fn grow(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
+    @location(6) a: vec4, @location(7) b: vec4, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>) -> Skin {
+    let g = grown(p, n, a, b, f, field)
+    Skin { clip: f.view * vec4(g.at, 1.0), at: g.at, n: g.n, ink: vec4(lin(ink.xyz), ink.w), mat: mat, rest: p, tint: vec4(b.y), fx: vec4(0.0) }
+}
+@gpu(vertex)
+pub fn cast(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
+    @location(6) a: vec4, @location(7) b: vec4, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>) -> Screen {
+    let g = grown(p, n, a, b, f, field)
+    let c = f.shade * vec4(g.at, 1.0)
+    Screen { clip: vec4(c.xyz * 2.0 - vec3(c.w), c.w), uv: vec2(0.0) }
+}
+@gpu(fragment)
+pub fn leaf(v: Skin, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 {
+    let n = unit(v.n)
+    let k = 0.5 + 0.5 * dot(n, f.key.xyz)
+    vec4(mist(f, v.ink.xyz * (ambient(f, n, 0.3, 0.3) * v.ink.w + f.key_ink.xyz * (k * k * 0.8)) + v.ink.xyz * (v.mat.y * 3.0), v.at), 1.0)
+}

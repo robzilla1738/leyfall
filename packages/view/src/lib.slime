@@ -1,0 +1,244 @@
+//! Turns the state of a match into a picture.
+use kit.*
+use wire.*
+use field.*
+use sim.*
+use cast.{pose as move_body, skeleton, rows, at_rest, between, cue, Cue, Pose, Rig}
+use land.{sprigs, stands, Sprig, Stand}
+pub mod frame
+pub use frame.*
+pub mod atelier
+pub use atelier.*
+pub mod fx
+pub use fx.*
+pub mod ear
+pub use ear.*
+
+pub struct Stage {
+    pub air: Air, pub fx: Fx, pub ear: Ear,
+    pub w: i32, pub h: i32, pub made: bool,
+    pub shake: f32,
+    pub sprig_n: [i32; 40], pub sprig_at: [i32; 40],
+    pub stand_n: [i32; 40], pub stand_at: [i32; 40],
+}
+/// Fills a stage that starts out as zeros.
+pub fn open_stage(mut s: Stage) {
+    s.air = air_new()
+    open_fx(mut s.fx)
+    open_ear(mut s.ear)
+}
+
+fn tables(mut s: Stage, mut d: Deck, w: i32, h: i32) {
+    if !s.made {
+        s.made = true
+        d.texture(X_WHITE, F_RGBA8, 1, 1, 1, 0)
+        let at = d.room(4)
+        d.word(at, 0xffffffffu32)
+        d.pixels(X_WHITE, 0, 0, 1, 1, at)
+        d.texture(X_BLOOM_FIELD, F_RGBA8, LAND, LAND, 1, T_LINEAR)
+        d.texture(X_BONES, F_RGBA32F, 120, 192, 1, 0)
+        d.texture(X_SHADE, F_DEPTH24, 2048, 2048, 1, T_LINEAR + T_COMPARE)
+        d.target(S_SHADE, 2048, 2048, -1, -1, X_SHADE, 1)
+        d.tap(2, X_BLOOM_FIELD)
+        d.tap(3, X_BONES)
+        d.tap(4, X_SHADE)
+        plant(mut s, mut d)
+        settle(mut s, mut d)
+    }
+    if s.w != w || s.h != h {
+        s.w = w
+        s.h = h
+        d.canvas(w, h)
+        d.texture(X_COLOR, F_RGBA16F, w, h, 1, T_LINEAR)
+        d.texture(X_DEPTH, F_DEPTH24, w, h, 1, 0)
+        d.target(S_SCENE, w, h, X_COLOR, -1, X_DEPTH, 4)
+        for i in 0..5 { let k = 1 << (i + 1).to_u32()
+            d.texture(X_GLOW0 + i, F_R11G11B10F, max(w / k, 1), max(h / k, 1), 1, T_LINEAR)
+            d.target(S_GLOW0 + i, max(w / k, 1), max(h / k, 1), X_GLOW0 + i, -1, -1, 1) }
+    }
+}
+fn plant(mut s: Stage, mut d: Deck) {
+    let mut all: Vec<Sprig> = Vec.new()
+    sprigs(mut all)
+    let at = d.room(all.len().to_i32() * 8)
+    let mut n = 0
+    for kind in 0..40 { s.sprig_at[kind.to_usize()] = n
+        for i in 0usize..all.len() { let g = all[i]
+            if g.kind == kind { d.put4(at + n * 8, vec4(g.at.x, g.at.z, g.size, g.yaw))
+                d.put4(at + n * 8 + 4, vec4(g.song, g.hue, g.phase, g.at.y))
+                n += 1 } }
+        s.sprig_n[kind.to_usize()] = n - s.sprig_at[kind.to_usize()] }
+    d.buffer(B_FLORA, at, n * 8)
+}
+fn settle(mut s: Stage, mut d: Deck) {
+    let mut all: Vec<Stand> = Vec.new()
+    stands(mut all)
+    let at = d.room(all.len().to_i32() * 16)
+    let mut n = 0
+    for kind in 0..40 { s.stand_at[kind.to_usize()] = n
+        for i in 0usize..all.len() { let g = all[i]
+            if g.kind == kind { d.put4(at + n * 16, on(g.at, g.size))
+                d.put4(at + n * 16 + 4, vec4(sine(g.yaw), cosine(g.yaw), -1.0, hash1(i.to_i32(), 3u32)))
+                d.put4(at + n * 16 + 8, vec4(1.0))
+                d.put4(at + n * 16 + 12, vec4(0.0, 0.0, 0.0, 1.0))
+                n += 1 } }
+        s.stand_n[kind.to_usize()] = n - s.stand_at[kind.to_usize()] }
+    d.buffer(B_PROPS, at, n * 16)
+}
+fn field_map(w: World, mut d: Deck, team: i32) {
+    let at = d.room(LAND * LAND)
+    let bit = if team == 1 { 2 } else { 1 }
+    for i in 0usize..9216usize { let v = w.land[i]
+        d.word(at + i.to_i32(), pack4(v, 0.0 - v, 0.0, if (w.sight[i].to_i32() & bit) != 0 { 1.0 } else { 0.0 })) }
+    d.pixels(X_BLOOM_FIELD, 0, 0, LAND, LAND, at)
+}
+/// One posed figure: writes its bones and its place among the instances.
+fn figure(mut d: Deck, bones: i32, line: i32, mesh: i32, c: Cue) {
+    let r = skeleton(mesh)
+    let mut p = at_rest()
+    move_body(mesh, c, mut p)
+    let mut out = [vec4(0.0); 120]
+    rows(r, p, mut out)
+    for i in 0..r.n * 3 { d.put4(bones + line * 480 + i * 4, out[i.to_usize()]) }
+}
+pub fn mesh_of(u: Unit) -> i32 {
+    match u.kind {
+        1 => u.form,
+        2 => mesh_minion(u.form, u.team),
+        3 => mesh_beast(u.form),
+        4 => mesh_tower(u.team),
+        5 => mesh_bell(u.team),
+        6 => mesh_extra(if u.owner >= 0 && u.owner < 10 { u.owner } else { 0 }, 0),
+        _ => -1,
+    }
+}
+/// Once per tick of the rules, right after it: effects and sounds follow from the events.
+pub fn notice(mut s: Stage, w: World, seat: i32, mut d: Deck) {
+    feel(mut s.fx, w, seat)
+    hear(mut s.ear, w, s.air, seat, mut d)
+}
+/// Draws the match. `k` is how far between the last two ticks we are, 0..1.
+pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, width: i32, height: i32) {
+    tables(mut s, mut d, width, height)
+    s.air.w = width.to_f32()
+    s.air.h = height.to_f32()
+    s.air.time += dt
+    let team = if seat >= 5 { 1 } else { 0 }
+    s.air.viewer = team.to_f32()
+    s.air.lamp_n = 0
+    field_map(w, mut d, team)
+    // figures, grouped by mesh
+    let bones = d.room(480 * 192)
+    let at = d.room(16 * 300)
+    let mut n = 0
+    let mut line = 0
+    let mut first = [0; 56]
+    let mut count = [0; 56]
+    for m in 0..56 {
+        first[m.to_usize()] = n
+        for i in 0usize..300usize { let u = w.units[i]
+            if u.kind == K_NONE || u.act == A_DEATH && u.act_t > 3.0 || !u.seen[team.to_usize()] || mesh_of(u) != m || line >= 192 { continue }
+            let p = u.old + (u.pos - u.old) * k
+            let yaw = u.old_face + wrap_angle(u.face - u.old_face) * k
+            let mut c = cue()
+            c.act = u.act
+            c.since = u.act_t
+            c.t = if u.act_len > 0.0 { sat(u.act_t / u.act_len) } else { 0.0 }
+            c.time = s.air.time + i.to_f32() * 0.37
+            c.pace = if u.act == A_RUN { 1.0 } else { 0.0 }
+            c.stride = s.air.time * u.speed * 0.6
+            figure(mut d, bones, line, m, c)
+            let o = at + n * 16
+            d.put4(o, vec4(p.x, height_at(p) + u.lift, p.y, u.grow))
+            d.put4(o + 4, vec4(sine(yaw), cosine(yaw), line.to_f32(), 0.0))
+            let ink = if u.team == 0 { hex(0xff8a3cu32) } else if u.team == 1 { hex(0x4fe3e8u32) } else { hex(0xe8d9a0u32) }
+            d.put4(o + 8, on(ink, 1.0))
+            d.put4(o + 12, vec4(0.0, 0.0, 0.0, 1.0))
+            line += 1
+            n += 1 }
+        count[m.to_usize()] = n - first[m.to_usize()] }
+    // one plain place for things that stand at the origin
+    let still = n
+    d.put4(at + n * 16, vec4(0.0, 0.0, 0.0, 1.0))
+    d.put4(at + n * 16 + 4, vec4(0.0, 1.0, -1.0, 0.0))
+    d.put4(at + n * 16 + 8, vec4(1.0))
+    d.put4(at + n * 16 + 12, vec4(0.0, 0.0, 0.0, 1.0))
+    n += 1
+    if line > 0 { d.pixels(X_BONES, 0, 0, 120, line, bones) }
+    d.buffer(B_FIGURES, at, n * 16)
+    drift(mut s.fx, w, mut s.air, dt, k, seat)
+    hum(mut s.ear, w, seat, dt, mut d)
+    load(mut s.fx, mut d)
+    s.air.aim()
+    s.air.send(mut d)
+    // shadows
+    d.pass(S_SHADE, 2, vec4(0.0))
+    for m in 0..56 { d.draw(P_FIGURE_SHADE, m, B_FIGURES, first[m.to_usize()], count[m.to_usize()]) }
+    for i in 0..40 { d.draw(P_FIGURE_SHADE, mesh_prop(i), B_PROPS, s.stand_at[i.to_usize()], s.stand_n[i.to_usize()]) }
+    d.draw(P_FIGURE_SHADE, MESH_GROUND, B_FIGURES, still, 1)
+    // the scene
+    d.pass(S_SCENE, 3, vec4(0.02, 0.02, 0.04, 1.0))
+    for m in 0..56 { d.draw(P_FIGURE, m, B_FIGURES, first[m.to_usize()], count[m.to_usize()]) }
+    for i in 0..40 { d.draw(P_FIGURE, mesh_prop(i), B_PROPS, s.stand_at[i.to_usize()], s.stand_n[i.to_usize()]) }
+    d.draw(P_GROUND, MESH_GROUND, B_FIGURES, still, 1)
+    for i in 0..40 { d.draw(P_FLORA, mesh_flora(i), B_FLORA, s.sprig_at[i.to_usize()], s.sprig_n[i.to_usize()]) }
+    d.bare(P_SKY, 3, -1, 0, 1)
+    d.draw(P_WATER, MESH_WATER, B_FIGURES, still, 1)
+    marks(s.fx, mut d)
+    motes(s.fx, mut d)
+    d.resolve(S_SCENE, true, true)
+    finish(mut s, mut d)
+}
+/// Draws one creature on a round of ground. The lens is `s.air.lens`.
+pub fn portrait(mut s: Stage, mut d: Deck, who: Sitter, width: i32, height: i32) {
+    tables(mut s, mut d, width, height)
+    s.air.w = width.to_f32()
+    s.air.h = height.to_f32()
+    s.air.time = who.time
+    s.air.lamp_n = 0
+    let f = d.room(LAND * LAND)
+    for i in 0..LAND * LAND { d.word(f + i, pack4(who.land, 0.0 - who.land, 0.0, 1.0)) }
+    d.pixels(X_BLOOM_FIELD, 0, 0, LAND, LAND, f)
+    let bones = d.room(480)
+    figure(mut d, bones, 0, who.mesh, sitter_cue(who))
+    d.pixels(X_BONES, 0, 0, 120, 1, bones)
+    let at = d.room(32)
+    let ink = if who.team == 0 { hex(0xff8a3cu32) } else { hex(0x4fe3e8u32) }
+    d.put4(at, vec4(0.0, 0.0, 0.0, 1.0))
+    d.put4(at + 4, vec4(sine(who.yaw), cosine(who.yaw), 0.0, 0.0))
+    d.put4(at + 8, on(ink, 1.0))
+    d.put4(at + 12, vec4(0.0, 0.0, 0.0, 1.0))
+    d.put4(at + 16, vec4(0.0, 0.0, 0.0, 6.0))
+    d.put4(at + 20, vec4(0.0, 1.0, -1.0, 0.0))
+    d.put4(at + 24, vec4(1.0))
+    d.put4(at + 28, vec4(0.0, 0.0, 0.0, 1.0))
+    d.buffer(B_FIGURES, at, 32)
+    s.air.aim()
+    s.air.send(mut d)
+    d.pass(S_SHADE, 2, vec4(0.0))
+    d.draw(P_FIGURE_SHADE, who.mesh, B_FIGURES, 0, 1)
+    d.pass(S_SCENE, 3, vec4(0.02, 0.02, 0.04, 1.0))
+    d.draw(P_FIGURE, who.mesh, B_FIGURES, 0, 1)
+    d.draw(P_GROUND, MESH_DISC, B_FIGURES, 1, 1)
+    d.bare(P_SKY, 3, -1, 0, 1)
+    d.resolve(S_SCENE, true, true)
+    finish(mut s, mut d)
+}
+fn finish(mut s: Stage, mut d: Deck) {
+    for i in 0..5 { let k = (1 << i.to_u32()).to_f32()
+        knobs(mut d, vec4(0.5 * k / s.air.w, 0.5 * k / s.air.h, if i == 0 { 1.0 } else { 0.0 }, 0.0), vec4(0.0), vec4(0.0), vec4(0.0))
+        d.tap(5, if i == 0 { X_COLOR } else { X_GLOW0 + i - 1 })
+        d.pass(S_GLOW0 + i, 0, vec4(0.0))
+        d.bare(P_GLOW_DOWN, 3, -1, 0, 1) }
+    for j in 0..4 { let i = 4 - j
+        let k = (1 << (i + 1).to_u32()).to_f32()
+        knobs(mut d, vec4(k / s.air.w, k / s.air.h, 0.8, 0.0), vec4(0.0), vec4(0.0), vec4(0.0))
+        d.tap(5, X_GLOW0 + i)
+        d.pass(S_GLOW0 + i - 1, 0, vec4(0.0))
+        d.bare(P_GLOW_UP, 3, -1, 0, 1) }
+    d.tap(5, X_COLOR)
+    d.tap(6, X_GLOW0)
+    d.pass(S_SCREEN, 0, vec4(0.0))
+    d.bare(P_FINISH, 3, -1, 0, 1)
+}
+fn height_at(p: vec2) -> f32 { height(p) }

@@ -1,0 +1,32 @@
+//! Sky, glow and the last touch on the picture.
+use common.*
+@gpu(vertex)
+pub fn screen(@builtin(vertex_index) id: u32) -> Screen {
+    let x = if id == 1u32 { 3.0 } else { -1.0 }
+    let y = if id == 2u32 { 3.0 } else { -1.0 }
+    Screen { clip: vec4(x, y, 1.0, 1.0), uv: vec2(x, y) * 0.5 + vec2(0.5) }
+}
+@gpu(fragment)
+pub fn sky(v: Screen, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 { vec4(f.air.xyz * (0.6 + 0.4 * v.uv.y), 1.0) }
+@gpu(fragment)
+pub fn sink(v: Screen, @binding(0, 1) @uniform k: Knobs, @binding(0, 5) img: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let e = k.a.xy
+    let c = img.sample_level(soft, v.uv + vec2(e.x, e.y), 0.0) + img.sample_level(soft, v.uv + vec2(0.0 - e.x, e.y), 0.0) + img.sample_level(soft, v.uv + vec2(e.x, 0.0 - e.y), 0.0) + img.sample_level(soft, v.uv - vec2(e.x, e.y), 0.0)
+    let m = c.xyz * 0.25
+    let hot = max(luma(m) - k.a.z, 0.0) / max(luma(m), 0.001)
+    vec4(m * if k.a.z > 0.0 { hot } else { 1.0 }, 1.0)
+}
+@gpu(fragment)
+pub fn rise(v: Screen, @binding(0, 1) @uniform k: Knobs, @binding(0, 5) img: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let e = k.a.xy
+    let c = img.sample_level(soft, v.uv + vec2(e.x, 0.0), 0.0) + img.sample_level(soft, v.uv - vec2(e.x, 0.0), 0.0) + img.sample_level(soft, v.uv + vec2(0.0, e.y), 0.0) + img.sample_level(soft, v.uv - vec2(0.0, e.y), 0.0)
+    vec4(c.xyz * (0.25 * k.a.z), 1.0)
+}
+@gpu(fragment)
+pub fn finish(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) img: texture2d<f32>, @binding(0, 6) glow: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let c = (img.sample_level(soft, v.uv, 0.0).xyz + glow.sample_level(soft, v.uv, 0.0).xyz * 0.5) * f.look.x
+    let t = c * (c * 2.51 + vec3(0.03)) / (c * (c * 2.43 + vec3(0.59)) + vec3(0.14))
+    vec4(vec3(sqrt(sat(t.x)), sqrt(sat(t.y)), sqrt(sat(t.z))), 1.0)
+}
+@gpu(fragment)
+pub fn smooth(v: Screen, @binding(0, 5) img: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 { img.sample_level(soft, v.uv, 0.0) }

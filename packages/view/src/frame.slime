@@ -1,0 +1,111 @@
+//! The camera and the light, and the block of numbers every shader reads (shaders/common `Frame`).
+use kit.*
+use wire.*
+
+pub const FRAME_WORDS: i32 = 292
+pub const LAMPS: usize = 24usize
+
+@copy
+pub struct Lens { pub focus: vec3, pub yaw: f32, pub pitch: f32, pub away: f32, pub fov: f32 }
+
+/// Everything about one picture that is not a thing in it.
+pub struct Air {
+    pub lens: Lens,
+    pub eye: vec3, pub right: vec3, pub up: vec3, pub front: vec3,
+    pub view: [f32; 16], pub shade: [f32; 16],
+    pub w: f32, pub h: f32, pub time: f32,
+    pub key: vec3, pub key_ink: vec3,
+    pub dawn_ink: vec3, pub moon_ink: vec3,
+    pub mist: vec3, pub mist_much: f32,
+    pub exposure: f32, pub colourful: f32, pub vignette: f32, pub viewer: f32,
+    pub hurt: f32, pub evensong: f32, pub flash: f32, pub grey: f32,
+    pub wind: vec2, pub gust: f32, pub stage: f32,
+    pub lamp_at: [vec4; 24], pub lamp_ink: [vec3; 24], pub lamp_n: i32,
+    pub shade_size: f32, pub shade_reach: f32,
+}
+pub fn air_new() -> Air {
+    Air { lens: Lens { focus: vec3(0.0), yaw: 0.0, pitch: 0.96, away: 36.0, fov: 0.44 },
+        eye: vec3(0.0), right: vec3(1.0, 0.0, 0.0), up: vec3(0.0, 1.0, 0.0), front: vec3(0.0, 0.0, -1.0), view: [0.0; 16], shade: [0.0; 16],
+        w: 1280.0, h: 720.0, time: 0.0,
+        key: dir3(vec3(-0.45, 0.80, 0.38)), key_ink: vec3(1.05, 0.96, 0.86),
+        dawn_ink: vec3(0.62, 0.30, 0.16), moon_ink: vec3(0.10, 0.24, 0.46),
+        mist: vec3(0.115, 0.125, 0.185), mist_much: 1.0,
+        exposure: 1.0, colourful: 1.0, vignette: 0.35, viewer: 0.0, hurt: 0.0, evensong: 0.0, flash: 0.0, grey: 0.0,
+        wind: vec2(0.8, 0.6), gust: 0.08, stage: 0.0,
+        lamp_at: [vec4(0.0); 24], lamp_ink: [vec3(0.0); 24], lamp_n: 0, shade_size: 2048.0, shade_reach: 24.0 }
+}
+impl Air {
+    pub fn lamp(mut self, at: vec3, reach: f32, ink: vec3) { if self.lamp_n < 24 { self.lamp_at[self.lamp_n.to_usize()] = vec4(at.x, at.y, at.z, reach)
+        self.lamp_ink[self.lamp_n.to_usize()] = ink
+        self.lamp_n += 1 } }
+    /// Works out where the eye is and both matrices.
+    pub fn aim(mut self) {
+        let l = self.lens
+        let c = cosine(l.pitch)
+        self.front = vec3(0.0 - sine(l.yaw) * c, 0.0 - sine(l.pitch), 0.0 - cosine(l.yaw) * c)
+        self.right = vec3(cosine(l.yaw), 0.0, 0.0 - sine(l.yaw))
+        self.up = cross3(self.right, self.front)
+        self.eye = l.focus - self.front * l.away
+        let see = sight(self.eye, self.right, self.up, self.front)
+        self.view = mul4(lens(l.fov, self.w / self.h, 1.0, 140.0), see)
+        // the shadow map follows the focus in whole texels, so edges do not crawl
+        let f = self.key * -1.0
+        let r = dir3(cross3(f, vec3(0.0, 1.0, 0.0)))
+        let u = cross3(r, f)
+        let texel = self.shade_reach * 2.0 / self.shade_size
+        let a = floor(dot3(l.focus, r) / texel) * texel
+        let b = floor(dot3(l.focus, u) / texel) * texel
+        let mid = r * a + u * b + f * dot3(l.focus, f)
+        let m = mul4(box_lens(self.shade_reach, self.shade_reach, 1.0, 90.0), sight(mid - f * 45.0, r, u, f))
+        let half = [0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.5, 0.5, 0.5, 1.0]
+        self.shade = mul4(half, m)
+    }
+    /// Sends it to uniform slot 0.
+    pub fn send(self, mut d: Deck) {
+        let at = d.room(FRAME_WORDS)
+        if at < 0 { return }
+        for i in 0..16 { d.put(at + i, self.view[i.to_usize()])
+            d.put(at + 16 + i, self.shade[i.to_usize()]) }
+        let tall = tan(self.lens.fov * 0.5)
+        d.put4(at + 32, on(self.eye, self.time))
+        d.put4(at + 36, on(self.right, tall * self.w / self.h))
+        d.put4(at + 40, on(self.up, tall))
+        d.put4(at + 44, on(self.front, 140.0))
+        d.put4(at + 48, vec4(self.w, self.h, 1.0 / self.w, 1.0 / self.h))
+        d.put4(at + 52, on(self.key, 1.0 / self.shade_size))
+        d.put4(at + 56, on(self.key_ink, 0.0012))
+        d.put4(at + 60, on(dir3(vec3(-0.72, 0.34, 0.60)), 0.0))
+        d.put4(at + 64, on(self.dawn_ink, 0.0))
+        d.put4(at + 68, on(dir3(vec3(0.72, 0.34, -0.60)), 0.0))
+        d.put4(at + 72, on(self.moon_ink, 0.0))
+        d.put4(at + 76, on(self.mist, self.mist_much))
+        d.put4(at + 80, on(self.lens.focus, self.lens.away))
+        d.put4(at + 84, vec4(self.exposure, self.colourful, self.vignette, self.viewer))
+        d.put4(at + 88, vec4(self.hurt, self.evensong, self.flash, self.grey))
+        d.put4(at + 92, vec4(self.wind.x, self.wind.y, self.gust, 0.0))
+        d.put4(at + 96, vec4(60.0, self.stage, 0.0, 0.0))
+        for i in 0..24 { let k = i.to_usize()
+            d.put4(at + 100 + i * 8, if i < self.lamp_n { self.lamp_at[k] } else { vec4(0.0) })
+            d.put4(at + 104 + i * 8, on(self.lamp_ink[k], 0.0)) }
+        d.block(0, at, FRAME_WORDS)
+    }
+    /// The point on the ground (height 0) under a place on the screen, in pixels.
+    pub fn under(self, x: f32, y: f32) -> vec2 {
+        let tall = tan(self.lens.fov * 0.5)
+        let ray = self.front + self.right * ((x / self.w * 2.0 - 1.0) * tall * self.w / self.h) + self.up * ((1.0 - y / self.h * 2.0) * tall)
+        let t = if ray.y < -0.001 { self.eye.y / (0.0 - ray.y) } else { 200.0 }
+        vec2(self.eye.x + ray.x * t, self.eye.z + ray.z * t)
+    }
+    /// Where a point of the world lands on the screen, in pixels. z below zero is behind the eye.
+    pub fn onto(self, p: vec3) -> vec3 { let c = project(self.view, p)
+        if c.w <= 0.01 { return vec3(-9999.0, -9999.0, -1.0) }
+        vec3((c.x / c.w * 0.5 + 0.5) * self.w, (0.5 - c.y / c.w * 0.5) * self.h, c.w) }
+}
+pub fn on(v: vec3, w: f32) -> vec4 { vec4(v.x, v.y, v.z, w) }
+pub fn knobs(mut d: Deck, a: vec4, b: vec4, c: vec4, e: vec4) { let at = d.room(16)
+    if at < 0 { return }
+    d.put4(at, a)
+    d.put4(at + 4, b)
+    d.put4(at + 8, c)
+    d.put4(at + 12, e)
+    d.block(1, at, 16) }

@@ -1,0 +1,47 @@
+//! The Hushlands as scenery: ground, water, stones and roots around the paths, and the plants that rise with each song.
+//! Where one can walk comes from `field`; nothing here may stand in the way of it.
+use kit.*
+use wire.*
+use field.*
+use sculpt.*
+
+/// Meshes from MESH_GROUND on. Placeholders for now.
+pub fn model(mesh: i32, mut s: Shape) {
+    if mesh == MESH_GROUND { ground(mut s) }
+    else if mesh == MESH_WATER { grid(mut s, vec2(60.0, 60.0), 60, 60, glaze(0x3b6f8fu32, M_PLAIN, 0)) }
+    else if mesh >= 110 { let g = glaze(0x7fae8cu32, M_PETAL, 0)
+        let a = s.corner(vec3(-0.05, 0.0, 0.0), vec3(0.0, 0.7, 0.7), g, 0.5, 0.0)
+        let b = s.corner(vec3(0.05, 0.0, 0.0), vec3(0.0, 0.7, 0.7), g, 0.5, 0.0)
+        let c = s.corner(vec3(0.0, 0.5, 0.1), vec3(0.0, 0.7, 0.7), g, 1.0, 1.0)
+        s.face(a, b, c) }
+    else if mesh >= 70 { ball(mut s, vec3(0.0, 0.3, 0.0), vec3(1.0, 0.8, 1.0), glaze(0x6b7280u32, M_STONE, 0), 12, 8) }
+}
+fn ground(mut s: Shape) {
+    let n = 248
+    let first = s.count()
+    for j in 0..n + 1 { for i in 0..n + 1 {
+        let p = vec2(i.to_f32() * 0.5 - 62.0, j.to_f32() * 0.5 - 62.0)
+        let y = rise(p)
+        let normal = dir3(vec3(rise(p - vec2(0.3, 0.0)) - rise(p + vec2(0.3, 0.0)), 0.6, rise(p - vec2(0.0, 0.3)) - rise(p + vec2(0.0, 0.3))))
+        let ink = if open(p) < 0.0 { 0x3d4657u32 } else if lane_wear(p) > 0.5 { 0xa59a86u32 } else { 0x7d8a80u32 }
+        s.corner(vec3(p.x, y, p.y), normal, glaze(ink, M_PLAIN, 0), 1.0, 0.0) } }
+    for j in 0..n { for i in 0..n { let a = first + j * (n + 1) + i
+        s.quad(a, a + n + 1, a + n + 2, a + 1) } }
+}
+/// Height of the drawn ground, banks and all.
+pub fn rise(p: vec2) -> f32 { let o = open(p)
+    height(p) + if o < 0.0 { 2.2 * ramp(0.0, -1.6, o) } else { 0.0 } }
+
+/// Something standing on the land.
+@copy
+pub struct Stand { pub kind: i32, pub at: vec3, pub yaw: f32, pub size: f32 }
+/// All stones, roots and shells. The view draws them grouped by kind.
+pub fn stands(mut out: Vec<Stand>) { out.push(Stand { kind: 0, at: vec3(-30.0, 0.0, 30.0), yaw: 0.0, size: 1.0 }) }
+/// A small plant. `song`: 0 of the Hush, 1 of Aubade, 2 of Nocturne.
+@copy
+pub struct Sprig { pub kind: i32, pub at: vec3, pub yaw: f32, pub size: f32, pub song: f32, pub hue: f32, pub phase: f32 }
+pub fn sprigs(mut out: Vec<Sprig>) {
+    let mut d = dice(3u32)
+    for i in 0..6000 { let p = vec2(d.span(-58.0, 58.0), d.span(-58.0, 58.0))
+        if open(p) > 0.3 && wet(p) < 0.2 { out.push(Sprig { kind: i % 3, at: vec3(p.x, height(p), p.y), yaw: d.span(0.0, TAU), size: d.span(0.6, 1.3), song: (i % 3).to_f32(), hue: d.unit(), phase: d.unit() }) } }
+}

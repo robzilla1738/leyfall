@@ -1,0 +1,14 @@
+//! The interface: rounded shapes, letters, signs.
+use common.*
+@copy
+struct Leaf { @builtin(position) clip: vec4, @location(0) uv: vec2, @location(1) ink: vec4 }
+@gpu(vertex)
+pub fn sheet(@builtin(vertex_index) i: u32, @location(0) a: vec4, @location(1) b: vec4, @location(2) c: vec4, @location(3) d: vec4, @location(4) e: vec4, @binding(0, 0) @uniform f: Frame) -> Leaf {
+    let k = i % 6u32
+    let x = if k == 1u32 || k == 2u32 || k == 4u32 { 1.0 } else { 0.0 }
+    let y = if k == 2u32 || k == 4u32 || k == 5u32 { 1.0 } else { 0.0 }
+    let p = a.xy + a.zw * vec2(x, y)
+    Leaf { clip: vec4(p.x * f.size.z * 2.0 - 1.0, 1.0 - p.y * f.size.w * 2.0, 0.0, 1.0), uv: vec2(x, y), ink: c }
+}
+@gpu(fragment)
+pub fn ink(v: Leaf) -> @location(0) vec4 { vec4(v.ink.xyz * v.ink.w, v.ink.w) }

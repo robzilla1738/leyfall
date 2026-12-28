@@ -1,0 +1,184 @@
+// The browser side of Evensong. It starts the forge workers, passes input to Slime, and carries out the tape.
+// All rules, pictures, words and sounds are made in Slime.
+const view = document.getElementById('view'), word = document.getElementById('word')
+const query = new URLSearchParams(location.search)
+const harness = bundle.harness = query.has('harness')
+function fail(error) { console.error(error); word.textContent = String(error?.message ?? error); word.hidden = false; api.error = String(error?.stack ?? error) }
+const api = globalThis.evensong = {ready:false, error:null}
+const bytes = id => Uint8Array.from(atob(document.getElementById(id).textContent), c => c.charCodeAt(0))
+
+function memory(x) {
+  const alloc = n => x.__slime_bump_alloc(n, 16)
+  return {
+    alloc,
+    // A slice Slime can write to: 8 bytes that hold its address and length.
+    slice(count, Type = Float32Array) {
+      const at = alloc(count * 4), ref = alloc(8)
+      new Uint32Array(x.memory.buffer, ref, 2).set([at, count])
+      return {at, ref, count, get data() { return new Type(x.memory.buffer, at, count) }}
+    },
+  }
+}
+
+// ------------------------------------------------------------------ the forge: models and pictures, made in workers
+const smith = `onmessage = async ({data:{module, jobs}}) => {
+  const {exports:x} = await WebAssembly.instantiate(module)
+  const slice = (n, T) => { const at = x.__slime_bump_alloc(n * 4, 16), ref = x.__slime_bump_alloc(8, 8); new Uint32Array(x.memory.buffer, ref, 2).set([at, n]); return {at, ref, n, get data() { return new T(x.memory.buffer, at, n) }} }
+  const corners = slice(8 * 400000, Uint32Array), indices = slice(2400000, Uint32Array), told = slice(16, Int32Array)
+  const next = () => postMessage({next:true})
+  onmessage = ({data:id}) => {
+    try {
+      const began = performance.now()
+      if (id < 1000) {
+        x.model(id, corners.ref, indices.ref, told.ref)
+        const [n, m] = told.data
+        if (!n) throw Error('Model ' + id + ' came out empty')
+        const c = corners.data.slice(0, n * 8), i = indices.data.slice(0, m)
+        postMessage({id, corners:c, indices:i, took:performance.now() - began}, [c.buffer, i.buffer])
+      } else {
+        x.picture(id - 1000, corners.ref, told.ref)
+        const t = told.data.slice(0, 5), p = corners.data.slice(0, t[1] * t[2] * [1, 2, 1, 1, 4, .25, 1, 1, 1][t[0]])
+        postMessage({id, told:t, pixels:p, took:performance.now() - began}, [p.buffer])
+      }
+    } catch (e) { postMessage({id, error:String(e?.message ?? e)}) }
+    next()
+  }
+  next()
+}`
+async function forge(gpu, share) {
+  const module = await WebAssembly.compile(bytes('forge'))
+  const {exports:x} = await WebAssembly.instantiate(module)
+  const list = memory(x).slice(512, Int32Array), count = x.jobs(list.ref)
+  const only = query.get('only')?.split(',').map(Number)
+  const jobs = [...list.data.slice(0, count)].filter(j => !only || j >= 1000 || only.includes(j)).reverse()
+  const total = jobs.length, times = api.times = {}
+  const url = URL.createObjectURL(new Blob([smith], {type:'text/javascript'}))
+  let done = 0
+  await new Promise((resolve, reject) => {
+    const crew = Math.max(1, Math.min(total, harness ? +(query.get('crew') ?? 2) : Math.min(8, (navigator.hardwareConcurrency || 4) - 1)))
+    for (let i = 0; i < crew; i++) {
+      const w = new Worker(url)
+      w.onerror = e => reject(Error(e.message))
+      w.onmessage = ({data:d}) => {
+        if (d.next) { const j = jobs.pop(); if (j === undefined) w.terminate(); else w.postMessage(j); return }
+        if (d.error) return reject(Error(d.error))
+        times[d.id] = Math.round(d.took)
+        if (d.corners) gpu.mesh(d.id, d.corners, d.indices)
+        else {
+          const [format, w, h, levels, traits] = d.told, id = d.id - 1000
+          gpu.texture(id, format, w, h, levels, traits)
+          gpu.pixels(id, 0, 0, w, h, new Uint8Array(d.pixels.buffer))
+          if (levels !== 1) gpu.mips(id)
+        }
+        share(++done / total)
+        if (done === total) resolve()
+      }
+      w.postMessage({module, jobs:0})
+    }
+  })
+  URL.revokeObjectURL(url)
+}
+
+// ------------------------------------------------------------------ input
+function input() {
+  const events = [], at = {x:0, y:0, buttons:0, inside:0}
+  const put = (kind, code, x = at.x, y = at.y) => { if (events.length < 250) events.push([kind, code, x, y]) }
+  const place = e => { const r = view.getBoundingClientRect(), k = view.width / r.width; at.x = (e.clientX - r.left) * k; at.y = (e.clientY - r.top) * k; at.inside = 1 }
+  view.addEventListener('contextmenu', e => e.preventDefault())
+  view.addEventListener('pointermove', e => { place(e); at.buttons = e.buttons })
+  view.addEventListener('pointerdown', e => { view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} place(e); at.buttons = e.buttons; put(3, e.button); e.preventDefault(); api.touched?.() })
+  view.addEventListener('pointerup', e => { place(e); at.buttons = e.buttons; put(4, e.button) })
+  view.addEventListener('pointerleave', () => { at.inside = 0 })
+  view.addEventListener('wheel', e => { put(5, Math.sign(e.deltaY)); e.preventDefault() }, {passive:false})
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey) { if (e.keyCode !== 17) return }
+    if (!e.repeat || e.keyCode === 8) put(1, e.keyCode)
+    if (e.key.length === 1) put(6, e.key.codePointAt(0))
+    if ([8, 9, 18, 32, 37, 38, 39, 40, 112, 114, 191].includes(e.keyCode)) e.preventDefault()
+    api.touched?.()
+  })
+  addEventListener('keyup', e => put(2, e.keyCode))
+  addEventListener('blur', () => { put(7, 0); at.inside = 0; at.buttons = 0 })
+  return {events, at, put}
+}
+
+// ------------------------------------------------------------------ small things the page keeps for the game
+const store = {
+  read() { const words = []; try { for (const k of Object.keys(localStorage).filter(k => k.startsWith('evensong.'))) { const v = JSON.parse(localStorage[k]); words.push(+k.slice(9), v.length, ...v) } } catch {} return Uint32Array.from(words) },
+  write(key, words) { try { localStorage['evensong.' + key] = JSON.stringify([...words]) } catch {} },
+}
+
+async function launch() {
+  const gpu = device(view, bundle)
+  const {instance:{exports:x}} = await WebAssembly.instantiate(bytes('play'))
+  const {slice, alloc} = memory(x)
+  const state = alloc(bundle.gameBytes), keys = slice(1024), kept = slice(4096, Uint32Array), post = slice(65536, Uint32Array)
+  const pool = () => new Uint32Array(x.memory.buffer, state, bundle.pool)
+  const tape = () => new Uint32Array(x.memory.buffer, state + bundle.pool * 4, bundle.tape)
+  const tapeEnd = () => new Int32Array(x.memory.buffer, state + (bundle.pool + bundle.tape) * 4, 3)
+  const hand = input()
+  let ready = 0, inbox = []
+  const past = store.read().subarray(0, kept.count)
+  kept.data.set(past)
+  const seed = harness ? +(query.get('seed') ?? 7) : crypto.getRandomValues(new Uint32Array(1))[0]
+  x.boot(state, kept.at, past.length, seed)
+  const audio = await sound(bundle).catch(e => { console.warn('No sound:', e); return null })
+  api.touched = () => audio?.wake()
+  const net = room({deliver:words => inbox.push(words)})
+  function other(op, i, tape, f, slab) {
+    switch (op) {
+      case 20: audio?.play(tape[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4]); return i + 5
+      case 21: audio?.mood(f.slice(i, i + 8)); return i + 8
+      case 22: net.send(slab(tape[i], tape[i + 1])); return i + 2
+      case 23: { const c = ['default', 'pointer', 'none'][tape[i]] ?? 'default'; if (view.style.cursor !== c) view.style.cursor = c; return i + 1 }
+      case 24: { const b = slab(tape[i + 1], tape[i + 2]).slice(); store.write(tape[i], new Uint32Array(b.buffer)); return i + 3 }
+      case 25: ask(tape[i], tape[i + 1] | 0); return i + 2
+    }
+    return -1
+  }
+  function ask(what, a) {
+    if (what === 1) document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {})
+    else if (what === 2 || what === 3) net.join(a, what === 3)
+    else if (what === 4) net.leave()
+    else if (what === 5) navigator.clipboard?.writeText(net.link(a)).catch(() => {})
+    else if (what === 6) view.requestPointerLock?.()
+    else if (what === 7) document.exitPointerLock?.()
+  }
+  // One frame. `size` is the picture in pixels, `scale` how large the interface should be.
+  function frame(dt, w, h, scale, dry) {
+    const k = keys.data
+    k.fill(0, 0, 16)
+    k[0] = dt; k[1] = w; k[2] = h; k[3] = scale; k[4] = hand.at.x; k[5] = hand.at.y; k[6] = hand.at.buttons; k[7] = hand.at.inside
+    k[8] = ready; k[9] = seed & 0xffff; k[10] = net.state()
+    k[15] = hand.events.length
+    hand.events.forEach((e, i) => k.set(e, 16 + i * 4))
+    hand.events.length = 0
+    let n = 0
+    const p = post.data
+    while (inbox.length && n + inbox[0].length + 1 <= p.length) { const m = inbox.shift(); p[n] = m.length; p.set(m, n + 1); n += m.length + 1 }
+    x.frame(state, keys.at, k.length, post.at, n)
+    const [, tn, lost] = tapeEnd()
+    if (lost) console.warn('The deck was too small for ' + lost + ' orders')
+    gpu.play(pool(), tape(), tn, other, dry)
+  }
+  Object.assign(api, {x, state, slice, gpu, hand, frame, net, audio})
+  await forge(gpu, v => { ready = v })
+  if (harness) { api.ready = true; return }
+  let last = performance.now(), quality = 1, slow = 0
+  function loop(now) {
+    const dt = Math.min(.1, Math.max(0, (now - last) / 1000))
+    last = now
+    try {
+      // Draw fewer pixels when the machine cannot keep up, more again when it can.
+      if (document.visibilityState === 'visible') slow += ((dt > 1 / 45 ? 1 : dt < 1 / 57 ? -.35 : 0) - slow * .02)
+      if (slow > 18 && quality > .5) { quality -= .12; slow = 0 } else if (slow < -14 && quality < 1) { quality += .06; slow = 0 }
+      const r = view.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2) * quality
+      frame(dt, Math.max(2, Math.round(r.width * dpr)), Math.max(2, Math.round(r.height * dpr)), dpr)
+      requestAnimationFrame(loop)
+    } catch (e) { fail(e) }
+  }
+  requestAnimationFrame(loop)
+  document.addEventListener('visibilitychange', () => audio?.hush(document.hidden))
+}
+view.addEventListener('webglcontextlost', e => { e.preventDefault(); fail('The graphics card stopped. Reload the page to go on.') })
+launch().catch(fail)

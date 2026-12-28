@@ -1,0 +1,30 @@
+//! The land itself and the water of the Still.
+use common.*
+@gpu(vertex)
+pub fn lie(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
+    @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4, @binding(0, 0) @uniform f: Frame) -> Skin {
+    let at = p * a.w + a.xyz
+    Skin { clip: f.view * vec4(at, 1.0), at: at, n: n.xyz, ink: vec4(lin(ink.xyz), ink.w), mat: mat, rest: p, tint: tint, fx: fx }
+}
+fn sunlit(f: Frame, p: vec3, depth: depth_texture2d, tap: comparison_sampler) -> f32 {
+    let c = (f.shade * vec4(p, 1.0)).xyz
+    let e = f.key.w * 1.3
+    let mut s = 0.0
+    for y in 0..3 { for x in 0..3 { s = s + depth.compare(tap, c.xy + vec2(x.to_f32() - 1.0, y.to_f32() - 1.0) * e, c.z - f.key_ink.w) } }
+    s / 9.0
+}
+@gpu(fragment)
+pub fn soil(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler,
+    @binding(0, 4) shade_map: depth_texture2d, @binding(0, 14) tap: comparison_sampler) -> @location(0) vec4 {
+    let n = unit(v.n)
+    let land = field.sample_level(soft, field_uv(f, v.at), 0.0)
+    let hush = v.ink.xyz
+    let c0 = mix3(mix3(hush, vec3(0.30, 0.16, 0.07), land.x), vec3(0.02, 0.13, 0.20), land.y)
+    let lit = sunlit(f, v.at, shade_map, tap)
+    let k = sat(dot(n, f.key.xyz))
+    let c = c0 * (ambient(f, n, land.x, land.y) * v.ink.w + f.key_ink.xyz * (k * (0.2 + 0.8 * lit)) + suns(f, n, 0.4) + lamps(f, v.at, n))
+    vec4(mist(f, c, v.at), 1.0)
+}
+@gpu(fragment)
+pub fn still(v: Skin, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 { let a = v.ink.w * 0.6
+    vec4(vec3(0.05, 0.16, 0.26) * a, a) }

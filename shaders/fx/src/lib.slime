@@ -1,0 +1,42 @@
+//! Light and paint in the air: particles, ribbons, marks on the ground. Colours leave multiplied by alpha;
+//! alpha 0 with colour is pure light.
+use common.*
+@copy
+struct Mote { @builtin(position) clip: vec4, @location(0) uv: vec2, @location(1) ink: vec4, @location(2) kind: vec4 }
+/// `a` place and size; `b` velocity to stretch along and turn; `c` colour and cover; `d` shape number, age 0..1, spare, spare.
+@gpu(vertex)
+pub fn spark(@builtin(vertex_index) i: u32, @location(0) a: vec4, @location(1) b: vec4, @location(2) c: vec4, @location(3) d: vec4, @binding(0, 0) @uniform f: Frame) -> Mote {
+    let k = i % 6u32
+    let x = if k == 1u32 || k == 2u32 || k == 4u32 { 1.0 } else { -1.0 }
+    let y = if k == 2u32 || k == 4u32 || k == 5u32 { 1.0 } else { -1.0 }
+    let s = sin(b.w)
+    let co = cos(b.w)
+    let r = vec2(x * co - y * s, x * s + y * co) * a.w
+    let at = a.xyz + f.right.xyz * r.x + f.up.xyz * r.y + b.xyz * (y * 0.5)
+    Mote { clip: f.view * vec4(at, 1.0), uv: vec2(x, y), ink: c, kind: d }
+}
+@gpu(fragment)
+pub fn mote(v: Mote) -> @location(0) vec4 { let r = sat(1.0 - dot(v.uv, v.uv))
+    vec4(v.ink.xyz * (r * r), v.ink.w * r * r) }
+@copy
+struct Band { @builtin(position) clip: vec4, @location(0) ink: vec4, @location(1) uv: vec4 }
+@gpu(vertex)
+pub fn strip(@location(0) p: vec3, @location(1) ink: vec4, @location(2) uv: vec4, @binding(0, 0) @uniform f: Frame) -> Band { Band { clip: f.view * vec4(p, 1.0), ink: ink, uv: uv } }
+@gpu(fragment)
+pub fn ribbon(v: Band) -> @location(0) vec4 { let e = 1.0 - sq(v.uv.y * 2.0 - 1.0)
+    vec4(lin(v.ink.xyz) * (e * v.uv.z), v.ink.w * e) }
+/// Ground marks ride on a flat grid mesh. `b.w` picks the drawing.
+@gpu(vertex)
+pub fn mark(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
+    @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4, @binding(0, 0) @uniform f: Frame) -> Skin {
+    let q = vec3(p.x * fx.x, 0.0, p.z * fx.y)
+    let at = vec3(q.x * b.y + q.z * b.x, 0.0, q.z * b.y - q.x * b.x) * a.w + a.xyz
+    Skin { clip: f.view * vec4(at, 1.0), at: at, n: vec3(0.0, 1.0, 0.0), ink: ink, mat: vec4(b.w), rest: p, tint: tint, fx: fx }
+}
+@gpu(fragment)
+pub fn sigil(v: Skin) -> @location(0) vec4 { let r = sqrt(v.rest.x * v.rest.x + v.rest.z * v.rest.z)
+    let e = ramp(0.86, 0.92, r) * ramp(1.0, 0.96, r)
+    vec4(v.tint.xyz * (e * v.tint.w), e * v.tint.w * 0.5) }
+@gpu(fragment)
+pub fn energy(v: Skin, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 { let e = sq(1.0 - abs(dot(unit(v.n), unit(f.eye.xyz - v.at))))
+    vec4(v.tint.xyz * ((0.2 + e) * v.fx.w), 0.0) }

@@ -1,0 +1,198 @@
+//! The shape of the Hushlands: one place that says where one can walk. The rules, the minimap and the
+//! scenery all read it, so they cannot disagree. Points are `(x, z)` with z down the screen.
+//! Everything is the same after a half turn about the middle, so only Aubade's half is written down.
+use kit.*
+
+pub const HALF: f32 = 60.0
+pub const HEART: vec2 = vec2(-46.0, 46.0)
+pub const SPRING: vec2 = vec2(-54.0, 54.0)
+
+/// A passage carved out of solid ground: from `(ax, az)` to `(bx, bz)`, `r` wide to each side.
+@copy
+pub struct Cut { pub ax: f32, pub az: f32, pub bx: f32, pub bz: f32, pub r: f32 }
+fn cut(ax: f32, az: f32, bx: f32, bz: f32, r: f32) -> Cut { Cut { ax: ax, az: az, bx: bx, bz: bz, r: r } }
+
+pub const CUTS: i32 = 31
+/// Aubade's half and what lies on the middle. Use `open` rather than reading these.
+pub fn passage(i: i32) -> Cut {
+    match i {
+        // the home ground
+        0 => cut(-47.0, 47.0, -47.0, 47.0, 13.4),
+        1 => cut(-54.0, 54.0, -50.0, 50.0, 7.0),
+        // top lane
+        2 => cut(-45.5, 36.0, -45.5, -37.0, 5.6),
+        3 => cut(-45.5, -37.0, -37.0, -45.5, 6.8),
+        4 => cut(-37.0, -45.5, 0.0, -45.5, 5.6),
+        5 => cut(0.0, -45.5, 36.0, -45.5, 5.6),
+        // mid lane
+        6 => cut(-40.0, 40.0, 0.0, 0.0, 5.6),
+        // the Still
+        7 => cut(-42.0, -42.0, 0.0, 0.0, 5.0),
+        // west wild
+        8 => cut(-40.0, 33.0, -36.0, 22.0, 2.7),
+        9 => cut(-36.0, 22.0, -33.0, 8.0, 2.7),
+        10 => cut(-33.0, 8.0, -33.0, 8.0, 5.0),
+        11 => cut(-33.0, 8.0, -31.0, -10.0, 2.6),
+        12 => cut(-31.5, -10.5, -31.5, -10.5, 4.5),
+        13 => cut(-31.5, -10.5, -37.0, -20.0, 2.6),
+        14 => cut(-37.0, -20.0, -36.0, -34.0, 2.6),
+        15 => cut(-33.0, 8.0, -43.0, 3.0, 2.6),
+        16 => cut(-33.0, 8.0, -20.0, 2.0, 2.5),
+        17 => cut(-19.5, 1.0, -19.5, 1.0, 4.4),
+        18 => cut(-19.5, 1.0, -14.5, 11.5, 2.6),
+        19 => cut(-19.5, 1.0, -13.0, -10.0, 2.7),
+        20 => cut(-28.0, 22.0, -32.0, 10.0, 2.4),
+        // the stage of the Choirmaster, open to the river
+        21 => cut(-25.5, -19.5, -25.5, -19.5, 5.4),
+        22 => cut(-25.5, -20.5, -24.0, -25.0, 3.6),
+        // south wild, the west one folded over the mid lane
+        23 => cut(-33.0, 40.0, -22.0, 36.0, 2.7),
+        24 => cut(-22.0, 36.0, -8.0, 33.0, 2.7),
+        25 => cut(-8.0, 33.0, -8.0, 33.0, 5.0),
+        26 => cut(-8.0, 33.0, 10.0, 31.0, 2.6),
+        27 => cut(10.5, 31.5, 10.5, 31.5, 4.5),
+        28 => cut(10.5, 31.5, 20.0, 37.0, 2.6),
+        29 => cut(20.0, 37.0, 34.0, 36.0, 2.6),
+        _ => cut(-8.0, 33.0, -3.0, 43.0, 2.6),
+    }
+}
+pub const CUTS_B: i32 = 4
+fn passage_b(i: i32) -> Cut {
+    match i {
+        0 => cut(-8.0, 33.0, -2.0, 20.0, 2.5),
+        1 => cut(-1.0, 19.5, -1.0, 19.5, 4.4),
+        2 => cut(-1.0, 19.5, -11.5, 14.5, 2.6),
+        _ => cut(-1.0, 19.5, 10.0, 13.0, 2.7),
+    }
+}
+pub fn half_turn(p: vec2) -> vec2 { vec2(0.0 - p.x, 0.0 - p.y) }
+/// The place `p` belongs to Aubade's half as it stands for `team`.
+pub fn seat(p: vec2, team: i32) -> vec2 { if team == 1 { half_turn(p) } else { p } }
+
+/// How far inside open ground `p` is, in units. Below zero is solid. Edges wander a little so nothing is straight.
+pub fn open(p: vec2) -> f32 {
+    let q = half_turn(p)
+    let mut best = -40.0
+    for i in 0..CUTS { best = reach(best, passage(i), p, q) }
+    for i in 0..CUTS_B { best = reach(best, passage_b(i), p, q) }
+    let wander = (noise2(p.x * 0.31 + 40.0, p.y * 0.31 + 40.0, 71u32) + noise2(40.0 - p.x * 0.31, 40.0 - p.y * 0.31, 71u32) - 1.0) * 1.1
+    let inner = best + wander
+    // the rim of the basin
+    let rim = 57.5 - max(abs(p.x), abs(p.y))
+    if rim < inner { rim } else { inner }
+}
+fn reach(best: f32, c: Cut, p: vec2, q: vec2) -> f32 {
+    let a = vec2(c.ax, c.az)
+    let b = vec2(c.bx, c.bz)
+    let d1 = seg_dist(p, a, b)
+    let d2 = seg_dist(q, a, b)
+    let s = c.r - if d1 < d2 { d1 } else { d2 }
+    // round the corners where two passages meet
+    let h = sat(0.5 + (s - best) / 3.0)
+    let m = blend(best, s, h) + 0.75 * h * (1.0 - h)
+    m
+}
+/// Distance from the middle line of the Still.
+pub fn still(p: vec2) -> f32 {
+    let along = seg_dist(p, vec2(-43.0, -43.0), vec2(43.0, 43.0))
+    let pool = dist(p, vec2(25.5, 19.5)) - 1.5
+    if pool < along { pool } else { along }
+}
+/// 1 in the deep of the water, 0 on dry ground.
+pub fn wet(p: vec2) -> f32 { ramp(4.6, 2.6, still(p)) }
+/// 1 on the worn path of a lane, 0 off it.
+pub fn lane_wear(p: vec2) -> f32 {
+    let q = half_turn(p)
+    let mut d = 99.0
+    for i in 2..7 { let c = passage(i)
+        d = min(d, min(seg_dist(p, vec2(c.ax, c.az), vec2(c.bx, c.bz)), seg_dist(q, vec2(c.ax, c.az), vec2(c.bx, c.bz)))) }
+    ramp(4.4, 1.6, d + (noise2(p.x * 0.6 + 90.0, p.y * 0.6 + 90.0, 5u32) - 0.5) * 2.0)
+}
+
+// ---------------------------------------------------------------- reeds: tall grass that hides
+pub const REEDS: i32 = 9
+fn reed_bed(i: i32) -> Cut {
+    match i {
+        0 => cut(-50.3, -8.0, -50.3, -1.0, 1.5),
+        1 => cut(-50.0, -27.0, -49.5, -21.0, 1.5),
+        2 => cut(-20.5, -13.5, -17.5, -11.0, 1.5),
+        3 => cut(-37.5, -26.5, -36.5, -23.5, 1.6),
+        4 => cut(-37.5, 5.0, -39.0, 4.2, 1.5),
+        5 => cut(-26.0, 5.5, -24.0, 4.5, 1.5),
+        6 => cut(23.5, 36.5, 26.5, 37.5, 1.6),
+        7 => cut(-4.5, 26.5, -5.5, 24.0, 1.5),
+        _ => cut(1.0, 50.3, 8.0, 50.3, 1.5),
+    }
+}
+/// The bed `p` stands in, from 1, or 0. A bed and its half-turn twin have different numbers.
+pub fn reeds(p: vec2) -> i32 {
+    let q = half_turn(p)
+    for i in 0..REEDS { let c = reed_bed(i)
+        if seg_dist(p, vec2(c.ax, c.az), vec2(c.bx, c.bz)) < c.r { return i + 1 }
+        if seg_dist(q, vec2(c.ax, c.az), vec2(c.bx, c.bz)) < c.r { return i + 1 + REEDS } }
+    0
+}
+
+// ---------------------------------------------------------------- lanes and standing places
+pub const TOP: i32 = 0
+pub const MID: i32 = 1
+pub const LOW: i32 = 2
+pub const STEPS: i32 = 6
+/// Aubade's road along a lane, step 0 at home, 5 at the far bell. Nocturne walks the half turn of `LOW` for `TOP`.
+pub fn road(team: i32, lane: i32, step: i32) -> vec2 {
+    if team == 1 { return half_turn(road(0, 2 - lane, step)) }
+    match lane {
+        0 => match step { 0 => vec2(-45.5, 38.0), 1 => vec2(-45.5, 0.0), 2 => vec2(-45.5, -36.0), 3 => vec2(-36.0, -45.5), 4 => vec2(38.0, -45.5), _ => vec2(46.0, -46.0) },
+        1 => match step { 0 => vec2(-38.0, 38.0), 1 => vec2(-20.0, 20.0), 2 => vec2(0.0, 0.0), 3 => vec2(20.0, -20.0), 4 => vec2(38.0, -38.0), _ => vec2(46.0, -46.0) },
+        _ => match step { 0 => vec2(-38.0, 45.5), 1 => vec2(0.0, 45.5), 2 => vec2(36.0, 45.5), 3 => vec2(45.5, 36.0), 4 => vec2(45.5, -38.0), _ => vec2(46.0, -46.0) },
+    }
+}
+pub const TOWERS: i32 = 8
+/// Aubade's towers: 0-2 outer (top, mid, low), 3-5 inner, 6-7 beside the bell.
+pub fn tower(team: i32, i: i32) -> vec2 {
+    let p = match i {
+        0 => vec2(-43.0, -12.0), 1 => vec2(-13.5, 10.5), 2 => vec2(12.0, 43.0),
+        3 => vec2(-43.0, 17.0), 4 => vec2(-28.0, 25.5), 5 => vec2(-17.0, 43.0),
+        6 => vec2(-44.0, 38.5), _ => vec2(-38.5, 44.0),
+    }
+    seat(p, team)
+}
+pub const CAMPS: i32 = 14
+/// Camps of the Wild. 0-5 Aubade's half, 6-11 the half turn, 12 the Moon Koi, 13 the Choirmaster.
+pub fn camp(i: i32) -> vec2 {
+    if i == 12 { return vec2(25.5, 19.5) }
+    if i == 13 { return vec2(-25.5, -19.5) }
+    let p = match i % 6 {
+        0 => vec2(-33.0, 8.0), 1 => vec2(-31.5, -10.5), 2 => vec2(-19.5, 1.0),
+        3 => vec2(-8.0, 33.0), 4 => vec2(10.5, 31.5), _ => vec2(-1.0, 19.5),
+    }
+    if i >= 6 { half_turn(p) } else { p }
+}
+/// What lives there: 0 Grumblestone, 1 Emberback, 2 Glimmerjacks, 3 Reedstalkers, 4 Moon Koi, 5 Choirmaster.
+pub fn camp_beast(i: i32) -> i32 {
+    if i == 12 { return 4 }
+    if i == 13 { return 5 }
+    match i % 6 { 0 => 1, 1 => 2, 2 => 3, 3 => 0, 4 => 2, _ => 3 }
+}
+
+/// Height of the ground to stand on. The rules are flat; only what is drawn follows this.
+pub fn height(p: vec2) -> f32 {
+    let roll = (layers(p.x * 0.07 + 11.0, p.y * 0.07 + 31.0, 3, 9u32) - 0.5) * 0.9
+    let w = ramp(6.5, 3.0, still(p))
+    roll * (1.0 - w) - 0.55 * w
+}
+
+test "both halves agree" {
+    let mut d = dice(5u32)
+    for i in 0..400 {
+        let p = vec2(d.span(-58.0, 58.0), d.span(-58.0, 58.0))
+        assert abs(open(p) - open(half_turn(p))) < 0.001
+        assert abs(still(p) - still(half_turn(p))) < 12.0
+    }
+}
+test "standing places are open" {
+    for t in 0..2 { for i in 0..TOWERS { assert open(tower(t, i)) > 1.5 }
+        for l in 0..3 { for s in 0..STEPS { assert open(road(t, l, s)) > 2.0 } } }
+    for i in 0..CAMPS { assert open(camp(i)) > 3.0 }
+    assert open(SPRING) > 2.0
+}

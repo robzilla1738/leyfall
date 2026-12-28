@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Builds Evensong into one file, dist/index.html. Usage: tools/build.sh [fast]
+#   SLIME=path/to/slime   the Slime 0.0.9 compiler (default: slime on the PATH)
+#   fast                  only rebuild what changed since the last build
+set -euo pipefail
+cd "$(dirname "$0")/.."
+SLIME="${SLIME:-slime}"; export SLIME
+command -v "$SLIME" >/dev/null || { echo "Set SLIME to a Slime 0.0.9 compiler." >&2; exit 1; }
+mkdir -p build dist
+# Is $1 older than any source in the other arguments?
+stale() { local out=$1; shift; [[ ! -e $out ]] || [[ -n $(find "$@" -newer "$out" -type f \( -name '*.slime' -o -name '*.toml' -o -name '*.json' \) -print -quit) ]]; }
+wasm() { # name
+  if [[ ${FAST:-} == 1 ]] && ! stale "build/$1.wasm" packages; then return; fi
+  # A big array built as a value can make LLVM eat all memory; stop it long before that.
+  ( ulimit -v "${BUILD_KB:-5000000}"; "$SLIME" build "packages/$1" --offline --lib --target web --release --opt "${OPT:-speed}" --host-allocator --out build >"build/$1.log" 2>&1 ) \
+    || { echo "--- packages/$1"; grep -qE "clang wasm32 compilation failed" "build/$1.log" && echo "The C backend failed, maybe out of memory: is a big array built or returned as a value? See docs/CONTRACTS.md."; grep -A9 "^error" "build/$1.log" || tail -20 "build/$1.log"; return 1; }
+}
+[[ ${1:-} == fast ]] && FAST=1
+pids=()
+wasm play & pids+=($!)
+wasm forge & pids+=($!)
+if [[ -d packages/band ]]; then wasm band & pids+=($!); fi
+if [[ ${FAST:-} != 1 ]] || stale build/shade/figure/figure.manifest.json shaders; then tools/shaders.sh & pids+=($!); fi
+bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done
+[[ $bad == 0 ]] || exit 1
+"$SLIME" inspect layout packages/play --type Game --target web --json >build/game.json
+node tools/bundle.mjs

@@ -1,0 +1,290 @@
+//! What the Slime side and the browser host say to each other: the command tape, the data pool,
+//! packed vertices, and the numbers of every mesh, texture and pipeline.
+//! `web/device.mjs` reads the tape and is the only other place that knows these codes.
+use kit.*
+
+// ---------------------------------------------------------------- deck
+pub const POOL: usize = 4000000usize
+pub const TAPE: usize = 65536usize
+
+/// One frame's worth of orders. Bulk data goes into `pool`, orders into `tape`; both are plain words.
+/// The host relies on the field order: pool first, tape second.
+pub struct Deck { pub pool: [u32; 4000000], pub tape: [u32; 65536], pub pn: i32, pub tn: i32, pub lost: i32 }
+
+impl Deck {
+    pub fn clear(mut self) { self.pn = 0
+        self.tn = 0
+        self.lost = 0 }
+    /// Room for `n` words, on a sixteen byte boundary. Returns the first word, or -1 when the pool is full.
+    pub fn room(mut self, n: i32) -> i32 {
+        let at = (self.pn + 3) / 4 * 4
+        if at + n > 4000000 { self.lost += 1
+            return -1 }
+        self.pn = at + n
+        at
+    }
+    pub fn say(mut self, w: u32) { if self.tn < 65536 { self.tape[self.tn.to_usize()] = w
+        self.tn += 1 } else { self.lost += 1 } }
+    pub fn sayi(mut self, w: i32) { self.say(w.wrapping_to_u32()) }
+    pub fn sayf(mut self, w: f32) { self.say(w.to_bits()) }
+    pub fn put(mut self, at: i32, v: f32) { self.pool[at.to_usize()] = v.to_bits() }
+    pub fn put4(mut self, at: i32, v: vec4) { let i = at.to_usize()
+        self.pool[i] = v.x.to_bits()
+        self.pool[i + 1usize] = v.y.to_bits()
+        self.pool[i + 2usize] = v.z.to_bits()
+        self.pool[i + 3usize] = v.w.to_bits() }
+    pub fn word(mut self, at: i32, w: u32) { self.pool[at.to_usize()] = w }
+
+    // ------------------------------------------------------------ orders
+    /// Fills buffer `id` with `words` words from the pool.
+    pub fn buffer(mut self, id: i32, at: i32, words: i32) { self.say(1u32)
+        self.sayi(id)
+        self.sayi(at)
+        self.sayi(words) }
+    /// Makes texture `id` (again). `levels` 0 means a full mip chain. See the `F_` formats and `T_` traits.
+    pub fn texture(mut self, id: i32, format: i32, w: i32, h: i32, levels: i32, traits: i32) { self.say(2u32)
+        self.sayi(id)
+        self.sayi(format)
+        self.sayi(w)
+        self.sayi(h)
+        self.sayi(levels)
+        self.sayi(traits) }
+    /// Copies pool words into a rectangle of a texture.
+    pub fn pixels(mut self, id: i32, x: i32, y: i32, w: i32, h: i32, at: i32) { self.say(3u32)
+        self.sayi(id)
+        self.sayi(x)
+        self.sayi(y)
+        self.sayi(w)
+        self.sayi(h)
+        self.sayi(at) }
+    pub fn mips(mut self, id: i32) { self.say(4u32)
+        self.sayi(id) }
+    /// Makes render target `id` from textures (-1 for none). `samples` over 1 makes it multisampled:
+    /// draw into it, then `resolve` it into the textures.
+    pub fn target(mut self, id: i32, w: i32, h: i32, color0: i32, color1: i32, depth: i32, samples: i32) { self.say(5u32)
+        self.sayi(id)
+        self.sayi(w)
+        self.sayi(h)
+        self.sayi(color0)
+        self.sayi(color1)
+        self.sayi(depth)
+        self.sayi(samples) }
+    /// Begins drawing into target `id` (0 is the screen). `wipe` bit 1 clears colour, bit 2 clears depth.
+    pub fn pass(mut self, id: i32, wipe: i32, c: vec4) { self.say(6u32)
+        self.sayi(id)
+        self.sayi(wipe)
+        self.sayf(c.x)
+        self.sayf(c.y)
+        self.sayf(c.z)
+        self.sayf(c.w) }
+    pub fn resolve(mut self, id: i32, colour: bool, depth: bool) { self.say(7u32)
+        self.sayi(id)
+        self.sayi(if colour { 1 } else { 0 } + if depth { 2 } else { 0 }) }
+    /// Uniform block `slot`: 0 is the frame, 1 the knobs of the next draws.
+    pub fn block(mut self, slot: i32, at: i32, words: i32) { self.say(8u32)
+        self.sayi(slot)
+        self.sayi(at)
+        self.sayi(words) }
+    /// Puts texture `id` at shader binding `slot` until changed.
+    pub fn tap(mut self, slot: i32, id: i32) { self.say(9u32)
+        self.sayi(slot)
+        self.sayi(id) }
+    /// Draws mesh `mesh` once for each of `count` instances that start at `first` in buffer `buf`.
+    pub fn draw(mut self, pipe: i32, mesh: i32, buf: i32, first: i32, count: i32) { if count > 0 { self.say(10u32)
+        self.sayi(pipe)
+        self.sayi(mesh)
+        self.sayi(buf)
+        self.sayi(first)
+        self.sayi(count) } }
+    /// Draws `corners` corners without a mesh, `count` times, with instance data from `buf` (-1 for none).
+    pub fn bare(mut self, pipe: i32, corners: i32, buf: i32, first: i32, count: i32) { if count > 0 { self.say(11u32)
+        self.sayi(pipe)
+        self.sayi(corners)
+        self.sayi(buf)
+        self.sayi(first)
+        self.sayi(count) } }
+    /// Draws loose triangles: `corners` corners from buffer `buf`, starting at corner `first`.
+    pub fn strip(mut self, pipe: i32, buf: i32, first: i32, corners: i32) { if corners > 0 { self.say(12u32)
+        self.sayi(pipe)
+        self.sayi(buf)
+        self.sayi(first)
+        self.sayi(corners) } }
+    /// Limits drawing to a rectangle in pixels from the top left. Zero width lifts the limit.
+    pub fn clip(mut self, x: i32, y: i32, w: i32, h: i32) { self.say(13u32)
+        self.sayi(x)
+        self.sayi(y)
+        self.sayi(w)
+        self.sayi(h) }
+    /// Size of the drawing canvas in pixels.
+    pub fn canvas(mut self, w: i32, h: i32) { self.say(14u32)
+        self.sayi(w)
+        self.sayi(h) }
+    // ------------------------------------------------------------ not graphics
+    /// Plays a sound; the meaning of the numbers belongs to `tune`.
+    pub fn sound(mut self, kind: i32, gain: f32, pan: f32, pitch: f32, extra: f32) { self.say(20u32)
+        self.sayi(kind)
+        self.sayf(gain)
+        self.sayf(pan)
+        self.sayf(pitch)
+        self.sayf(extra) }
+    /// Tells the band how things stand (see `tune.Mood`), eight numbers.
+    pub fn mood(mut self, m: [f32; 8]) { self.say(21u32)
+        for i in 0usize..8usize { self.sayf(m[i]) } }
+    /// Sends words from the pool to the other players.
+    pub fn post(mut self, at: i32, words: i32) { self.say(22u32)
+        self.sayi(at)
+        self.sayi(words) }
+    /// Mouse pointer: 0 plain, 1 finger, 2 hidden (the game draws its own).
+    pub fn pointer(mut self, kind: i32) { self.say(23u32)
+        self.sayi(kind) }
+    /// Keeps words under a small number, to be handed back at the next start.
+    pub fn keep(mut self, key: i32, at: i32, words: i32) { self.say(24u32)
+        self.sayi(key)
+        self.sayi(at)
+        self.sayi(words) }
+    /// Requests to the page: 1 fullscreen on or off, 2 join room (a = room), 3 host room, 4 leave room, 5 copy room link, 6 lock the pointer, 7 free it.
+    pub fn ask(mut self, what: i32, a: i32) { self.say(25u32)
+        self.sayi(what)
+        self.sayi(a) }
+}
+
+// ---------------------------------------------------------------- texture formats and traits
+pub const F_RGBA8: i32 = 0
+pub const F_RGBA16F: i32 = 1
+pub const F_R11G11B10F: i32 = 2
+pub const F_DEPTH24: i32 = 3
+pub const F_RGBA32F: i32 = 4
+pub const F_R8: i32 = 5        // four pixels to a pool word
+pub const F_SRGB8A8: i32 = 6
+pub const F_R32F: i32 = 7
+pub const F_RG16F: i32 = 8
+/// Add these up. Without `T_LINEAR` a texture is read to the nearest pixel.
+pub const T_LINEAR: i32 = 1
+pub const T_REPEAT: i32 = 2
+pub const T_COMPARE: i32 = 4
+pub const T_CRISP: i32 = 8     // anisotropic
+
+// ---------------------------------------------------------------- packed corners
+/// A corner of a solid model is eight words (32 bytes):
+/// 0-2 place, 3 normal (signed bytes x y z, fourth byte bend 0..1), 4 colour (r g b as painted, a crease shade),
+/// 5 surface (gloss, glow, thinness, material class), 6 four bone numbers, 7 their four shares.
+pub const CORNER: i32 = 8
+pub fn byte(x: f32) -> u32 { (sat(x) * 255.0 + 0.5).trunc_i32().to_u32() }
+pub fn sbyte(x: f32) -> u32 { let v = clamp(x, -1.0, 1.0) * 127.0
+    let i = if v < 0.0 { (v - 0.5).trunc_i32() } else { (v + 0.5).trunc_i32() }
+    i.wrapping_to_u32() & 255u32 }
+pub fn pack4(a: f32, b: f32, c: f32, d: f32) -> u32 { byte(a) | (byte(b) << 8u32) | (byte(c) << 16u32) | (byte(d) << 24u32) }
+pub fn pack_normal(n: vec3, bend: f32) -> u32 { sbyte(n.x) | (sbyte(n.y) << 8u32) | (sbyte(n.z) << 16u32) | (sbyte(bend) << 24u32) }
+/// Painted colour from `0xrrggbb` to a packed word with alpha.
+pub fn paint(c: u32, a: f32) -> u32 { ((c >> 16u32) & 255u32) | (c & 65280u32) | ((c & 255u32) << 16u32) | (byte(a) << 24u32) }
+
+// ---------------------------------------------------------------- material classes (the `surface` w byte)
+/// How `shaders/figure` paints a surface. Every class still takes colour, gloss, glow and thinness.
+pub const M_PLAIN: i32 = 0      // gouache: soft broken value groups
+pub const M_PAPER: i32 = 1      // washi: fibres, light comes through
+pub const M_STONE: i32 = 2      // river stone: layered washes, lichen on top faces
+pub const M_MOSS: i32 = 3       // velvet of moss, soft bright edge
+pub const M_PEARL: i32 = 4      // mother of pearl, colour slides with the view
+pub const M_JELLY: i32 = 5      // clear flesh, lit edge, dark core
+pub const M_VELVET: i32 = 6     // dark face, glowing rim
+pub const M_EMBER: i32 = 7      // charcoal with light in the cracks (glow sets how much)
+pub const M_FLAME: i32 = 8      // living fire, unlit, flows upward
+pub const M_CLOUD: i32 = 9      // soft billow, light scattered inside
+pub const M_BRONZE: i32 = 10    // dark warm metal
+pub const M_BRASS: i32 = 11     // polished yellow metal
+pub const M_GLASS: i32 = 12     // stained glass lit from behind
+pub const M_INK: i32 = 13       // wet black, gold flecks, sharp sheen
+pub const M_PORCELAIN: i32 = 14 // white glaze, deep soft shine
+pub const M_PETAL: i32 = 15     // thin, veined, light through it
+pub const M_LACQUER: i32 = 16   // deep colour under a hard clear coat
+pub const M_SLIME: i32 = 17     // refracting body, bubbles
+pub const M_WOOD: i32 = 18      // bark and bamboo, grain along y
+pub const M_CORE: i32 = 19      // a light, takes the team colour
+pub const M_TEAM: i32 = 20      // cloth or petal that takes the team colour
+pub const M_FEATHER: i32 = 21   // fine barbs along the surface
+
+// ---------------------------------------------------------------- meshes
+/// 0-9 the ten Voices, then two more shapes for each (sentries, bells, husks): `mesh_extra(voice, 0 or 1)`.
+pub const MESHES: i32 = 160
+pub fn mesh_extra(voice: i32, k: i32) -> i32 { 10 + voice * 2 + k }
+/// Minions: `mesh_minion(kind 0..3, team 0..1)`.
+pub fn mesh_minion(kind: i32, team: i32) -> i32 { 30 + kind * 2 + team }
+/// Beasts of the Wild 0..5: Grumblestone, Emberback, Glimmerjack, Reedstalker, Moon Koi, Choirmaster.
+pub fn mesh_beast(kind: i32) -> i32 { 38 + kind }
+pub fn mesh_tower(team: i32) -> i32 { 46 + team }
+pub fn mesh_bell(team: i32) -> i32 { 48 + team }
+pub fn mesh_ruin(team: i32) -> i32 { 50 + team }
+/// Simple shapes for effects: see `forge`.
+pub const MESH_BALL: i32 = 56
+pub const MESH_RING: i32 = 57
+pub const MESH_CONE: i32 = 58
+pub const MESH_SHARD: i32 = 59
+pub const MESH_CRESCENT: i32 = 60
+pub const MESH_DISC: i32 = 61      // a flat round grid for ground marks, radius 1
+pub const MESH_LANE: i32 = 62      // a flat grid from 0 to 1 in z, -1 to 1 in x
+pub const MESH_PETAL: i32 = 63
+/// The land.
+pub const MESH_GROUND: i32 = 64
+pub const MESH_WATER: i32 = 65
+pub fn mesh_prop(kind: i32) -> i32 { 70 + kind }     // up to 40 kinds of stones, shells, roots, reeds
+pub fn mesh_flora(kind: i32) -> i32 { 110 + kind }   // up to 40 kinds of small plants
+
+// ---------------------------------------------------------------- textures
+pub const X_WHITE: i32 = 1
+pub const X_BLOOM_FIELD: i32 = 2    // 96x96, who holds the land: r Aubade, g Nocturne, b recent change, a seen by the viewer
+pub const X_BONES: i32 = 3          // 120 wide, one row per posed figure
+pub const X_PIGMENT: i32 = 4        // 512, tiling paint noises: r broad wash, g grain, b strokes, a cells
+pub const X_LETTERS: i32 = 5        // the glyph sheet
+pub const X_SIGNS: i32 = 6          // icons
+pub const X_SPRITES: i32 = 7        // particle shapes
+pub const X_GROUND: i32 = 8         // baked ground map: r path, g wet, b crease shade, a lichen
+pub const X_FACES: i32 = 9          // portraits, drawn by the game itself
+pub const X_CHART: i32 = 10         // minimap ground
+pub const X_SHADE: i32 = 20         // shadow depth
+pub const X_COLOR: i32 = 21
+pub const X_DEPTH: i32 = 22
+pub const X_GLOW0: i32 = 23         // and up to 28, the bloom chain
+pub const X_LDR: i32 = 30
+
+// ---------------------------------------------------------------- targets
+pub const S_SCREEN: i32 = 0
+pub const S_SHADE: i32 = 1
+pub const S_SCENE: i32 = 2
+pub const S_GLOW0: i32 = 3
+pub const S_LDR: i32 = 10
+pub const S_FACES: i32 = 11
+
+// ---------------------------------------------------------------- buffers
+pub const B_FIGURES: i32 = 1
+pub const B_FLORA: i32 = 2
+pub const B_SPARKS: i32 = 3
+pub const B_PANE: i32 = 4
+pub const B_STRIPS: i32 = 5
+pub const B_PROPS: i32 = 6
+pub const B_MARKS: i32 = 7
+
+// ---------------------------------------------------------------- pipelines, in the order of shaders/pipes.json
+pub const P_FIGURE_SHADE: i32 = 0
+pub const P_FIGURE: i32 = 1
+pub const P_GHOST: i32 = 2          // see-through figures: slime, stealth, husks
+pub const P_GROUND: i32 = 3
+pub const P_WATER: i32 = 4
+pub const P_FLORA: i32 = 5
+pub const P_FLORA_SHADE: i32 = 6
+pub const P_SKY: i32 = 7
+pub const P_MARK: i32 = 8           // ground marks and telegraphs
+pub const P_SPARK: i32 = 9          // particles
+pub const P_STRIP: i32 = 10         // ribbons and trails
+pub const P_GLOW_DOWN: i32 = 11
+pub const P_GLOW_UP: i32 = 12
+pub const P_FINISH: i32 = 13
+pub const P_SMOOTH: i32 = 14
+pub const P_PANE: i32 = 15
+pub const P_EDGE: i32 = 16          // outline of the figure under the pointer
+pub const P_FXMESH: i32 = 17        // glowing effect meshes
+
+test "packing" {
+    assert pack4(0.0, 1.0, 0.0, 1.0) == 0xff00ff00u32
+    assert sbyte(-1.0) == 129u32 && sbyte(1.0) == 127u32
+    assert paint(0x112233u32, 1.0) == 0xff332211u32
+}

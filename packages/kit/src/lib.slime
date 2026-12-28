@@ -1,0 +1,285 @@
+//! Small tools everything leans on: numbers, chance, noise, angles, turns and matrices.
+//! Every function gives the same bits on every machine, which lockstep play depends on.
+
+pub const PI: f32 = 3.1415927
+pub const TAU: f32 = 6.2831855
+
+// ---------------------------------------------------------------- numbers
+pub fn sat(x: f32) -> f32 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+pub fn blend(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+pub fn blend3(a: vec3, b: vec3, t: f32) -> vec3 { a + (b - a) * t }
+/// Smooth step from 0 at `lo` to 1 at `hi`. `lo` may be greater than `hi`.
+pub fn ramp(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = sat((x - lo) / (hi - lo))
+    t * t * (3.0 - 2.0 * t)
+}
+/// Moves `a` toward `b` by at most `step`.
+pub fn near(a: f32, b: f32, step: f32) -> f32 { if b > a + step { a + step } else if b < a - step { a - step } else { b } }
+/// Frame-rate independent approach: the share of the way to go in `dt` seconds at `rate` per second.
+pub fn chase(rate: f32, dt: f32) -> f32 { let x = rate * dt
+    1.0 - 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x) }
+pub fn flag(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
+pub fn wrap_i(a: i32, n: i32) -> i32 { let m = a % n
+    if m < 0 { m + n } else { m } }
+pub fn len2(v: vec2) -> f32 { sqrt(v.x * v.x + v.y * v.y) }
+pub fn dist(a: vec2, b: vec2) -> f32 { len2(a - b) }
+pub fn dist_sq(a: vec2, b: vec2) -> f32 { let d = a - b
+    d.x * d.x + d.y * d.y }
+/// Unit vector, or `(1, 0)` when there is no direction.
+pub fn dir2(v: vec2) -> vec2 { let l = len2(v)
+    if l < 0.00001 { vec2(1.0, 0.0) } else { v * (1.0 / l) } }
+pub fn dir3(v: vec3) -> vec3 { let l = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+    if l < 0.00001 { vec3(0.0, 1.0, 0.0) } else { v * (1.0 / l) } }
+pub fn dot2(a: vec2, b: vec2) -> f32 { a.x * b.x + a.y * b.y }
+pub fn cross2(a: vec2, b: vec2) -> f32 { a.x * b.y - a.y * b.x }
+/// Quarter turn to the left as seen from above with z down the screen.
+pub fn side(v: vec2) -> vec2 { vec2(v.y, 0.0 - v.x) }
+/// Distance from `p` to the segment `a..b`.
+pub fn seg_dist(p: vec2, a: vec2, b: vec2) -> f32 { dist(p, seg_near(p, a, b)) }
+pub fn seg_near(p: vec2, a: vec2, b: vec2) -> vec2 {
+    let ab = b - a
+    let l = dot2(ab, ab)
+    if l < 0.000001 { return a }
+    a + ab * sat(dot2(p - a, ab) / l)
+}
+
+// ---------------------------------------------------------------- angles
+/// Sine accurate to about one part in a million, and quick.
+pub fn sine(a: f32) -> f32 {
+    let t = a * 0.15915494
+    let r = t - floor(t + 0.5)
+    // r in -0.5..0.5 turns; fold into -0.25..0.25
+    let f = if r > 0.25 { 0.5 - r } else if r < -0.25 { -0.5 - r } else { r }
+    let x = f * TAU
+    let y = x * x
+    x * (1.0 + y * (-0.16666667 + y * (0.008333331 + y * (-0.00019840874 + y * 0.0000027525562))))
+}
+pub fn cosine(a: f32) -> f32 { sine(a + 1.5707964) }
+/// Brings an angle back to within half a turn of zero.
+pub fn wrap_angle(a: f32) -> f32 { a - floor(a / TAU + 0.5) * TAU }
+/// Turns from `a` toward `b` by at most `step`.
+pub fn turn_to(a: f32, b: f32, step: f32) -> f32 {
+    let d = wrap_angle(b - a)
+    if d > step { wrap_angle(a + step) } else if d < 0.0 - step { wrap_angle(a - step) } else { wrap_angle(b) }
+}
+/// Heading of a ground direction. A creature with heading 0 faces +z (down the screen); heading grows toward +x.
+pub fn heading(d: vec2) -> f32 { atan2(d.x, d.y) }
+pub fn from_heading(a: f32) -> vec2 { vec2(sine(a), cosine(a)) }
+
+// ---------------------------------------------------------------- easing, all from 0 to 1
+pub fn ease_in(t: f32) -> f32 { let x = sat(t)
+    x * x * x }
+pub fn ease_out(t: f32) -> f32 { let x = 1.0 - sat(t)
+    1.0 - x * x * x }
+pub fn ease(t: f32) -> f32 { let x = sat(t)
+    x * x * (3.0 - 2.0 * x) }
+/// Goes past 1 and comes back.
+pub fn ease_over(t: f32) -> f32 { let x = sat(t) - 1.0
+    1.0 + x * x * (2.70158 * x + 1.70158) }
+/// Up and down again: 0 at both ends, 1 at `peak`.
+pub fn pulse(t: f32, peak: f32) -> f32 { if t <= 0.0 || t >= 1.0 { 0.0 } else if t < peak { ease(t / peak) } else { ease((1.0 - t) / (1.0 - peak)) } }
+/// A ringing decay: starts at 0, swings with `turns` full waves, dies away by 1.
+pub fn ring(t: f32, turns: f32) -> f32 { let x = sat(t)
+    sine(x * turns * TAU) * (1.0 - x) * (1.0 - x) }
+
+// ---------------------------------------------------------------- chance
+@copy
+pub struct Dice { pub s: u32 }
+pub fn dice(seed: u32) -> Dice { Dice { s: seed.wrapping_mul(2654435761u32) ^ 1779033703u32 } }
+impl Dice {
+    pub fn bits(mut self) -> u32 {
+        self.s = self.s.wrapping_add(2654435769u32)
+        let mut z = self.s
+        z = (z ^ (z >> 16u32)).wrapping_mul(569420461u32)
+        z = (z ^ (z >> 15u32)).wrapping_mul(1935289751u32)
+        z ^ (z >> 15u32)
+    }
+    /// From 0 up to but not including 1.
+    pub fn unit(mut self) -> f32 { (self.bits() >> 8u32).to_f32() / 16777216.0 }
+    pub fn span(mut self, lo: f32, hi: f32) -> f32 { lo + (hi - lo) * self.unit() }
+    /// A whole number from 0 up to but not including `n`.
+    pub fn below(mut self, n: i32) -> i32 { if n <= 1 { 0 } else { (self.bits() % n.to_u32()).to_i32() } }
+    pub fn luck(mut self, chance: f32) -> bool { self.unit() < chance }
+}
+
+// ---------------------------------------------------------------- noise
+fn mixbits(a: u32) -> f32 {
+    let mut h = (a ^ (a >> 13u32)).wrapping_mul(1274126177u32)
+    h = (h ^ (h >> 16u32)).wrapping_mul(2246822519u32)
+    ((h ^ (h >> 13u32)) >> 8u32).to_f32() / 16777216.0
+}
+pub fn hash1(i: i32, seed: u32) -> f32 { mixbits(i.wrapping_to_u32().wrapping_mul(374761393u32) ^ seed.wrapping_mul(1274126177u32)) }
+pub fn hash2(x: i32, y: i32, seed: u32) -> f32 { mixbits(x.wrapping_to_u32().wrapping_mul(374761393u32) ^ y.wrapping_to_u32().wrapping_mul(668265263u32) ^ seed.wrapping_mul(1274126177u32)) }
+pub fn hash3(x: i32, y: i32, z: i32, seed: u32) -> f32 { mixbits(x.wrapping_to_u32().wrapping_mul(374761393u32) ^ y.wrapping_to_u32().wrapping_mul(668265263u32) ^ z.wrapping_to_u32().wrapping_mul(2147483647u32) ^ seed.wrapping_mul(1274126177u32)) }
+fn soft(t: f32) -> f32 { t * t * t * (t * (t * 6.0 - 15.0) + 10.0) }
+/// Smooth random hills between 0 and 1.
+pub fn noise2(x: f32, y: f32, seed: u32) -> f32 {
+    let fx = floor(x)
+    let fy = floor(y)
+    let ix = fx.trunc_i32()
+    let iy = fy.trunc_i32()
+    let u = soft(x - fx)
+    let v = soft(y - fy)
+    let a = blend(hash2(ix, iy, seed), hash2(ix + 1, iy, seed), u)
+    let b = blend(hash2(ix, iy + 1, seed), hash2(ix + 1, iy + 1, seed), u)
+    blend(a, b, v)
+}
+pub fn noise3(p: vec3, seed: u32) -> f32 {
+    let fx = floor(p.x)
+    let fy = floor(p.y)
+    let fz = floor(p.z)
+    let ix = fx.trunc_i32()
+    let iy = fy.trunc_i32()
+    let iz = fz.trunc_i32()
+    let u = soft(p.x - fx)
+    let v = soft(p.y - fy)
+    let w = soft(p.z - fz)
+    let a = blend(blend(hash3(ix, iy, iz, seed), hash3(ix + 1, iy, iz, seed), u), blend(hash3(ix, iy + 1, iz, seed), hash3(ix + 1, iy + 1, iz, seed), u), v)
+    let b = blend(blend(hash3(ix, iy, iz + 1, seed), hash3(ix + 1, iy, iz + 1, seed), u), blend(hash3(ix, iy + 1, iz + 1, seed), hash3(ix + 1, iy + 1, iz + 1, seed), u), v)
+    blend(a, b, w)
+}
+/// Noise that repeats every `period` cells, for textures without seams.
+pub fn tile_noise(x: f32, y: f32, period: i32, seed: u32) -> f32 {
+    let fx = floor(x)
+    let fy = floor(y)
+    let ix = wrap_i(fx.trunc_i32(), period)
+    let iy = wrap_i(fy.trunc_i32(), period)
+    let jx = wrap_i(ix + 1, period)
+    let jy = wrap_i(iy + 1, period)
+    let u = soft(x - fx)
+    let v = soft(y - fy)
+    blend(blend(hash2(ix, iy, seed), hash2(jx, iy, seed), u), blend(hash2(ix, jy, seed), hash2(jx, jy, seed), u), v)
+}
+/// Several octaves of `noise2`, still between 0 and 1.
+pub fn layers(x: f32, y: f32, octaves: i32, seed: u32) -> f32 {
+    let mut sum = 0.0
+    let mut amp = 0.5
+    let mut total = 0.0
+    let mut px = x
+    let mut py = y
+    for o in 0..octaves {
+        sum += noise2(px, py, seed.wrapping_add(o.to_u32() * 101u32)) * amp
+        total += amp
+        amp *= 0.5
+        px = px * 2.03 + 17.3
+        py = py * 2.03 + 9.1
+    }
+    sum / total
+}
+
+// ---------------------------------------------------------------- colour
+/// `0xrrggbb` as painted (sRGB) to linear light.
+pub fn hex(c: u32) -> vec3 { vec3(lin((c >> 16u32) & 255u32), lin((c >> 8u32) & 255u32), lin(c & 255u32)) }
+fn lin(b: u32) -> f32 { let x = b.to_f32() / 255.0
+    // close fit of the sRGB curve
+    x * (x * (x * 0.305306011 + 0.682171111) + 0.012522878) }
+/// Hue 0..1, saturation, value to sRGB-like rgb.
+pub fn hsv(h: f32, s: f32, v: f32) -> vec3 {
+    let k = (h - floor(h)) * 6.0
+    let r = sat(abs(k - 3.0) - 1.0)
+    let g = sat(2.0 - abs(k - 2.0))
+    let b = sat(2.0 - abs(k - 4.0))
+    (vec3(1.0, 1.0, 1.0) * (1.0 - s) + vec3(r, g, b) * s) * v
+}
+
+// ---------------------------------------------------------------- turns (unit quaternions, xyz and w)
+pub fn no_turn() -> vec4 { vec4(0.0, 0.0, 0.0, 1.0) }
+pub fn turn(axis: vec3, angle: f32) -> vec4 { let s = sine(angle * 0.5)
+    vec4(axis.x * s, axis.y * s, axis.z * s, cosine(angle * 0.5)) }
+/// `a` after `b`: turning by the result is turning by `b` first, then by `a`.
+pub fn qmul(a: vec4, b: vec4) -> vec4 {
+    vec4(a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z)
+}
+pub fn qinv(a: vec4) -> vec4 { vec4(0.0 - a.x, 0.0 - a.y, 0.0 - a.z, a.w) }
+pub fn qrot(q: vec4, v: vec3) -> vec3 {
+    let tx = 2.0 * (q.y * v.z - q.z * v.y)
+    let ty = 2.0 * (q.z * v.x - q.x * v.z)
+    let tz = 2.0 * (q.x * v.y - q.y * v.x)
+    vec3(v.x + q.w * tx + q.y * tz - q.z * ty, v.y + q.w * ty + q.z * tx - q.x * tz, v.z + q.w * tz + q.x * ty - q.y * tx)
+}
+/// Pitch about x, then yaw about y, then roll about z, in the usual order for a head or a body (yaw outermost).
+pub fn euler(pitch: f32, yaw: f32, roll: f32) -> vec4 {
+    qmul(turn(vec3(0.0, 1.0, 0.0), yaw), qmul(turn(vec3(1.0, 0.0, 0.0), pitch), turn(vec3(0.0, 0.0, 1.0), roll)))
+}
+/// The shortest turn that takes unit vector `a` to unit vector `b`.
+pub fn arc(a: vec3, b: vec3) -> vec4 {
+    let d = a.x * b.x + a.y * b.y + a.z * b.z
+    if d < -0.9999 {
+        let axis = if abs(a.x) < 0.8 { dir3(vec3(0.0, a.z, 0.0 - a.y)) } else { dir3(vec3(0.0 - a.z, 0.0, a.x)) }
+        return vec4(axis.x, axis.y, axis.z, 0.0)
+    }
+    let c = vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+    qnorm(vec4(c.x, c.y, c.z, 1.0 + d))
+}
+pub fn qnorm(q: vec4) -> vec4 { let l = sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+    if l < 0.000001 { no_turn() } else { q * (1.0 / l) } }
+/// Blend of two turns, the short way round.
+pub fn qmix(a: vec4, b: vec4, t: f32) -> vec4 {
+    let d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    if d < 0.0 { qnorm(a * (1.0 - t) - b * t) } else { qnorm(a * (1.0 - t) + b * t) }
+}
+
+// ---------------------------------------------------------------- matrices, sixteen numbers by column
+pub fn mul4(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
+    let mut m = [0.0f32; 16]
+    for c in 0usize..4usize { for r in 0usize..4usize {
+        m[c * 4usize + r] = a[r] * b[c * 4usize] + a[4usize + r] * b[c * 4usize + 1usize] + a[8usize + r] * b[c * 4usize + 2usize] + a[12usize + r] * b[c * 4usize + 3usize]
+    } }
+    m
+}
+/// WebGL camera: depth runs from -1 (near) to 1 (far).
+pub fn lens(fov: f32, aspect: f32, near_z: f32, far_z: f32) -> [f32; 16] {
+    let f = cosine(fov * 0.5) / sine(fov * 0.5)
+    let mut m = [0.0f32; 16]
+    m[0] = f / aspect
+    m[5] = f
+    m[10] = (far_z + near_z) / (near_z - far_z)
+    m[11] = -1.0
+    m[14] = 2.0 * near_z * far_z / (near_z - far_z)
+    m
+}
+/// Flat camera over a box `half_w` by `half_h`, looking down -z.
+pub fn box_lens(half_w: f32, half_h: f32, near_z: f32, far_z: f32) -> [f32; 16] {
+    let mut m = [0.0f32; 16]
+    m[0] = 1.0 / half_w
+    m[5] = 1.0 / half_h
+    m[10] = 2.0 / (near_z - far_z)
+    m[14] = (far_z + near_z) / (near_z - far_z)
+    m[15] = 1.0
+    m
+}
+pub fn cross3(a: vec3, b: vec3) -> vec3 { vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
+pub fn dot3(a: vec3, b: vec3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+/// World to eye space for an eye at `eye` with unit axes `right`, `up` and looking along `front`.
+pub fn sight(eye: vec3, right: vec3, up: vec3, front: vec3) -> [f32; 16] {
+    [right.x, up.x, 0.0 - front.x, 0.0, right.y, up.y, 0.0 - front.y, 0.0, right.z, up.z, 0.0 - front.z, 0.0,
+        0.0 - dot3(right, eye), 0.0 - dot3(up, eye), dot3(front, eye), 1.0]
+}
+/// `m` times the point `p`, as clip coordinates.
+pub fn project(m: [f32; 16], p: vec3) -> vec4 {
+    vec4(m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
+        m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14], m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15])
+}
+
+test "sine is close" {
+    for i in 0..200 { let a = i.to_f32() * 0.1 - 10.0
+        assert abs(sine(a) - sin(a)) < 0.000004
+        assert abs(cosine(a) - cos(a)) < 0.000004 }
+}
+test "turns compose" {
+    let a = turn(vec3(0.0, 1.0, 0.0), 0.7)
+    let b = turn(vec3(1.0, 0.0, 0.0), 0.4)
+    let v = vec3(0.3, 1.2, -0.7)
+    let u = qrot(qmul(a, b), v) - qrot(a, qrot(b, v))
+    assert abs(u.x) + abs(u.y) + abs(u.z) < 0.0001
+    let w = qrot(arc(vec3(0.0, 1.0, 0.0), dir3(v)), vec3(0.0, 1.0, 0.0)) - dir3(v)
+    assert abs(w.x) + abs(w.y) + abs(w.z) < 0.0001
+}
+test "headings" {
+    let d = from_heading(1.1)
+    assert abs(heading(d) - 1.1) < 0.0001
+    assert abs(wrap_angle(7.0) - (7.0 - TAU)) < 0.0001
+}

@@ -1,0 +1,223 @@
+//! Everything there is in a match. One flat record, so it can be hashed, copied and replayed.
+//! The rules run `RATE` times a second and give the same match for the same orders on every machine.
+use kit.*
+
+pub const RATE: i32 = 30
+pub const DT: f32 = 0.033333335
+pub const DAWN: i32 = 0        // Aubade
+pub const DUSK: i32 = 1        // Nocturne
+pub const WILD: i32 = 2
+
+pub const SEATS: i32 = 10
+pub const VOICES: i32 = 10
+pub const UNITS: i32 = 300
+pub const BOLTS: i32 = 256
+pub const ZONES: i32 = 128
+pub const EVENTS: i32 = 512
+pub const LAND: i32 = 96       // the bloom grid is LAND x LAND over -60..60
+pub const NAV: i32 = 240       // the walking grid is NAV x NAV, half a unit a cell
+
+// ---------------------------------------------------------------- what a unit is
+pub const K_NONE: i32 = 0
+pub const K_VOICE: i32 = 1     // form = voice 0..9; unit i is seat i for the first ten units
+pub const K_MINION: i32 = 2    // form = 0 Bud, 1 Puff, 2 Bulb, 3 Elder
+pub const K_BEAST: i32 = 3     // form = beast 0..5, `home` = camp
+pub const K_TOWER: i32 = 4     // form = 0-7 as in field.tower
+pub const K_BELL: i32 = 5
+pub const K_CHILD: i32 = 6     // something a Voice made; form = CHILD_*, owner = its unit
+pub const CHILD_SENTRY: i32 = 0
+pub const CHILD_HUSK: i32 = 1
+pub const CHILD_SLIMELING: i32 = 2
+pub const CHILD_DOUBLE: i32 = 3
+
+// ---------------------------------------------------------------- what a unit is doing: picks the animation
+pub const A_IDLE: i32 = 0
+pub const A_RUN: i32 = 1
+pub const A_ATTACK: i32 = 2    // `act_n` counts attacks, so swings can alternate
+pub const A_Q: i32 = 3
+pub const A_W: i32 = 4
+pub const A_E: i32 = 5
+pub const A_R: i32 = 6
+pub const A_HELD: i32 = 7      // stunned, tossed or swallowed
+pub const A_DEATH: i32 = 8
+pub const A_RETURN: i32 = 9    // going home
+pub const A_JOY: i32 = 10
+pub const A_SPAWN: i32 = 11
+pub const A_LEAP: i32 = 12
+
+// ---------------------------------------------------------------- boons and banes on a unit
+pub const S_STUN: i32 = 0      // nothing works
+pub const S_ROOT: i32 = 1      // cannot walk or dash
+pub const S_HUSH: i32 = 2      // cannot cast
+pub const S_SLOW: i32 = 3      // amount 0..1
+pub const S_HASTE: i32 = 4     // move speed, amount 0..1
+pub const S_SHIELD: i32 = 5    // amount = health it absorbs
+pub const S_UNSEEN: i32 = 6
+pub const S_SEEN: i32 = 7      // revealed to the other side
+pub const S_TOSS: i32 = 8      // in the air: like a stun, amount = height
+pub const S_SAFE: i32 = 9      // cannot be chosen or hurt
+pub const S_TOUGH: i32 = 10    // takes `amount` less damage, 0..1
+pub const S_BURN: i32 = 11     // amount a second
+pub const S_MIGHT: i32 = 12    // attack, amount
+pub const S_WIT: i32 = 13      // spirit, amount
+pub const S_FRENZY: i32 = 14   // attack speed, amount 0..
+pub const S_WARD: i32 = 15     // armour and veil, amount
+pub const S_MEND: i32 = 16     // health a second
+pub const S_MARK: i32 = 17     // belongs to `source`, whose kit says what it means
+pub const S_WEAK: i32 = 18     // takes `amount` more damage, 0..
+pub const S_KINDS: i32 = 19
+
+@copy
+pub struct Unit {
+    pub kind: i32, pub form: i32, pub team: i32, pub owner: i32, pub home: i32, pub id: i32,
+    pub pos: vec2, pub old: vec2,          // now and one tick ago: draw in between
+    pub face: f32, pub old_face: f32,      // heading, see kit.heading
+    pub lift: f32, pub old_lift: f32,      // height above the ground when tossed or leaping
+    pub radius: f32, pub grow: f32,        // drawn size, 1 is normal
+    pub hp: f32, pub hp_max: f32, pub mana: f32, pub mana_max: f32, pub shield: f32,
+    pub attack: f32, pub spirit: f32, pub armor: f32, pub veil: f32,
+    pub speed: f32, pub reach: f32, pub rate: f32,      // attacks a second
+    pub crit: f32, pub steal: f32, pub pierce: f32, pub haste: f32, pub regen: f32, pub mana_regen: f32,
+    pub sight: f32,
+    pub act: i32, pub act_t: f32, pub act_len: f32, pub act_n: i32,
+    pub want: i32, pub goal: vec2, pub target: i32,     // the standing order: W_*
+    pub wind: f32, pub cool: f32,                       // attack in the air, and until the next
+    pub path_n: i32, pub path_i: i32, pub path_age: f32,
+    pub state: [f32; 19], pub amount: [f32; 19], pub source: [i32; 19],   // by S_*: seconds left, how much, from whom
+    pub note: [f32; 3], pub note_by: [i32; 3], pub chord_rest: f32,       // Root, Third, Fifth: seconds left on this unit
+    pub quiet: f32,                                     // seconds since it last fought
+    pub struck: f32,                                    // seconds since it was last hurt
+    pub dash_t: f32, pub dash_v: vec2, pub dash_kind: i32,
+    pub seen: [bool; 2],                                // visible to each team
+    pub own: [f32; 12], pub tag: [i32; 6],              // belongs to the kit: stacks, timers, places
+    pub life: f32,                                      // children fade when this runs out; 0 is forever
+    pub lane: i32, pub step: i32, pub anger: f32,
+}
+pub const W_NONE: i32 = 0
+pub const W_GO: i32 = 1
+pub const W_HIT: i32 = 2       // chase and attack `target`
+pub const W_PROWL: i32 = 3     // walk to `goal`, attacking what comes near
+pub const W_HOLD: i32 = 4
+pub const W_CAST: i32 = 5      // walk into range, then cast
+
+/// A player or bot. Seats 0-4 are Aubade, 5-9 Nocturne. The unit of seat i is units[i].
+@copy
+pub struct Seat {
+    pub taken: bool, pub voice: i32, pub bot: i32,      // bot: 0 a person, 1-4 how good
+    pub gold: f32, pub earned: f32, pub xp: f32, pub level: i32,
+    pub rank: [i32; 4], pub points: i32,
+    pub cool: [f32; 6], pub cool_max: [f32; 6],         // Q W E R, Leap, Grace
+    pub charges: [i32; 6], pub armed: [f32; 4],         // armed > 0: pressing again does the second part
+    pub grace: i32,
+    pub relics: [i32; 6], pub relic_cool: [f32; 6],
+    pub verses: [i32; 3], pub offer: [i32; 3], pub offers: i32,     // `offers` waiting to be chosen
+    pub kills: i32, pub deaths: i32, pub assists: i32, pub hits: i32, pub streak: i32, pub multi: i32, pub multi_t: f32,
+    pub dealt: f32, pub taken_dmg: f32, pub healed: f32, pub chords: i32, pub sung: f32,   // land won
+    pub back_in: f32,                                   // seconds until alive again
+    pub going_home: f32,                                // seconds of the return song left, 0 none
+    pub credit: [f32; 10],                              // seconds since seat j hurt me or helped my foe
+    pub refrain: [f32; 2],                              // Stone and Ember, seconds left
+    pub mind: [f32; 16], pub plan: [i32; 8],            // the bot's
+    pub trail: [vec2; 24], pub trail_n: i32,            // Sumi's wet path and the like
+}
+
+/// Something flying. `look` says how to draw it: L_*.
+@copy
+pub struct Bolt {
+    pub live: bool, pub look: i32, pub owner: i32, pub team: i32, pub slot: i32,   // slot -1 is an attack
+    pub pos: vec2, pub old: vec2, pub lift: f32, pub dir: vec2, pub speed: f32, pub left: f32, pub radius: f32,
+    pub target: i32,                                    // -1 flies straight
+    pub harm: f32, pub kind: i32, pub pierce: i32, pub age: f32, pub a: f32, pub b: f32,
+    pub hit: [u32; 10],                                 // one bit a unit, so nothing is struck twice
+}
+/// A place where something happens or is about to. `look`: L_*.
+@copy
+pub struct Zone {
+    pub live: bool, pub look: i32, pub owner: i32, pub team: i32, pub slot: i32,
+    pub pos: vec2, pub dir: vec2, pub radius: f32, pub reach: f32,      // `reach` > 0: a lane from pos along dir, `radius` to each side
+    pub age: f32, pub fuse: f32, pub life: f32,         // goes off at `fuse`, gone at `life`
+    pub harm: f32, pub kind: i32, pub a: f32, pub b: f32, pub beat: f32, pub done: bool,
+    pub hit: [u32; 10],
+}
+/// Damage kinds.
+pub const H_BODY: i32 = 0      // against armour
+pub const H_SONG: i32 = 1      // against veil
+pub const H_TRUE: i32 = 2
+
+/// Looks of bolts and zones: voice * 10 + number, as each kit says. From 100: common ones.
+pub const L_TOWER: i32 = 100
+pub const L_PUFF: i32 = 101
+pub const L_BULB: i32 = 102
+pub const L_BEAST: i32 = 103
+pub const L_SNARE: i32 = 104
+pub const L_KOI: i32 = 105
+pub const L_MASTER: i32 = 106
+
+// ---------------------------------------------------------------- what happened this tick: pictures, sounds and words are made from these
+pub const E_ATTACK: i32 = 1    // who winds up to strike target
+pub const E_HIT: i32 = 2       // who hurt target: amount, a = slot or -1, b = bits 1 crit, 2 song, 4 true, 8 burn, 16 chord
+pub const E_HEAL: i32 = 3
+pub const E_CAST: i32 = 4      // who, a = slot, at = where, dir
+pub const E_FIRE: i32 = 5      // a zone went off: a = look, amount = radius
+pub const E_DEATH: i32 = 6     // who died, target = who did it (-1), a = kind
+pub const E_LAST: i32 = 7      // who took a last hit on target: amount = gold
+pub const E_NOTE: i32 = 8      // who left note a on target
+pub const E_CHORD: i32 = 9     // on target, by who
+pub const E_LEVEL: i32 = 10
+pub const E_TAKEDOWN: i32 = 11 // who, target the fallen, a = multi, b = streak
+pub const E_TOWER: i32 = 12    // tower fell: who = unit, a = team it belonged to
+pub const E_BEAST: i32 = 13    // team a took beast b
+pub const E_BUY: i32 = 14
+pub const E_RELIC: i32 = 15    // relic a woke
+pub const E_LEAP: i32 = 16
+pub const E_HOME: i32 = 17     // a = 0 begun, 1 arrived, 2 broken off
+pub const E_SPAWN: i32 = 18
+pub const E_PING: i32 = 19     // seat who, a = kind, at
+pub const E_SAY: i32 = 20      // the herald: a = line
+pub const E_END: i32 = 21      // team a won
+pub const E_BLOCK: i32 = 22    // something was parried or absorbed
+pub const E_WAKE: i32 = 23     // a beast appears
+pub const E_VERSE: i32 = 24
+pub const E_KIT: i32 = 25      // for a kit's own pictures: who, a = number
+@copy
+pub struct Event { pub kind: i32, pub who: i32, pub target: i32, pub a: i32, pub b: i32, pub amount: f32, pub at: vec2, pub dir: vec2 }
+
+// ---------------------------------------------------------------- orders from players
+pub const O_NONE: i32 = 0
+pub const O_MOVE: i32 = 1
+pub const O_HIT: i32 = 2       // target
+pub const O_PROWL: i32 = 3
+pub const O_STOP: i32 = 4
+pub const O_CAST: i32 = 5      // a = slot 0-5, at, target
+pub const O_RANK: i32 = 6      // a = slot
+pub const O_BUY: i32 = 7       // a = relic
+pub const O_SELL: i32 = 8      // a = place
+pub const O_VERSE: i32 = 9     // a = which of the three
+pub const O_HOME: i32 = 10
+pub const O_PING: i32 = 11     // a = kind
+pub const O_GIVE_UP: i32 = 12
+pub const O_BOT: i32 = 13      // seat becomes a bot of level a (0 gives it back)
+pub const O_USE: i32 = 14      // a = relic place
+@copy
+pub struct Order { pub seat: i32, pub kind: i32, pub a: i32, pub target: i32, pub at: vec2 }
+
+pub struct World {
+    pub tick: i32, pub clock: f32, pub winner: i32, pub over_t: f32, pub started: bool,
+    pub dice: Dice,
+    pub seats: [Seat; 10],
+    pub units: [Unit; 300],
+    pub bolts: [Bolt; 256],
+    pub zones: [Zone; 128],
+    pub events: [Event; 512], pub event_n: i32,
+    pub land: [f32; 9216],             // -1 Nocturne .. +1 Aubade
+    pub share: [f32; 2],               // of the open land
+    pub sight: [u8; 9216],             // bit 1 seen by Aubade, bit 2 by Nocturne
+    pub wave: i32, pub wave_t: f32,
+    pub camp_t: [f32; 14], pub camp_live: [i32; 14],
+    pub stacks: [i32; 2], pub crescendo: [f32; 2],     // beasts' gifts to a team
+    pub down: [[bool; 8]; 2],          // towers fallen
+    pub score: [i32; 2], pub first: bool,
+    pub paths: [[vec2; 48]; 300],
+    pub walk: [u8; 57600],             // 1 where one can stand: made once from `field`
+    pub next_id: i32, pub level: i32,
+}

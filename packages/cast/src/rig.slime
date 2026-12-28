@@ -1,0 +1,83 @@
+//! Skeletons and what moves them.
+use kit.*
+
+pub const BONES: usize = 40usize
+
+/// Where the joints rest, in the model's own space: it faces +z, +x is its own left, y is up, feet at 0.
+pub struct Rig { pub n: i32, pub parent: [i32; 40], pub at: [vec3; 40] }
+pub fn rig_new() -> Rig { Rig { n: 0, parent: [-1; 40], at: [vec3(0.0); 40] } }
+impl Rig {
+    /// Adds a joint below `parent` (-1 for the root) and returns its number. Parents come first.
+    pub fn joint(mut self, parent: i32, x: f32, y: f32, z: f32) -> i32 { let i = self.n.to_usize()
+        self.parent[i] = parent
+        self.at[i] = vec3(x, y, z)
+        self.n += 1
+        self.n - 1 }
+}
+
+/// How far each joint is turned, moved and stretched from rest.
+pub struct Pose { pub turn: [vec4; 40], pub move: [vec3; 40], pub grow: [vec3; 40] }
+pub fn at_rest() -> Pose { Pose { turn: [vec4(0.0, 0.0, 0.0, 1.0); 40], move: [vec3(0.0); 40], grow: [vec3(1.0); 40] } }
+impl Pose {
+    /// Turns a joint further: pitch nods down for positive, yaw turns to its left, roll leans to its right.
+    pub fn bend(mut self, j: i32, pitch: f32, yaw: f32, roll: f32) { let i = j.to_usize()
+        self.turn[i] = qmul(self.turn[i], euler(pitch, yaw, roll)) }
+    pub fn slide(mut self, j: i32, d: vec3) { self.move[j.to_usize()] = self.move[j.to_usize()] + d }
+    /// Stretches a joint and all below it.
+    pub fn swell(mut self, j: i32, s: vec3) { self.grow[j.to_usize()] = self.grow[j.to_usize()] * s }
+}
+
+/// Everything an animation may know.
+@copy
+pub struct Cue {
+    pub act: i32,          // sim.A_*
+    pub t: f32,            // 0..1 through the act (loops count on their own from `time`)
+    pub since: f32,        // seconds since the act began
+    pub n: i32,            // which swing this is, so attacks can alternate
+    pub time: f32,         // seconds, for breath and idle drift; already offset per figure
+    pub stride: f32,       // distance walked so far divided by body length: feet follow this, never `time`
+    pub pace: f32,         // speed over normal walking speed, 0 standing, eased
+    pub drift: [vec3; 3],  // its own velocity as felt by things that trail: quick, slower, slowest. Units a second, local
+    pub whirl: vec3,       // turning speed as felt by the same three
+    pub aim: vec3,         // toward what it attacks or casts at, local, length 1
+    pub look: vec3,        // where it looks when idle, local, length 1
+    pub flinch: f32,       // 1 when just hurt, fades
+    pub hp: f32, pub mana: f32,   // 0..1
+    pub charge: [f32; 4],  // free numbers from the kit: stacks, heat, stance (unit.own 0..3)
+    pub lift: f32,
+    pub seed: f32,         // 0..1, different for each figure
+}
+pub fn cue() -> Cue { Cue { act: 0, t: 0.0, since: 0.0, n: 0, time: 0.0, stride: 0.0, pace: 0.0, drift: [vec3(0.0); 3], whirl: vec3(0.0), aim: vec3(0.0, 0.0, 1.0), look: vec3(0.0, 0.0, 1.0),
+    flinch: 0.0, hp: 1.0, mana: 1.0, charge: [0.0; 4], lift: 0.0, seed: 0.0 } }
+
+/// Blends `a` toward `b`.
+pub fn between(mut a: Pose, b: Pose, n: i32, k: f32) {
+    for i in 0usize..n.to_usize() { a.turn[i] = qmix(a.turn[i], b.turn[i], k)
+        a.move[i] = blend3(a.move[i], b.move[i], k)
+        a.grow[i] = blend3(a.grow[i], b.grow[i], k) }
+}
+/// Three rows of four numbers for every joint: the change from rest to pose, ready for the shader.
+pub fn rows(r: Rig, p: Pose, mut out: [vec4; 120]) {
+    let mut q = [vec4(0.0, 0.0, 0.0, 1.0); 40]
+    let mut o = [vec3(0.0); 40]
+    let mut s = [vec3(1.0); 40]
+    for i in 0usize..r.n.to_usize() {
+        let up = r.parent[i]
+        if up < 0 { q[i] = p.turn[i]
+            o[i] = r.at[i] + p.move[i]
+            s[i] = p.grow[i] } else {
+            let u = up.to_usize()
+            q[i] = qmul(q[u], p.turn[i])
+            o[i] = o[u] + qrot(q[u], (r.at[i] - r.at[u] + p.move[i]) * s[u])
+            s[i] = s[u] * p.grow[i] }
+        let x = qrot(q[i], vec3(s[i].x, 0.0, 0.0))
+        let y = qrot(q[i], vec3(0.0, s[i].y, 0.0))
+        let z = qrot(q[i], vec3(0.0, 0.0, s[i].z))
+        let a = r.at[i]
+        let d = o[i] - vec3(x.x * a.x + y.x * a.y + z.x * a.z, x.y * a.x + y.y * a.y + z.y * a.z, x.z * a.x + y.z * a.y + z.z * a.z)
+        let k = i * 3usize
+        out[k] = vec4(x.x, y.x, z.x, d.x)
+        out[k + 1usize] = vec4(x.y, y.y, z.y, d.y)
+        out[k + 2usize] = vec4(x.z, y.z, z.z, d.z)
+    }
+}
