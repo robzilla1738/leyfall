@@ -85,7 +85,8 @@ fn match_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
     let alone = g.link.wire == WIRE_NONE
     g.link.hear(post)
     control(mut g.desk, g.world, mut g.stage, mut g.pen, g.seat, g.link.between, alone)
-    for o in orders_of(mut g.desk, g.seat) { g.link.order(o) }
+    // while a made-up moment stands still, orders wait where tools/hands.mjs reads them
+    if !g.frozen { for o in orders_of(mut g.desk, g.seat) { g.link.order(o) } }
     g.link.paused = alone && g.desk.paused
     // a hard blow holds time for a moment, as long as nobody else has to wait for it
     let slow = if alone && g.stage.fx.freeze > 0.0 { 0.15 } else { 1.0 }
@@ -93,7 +94,7 @@ fn match_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
     if g.link.opens() { open_match(mut g.world, g.link.lobby.setup)
         clear_desk(mut g.desk)
         g.seat = 0 }
-    if g.link.lobby.seat() >= 0 { g.seat = g.link.lobby.seat() }
+    if !g.frozen && g.link.lobby.seat() >= 0 { g.seat = g.link.lobby.seat() }
     for _ in 0..ticks { let orders = g.link.turn()
         step(mut g.world, orders)
         if g.link.sums() { g.link.sum(hash(g.world)) }
@@ -211,6 +212,8 @@ pub fn gallery_scene(mut g: Game, n: i32) { g.scene = SHEETS + n }
 /// A made-up moment of a match (trial.slime), standing still so the glass can be judged. `mood` 0 is the fight itself.
 @export("moment")
 pub fn moment(mut g: Game, seat: i32, champ: i32, mood: i32) {
+    let _ = g.link.opens()       // the match that waits must not open over it
+    open_match(mut g.world, setup())
     g.scene = 0
     g.seat = seat
     g.frozen = true
