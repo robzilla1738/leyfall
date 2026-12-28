@@ -12,12 +12,12 @@ const SIGNS = 'BCDFGHJKLMNPQRSTVWXZ'
 export const roomText = code => { let v = code - 1, t = ''; for (let i = 0; i < 5; i++) { t = SIGNS[v % 20] + t; v = Math.floor(v / 20) } return t }
 export const roomNumber = text => /^[bcdfghjklmnpqrstvwxz]{5}$/i.test(text) ? [...text.toUpperCase()].reduce((v, c) => v * 20 + SIGNS.indexOf(c), 0) + 1 : 0
 
-export function room({deliver, page = globalThis.location, program = id => bytes(id)}) {
+export function room({deliver, page = globalThis.location, program = id => bytes(id), boxes = globalThis}) {
   const query = new URLSearchParams(page.search)
   let state = WIRE.ALONE, want = null, line = null, tries = 0, since = 0, again = 0, heard = 0, rtt = 0, build = 0
 
   // ---------------------------------------------------------------- who I am: a secret made up here, the same after a reload, so the relay gives the same seat back
-  const keep = (box, name, value) => { try { if (value === undefined) return globalThis[box]?.getItem(name); value === null ? globalThis[box]?.removeItem(name) : globalThis[box]?.setItem(name, value) } catch {} }
+  const keep = (box, name, value) => { try { const b = boxes[box]; if (value === undefined) return b?.getItem(name); value === null ? b?.removeItem(name) : b?.setItem(name, value) } catch {} }
   const secret = () => [...crypto.getRandomValues(new Uint32Array(2))].map(v => (v || 1) >>> 0)
   let me = keep('sessionStorage', 'leyfall-me')?.split(',').map(Number)
   if (me?.length !== 2) { me = secret(); keep('sessionStorage', 'leyfall-me', me.join()) }
@@ -83,13 +83,13 @@ export function room({deliver, page = globalThis.location, program = id => bytes
   /// Which game this is: people with different builds would soon see different matches.
   function mark() { if (!build) { build = 2166136261; for (const v of program('play')) build = Math.imul(build ^ v, 16777619); build >>>= 0 } return build }
 
-  setInterval(() => {
+  const pulse = setInterval(() => {
     if (!line || state !== WIRE.ROOM) { if (line && performance.now() - heard > 10000) { line.close(); broke() } return }
     if (performance.now() - heard > 9000) { line.close(); return broke() }
     const b = new DataView(new ArrayBuffer(7))
     b.setUint8(0, TO.BEAT); b.setUint16(1, rtt, true); b.setUint32(3, performance.now() >>> 0, true)
     line.send(new Uint8Array(b.buffer))
-  }, 1000).unref?.()
+  }, 1000)
   globalThis.addEventListener?.('online', () => { if (want && !line) call() })
   globalThis.addEventListener?.('pagehide', () => line?.close(true))
   globalThis.addEventListener?.('pageshow', e => { if (e.persisted && want) { line = null; call() } })
@@ -150,6 +150,8 @@ export function room({deliver, page = globalThis.location, program = id => bytes
     /// The goodbye itself is said by the game; give it a moment to get out.
     leave() { const old = line; line = want = null; clearTimeout(again); setTimeout(() => old?.close(), 60); say(WIRE.ALONE); show(0); keep('localStorage', 'leyfall-seat', null) },
     link(code) { const u = new URL(page.href); u.search = ''; u.hash = ''; if (query.get('relay')) u.searchParams.set('relay', query.get('relay')); u.searchParams.set('room', roomText(code)); return u.href },
+    /// Goes without a word, as a closed page does. For tools/nettest.mjs.
+    quit() { const old = line; line = want = null; clearTimeout(again); clearInterval(pulse); old?.close() },
   }
   return api
 }

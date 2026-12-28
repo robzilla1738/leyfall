@@ -17,7 +17,7 @@ pub struct Game {
     pub seat: i32, pub scene: i32,
     pub model: Sitter,
     pub link: Link,          // the other players, or nobody: orders go out and come back here
-    pub log: [u8; 1048576],  // the match so far, for `link`
+    pub log: [u32; 262144],   // the match so far, for `link`
 }
 /// What the page hands over each frame, before the events: see web/host.mjs.
 pub const KEY_DT: usize = 0usize
@@ -100,10 +100,13 @@ pub fn press(mut g: Game, what: i32, a: i32, b: i32) { match what {
     10 => { g.link.alone() }
     _ => {}
 } }
-/// Numbers about the link: 0 wire, 1 trouble, 2 room, 3 seat, 4 phase, 5 tick, 6 ticks known, 7 drifts, 8 cushion in hundredths of a tick, 9 seconds stalled in hundredths, 10 round trip, 11 running to catch up, 12 a match runs.
+/// Numbers about the link: 0 wire, 1 trouble, 2 room, 3 seat, 4 phase, 5 tick, 6 ticks known, 7 drifts, 8 cushion in hundredths of a tick, 9 seconds stalled in hundredths, 10 round trip, 11 running to catch up, 12 from an order to its tick, 13 a match runs.
 @export("told")
 pub fn told(g: Game, what: i32) -> i32 { match what { 0 => g.link.wire, 1 => g.link.trouble, 2 => g.link.lobby.code, 3 => g.link.lobby.seat(), 4 => g.link.lobby.phase, 5 => g.link.tick, 6 => g.link.have, 7 => g.link.drifts,
-    8 => (g.link.lead * 100.0).trunc_i32(), 9 => (g.link.stalled * 100.0).trunc_i32(), 10 => g.link.rtt, 11 => if g.link.hurry { 1 } else { 0 }, _ => if g.link.playing { 1 } else { 0 } } }
+    8 => (g.link.lead * 100.0).trunc_i32(), 9 => (g.link.stalled * 100.0).trunc_i32(), 10 => g.link.rtt, 11 => if g.link.hurry { 1 } else { 0 }, 12 => g.link.delay, _ => if g.link.playing { 1 } else { 0 } } }
+/// Gives an order for the player's own seat, as a click or a key would.
+@export("give")
+pub fn give(mut g: Game, kind: i32, a: i32, target: i32, x: f32, y: f32) { g.link.order(Order { seat: g.seat, kind: kind, a: a, target: target, at: vec2(x, y) }) }
 @export("world_sum_now")
 pub fn world_sum_now(g: Game) -> u32 { world_sum(g.world) }
 

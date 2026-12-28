@@ -25,15 +25,15 @@ fn play(mut t: Toy, orders: Vec<Order>) {
 
 struct Packet { due: f64, to: i32, from: i32, b: Vec<u8> }
 struct Table {
-    room: Room, log: Vec<u8>, links: Vec<Link>, toys: Vec<Toy>, sums: Vec<Vec<u32>>, on: [bool; 8], drops: [i32; 8],
+    room: Room, log: Vec<u32>, links: Vec<Link>, toys: Vec<Toy>, sums: Vec<Vec<u32>>, on: [bool; 8], drops: [i32; 8],
     air: Vec<Packet>, last_up: [f64; 8], last_down: [f64; 8], now: f64, dice: Dice, lag: f32, shake: f32, rough: f32, stalls: i32, frames: i32,
 }
 fn new_link() -> Link {
     Link { wire: 0, trouble: 0, lobby: no_lobby(), said: [Said { what: 0, seat: 0, name: no_name(), n: 0, text: [0u32; 120], age: 0.0 }; 24], said_n: 0, playing: false, tick: 0, have: 0, between: 0.0,
         stalled: 0.0, hurry: false, rtt: 0, lead: 0.0, drifts: 0, paused: false, seed: 7u32, out: [0u32; 3072], out_n: 0, asks: [0; 16], ask_n: 0, home: new_room(), at_home: false, match_id: 0u32,
-        opening: false, resume: false, over_told: false, held: [0u8; 40960], from: 0usize, to: 0usize, off: 0usize, time: 0.0f64, debt: 0.0f64, early: 0.0f64, late: 0.0f64, timed: false, burst: 0.0, dry: false,
+        opening: false, resume: false, over_told: false, held: [0u32; 10240], from: 0usize, to: 0usize, off: 0usize, time: 0.0f64, debt: 0.0f64, early: 0.0f64, late: 0.0f64, timed: false, burst: 0.0, dry: false,
         acked: 0, acked_off: 0usize, ack_time: 0.0f64, resume_time: 0.0f64, digest: 0u32, sum_tick: 0, sum_v: 0u32, sum_new: false, slip: [Order { seat: 0, kind: 0, a: 0, target: -1, at: vec2(0.0, 0.0) }; 24],
-        slip_n: 0, slip_time: 0.0f64 }
+        slip_n: 0, slip_time: 0.0f64, delay: 0, asked: 0.0f64, asked_at: -1, given: 0, seen: 0 }
 }
 fn table(people: i32, seed: u32, lag: f32, shake: f32) -> Table {
     let mut t = Table { room: new_room(), log: Vec.new(), links: Vec.new(), toys: Vec.new(), sums: Vec.new(), on: [false; 8], drops: [0; 8], air: Vec.new(), last_up: [0.0f64; 8], last_down: [0.0f64; 8],
@@ -88,7 +88,7 @@ impl Table {
                     if p.to < 0 { let mut mail: Vec<u8> = Vec.new()
                         hear(mut self.room, p.from, p.b.as_slice(), at, mut mail)
                         self.deliver(mail) } else { put_words(mut self.links[p.to.to_usize()], p.b) } }, None => {} } }
-            while self.log.len() < self.room.log_n + 9000usize { self.log.push(0u8) }
+            while self.log.len() * 4usize < self.room.log_n + 9000usize { self.log.push(0u32) }
             let mut mail: Vec<u8> = Vec.new()
             let at = self.now
             turn_room(mut self.room, at, mut self.log.as_mut_slice(), mut mail)
@@ -105,9 +105,10 @@ impl Table {
             i += n } }
     fn frame(mut self, i: i32, dt: f32) { let k = i.to_usize()
         if self.links[k].playing && self.dice.luck(0.06) {
-            let o = Order { seat: 9, kind: if self.dice.luck(0.8) { O_MOVE } else { O_CAST }, a: self.dice.below(7), target: -1, at: vec2(self.dice.span(-60.0, 60.0), self.dice.span(-60.0, 60.0)) }
+            let walk = self.dice.luck(0.8)
+            let o = Order { seat: 9, kind: if walk { O_MOVE } else { O_CAST }, a: if walk { 0 } else { self.dice.below(7) }, target: -1, at: vec2(self.dice.span(-60.0, 60.0), self.dice.span(-60.0, 60.0)) }
             self.links[k].order(o) }
-        let mut none = [0u8; 4]
+        let mut none = [0u32; 1]
         let n = self.links[k].advance(dt, mut none)
         if self.links[k].opens() { self.toys[k] = toy(self.links[k].lobby.setup)
             self.sums[k].clear() }
@@ -211,8 +212,8 @@ test "a copy that goes its own way is told, plays the match again and agrees" {
 }
 test "alone is the same way without a wire" {
     let mut l = new_link()
-    let mut log: Vec<u8> = Vec.new()
-    for _ in 0..20000 { log.push(0u8) }
+    let mut log: Vec<u32> = Vec.new()
+    for _ in 0..5000 { log.push(0u32) }
     l.alone_with(setup())
     assert l.playing && l.opens() && !l.opens() && l.lobby.seat() == 0
     let mut seen = 0
@@ -252,9 +253,9 @@ test "a relay and a player survive any bytes at all" {
         mail.clear()
         hear(mut t.room, d.below(18) - 1, b.as_slice(), at, mut mail)
         if i % 3 == 0 { put_words(mut t.links[1usize], b) }
-        if i % 10 == 0 { while t.log.len() < t.room.log_n + 9000usize { t.log.push(0u8) }
+        if i % 10 == 0 { while t.log.len() * 4usize < t.room.log_n + 9000usize { t.log.push(0u32) }
             turn_room(mut t.room, at, mut t.log.as_mut_slice(), mut mail)
-            let mut none = [0u8; 4]
+            let mut none = [0u32; 1]
             let n = t.links[1usize].advance(0.4, mut none)
             for _ in 0..n { for o in t.links[1usize].turn().as_slice() { assert o.seat >= 0 && o.seat < 10 } }
             t.links[1usize].sent() } }
@@ -275,5 +276,8 @@ test "the cushion fits the wire: small on a good one, enough on a bad one" {
         t.run(60.0)
         assert t.agree()
         assert t.links[1usize].lead <= lines[c][3usize] && t.links[2usize].lead <= lines[c][3usize]
-        assert t.stalls.to_f32() / t.frames.to_f32() * 1000.0 <= lines[c][4usize] }
+        assert t.stalls.to_f32() / t.frames.to_f32() * 1000.0 <= lines[c][4usize]
+        // an order is carried out after the way there and back, up to two ticks of waiting for the next one, and the cushion
+        let most = lines[c][0usize] * 2.0 + lines[c][1usize] * 2.0 + (t.links[1usize].lead + 2.5) * 33.4 + lines[c][2usize] * 200000.0
+        assert t.links[1usize].delay > 0 && t.links[1usize].delay.to_f32() <= most }
 }

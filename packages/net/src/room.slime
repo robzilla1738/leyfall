@@ -85,7 +85,7 @@ pub struct Room {
     dice: Dice, pace: f64, turn: i32,
     guests: [Guest; 16], joined: i32, dirty: bool,
     began: f64, last: f64, told: f64,
-    soon: [u8; 1200], soon_n: usize, soon_count: u32,
+    soon: [u32; 300], soon_n: usize, soon_count: u32,
     rows: [Row; 8],
 }
 
@@ -99,7 +99,7 @@ fn no_row() -> Row { Row { tick: -1, at: 0.0f64, got: 0u32, v: [0u32; 16], settl
 /// A room by value, for the relay's list. In WebAssembly rooms begin as zeros and `open_room` fills them in.
 pub fn new_room() -> Room {
     Room { lobby: no_lobby(), ticks: 0, log_n: 0usize, lonely: 0.0f64, dice: dice(1u32), pace: 1.0f64, turn: 1, guests: [no_guest(); 16], joined: 0, dirty: false, began: 0.0f64, last: 0.0f64, told: 0.0f64,
-        soon: [0u8; 1200], soon_n: 0usize, soon_count: 0u32, rows: [no_row(); 8] }
+        soon: [0u32; 300], soon_n: 0usize, soon_count: 0u32, rows: [no_row(); 8] }
 }
 /// An empty room. `turn` is how many ticks travel together (1 or 2), `pace` how much faster than life the match runs (1; more only for tests).
 pub fn open_room(mut r: Room, code: i32, seed: u32, turn: i32, pace: f64, now: f64) {
@@ -202,7 +202,7 @@ fn remove(mut r: Room, who: i32) { let k = who.to_usize()
 fn wait(mut r: Room, o: Order) { let mut v: Vec<u8> = Vec.new()
     put_order(mut v, o)
     if r.soon_n + v.len() > SOON || r.soon_count >= 255u32 { return }
-    for b in v.as_slice() { r.soon[r.soon_n] = b
+    for b in v.as_slice() { set_byte(mut r.soon, r.soon_n, b.to_u32())
         r.soon_n += 1usize }
     r.soon_count += 1u32 }
 fn hand_to_bot(mut r: Room, seat: i32, strength: i32) { wait(mut r, Order { seat: seat, kind: O_BOT, a: strength, target: -1, at: vec2(0.0, 0.0) }) }
@@ -285,10 +285,10 @@ fn again(mut r: Room) {
     r.dirty = true
 }
 /// Closes one tick: what came in goes into the log. False when the log has no room.
-fn close_tick(mut r: Room, mut log: [u8]) -> bool {
-    if r.log_n + 1usize + r.soon_n > log.len() { return false }
-    log[r.log_n] = r.soon_count.to_u8()
-    for i in 0usize..r.soon_n { log[r.log_n + 1usize + i] = r.soon[i] }
+fn close_tick(mut r: Room, mut log: [u32]) -> bool {
+    if r.log_n + 1usize + r.soon_n > log.len() * 4usize { return false }
+    set_byte(mut log, r.log_n, r.soon_count)
+    for i in 0usize..r.soon_n { set_byte(mut log, r.log_n + 1usize + i, byte_at(r.soon, i)) }
     r.log_n += 1usize + r.soon_n
     r.soon_n = 0usize
     r.soon_count = 0u32
@@ -296,15 +296,15 @@ fn close_tick(mut r: Room, mut log: [u8]) -> bool {
     true
 }
 /// The bytes of the tick that starts at `at`, or 0 when it runs off the end.
-pub fn tick_size(log: [u8], at: usize, end: usize) -> usize {
+pub fn tick_size(log: [u32], at: usize, end: usize) -> usize {
     if at >= end { return 0usize }
     let mut p = at + 1usize
-    for _ in 0u32..log[at].to_u32() { if p >= end { return 0usize }
-        let head = log[p].to_u32()
+    for _ in 0u32..byte_at(log, at) { if p >= end { return 0usize }
+        let head = byte_at(log, p)
         p += 2usize + if (head & 128u32) != 0u32 { 2usize } else { 0usize } + if (head & 64u32) != 0u32 { 2usize } else { 0usize } + if (head & 32u32) != 0u32 { 4usize } else { 0usize } }
     if p > end { 0usize } else { p - at }
 }
-fn feed(mut r: Room, k: usize, log: [u8], mut mail: Vec<u8>) {
+fn feed(mut r: Room, k: usize, log: [u32], mut mail: Vec<u8>) {
     while r.guests[k].streaming && r.guests[k].fed < r.log_n && r.guests[k].fed - r.guests[k].acked < WINDOW {
         let from = r.guests[k].fed
         let mut to = from
@@ -320,7 +320,7 @@ fn feed(mut r: Room, k: usize, log: [u8], mut mail: Vec<u8>) {
         put32(mut m, r.guests[k].fed_tick.to_u32())
         put32(mut m, from.to_u32())
         put16(mut m, n.to_u32())
-        for i in from..to { m.push(log[i]) }
+        for i in from..to { put8(mut m, byte_at(log, i)) }
         post(mut mail, k, m)
         r.guests[k].fed = to
         r.guests[k].fed_tick += n }
@@ -516,8 +516,8 @@ fn count_over(mut r: Room) { let mut all = 0
 
 // ---------------------------------------------------------------- time
 /// To be called every few milliseconds with the time in thousandths of a second. `log` belongs to the room and lies there untouched
-/// between calls; keep eight thousand bytes free in it.
-pub fn turn_room(mut r: Room, now: f64, mut log: [u8], mut mail: Vec<u8>) {
+/// between calls, four bytes to a word; keep eight thousand bytes free in it.
+pub fn turn_room(mut r: Room, now: f64, mut log: [u32], mut mail: Vec<u8>) {
     let passed = now - r.last
     r.last = now
     let mut anyone = false

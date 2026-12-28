@@ -52,6 +52,7 @@ pub struct Link {
     pub stalled: f32,              // seconds without news of the match. Say so over about 0.7
     pub hurry: bool,               // running fast to catch up: skip sounds and sparks. `done()` says how far
     pub rtt: i32,                  // thousandths of a second to the relay and back
+    pub delay: i32,                // thousandths of a second from the player's last order to the tick that carried it out
     pub lead: f32,                 // ticks of cushion kept against an unsteady connection
     pub drifts: i32,               // times this copy went its own way and was played again
     pub paused: bool,              // alone only
@@ -60,11 +61,12 @@ pub struct Link {
     pub asks: [i32; 16], pub ask_n: i32,        // for the page: pairs, see wire.Deck.ask
     home: Room, at_home: bool,
     match_id: u32, opening: bool, resume: bool, over_told: bool,
-    held: [u8; 40960], from: usize, to: usize, off: usize,     // bytes from..to wait; `off` is where `to` is in the log
+    held: [u32; 10240], from: usize, to: usize, off: usize,     // bytes from..to wait; `off` is where `to` is in the log
     time: f64, debt: f64, early: f64, late: f64, timed: bool, burst: f32, dry: bool,
     acked: i32, acked_off: usize, ack_time: f64, resume_time: f64,
     digest: u32, sum_tick: i32, sum_v: u32, sum_new: bool,
     slip: [Order; 24], slip_n: i32, slip_time: f64,
+    asked: f64, asked_at: i32, given: i32, seen: i32,           // for `delay`: when an order was given, which one, and how many were given and came back
 }
 
 impl Link {
@@ -79,13 +81,13 @@ impl Link {
         let seed = self.seed
         open_room(mut self.home, 1, seed, 1, 1.0f64, now)
         let _ = enter(mut self.home, [1u32, seed], [0u32, 0u32], now)
-        self.settle_home(mut [0u8; 4])
+        self.settle_home(mut [0u32; 1])
     }
     /// Alone and at once, with everything decided. For the first screen and for tests.
     pub fn alone_with(mut self, s: Setup) { self.alone()
         let now = self.now()
         begin_with(mut self.home, s, now)
-        self.settle_home(mut [0u8; 4]) }
+        self.settle_home(mut [0u32; 1]) }
     pub fn host(mut self) { self.ask(3, 0) }
     pub fn join(mut self, code: i32) { self.ask(2, code) }
     pub fn copy_link(mut self) { let code = self.lobby.code
@@ -135,15 +137,21 @@ impl Link {
     pub fn order(mut self, o: Order) {
         if !self.playing || self.lobby.seat() < 0 { return }
         let t = tidy(o)
+        if !sound(t) { return }
         if self.slip_n > 0 { let last = self.slip[(self.slip_n - 1).to_usize()].kind
-            if (last == O_MOVE || last == O_PROWL) && (t.kind == O_MOVE || t.kind == O_PROWL || t.kind == O_HIT || t.kind == O_STOP) { self.slip_n -= 1 } }
+            if (last == O_MOVE || last == O_PROWL) && (t.kind == O_MOVE || t.kind == O_PROWL || t.kind == O_HIT || t.kind == O_STOP) { self.slip_n -= 1
+                self.given -= 1 } }
         if self.slip_n >= 24 { return }
         self.slip[self.slip_n.to_usize()] = t
         self.slip_n += 1
+        self.given += 1
+        if self.time - self.asked > 3.0f64 { if self.asked > 0.0f64 { self.seen = self.given - 1 }      // the last one never came back
+            self.asked = self.time
+            self.asked_at = self.given }
     }
-    /// Time passes. Returns how many ticks to run now: call `turn` for each. `log` is a megabyte that lies untouched between calls;
+    /// Time passes. Returns how many ticks to run now: call `turn` for each. `log` is about a megabyte, 262144 words, that lies untouched between calls;
     /// it holds the match when playing alone.
-    pub fn advance(mut self, dt: f32, mut log: [u8]) -> i32 {
+    pub fn advance(mut self, dt: f32, mut log: [u32]) -> i32 {
         if self.paused && self.at_home { return 0 }
         self.time = self.time + dt.to_f64()
         for i in 0usize..SAIDS { self.said[i].age += dt }
@@ -163,11 +171,21 @@ impl Link {
     /// The orders of the next tick.
     pub fn turn(mut self) -> Vec<Order> {
         let mut orders: Vec<Order> = Vec.new()
-        let size = tick_size(self.held[0usize..self.to], self.from, self.to)
+        let size = tick_size(self.held, self.from, self.to)
         if size == 0usize { return orders }
-        let mut f = finger(self.from + 1usize)
-        for _ in 0u32..self.held[self.from].to_u32() { orders.push(get_order(mut f, self.held[0usize..self.to])) }
-        for i in self.from..self.from + size { self.digest = (self.digest ^ self.held[i].to_u32()).wrapping_mul(16777619u32) }
+        let mut b: Vec<u8> = Vec.new()
+        for i in self.from..self.from + size { let v = byte_at(self.held, i)
+            put8(mut b, v)
+            self.digest = (self.digest ^ v).wrapping_mul(16777619u32) }
+        let mut f = finger(0usize)
+        let mine = self.lobby.seat()
+        for _ in 0u32..f.get8(b) { let o = get_order(mut f, b)
+            if o.seat == mine && o.kind != O_BOT { self.seen += 1
+                if self.seen >= self.given { self.given = self.seen }
+                if self.seen == self.asked_at { self.delay = ((self.time - self.asked) * 1000.0f64).trunc_i32()
+                    self.asked = 0.0f64
+                    self.asked_at = -1 } }
+            orders.push(o) }
         self.from += size
         self.tick += 1
         orders
@@ -215,7 +233,7 @@ impl Link {
             self.out[self.out_n.to_usize()] = w
             self.out_n += 1 }
     }
-    fn settle_home(mut self, mut log: [u8]) { let mut mail: Vec<u8> = Vec.new()
+    fn settle_home(mut self, mut log: [u32]) { let mut mail: Vec<u8> = Vec.new()
         let now = self.now()
         turn_room(mut self.home, now, mut log, mut mail)
         self.open_mail(mail) }
@@ -262,6 +280,8 @@ impl Link {
         self.sum_new = false
         self.over_told = false
         self.slip_n = 0
+        self.asked = 0.0f64
+        self.asked_at = -1
         self.ask_for_more()
     }
     fn ask_for_more(mut self) { self.resume = false
@@ -283,6 +303,8 @@ impl Link {
         let behind = min(if self.timed { (self.time - dt.to_f64() - self.late - self.debt) / DT64 - self.tick.to_f64() } else { ready.to_f64() }, ready.to_f64())
         self.hurry = behind > 12.0f64
         self.dry = false
+        if self.have == 0 { self.debt = 0.0f64        // still counting down
+            return 0 }
         let mut n = 0
         if self.hurry { self.burst = clamp(self.burst * if dt < 0.03 { 1.5 } else if dt > 0.06 { 0.6 } else { 1.0 }, 6.0, 900.0)
             n = min(ready, self.burst.trunc_i32())
@@ -371,20 +393,29 @@ impl Link {
     fn take_turns(mut self, mut f: Finger, b: [u8]) {
         let tick = f.get32(b)
         let off = f.get32(b).to_usize()
-        let n = f.get16(b).to_i32()
+        let mut n = f.get16(b).to_i32()
+        let have = self.have.to_u32()
         if f.bad || !self.playing || n == 0 { return }
-        if tick != self.have.to_u32() || off != self.off { if self.time - self.resume_time > 1.0f64 { self.ask_for_more() }
+        if tick > have { if self.time - self.resume_time > 1.0f64 { self.ask_for_more() }
             return }
-        // all of it must make sense before any of it is kept
-        let start = f.at
-        for _ in 0..n { for _ in 0u32..f.get8(b) { let _ = get_order(mut f, b) } }
+        if tick + n.to_u32() <= have { return }
+        // all of it must make sense before any of it is kept; what is known already is skipped
+        let known = (have - tick).to_i32()
+        let first = f.at
+        let mut start = first
+        for i in 0..n { if i == known { start = f.at }
+            for _ in 0u32..f.get8(b) { let _ = get_order(mut f, b) } }
         if f.bad { return }
+        if off + (start - first) != self.off { if self.time - self.resume_time > 1.0f64 { self.ask_for_more() }
+            return }
+        n -= known
         let size = f.at - start
-        if self.to + size > HELD { for i in self.from..self.to { self.held[i - self.from] = self.held[i] }
+        if self.to + size > HELD { for i in self.from..self.to { let v = byte_at(self.held, i)
+            set_byte(mut self.held, i - self.from, v) }
             self.to -= self.from
             self.from = 0usize
             if self.to + size > HELD { return } }
-        for i in 0usize..size { self.held[self.to + i] = b[start + i] }
+        for i in 0usize..size { set_byte(mut self.held, self.to + i, b[start + i].to_u32()) }
         self.to += size
         self.off += size
         // when could the first of these have been played?
@@ -394,6 +425,7 @@ impl Link {
             self.early = x
             self.late = x + 1.0f64 * DT64 } else {
             self.early = min(self.early, x)
+            self.late = min(self.late, self.early + LEAD_MOST * DT64)
             let most = min(x + 0.3f64 * DT64, self.early + LEAD_MOST * DT64)
             if most > self.late { self.late = self.late + min(most - self.late, DT64) * 0.8f64 } }
     }

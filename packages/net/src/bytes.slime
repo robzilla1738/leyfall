@@ -11,6 +11,11 @@ pub fn put_var(mut out: Vec<u8>, v: u32) { let mut x = v
         x = x >> 7u32 }
     put8(mut out, x) }
 
+/// Rows of bytes that last are kept four to a word: in WebAssembly a `u8` in an array takes four bytes of its own.
+pub fn byte_at(w: [u32], i: usize) -> u32 { w[i / 4usize] >> (i % 4usize * 8usize).to_u32() & 255u32 }
+pub fn set_byte(mut w: [u32], i: usize, v: u32) { let by = (i % 4usize * 8usize).to_u32()
+    w[i / 4usize] = w[i / 4usize] & ~(255u32 << by) | (v & 255u32) << by }
+
 /// A finger on a row of bytes. `bad` once it ran past the end or met nonsense.
 @copy
 pub struct Finger { pub at: usize, pub bad: bool }
@@ -37,6 +42,12 @@ impl Finger {
     }
 }
 
+test "bytes in words" (forall a: u32, i: u32, v: u32) {
+    let mut w = [a, a, a]
+    let k = (i % 12u32).to_usize()
+    set_byte(mut w, k, v)
+    for j in 0usize..12usize { assert byte_at(w, j) == if j == k { v & 255u32 } else { byte_at([a, a, a], j) } }
+}
 test "numbers survive the trip" (forall a: u32, b: u32, c: u32) {
     let mut v: Vec<u8> = Vec.new()
     put32(mut v, a)
