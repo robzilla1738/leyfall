@@ -1,0 +1,404 @@
+//! One player's end of the game. It keeps what the relay says about the room, sends what the player wants, and says how many ticks of
+//! the match to run each frame and with which orders. Playing alone goes the same way, to a relay inside this struct, with no delay.
+//!
+//! A frame of the game:
+//!     link.hear(post)                         what came over the wire
+//!     link.order(o)                           once for each thing the player did
+//!     let n = link.advance(dt, mut log)       how many ticks to run now
+//!     if link.opens() { open_match(mut world, link.lobby.setup) }
+//!     for _ in 0..n { let orders = link.turn()
+//!         step(mut world, orders)
+//!         if link.sums() { link.sum(world_sum(world)) } }
+//!     draw with `link.between`; then hand `link.out` and `link.asks` to the page and call `link.sent()`
+use kit.*
+use sim.*
+use crate.bytes.*
+use crate.order.*
+use crate.lobby.*
+use crate.room.*
+
+/// How the connection is.
+pub const WIRE_NONE: i32 = 0       // alone
+pub const WIRE_CALLING: i32 = 1    // connecting, or trying again
+pub const WIRE_ROOM: i32 = 2
+pub const WIRE_LOST: i32 = 3       // gave up
+
+/// What a line of chat is.
+pub const SAY_ALL: i32 = 0         // `name` said `text` to everyone
+pub const SAY_SIDE: i32 = 1        // to their side
+pub const SAY_CAME: i32 = 2        // `name` came in
+pub const SAY_LEFT: i32 = 3
+pub const SAY_BOT: i32 = 4         // a bot plays for `name`
+pub const SAY_BACK: i32 = 5        // `name` plays again
+@copy
+pub struct Said { pub what: i32, pub seat: i32, pub name: Name, pub n: i32, pub text: [u32; 120], pub age: f32 }
+pub const SAIDS: usize = 24usize
+
+const HELD: usize = 40960usize     // bytes of the log that wait to be played
+const LEAD_MOST: f64 = 6.0f64      // ticks of cushion against an unsteady connection
+const LEAD_LEAST: f64 = 0.8f64
+const SUM_EVERY: i32 = 150         // ticks between two sums of the world
+const OUT: usize = 3072usize
+const DT64: f64 = 0.033333333333f64
+
+pub struct Link {
+    pub wire: i32,
+    pub trouble: i32,              // NO_*: what went wrong last, 0 nothing. Show it, then set it to 0
+    pub lobby: Lobby,
+    pub said: [Said; 24], pub said_n: i32,      // the newest is said[(said_n - 1) % 24]
+    pub playing: bool,             // a match runs, here or with others
+    pub tick: i32, pub have: i32,  // ticks played, and known
+    pub between: f32,              // how far between the last two ticks to draw, 0..1
+    pub stalled: f32,              // seconds without news of the match. Say so over about 0.7
+    pub hurry: bool,               // running fast to catch up: skip sounds and sparks. `done()` says how far
+    pub rtt: i32,                  // thousandths of a second to the relay and back
+    pub lead: f32,                 // ticks of cushion kept against an unsteady connection
+    pub drifts: i32,               // times this copy went its own way and was played again
+    pub paused: bool,              // alone only
+    pub seed: u32,                 // stir something in at the start, so that no two evenings alone are the same
+    pub out: [u32; 3072], pub out_n: i32,       // for the page: messages, each its length and then its words
+    pub asks: [i32; 16], pub ask_n: i32,        // for the page: pairs, see wire.Deck.ask
+    home: Room, at_home: bool,
+    match_id: u32, opening: bool, resume: bool, over_told: bool,
+    held: [u8; 40960], from: usize, to: usize, off: usize,     // bytes from..to wait; `off` is where `to` is in the log
+    time: f64, debt: f64, early: f64, late: f64, timed: bool, burst: f32, dry: bool,
+    acked: i32, acked_off: usize, ack_time: f64, resume_time: f64,
+    digest: u32, sum_tick: i32, sum_v: u32, sum_new: bool,
+    slip: [Order; 24], slip_n: i32, slip_time: f64,
+}
+
+impl Link {
+    // ------------------------------------------------------------ what a menu can call
+    /// Opens a room for oneself with no wire at all. Every call below works in it, so one screen serves both.
+    pub fn alone(mut self) {
+        if self.wire != WIRE_NONE { self.leave() }
+        self.forget()
+        self.at_home = true
+        let now = self.now()
+        self.seed = self.seed.wrapping_mul(747796405u32).wrapping_add(2891336453u32)
+        let seed = self.seed
+        open_room(mut self.home, 1, seed, 1, 1.0f64, now)
+        let _ = enter(mut self.home, [1u32, seed], [0u32, 0u32], now)
+        self.settle_home(mut [0u8; 4])
+    }
+    /// Alone and at once, with everything decided. For the first screen and for tests.
+    pub fn alone_with(mut self, s: Setup) { self.alone()
+        let now = self.now()
+        begin_with(mut self.home, s, now)
+        self.settle_home(mut [0u8; 4]) }
+    pub fn host(mut self) { self.ask(3, 0) }
+    pub fn join(mut self, code: i32) { self.ask(2, code) }
+    pub fn copy_link(mut self) { let code = self.lobby.code
+        self.ask(5, code) }
+    pub fn leave(mut self) { if self.at_home { self.forget() } else { let mut m: Vec<u8> = Vec.new()
+        put8(mut m, C_LEAVE)
+        self.say(m)
+        self.ask(4, 0) } }
+    pub fn name(mut self, n: Name) { let mut m: Vec<u8> = Vec.new()
+        put8(mut m, C_NAME)
+        put_name(mut m, n)
+        self.say(m) }
+    /// Takes a seat 0-9; -1 to watch. While a match runs, one who watches may take the place of a bot.
+    pub fn sit(mut self, seat: i32) { self.wish(C_SIT, if seat < 0 { 255 } else { seat }, -1) }
+    /// Chooses for a seat: one's own, or for the host also those of bots. Champion -1 lets the relay choose.
+    pub fn champ(mut self, seat: i32, champ: i32) { self.wish(C_CHAMP, seat, if champ < 0 { 255 } else { champ }) }
+    pub fn spell(mut self, seat: i32, spell: i32) { self.wish(C_SPELL, seat, spell) }
+    pub fn ready(mut self, on: bool) { self.wish(C_READY, if on { 1 } else { 0 }, -1) }
+    /// The host puts a bot of strength 1-4 on a seat, or 0 to leave it open. Seat -1: how strong the bots are that fill open places at the start.
+    pub fn bot(mut self, seat: i32, strength: i32) { self.wish(C_BOT, if seat < 0 { 255 } else { seat }, strength) }
+    pub fn start(mut self) { self.wish(C_START, -1, -1) }
+    /// After a match: back to choosing.
+    pub fn again(mut self) { self.wish(C_AGAIN, -1, -1) }
+    pub fn kick(mut self, member: i32) { self.wish(C_KICK, member, -1) }
+    /// Says something to everyone, or only to one's own side.
+    pub fn chat(mut self, text: [u32], side: bool) { let mut m: Vec<u8> = Vec.new()
+        put8(mut m, C_CHAT)
+        put8(mut m, if side { 1u32 } else { 0u32 })
+        for c in text { if m.len() < 480usize { put_var(mut m, c) } }
+        self.say(m) }
+    /// How far a match that is caught up with has come, 0..1.
+    pub fn done(self) -> f32 { if self.have <= 0 { 0.0 } else { self.tick.to_f32() / self.have.to_f32() } }
+
+    // ------------------------------------------------------------ what a frame calls
+    /// Words from the page: messages, each its length and then its words.
+    pub fn hear(mut self, post: [u32]) {
+        let mut i = 0usize
+        while i < post.len() { let n = post[i].to_usize()
+            i += 1usize
+            if n == 0usize || n > post.len() - i { return }
+            let mut b: Vec<u8> = Vec.new()
+            for k in i..i + n { put32(mut b, post[k]) }
+            self.take(b.as_slice())
+            i += n }
+    }
+    /// Something the player does. Walking orders that follow each other closely become one.
+    pub fn order(mut self, o: Order) {
+        if !self.playing || self.lobby.seat() < 0 { return }
+        let t = tidy(o)
+        if self.slip_n > 0 { let last = self.slip[(self.slip_n - 1).to_usize()].kind
+            if (last == O_MOVE || last == O_PROWL) && (t.kind == O_MOVE || t.kind == O_PROWL || t.kind == O_HIT || t.kind == O_STOP) { self.slip_n -= 1 } }
+        if self.slip_n >= 24 { return }
+        self.slip[self.slip_n.to_usize()] = t
+        self.slip_n += 1
+    }
+    /// Time passes. Returns how many ticks to run now: call `turn` for each. `log` is a megabyte that lies untouched between calls;
+    /// it holds the match when playing alone.
+    pub fn advance(mut self, dt: f32, mut log: [u8]) -> i32 {
+        if self.paused && self.at_home { return 0 }
+        self.time = self.time + dt.to_f64()
+        for i in 0usize..SAIDS { self.said[i].age += dt }
+        self.send_orders()
+        if self.at_home { self.settle_home(mut log) }
+        if self.lobby.count > 0 { self.lobby.count = max(self.lobby.count - (dt * 1000.0).trunc_i32(), 0) }
+        if !self.playing { return 0 }
+        let ready = self.have - self.tick
+        let n = if self.at_home { self.between = self.home.between(self.now())
+            self.hurry = false
+            self.dry = false
+            ready } else { self.pick_pace(dt, ready) }
+        self.answer(n)
+        self.stalled = if self.dry { self.stalled + dt } else { 0.0 }
+        n
+    }
+    /// The orders of the next tick.
+    pub fn turn(mut self) -> Vec<Order> {
+        let mut orders: Vec<Order> = Vec.new()
+        let size = tick_size(self.held[0usize..self.to], self.from, self.to)
+        if size == 0usize { return orders }
+        let mut f = finger(self.from + 1usize)
+        for _ in 0u32..self.held[self.from].to_u32() { orders.push(get_order(mut f, self.held[0usize..self.to])) }
+        for i in self.from..self.from + size { self.digest = (self.digest ^ self.held[i].to_u32()).wrapping_mul(16777619u32) }
+        self.from += size
+        self.tick += 1
+        orders
+    }
+    /// True once when a match begins, or begins again: open the world anew with `lobby.setup` before running ticks.
+    pub fn opens(mut self) -> bool { let was = self.opening
+        self.opening = false
+        was }
+    /// Is it time to add up the world? Then tell it with `sum`.
+    pub fn sums(self) -> bool { self.tick % SUM_EVERY == 0 && !self.at_home }
+    pub fn sum(mut self, world: u32) { self.sum_v = world ^ self.digest
+        self.sum_tick = self.tick
+        self.sum_new = true }
+    /// The match was won here. Say it as often as you like.
+    pub fn over(mut self, winner: i32) { if self.over_told || winner < 0 || winner > 1 { return }
+        self.over_told = true
+        self.wish(C_OVER, winner, -1) }
+    /// Call when `out` and `asks` have been handed on.
+    pub fn sent(mut self) { self.out_n = 0
+        self.ask_n = 0 }
+
+    // ------------------------------------------------------------ inside
+    fn now(self) -> f64 { self.time * 1000.0f64 }
+    fn ask(mut self, what: i32, a: i32) { if self.ask_n >= 16 { return }
+        self.asks[self.ask_n.to_usize()] = what
+        self.asks[(self.ask_n + 1).to_usize()] = a
+        self.ask_n += 2 }
+    fn wish(mut self, kind: u32, a: i32, b: i32) { let mut m: Vec<u8> = Vec.new()
+        put8(mut m, kind)
+        if a >= 0 { put8(mut m, a.to_u32()) }
+        if b >= 0 { put8(mut m, b.to_u32()) }
+        self.say(m) }
+    fn say(mut self, m: Vec<u8>) {
+        if self.at_home { let mut mail: Vec<u8> = Vec.new()
+            let now = self.now()
+            hear(mut self.home, 0, m.as_slice(), now, mut mail)
+            self.open_mail(mail)
+            return }
+        let words = (m.len() + 3usize) / 4usize
+        if self.wire != WIRE_ROOM || self.out_n.to_usize() + words + 1usize > OUT { return }
+        self.out[self.out_n.to_usize()] = words.to_u32()
+        self.out_n += 1
+        for i in 0usize..words { let mut w = 0u32
+            for k in 0usize..4usize { if i * 4usize + k < m.len() { w = w | m[i * 4usize + k].to_u32() << (k * 8usize).to_u32() } }
+            self.out[self.out_n.to_usize()] = w
+            self.out_n += 1 }
+    }
+    fn settle_home(mut self, mut log: [u8]) { let mut mail: Vec<u8> = Vec.new()
+        let now = self.now()
+        turn_room(mut self.home, now, mut log, mut mail)
+        self.open_mail(mail) }
+    fn open_mail(mut self, mail: Vec<u8>) { let mut i = 0usize
+        while i + 3usize <= mail.len() { let n = mail[i + 1usize].to_usize() + mail[i + 2usize].to_usize() * 256usize
+            i += 3usize
+            self.take(mail.as_slice()[i..i + n])
+            i += n } }
+    fn send_orders(mut self) {
+        if self.slip_n == 0 || !self.playing || self.lobby.count > 0 || self.time - self.slip_time < 0.032f64 { return }
+        let mut m: Vec<u8> = Vec.new()
+        put8(mut m, C_ORDERS)
+        for i in 0..self.slip_n { put_order(mut m, self.slip[i.to_usize()]) }
+        self.slip_n = 0
+        self.slip_time = self.time
+        self.say(m)
+    }
+    /// Forgets the room and the match.
+    fn forget(mut self) { self.at_home = false
+        self.playing = false
+        self.match_id = 0u32
+        self.lobby = no_lobby()
+        self.said_n = 0
+        self.slip_n = 0
+        self.paused = false
+        self.stalled = 0.0
+        self.hurry = false }
+    fn restart(mut self) {
+        self.playing = true
+        self.opening = true
+        self.tick = 0
+        self.have = 0
+        self.from = 0usize
+        self.to = 0usize
+        self.off = 0usize
+        self.digest = 2166136261u32
+        self.debt = 0.0f64
+        self.between = 0.0
+        self.stalled = 0.0
+        self.timed = false
+        self.burst = 12.0
+        self.acked = 0
+        self.acked_off = 0usize
+        self.sum_new = false
+        self.over_told = false
+        self.slip_n = 0
+        self.ask_for_more()
+    }
+    fn ask_for_more(mut self) { self.resume = false
+        self.resume_time = self.time
+        self.timed = false
+        let mut m: Vec<u8> = Vec.new()
+        put8(mut m, C_RESUME)
+        put32(mut m, self.lobby.match_id)
+        put32(mut m, self.have.to_u32())
+        put32(mut m, self.off.to_u32())
+        self.say(m) }
+
+    /// How fast to run. Ticks leave the relay evenly and arrive unevenly. `early` follows the quickest of them and `late` the slowest of the
+    /// last seconds; a tick is played when even a slow one would have come. The pace bends by a few percent to stay there, never jumps.
+    fn pick_pace(mut self, dt: f32, ready: i32) -> i32 {
+        self.early = self.early + dt.to_f64() * 0.004f64
+        self.late = max(self.late - dt.to_f64() * 0.1f64 * DT64, self.early + LEAD_LEAST * DT64)
+        self.lead = ((self.late - self.early) / DT64).to_f32()
+        let behind = if self.timed { (self.time - dt.to_f64() - self.late - self.debt) / DT64 - self.tick.to_f64() } else { ready.to_f64() }
+        self.hurry = behind > 12.0f64
+        self.dry = false
+        let mut n = 0
+        if self.hurry { self.burst = clamp(self.burst * if dt < 0.03 { 1.5 } else if dt > 0.06 { 0.6 } else { 1.0 }, 6.0, 900.0)
+            n = min(ready, self.burst.trunc_i32())
+            self.debt = 0.0f64 } else {
+            self.debt = self.debt + dt.to_f64() * (1.0f64 + clamp(behind * 0.08f64, -0.15f64, 0.25f64))
+            n = floor(self.debt / DT64).trunc_i32()
+            self.debt = self.debt - n.to_f64() * DT64
+            if n > ready { n = ready
+                self.dry = true
+                self.debt = DT64 } }
+        self.between = sat((self.debt / DT64).to_f32())
+        n
+    }
+    /// Tells the relay how far this copy is, and what its world adds up to.
+    fn answer(mut self, n: i32) {
+        let at = self.off - (self.to - self.from)
+        if self.resume || (n == 0 && self.tick == self.acked && !self.sum_new) || (self.time - self.ack_time < 0.3f64 && at - self.acked_off < 4000usize) { return }
+        self.ack_time = self.time
+        self.acked = self.tick
+        self.acked_off = at
+        let mut m: Vec<u8> = Vec.new()
+        put8(mut m, C_ACK)
+        put32(mut m, self.tick.to_u32())
+        put32(mut m, at.to_u32())
+        if self.sum_new { self.sum_new = false
+            put32(mut m, self.sum_tick.to_u32())
+            put32(mut m, self.sum_v) }
+        self.say(m)
+    }
+
+    // ------------------------------------------------------------ messages
+    fn take(mut self, b: [u8]) {
+        let mut f = finger(0usize)
+        match f.get8(b) {
+            S_ROOM => { let l = get_lobby(mut f, b)
+                if !f.bad { self.see_room(l) } }
+            S_TURNS => { self.take_turns(mut f, b) }
+            S_CHAT => { let who = f.get8(b)
+                let side = f.get8(b) == 1u32
+                if f.bad || who > 15u32 { return }
+                let mut s = about(if side { SAY_SIDE } else { SAY_ALL }, self.lobby.members[who.to_usize()])
+                while f.left(b) > 0usize && s.n < WORDS { let c = f.get_var(b)
+                    if !f.bad && drawable(c) { s.text[s.n.to_usize()] = c
+                        s.n += 1 } }
+                self.note(s) }
+            S_DRIFT => { let _ = f.get32(b)
+                let who = f.get16(b)
+                if f.bad || self.lobby.me < 0 || (who & 1u32 << self.lobby.me.to_u32()) == 0u32 || !self.playing { return }
+                if self.drifts < 2 { self.drifts += 1
+                    self.restart() } else { self.trouble = NO_DRIFT } }
+            S_NO => { let why = f.get8(b).to_i32()
+                if !f.bad { self.trouble = why } }
+            S_PINGS => { for i in 0usize..16usize { let v = f.get16(b).to_i32()
+                if !f.bad { self.lobby.members[i].ping = v } } }
+            S_WIRE => { let how = f.get8(b).to_i32()
+                let why = f.get8(b).to_i32()
+                let rtt = f.get16(b).to_i32()
+                if f.bad || how > WIRE_LOST { return }
+                self.rtt = rtt
+                if how == self.wire && why == 0 { return }
+                if self.at_home { self.forget() }
+                if why != 0 { self.trouble = why }
+                if how == WIRE_ROOM { self.resume = true }
+                if how == WIRE_NONE || how == WIRE_LOST { self.forget() }
+                self.wire = how }
+            _ => {}
+        }
+    }
+    fn see_room(mut self, l: Lobby) {
+        let old = self.lobby
+        self.lobby = l
+        if old.code == l.code && old.me == l.me && !self.at_home { for i in 0usize..16usize { let a = old.members[i]
+            let b = l.members[i]
+            if a.here == GONE && b.here != GONE { self.tell(SAY_CAME, b) }
+            if a.here != GONE && b.here == GONE { self.tell(SAY_LEFT, a) }
+            if a.here != GONE && b.here != GONE && a.seat >= 0 && a.seat == b.seat { let was = old.chairs[a.seat.to_usize()].held
+                let is = l.chairs[b.seat.to_usize()].held
+                if is && !was { self.tell(SAY_BOT, b) }
+                if was && !is { self.tell(SAY_BACK, b) } } } } else { self.said_n = 0 }
+        if l.phase == PHASE_LOBBY { self.playing = false
+            self.match_id = 0u32
+            self.resume = false } else if l.match_id != self.match_id { self.match_id = l.match_id
+            self.drifts = 0
+            self.restart() } else if self.resume { self.ask_for_more() }
+    }
+    fn take_turns(mut self, mut f: Finger, b: [u8]) {
+        let tick = f.get32(b)
+        let off = f.get32(b).to_usize()
+        let n = f.get16(b).to_i32()
+        if f.bad || !self.playing || n == 0 { return }
+        if tick != self.have.to_u32() || off != self.off { if self.time - self.resume_time > 1.0f64 { self.ask_for_more() }
+            return }
+        // all of it must make sense before any of it is kept
+        let start = f.at
+        for _ in 0..n { for _ in 0u32..f.get8(b) { let _ = get_order(mut f, b) } }
+        if f.bad { return }
+        let size = f.at - start
+        if self.to + size > HELD { for i in self.from..self.to { self.held[i - self.from] = self.held[i] }
+            self.to -= self.from
+            self.from = 0usize
+            if self.to + size > HELD { return } }
+        for i in 0usize..size { self.held[self.to + i] = b[start + i] }
+        self.to += size
+        self.off += size
+        // when could the first of these have been played?
+        let x = self.time - (self.have + 1).to_f64() * DT64
+        self.have += n
+        if n > 8 { self.timed = false } else if !self.timed { self.timed = true
+            self.early = x
+            self.late = x + 1.0f64 * DT64 } else {
+            self.early = min(self.early, x)
+            let most = min(x + 0.3f64 * DT64, self.early + LEAD_MOST * DT64)
+            if most > self.late { self.late = self.late + min(most - self.late, DT64) * 0.8f64 } }
+    }
+    fn tell(mut self, what: i32, m: Member) { self.note(about(what, m)) }
+    fn note(mut self, s: Said) { self.said[(self.said_n % 24).to_usize()] = s
+        self.said_n += 1 }
+}
+fn about(what: i32, m: Member) -> Said { Said { what: what, seat: m.seat, name: m.name, n: 0, text: [0u32; 120], age: 0.0 } }

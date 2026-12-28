@@ -1,0 +1,58 @@
+//! Numbers to bytes and back. Reading never stops the program: past the end it gives zeros and remembers that something was wrong.
+
+pub fn put8(mut out: Vec<u8>, v: u32) { out.push((v & 255u32).to_u8()) }
+pub fn put16(mut out: Vec<u8>, v: u32) { put8(mut out, v)
+    put8(mut out, v >> 8u32) }
+pub fn put32(mut out: Vec<u8>, v: u32) { put16(mut out, v)
+    put16(mut out, v >> 16u32) }
+/// Small numbers in few bytes: seven bits a byte.
+pub fn put_var(mut out: Vec<u8>, v: u32) { let mut x = v
+    while x > 127u32 { put8(mut out, x | 128u32)
+        x = x >> 7u32 }
+    put8(mut out, x) }
+
+/// A finger on a row of bytes. `bad` once it ran past the end or met nonsense.
+@copy
+pub struct Finger { pub at: usize, pub bad: bool }
+pub fn finger(at: usize) -> Finger { Finger { at: at, bad: false } }
+impl Finger {
+    pub fn left(self, b: [u8]) -> usize { if self.bad || self.at >= b.len() { 0usize } else { b.len() - self.at } }
+    pub fn get8(mut self, b: [u8]) -> u32 {
+        if self.bad || self.at >= b.len() { self.bad = true
+            return 0u32 }
+        let v = b[self.at].to_u32()
+        self.at += 1usize
+        v
+    }
+    pub fn get16(mut self, b: [u8]) -> u32 { let lo = self.get8(b)
+        lo | (self.get8(b) << 8u32) }
+    pub fn get32(mut self, b: [u8]) -> u32 { let lo = self.get16(b)
+        lo | (self.get16(b) << 16u32) }
+    pub fn get_var(mut self, b: [u8]) -> u32 { let mut v = 0u32
+        for i in 0u32..5u32 { let x = self.get8(b)
+            v = v | ((x & 127u32) << (i * 7u32))
+            if x < 128u32 { return v } }
+        self.bad = true
+        0u32
+    }
+}
+
+test "numbers survive the trip" (forall a: u32, b: u32, c: u32) {
+    let mut v: Vec<u8> = Vec.new()
+    put32(mut v, a)
+    put_var(mut v, b)
+    put16(mut v, c)
+    put8(mut v, c)
+    let mut f = finger(0usize)
+    assert f.get32(v.as_slice()) == a
+    assert f.get_var(v.as_slice()) == b
+    assert f.get16(v.as_slice()) == (c & 65535u32)
+    assert f.get8(v.as_slice()) == (c & 255u32)
+    assert !f.bad && f.left(v.as_slice()) == 0usize
+    assert f.get8(v.as_slice()) == 0u32 && f.bad
+}
+test "an endless number is refused" {
+    let v = [255u8; 9]
+    let mut f = finger(0usize)
+    assert f.get_var(v) == 0u32 && f.bad
+}

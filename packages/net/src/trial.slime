@@ -1,0 +1,279 @@
+//! A whole evening in a test: a relay's room and several players in one program, with a slow and unsteady wire between them, in made-up time.
+use kit.*
+use sim.*
+use crate.bytes.*
+use crate.order.*
+use crate.lobby.*
+use crate.room.*
+use crate.link.*
+
+/// A little match in place of the real rules: whatever order comes at whatever tick leaves its mark for good.
+@copy
+struct Toy { at: [vec2; 10], goal: [vec2; 10], bot: [i32; 10], sum: u32, ticks: i32 }
+fn toy(s: Setup) -> Toy { Toy { at: [vec2(0.0, 0.0); 10], goal: [vec2(0.0, 0.0); 10], bot: s.bots, sum: s.seed, ticks: 0 } }
+fn play(mut t: Toy, orders: Vec<Order>) {
+    t.ticks += 1
+    for i in 0usize..orders.len() { let o = orders[i]
+        let k = o.seat.to_usize()
+        if o.kind == O_MOVE { t.goal[k] = o.at }
+        if o.kind == O_BOT { t.bot[k] = o.a }
+        t.sum = (t.sum ^ (o.kind * 1000 + o.a * 10 + o.seat).wrapping_to_u32()).wrapping_mul(16777619u32) }
+    for i in 0usize..10usize { let d = t.goal[i] - t.at[i]
+        t.at[i] = t.at[i] + d * 0.03 + vec2(t.bot[i].to_f32() * 0.001, 0.0)
+        t.sum = (t.sum ^ t.at[i].x.to_bits() ^ t.at[i].y.to_bits().wrapping_mul(31u32)).wrapping_mul(16777619u32) }
+}
+
+struct Packet { due: f64, to: i32, from: i32, b: Vec<u8> }
+struct Table {
+    room: Room, log: Vec<u8>, links: Vec<Link>, toys: Vec<Toy>, sums: Vec<Vec<u32>>, on: [bool; 8], drops: [i32; 8],
+    air: Vec<Packet>, last_up: [f64; 8], last_down: [f64; 8], now: f64, dice: Dice, lag: f32, shake: f32, rough: f32, stalls: i32, frames: i32,
+}
+fn new_link() -> Link {
+    Link { wire: 0, trouble: 0, lobby: no_lobby(), said: [Said { what: 0, seat: 0, name: no_name(), n: 0, text: [0u32; 120], age: 0.0 }; 24], said_n: 0, playing: false, tick: 0, have: 0, between: 0.0,
+        stalled: 0.0, hurry: false, rtt: 0, lead: 0.0, drifts: 0, paused: false, seed: 7u32, out: [0u32; 3072], out_n: 0, asks: [0; 16], ask_n: 0, home: new_room(), at_home: false, match_id: 0u32,
+        opening: false, resume: false, over_told: false, held: [0u8; 40960], from: 0usize, to: 0usize, off: 0usize, time: 0.0f64, debt: 0.0f64, early: 0.0f64, late: 0.0f64, timed: false, burst: 0.0, dry: false,
+        acked: 0, acked_off: 0usize, ack_time: 0.0f64, resume_time: 0.0f64, digest: 0u32, sum_tick: 0, sum_v: 0u32, sum_new: false, slip: [Order { seat: 0, kind: 0, a: 0, target: -1, at: vec2(0.0, 0.0) }; 24],
+        slip_n: 0, slip_time: 0.0f64 }
+}
+fn table(people: i32, seed: u32, lag: f32, shake: f32) -> Table {
+    let mut t = Table { room: new_room(), log: Vec.new(), links: Vec.new(), toys: Vec.new(), sums: Vec.new(), on: [false; 8], drops: [0; 8], air: Vec.new(), last_up: [0.0f64; 8], last_down: [0.0f64; 8],
+        now: 1000.0f64, dice: dice(seed), lag: lag, shake: shake, rough: 0.0, stalls: 0, frames: 0 }
+    open_room(mut t.room, 5, seed, 1, 1.0f64, 1000.0f64)
+    for i in 0..people { t.links.push(new_link())
+        t.toys.push(toy(setup()))
+        t.sums.push(Vec.new())
+        t.plug(i) }
+    t
+}
+impl Table {
+    fn send(mut self, to: i32, from: i32, b: [u8]) {
+        let mut due = self.now + (self.lag + self.dice.unit() * self.shake + if self.dice.luck(self.rough) { 200.0 } else { 0.0 }).to_f64()
+        let k = if to < 0 { from } else { to }.to_usize()
+        if to < 0 { due = max(due, self.last_up[k])
+            self.last_up[k] = due } else { due = max(due, self.last_down[k])
+            self.last_down[k] = due }
+        let mut v: Vec<u8> = Vec.new()
+        for x in b { v.push(x) }
+        self.air.push(Packet { due: due, to: to, from: from, b: v })
+    }
+    fn wire(mut self, i: i32, how: u32) { let k = i.to_usize()
+        let mut m: Vec<u8> = Vec.new()
+        put8(mut m, S_WIRE)
+        put8(mut m, how)
+        put8(mut m, 0u32)
+        put16(mut m, 0u32)
+        put_words(mut self.links[k], m) }
+    fn plug(mut self, i: i32) { let at = self.now
+        let who = enter(mut self.room, [77u32, 100u32 + i.to_u32()], [0u32, 0u32], at)
+        assert who == i
+        self.on[i.to_usize()] = true
+        self.wire(i, 2u32) }
+    fn unplug(mut self, i: i32) { let at = self.now
+        cut(mut self.room, i, at)
+        self.on[i.to_usize()] = false
+        self.drops[i.to_usize()] += 1
+        self.air.retain_mut(|mut p| p.to != i && p.from != i)
+        self.wire(i, 1u32) }
+    /// Runs on in frames of about a sixtieth of a second.
+    fn run(mut self, seconds: f32) {
+        let end = self.now + seconds.to_f64() * 1000.0f64
+        while self.now < end {
+            let dt = 0.012 + self.dice.unit() * 0.01
+            self.now = self.now + dt.to_f64() * 1000.0f64
+            // what has arrived
+            let mut i = 0usize
+            while i < self.air.len() { if self.air[i].due > self.now { i += 1usize
+                continue }
+                match self.air.remove(i) { Some(p) => { let at = self.now
+                    if p.to < 0 { let mut mail: Vec<u8> = Vec.new()
+                        hear(mut self.room, p.from, p.b.as_slice(), at, mut mail)
+                        self.deliver(mail) } else { put_words(mut self.links[p.to.to_usize()], p.b) } }, None => {} } }
+            while self.log.len() < self.room.log_n + 9000usize { self.log.push(0u8) }
+            let mut mail: Vec<u8> = Vec.new()
+            let at = self.now
+            turn_room(mut self.room, at, mut self.log.as_mut_slice(), mut mail)
+            self.deliver(mail)
+            for i in 0..self.links.len().to_i32() { self.frame(i, dt) }
+        }
+    }
+    fn deliver(mut self, mail: Vec<u8>) { let mut i = 0usize
+        while i + 3usize <= mail.len() { let n = mail[i + 1usize].to_usize() + mail[i + 2usize].to_usize() * 256usize
+            let who = mail[i].to_i32()
+            i += 3usize
+            assert who < self.links.len().to_i32()
+            if self.on[who.to_usize()] && n > 0usize { self.send(who, 99, mail.as_slice()[i..i + n]) }
+            i += n } }
+    fn frame(mut self, i: i32, dt: f32) { let k = i.to_usize()
+        if self.links[k].playing && self.dice.luck(0.06) {
+            let o = Order { seat: 9, kind: if self.dice.luck(0.8) { O_MOVE } else { O_CAST }, a: self.dice.below(7), target: -1, at: vec2(self.dice.span(-60.0, 60.0), self.dice.span(-60.0, 60.0)) }
+            self.links[k].order(o) }
+        let mut none = [0u8; 4]
+        let n = self.links[k].advance(dt, mut none)
+        if self.links[k].opens() { self.toys[k] = toy(self.links[k].lobby.setup)
+            self.sums[k].clear() }
+        for _ in 0..n { let orders = self.links[k].turn()
+            play(mut self.toys[k], orders)
+            let sum = self.toys[k].sum
+            self.sums[k].push(sum)
+            if self.links[k].sums() { self.links[k].sum(sum) } }
+        if self.links[k].stalled > 0.0 && self.on[k] { self.stalls += 1 }
+        self.frames += 1
+        // what the page would send
+        let mut at = 0usize
+        while at < self.links[k].out_n.to_usize() { let words = self.links[k].out[at].to_usize()
+            let mut b: Vec<u8> = Vec.new()
+            for w in at + 1usize..at + 1usize + words { put32(mut b, self.links[k].out[w]) }
+            if self.on[k] { self.send(-1, i, b.as_slice()) }
+            at += words + 1usize }
+        self.links[k].sent()
+    }
+    /// Every two copies agree on every tick that both have seen.
+    fn agree(self) -> bool { for k in 1usize..self.sums.len() { let n = min(self.sums[0usize].len(), self.sums[k].len())
+        for i in 0usize..n { if self.sums[0usize][i] != self.sums[k][i] { return false } } }
+        true }
+}
+fn put_words(mut l: Link, b: Vec<u8>) { let n = (b.len() + 3usize) / 4usize
+    let mut w: Vec<u32> = Vec.new()
+    w.push(n.to_u32())
+    for i in 0usize..n { let mut x = 0u32
+        for k in 0usize..4usize { if i * 4usize + k < b.len() { x = x | b[i * 4usize + k].to_u32() << (k * 8usize).to_u32() } }
+        w.push(x) }
+    l.hear(w.as_slice()) }
+
+test "four people play for two minutes over a bad wire and see the same match" {
+    let mut t = table(4, 11u32, 45.0, 30.0)
+    t.rough = 0.004
+    t.run(0.5)
+    assert t.links[2usize].lobby.seat() == 2 && t.links[0usize].lobby.hosting() && !t.links[1usize].lobby.hosting()
+    t.links[1usize].champ(1, 6)
+    t.links[2usize].champ(2, 6)
+    t.run(0.3)
+    assert t.links[3usize].lobby.chairs[1usize].champ == 6 && t.links[3usize].lobby.chairs[2usize].champ == -1
+    t.links[0usize].start()
+    t.run(0.3)
+    assert t.links[0usize].trouble == NO_READY && !t.links[0usize].playing
+    for i in 1usize..4usize { t.links[i].ready(true) }
+    t.run(0.3)
+    t.links[0usize].start()
+    t.run(120.0)
+    assert t.agree()
+    for i in 0usize..4usize { assert t.links[i].playing && t.links[i].tick > 3480 && t.links[i].drifts == 0 && t.links[i].tick > t.room.ticks - 12
+        assert t.toys[0usize].bot[i] == 0 }
+    let s = t.links[1usize].lobby.setup
+    assert s.champs[1usize] == 6 && s.bots[1usize] == 0 && s.bots[7usize] == 2
+    for i in 0usize..10usize { for j in 0usize..i { assert i / 5usize != j / 5usize || s.champs[i] != s.champs[j] } }
+}
+test "a dropped player is stood in for by a bot, comes back, and plays on" {
+    let mut t = table(3, 5u32, 30.0, 12.0)
+    t.run(0.3)
+    for i in 1usize..3usize { t.links[i].ready(true) }
+    t.run(0.3)
+    t.links[0usize].start()
+    t.run(20.0)
+    t.unplug(1)
+    t.run(6.0)
+    assert t.room.lobby.chairs[1usize].held && t.links[0usize].lobby.chairs[1usize].held && t.toys[0usize].bot[1usize] == 3 && t.toys[2usize].bot[1usize] == 3
+    assert t.links[1usize].stalled > 5.0 && t.links[1usize].playing
+    t.plug(1)
+    t.run(5.0)
+    assert !t.room.lobby.chairs[1usize].held && t.toys[0usize].bot[1usize] == 0 && t.agree() && t.links[1usize].tick > t.room.ticks - 12
+    // one who reloads the page starts with nothing and is brought up to the present
+    t.unplug(2)
+    t.links[2usize] = new_link()
+    t.run(1.0)
+    t.plug(2)
+    t.run(4.0)
+    assert t.links[2usize].tick > t.room.ticks - 12 && t.agree() && t.sums[2usize].len() == t.links[2usize].tick.to_usize()
+    // the host leaves for good: another takes over, a bot keeps the seat
+    t.links[0usize].leave()
+    t.run(1.0)
+    assert t.room.lobby.host == 1 && t.room.lobby.chairs[0usize].owner == -1 && t.room.lobby.chairs[0usize].bot == 3 && t.toys[1usize].bot[0usize] == 3
+}
+test "a copy that goes its own way is told, plays the match again and agrees" {
+    let mut t = table(3, 8u32, 20.0, 5.0)
+    t.run(0.3)
+    for i in 1usize..3usize { t.links[i].ready(true) }
+    t.run(0.3)
+    t.links[0usize].start()
+    t.run(12.0)
+    t.toys[2usize].at[4usize] = vec2(9.0, 9.0)
+    t.run(1.0)
+    assert !t.agree()
+    t.run(12.0)
+    assert t.links[2usize].drifts == 1 && t.links[0usize].drifts == 0 && t.agree() && t.links[2usize].tick > t.room.ticks - 12
+    // and then the end
+    for i in 0usize..3usize { t.links[i].over(1) }
+    t.run(1.0)
+    assert t.links[1usize].lobby.phase == PHASE_OVER && t.links[1usize].lobby.winner == 1
+    t.links[1usize].again()
+    t.run(0.5)
+    assert t.links[0usize].lobby.phase == PHASE_LOBBY && !t.links[0usize].playing && t.links[0usize].lobby.chairs[2usize].owner == 2
+}
+test "alone is the same way without a wire" {
+    let mut l = new_link()
+    let mut log: Vec<u8> = Vec.new()
+    for _ in 0..20000 { log.push(0u8) }
+    l.alone_with(setup())
+    assert l.playing && l.opens() && !l.opens() && l.lobby.seat() == 0
+    let mut seen = 0
+    for i in 0..600 { if i == 100 { l.order(Order { seat: 0, kind: O_MOVE, a: 0, target: -1, at: vec2(3.0, 4.0) }) }
+        let n = l.advance(0.0166667, mut log.as_mut_slice())
+        for _ in 0..n { let o = l.turn()
+            if o.len() > 0usize { seen = i
+                assert o[0usize].kind == O_MOVE && o[0usize].at.x == 3.0 } } }
+    assert seen >= 100 && seen <= 102 && l.tick >= 298 && l.tick <= 301
+    // the same screen of choosing works alone
+    l.alone()
+    assert !l.playing && l.lobby.hosting() && l.lobby.seat() == 0
+    l.champ(0, 9)
+    l.bot(7, 4)
+    l.sit(5)
+    let _ = l.advance(0.016, mut log.as_mut_slice())
+    assert l.lobby.seat() == 5 && l.lobby.chairs[5usize].champ == 9 && l.lobby.chairs[7usize].bot == 4
+    l.start()
+    for _ in 0..240 { let n = l.advance(0.016, mut log.as_mut_slice())
+        for _ in 0..n { let _ = l.turn() } }
+    assert l.playing && l.lobby.setup.champs[5usize] == 9 && l.lobby.setup.bots[7usize] == 4 && l.tick > 20
+}
+test "a relay and a player survive any bytes at all" {
+    let mut t = table(3, 21u32, 5.0, 1.0)
+    t.run(0.3)
+    for i in 1usize..3usize { t.links[i].ready(true) }
+    t.run(0.3)
+    t.links[0usize].start()
+    t.run(4.0)
+    let mut d = dice(99u32)
+    let mut mail: Vec<u8> = Vec.new()
+    for i in 0..6000 { let mut b: Vec<u8> = Vec.new()
+        put8(mut b, d.below(20).to_u32())
+        for _ in 0..d.below(40) { put8(mut b, if d.luck(0.4) { d.below(4).to_u32() } else { d.bits() }) }
+        t.now = t.now + 40.0f64
+        let at = t.now
+        mail.clear()
+        hear(mut t.room, d.below(18) - 1, b.as_slice(), at, mut mail)
+        if i % 3 == 0 { put_words(mut t.links[1usize], b) }
+        if i % 10 == 0 { while t.log.len() < t.room.log_n + 9000usize { t.log.push(0u8) }
+            turn_room(mut t.room, at, mut t.log.as_mut_slice(), mut mail)
+            let mut none = [0u8; 4]
+            let n = t.links[1usize].advance(0.4, mut none)
+            for _ in 0..n { for o in t.links[1usize].turn().as_slice() { assert o.seat >= 0 && o.seat < 10 } }
+            t.links[1usize].sent() } }
+}
+
+test "the cushion fits the wire: small on a good one, enough on a bad one" {
+    // delay each way, unsteadiness, how often something is a fifth of a second late, the most ticks of cushion, and frames without a tick to show in a thousand
+    let lines = [[2.0, 1.0, 0.0, 1.0, 1.0], [20.0, 5.0, 0.0, 1.3, 2.0], [40.0, 30.0, 0.0, 1.9, 3.0], [80.0, 60.0, 0.0, 2.8, 3.0], [45.0, 30.0, 0.002, 5.0, 15.0]]
+    for c in 0usize..5usize { let mut t = table(3, 11u32, lines[c][0usize], lines[c][1usize])
+        t.rough = lines[c][2usize]
+        t.run(0.5)
+        for i in 1usize..3usize { t.links[i].ready(true) }
+        t.run(0.3)
+        t.links[0usize].start()
+        t.run(10.0)
+        t.stalls = 0
+        t.frames = 0
+        t.run(60.0)
+        assert t.agree()
+        assert t.links[1usize].lead <= lines[c][3usize] && t.links[2usize].lead <= lines[c][3usize]
+        assert t.stalls.to_f32() / t.frames.to_f32() * 1000.0 <= lines[c][4usize] }
+}

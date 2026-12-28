@@ -1,0 +1,574 @@
+//! One room as the relay keeps it. The relay is the clock of a match: thirty times a second it closes a tick, with whatever orders
+//! have come in by then, and writes it into the log. Everyone is fed from that log, each from their own place in it, so a player who
+//! is on time, one who fell behind and one who comes back an hour later are all the same case.
+//!
+//! The rooms know nothing of sockets or clocks: they are told the time and hand back mail. The same code runs in packages/relay and,
+//! for playing between two tabs, in the browser (see `tab`).
+//!
+//! The log: for every tick one byte, how many orders, then the orders. A quiet match costs thirty bytes a second.
+use kit.*
+use sim.*
+use crate.bytes.*
+use crate.order.*
+use crate.lobby.*
+
+// ---------------------------------------------------------------- what players say
+pub const C_HELLO: u32 = 1u32      // from web/net.mjs: protocol, build, key, older key, room (0 makes one). Read by the relay, not here
+pub const C_NAME: u32 = 2u32
+pub const C_SIT: u32 = 3u32        // seat, 255 to watch
+pub const C_CHAMP: u32 = 4u32      // seat, champion or 255
+pub const C_SPELL: u32 = 5u32      // seat, spell
+pub const C_READY: u32 = 6u32
+pub const C_BOT: u32 = 7u32        // seat, strength; seat 255 is for the open places at the start
+pub const C_START: u32 = 8u32
+pub const C_CHAT: u32 = 9u32       // 0 all, 1 my side; letters
+pub const C_LEAVE: u32 = 10u32
+pub const C_ORDERS: u32 = 11u32
+pub const C_ACK: u32 = 12u32       // tick and place in the log I have played up to; then maybe a tick and its sum
+pub const C_RESUME: u32 = 13u32    // match, tick, place in the log: feed me from here
+pub const C_OVER: u32 = 14u32      // winner
+pub const C_AGAIN: u32 = 15u32
+pub const C_BEAT: u32 = 16u32      // from web/net.mjs: round trip, stamp
+pub const C_KICK: u32 = 17u32
+// ---------------------------------------------------------------- what the relay says
+pub const S_ROOM: u32 = 1u32       // see lobby.put_lobby
+pub const S_TURNS: u32 = 2u32      // first tick, place in the log, how many ticks, a piece of the log
+pub const S_CHAT: u32 = 3u32       // from, 0 all 1 side, letters
+pub const S_DRIFT: u32 = 4u32      // tick, bits of the members whose match went its own way
+pub const S_NO: u32 = 5u32         // why
+pub const S_BEAT: u32 = 6u32       // the stamp back
+pub const S_PINGS: u32 = 7u32
+pub const S_WIRE: u32 = 8u32       // from web/net.mjs alone: how the connection is
+
+/// Why something was refused or ended.
+pub const NO_ROOM: i32 = 1         // no room has this code
+pub const NO_PLACE: i32 = 2        // the room is full
+pub const NO_BUILD: i32 = 3        // the others play a different version of the game
+pub const NO_KICKED: i32 = 4
+pub const NO_BUSY: i32 = 5         // the relay has no more rooms, or this address asks too often
+pub const NO_ELSEWHERE: i32 = 6    // the same player opened another page
+pub const NO_READY: i32 = 7        // someone is not ready
+pub const NO_CLOSED: i32 = 8       // the room was closed
+pub const NO_RELAY: i32 = 9        // nothing answers at that address
+pub const NO_LINE: i32 = 10        // the connection broke and did not come back
+pub const NO_DRIFT: i32 = 11       // this copy of the match disagrees with the others
+
+const TICK_MS: f64 = 33.333333333f64
+const COUNT_MS: f64 = 3000.0f64    // from the start to the first tick
+const GRACE_MS: f64 = 2500.0f64    // a broken connection may come back before a bot steps in
+const AWAY_MS: f64 = 8000.0f64     // connected but not playing along
+const BACK_MS: f64 = 1500.0f64     // this close to the present is close enough to play again
+const KEEP_MS: f64 = 15000.0f64    // a place in the lobby waits this long
+const HOST_MS: f64 = 8000.0f64
+const WINDOW: usize = 16384usize   // so much of the log may be on its way to one player
+const PIECE: usize = 2000usize
+const STAND_IN: i32 = 3            // strength of a bot that plays for someone
+const TICKS_MOST: i32 = 324000     // three hours
+const SOON: usize = 1200usize
+
+@copy
+struct Guest {
+    key: [u32; 2], linked: bool, since: f64, joined: i32,
+    fed: usize, acked: usize, fed_tick: i32, ack_tick: i32, streaming: bool,
+    fresh: f64,                    // when they were last seen playing along
+    tokens: f32, manners: f32, spoke: f32, last: f64,     // what they may still say: orders, wishes, chat
+    over: i32,
+}
+/// What everyone says their world adds up to at one tick.
+@copy
+struct Row { tick: i32, at: f64, got: u32, v: [u32; 16], settled: bool, truth: u32 }
+
+pub struct Room {
+    pub lobby: Lobby,
+    pub ticks: i32, pub log_n: usize,
+    pub lonely: f64,               // since when nobody is connected, -1 while someone is
+    dice: Dice, pace: f64, turn: i32,
+    guests: [Guest; 16], joined: i32, dirty: bool,
+    began: f64, last: f64, told: f64,
+    soon: [u8; 1200], soon_n: usize, soon_count: u32,
+    rows: [Row; 8],
+}
+
+impl Room {
+    /// How far into the next tick the match is, 0..1.
+    pub fn between(self, now: f64) -> f32 { sat(((now - self.began) / (TICK_MS / self.pace) - self.ticks.to_f64()).to_f32()) }
+}
+fn no_guest() -> Guest { Guest { key: [0u32; 2], linked: false, since: 0.0f64, joined: 0, fed: 0usize, acked: 0usize, fed_tick: 0, ack_tick: 0, streaming: false, fresh: 0.0f64, tokens: 40.0, manners: 20.0, spoke: 5.0, last: 0.0f64, over: -2 } }
+fn no_row() -> Row { Row { tick: -1, at: 0.0f64, got: 0u32, v: [0u32; 16], settled: true, truth: 0u32 } }
+
+/// A room by value, for the relay's list. In WebAssembly rooms begin as zeros and `open_room` fills them in.
+pub fn new_room() -> Room {
+    Room { lobby: no_lobby(), ticks: 0, log_n: 0usize, lonely: 0.0f64, dice: dice(1u32), pace: 1.0f64, turn: 1, guests: [no_guest(); 16], joined: 0, dirty: false, began: 0.0f64, last: 0.0f64, told: 0.0f64,
+        soon: [0u8; 1200], soon_n: 0usize, soon_count: 0u32, rows: [no_row(); 8] }
+}
+/// An empty room. `turn` is how many ticks travel together (1 or 2), `pace` how much faster than life the match runs (1; more only for tests).
+pub fn open_room(mut r: Room, code: i32, seed: u32, turn: i32, pace: f64, now: f64) {
+    r.lobby = no_lobby()
+    r.lobby.code = code
+    r.dice = dice(seed)
+    r.turn = min(max(turn, 1), 6)
+    r.pace = if pace > 0.0f64 { pace } else { 1.0f64 }
+    for i in 0usize..16usize { r.guests[i] = no_guest() }
+    for i in 0usize..8usize { r.rows[i] = no_row() }
+    r.joined = 0
+    r.dirty = false
+    r.lonely = now
+    r.began = now
+    r.last = now
+    r.told = now
+    r.ticks = 0
+    r.log_n = 0usize
+    r.soon_n = 0usize
+    r.soon_count = 0u32
+}
+
+// ---------------------------------------------------------------- mail: for whom, how long, what. Nothing long means: hang up.
+fn post(mut mail: Vec<u8>, who: usize, msg: Vec<u8>) { put8(mut mail, who.to_u32())
+    put16(mut mail, msg.len().to_u32())
+    for b in msg.as_slice() { mail.push(b) } }
+fn hang_up(mut mail: Vec<u8>, who: usize) { put8(mut mail, who.to_u32())
+    put16(mut mail, 0u32) }
+pub fn put_no(mut out: Vec<u8>, why: i32) { put8(mut out, S_NO)
+    put8(mut out, why.to_u32()) }
+fn refuse(mut mail: Vec<u8>, who: usize, why: i32) { let mut m: Vec<u8> = Vec.new()
+    put_no(mut m, why)
+    post(mut mail, who, m) }
+
+// ---------------------------------------------------------------- coming and going
+fn has(g: Guest, key: [u32; 2]) -> bool { (key[0usize] != 0u32 || key[1usize] != 0u32) && g.key[0usize] == key[0usize] && g.key[1usize] == key[1usize] }
+/// Someone connects. `key` is a secret their page made up; whoever brings it again gets the same place back. `older` is one they had before,
+/// good only while nobody is connected with it. Returns the member, or minus why not. If that member is still connected, the new page takes over.
+pub fn enter(mut r: Room, key: [u32; 2], older: [u32; 2], now: f64) -> i32 {
+    r.dice.s = r.dice.s ^ key[0usize].wrapping_mul(2246822519u32)
+    let _ = r.dice.bits()
+    let mut at = -1
+    for i in 0..MEMBERS { let k = i.to_usize()
+        if r.lobby.members[k].here != GONE && has(r.guests[k], key) { at = i } }
+    if at < 0 { for i in 0..MEMBERS { let k = i.to_usize()
+        if at < 0 && r.lobby.members[k].here != GONE && !r.guests[k].linked && has(r.guests[k], older) { at = i } } }
+    if at < 0 { for i in 0..MEMBERS { if at < 0 && r.lobby.members[i.to_usize()].here == GONE { at = i } }
+        if at < 0 { return 0 - NO_PLACE }
+        let k = at.to_usize()
+        r.guests[k] = no_guest()
+        r.joined += 1
+        r.guests[k].joined = r.joined
+        r.lobby.members[k] = Member { here: HERE, seat: -1, ping: 0, name: name_of("Player") }
+        if r.lobby.phase == PHASE_LOBBY { let mut s = 0
+            while s < SEATS { if r.lobby.chairs[s.to_usize()].owner < 0 && r.lobby.chairs[s.to_usize()].bot == 0 { r.lobby.members[k].seat = s
+                r.lobby.chairs[s.to_usize()].owner = at
+                break }
+                s += 1 } } }
+    let k = at.to_usize()
+    r.guests[k].key = key
+    r.guests[k].linked = true
+    r.guests[k].streaming = false
+    r.guests[k].last = now
+    r.guests[k].fresh = now
+    r.lonely = -1.0f64
+    let seat = r.lobby.members[k].seat
+    if seat < 0 || !r.lobby.chairs[seat.to_usize()].held { r.lobby.members[k].here = HERE }
+    if r.lobby.host < 0 { r.lobby.host = at }
+    r.dirty = true
+    at
+}
+/// The connection of a member broke. Their place is kept for a while.
+pub fn cut(mut r: Room, who: i32, now: f64) { if who < 0 || who >= MEMBERS { return }
+    let k = who.to_usize()
+    if r.lobby.members[k].here == GONE { return }
+    r.guests[k].linked = false
+    r.guests[k].streaming = false
+    r.guests[k].since = now
+    r.lobby.members[k].here = AWAY
+    r.dirty = true
+}
+fn next_host(mut r: Room) { let mut best = -1
+    for i in 0..MEMBERS { let k = i.to_usize()
+        if r.lobby.members[k].here != GONE && r.guests[k].linked && (best < 0 || r.guests[k].joined < r.guests[best.to_usize()].joined) { best = i } }
+    if best >= 0 || r.lobby.host < 0 || r.lobby.members[r.lobby.host.to_usize()].here == GONE { r.lobby.host = best } }
+fn remove(mut r: Room, who: i32) { let k = who.to_usize()
+    let seat = r.lobby.members[k].seat
+    if seat >= 0 { let s = seat.to_usize()
+        if r.lobby.phase == PHASE_PLAY { if !r.lobby.chairs[s].held { hand_to_bot(mut r, seat, STAND_IN) }
+            r.lobby.chairs[s].owner = -1
+            r.lobby.chairs[s].held = false
+            r.lobby.chairs[s].bot = STAND_IN } else { r.lobby.chairs[s] = no_chair() } }
+    r.lobby.members[k] = no_member()
+    r.guests[k] = no_guest()
+    if r.lobby.host == who { next_host(mut r) }
+    r.dirty = true
+}
+
+// ---------------------------------------------------------------- the match
+fn wait(mut r: Room, o: Order) { let mut v: Vec<u8> = Vec.new()
+    put_order(mut v, o)
+    if r.soon_n + v.len() > SOON || r.soon_count >= 255u32 { return }
+    for b in v.as_slice() { r.soon[r.soon_n] = b
+        r.soon_n += 1usize }
+    r.soon_count += 1u32 }
+fn hand_to_bot(mut r: Room, seat: i32, strength: i32) { wait(mut r, Order { seat: seat, kind: O_BOT, a: strength, target: -1, at: vec2(0.0, 0.0) }) }
+
+/// Champions for whoever did not choose: never two of one on a side, and first those of a type the side still lacks.
+fn choose_champs(mut r: Room) {
+    for i in 0..SEATS { let s = i.to_usize()
+        if r.lobby.chairs[s].champ >= 0 { continue }
+        let mut types = 0u32
+        for j in i / 5 * 5..i / 5 * 5 + 5 { let c = r.lobby.chairs[j.to_usize()].champ
+            if c >= 0 { types = types | 1u32 << type_of(c).to_u32() } }
+        let mut best = -1
+        let mut worth = -1.0
+        for c in 0..CHAMPS { if !r.lobby.free(c, i) { continue }
+            let w = r.dice.unit() + if (types & 1u32 << type_of(c).to_u32()) == 0u32 { 1.0 } else { 0.0 }
+            if w > worth { worth = w
+                best = c } }
+        r.lobby.chairs[s].champ = best }
+}
+fn begin(mut r: Room, now: f64) {
+    choose_champs(mut r)
+    for i in 0usize..10usize { let mut c = r.lobby.chairs[i]
+        if c.owner < 0 { if c.bot == 0 { c.bot = r.lobby.fill }
+            c.spell = r.dice.below(SPELLS) }
+        c.held = false
+        r.lobby.chairs[i] = c
+        r.lobby.setup.champs[i] = c.champ
+        r.lobby.setup.spells[i] = c.spell
+        r.lobby.setup.bots[i] = if c.owner < 0 { c.bot } else { 0 } }
+    r.lobby.setup.seed = r.dice.bits()
+    let first = now + COUNT_MS / r.pace
+    open_play(mut r, first)
+}
+/// Begins at once with everything decided. The first guest gets the first seat that is no bot's.
+pub fn begin_with(mut r: Room, s: Setup, now: f64) {
+    r.lobby.setup = s
+    for i in 0..SEATS { let k = i.to_usize()
+        let mut c = no_chair()
+        c.champ = s.champs[k]
+        c.spell = s.spells[k]
+        c.bot = s.bots[k]
+        r.lobby.chairs[k] = c }
+    r.lobby.members[0usize].seat = -1
+    for i in 0..SEATS { if s.bots[i.to_usize()] == 0 && r.lobby.members[0usize].seat < 0 { r.lobby.members[0usize].seat = i
+        r.lobby.chairs[i.to_usize()].owner = 0 } }
+    open_play(mut r, now)
+}
+fn open_play(mut r: Room, at: f64) {
+    r.lobby.match_id = r.dice.bits() | 1u32
+    r.lobby.phase = PHASE_PLAY
+    r.lobby.winner = -1
+    r.began = at
+    r.ticks = 0
+    r.log_n = 0usize
+    r.soon_n = 0usize
+    r.soon_count = 0u32
+    for i in 0usize..8usize { r.rows[i] = no_row() }
+    for i in 0usize..16usize { r.guests[i].fed = 0usize
+        r.guests[i].acked = 0usize
+        r.guests[i].fed_tick = 0
+        r.guests[i].ack_tick = 0
+        r.guests[i].streaming = false
+        r.guests[i].fresh = r.began
+        r.guests[i].over = -2 }
+    r.dirty = true
+}
+fn finish(mut r: Room, winner: i32) { r.lobby.phase = PHASE_OVER
+    r.lobby.winner = winner
+    r.dirty = true }
+/// Back to choosing, with everyone in their seats.
+fn again(mut r: Room) {
+    r.lobby.phase = PHASE_LOBBY
+    for i in 0usize..10usize { let mut c = r.lobby.chairs[i]
+        c.ready = false
+        c.held = false
+        if c.owner < 0 { c = no_chair()
+            c.bot = r.lobby.setup.bots[i]
+            if c.bot > 0 { c.champ = r.lobby.setup.champs[i] } }
+        r.lobby.chairs[i] = c }
+    r.dirty = true
+}
+/// Closes one tick: what came in goes into the log. False when the log has no room.
+fn close_tick(mut r: Room, mut log: [u8]) -> bool {
+    if r.log_n + 1usize + r.soon_n > log.len() { return false }
+    log[r.log_n] = r.soon_count.to_u8()
+    for i in 0usize..r.soon_n { log[r.log_n + 1usize + i] = r.soon[i] }
+    r.log_n += 1usize + r.soon_n
+    r.soon_n = 0usize
+    r.soon_count = 0u32
+    r.ticks += 1
+    true
+}
+/// The bytes of the tick that starts at `at`, or 0 when it runs off the end.
+pub fn tick_size(log: [u8], at: usize, end: usize) -> usize {
+    if at >= end { return 0usize }
+    let mut p = at + 1usize
+    for _ in 0u32..log[at].to_u32() { if p >= end { return 0usize }
+        let head = log[p].to_u32()
+        p += 2usize + if (head & 128u32) != 0u32 { 2usize } else { 0usize } + if (head & 64u32) != 0u32 { 2usize } else { 0usize } + if (head & 32u32) != 0u32 { 4usize } else { 0usize } }
+    if p > end { 0usize } else { p - at }
+}
+fn feed(mut r: Room, k: usize, log: [u8], mut mail: Vec<u8>) {
+    while r.guests[k].streaming && r.guests[k].fed < r.log_n && r.guests[k].fed - r.guests[k].acked < WINDOW {
+        let from = r.guests[k].fed
+        let mut to = from
+        let mut n = 0
+        while to < r.log_n && to - from < PIECE { let s = tick_size(log, to, r.log_n)
+            if s == 0usize { break }
+            to += s
+            n += 1 }
+        if n == 0 { r.guests[k].streaming = false       // they named a place that is none: they will ask again
+            return }
+        let mut m: Vec<u8> = Vec.new()
+        put8(mut m, S_TURNS)
+        put32(mut m, r.guests[k].fed_tick.to_u32())
+        put32(mut m, from.to_u32())
+        put16(mut m, n.to_u32())
+        for i in from..to { m.push(log[i]) }
+        post(mut mail, k, m)
+        r.guests[k].fed = to
+        r.guests[k].fed_tick += n }
+}
+
+// ---------------------------------------------------------------- does everyone see the same match?
+fn tell_sum(mut r: Room, k: usize, tick: i32, sum: u32, now: f64, mut mail: Vec<u8>) {
+    let mut at = 8usize
+    let mut oldest = 0usize
+    for i in 0usize..8usize { if r.rows[i].tick == tick { at = i }
+        if r.rows[i].tick < r.rows[oldest].tick { oldest = i } }
+    if at == 8usize { if tick <= r.rows[oldest].tick { return }
+        at = oldest
+        r.rows[at] = no_row()
+        r.rows[at].tick = tick
+        r.rows[at].at = now
+        r.rows[at].settled = false }
+    r.rows[at].v[k] = sum
+    r.rows[at].got = r.rows[at].got | 1u32 << k.to_u32()
+    if r.rows[at].settled && sum != r.rows[at].truth { drift(mut r, tick, 1u32 << k.to_u32(), mut mail) }
+}
+fn drift(mut r: Room, tick: i32, who: u32, mut mail: Vec<u8>) { let mut m: Vec<u8> = Vec.new()
+    put8(mut m, S_DRIFT)
+    put32(mut m, tick.to_u32())
+    put16(mut m, who)
+    for i in 0usize..16usize { if r.guests[i].linked { post(mut mail, i, m.clone()) } } }
+fn settle(mut r: Room, now: f64, mut mail: Vec<u8>) {
+    let mut all = 0u32
+    for i in 0usize..16usize { if r.guests[i].linked && r.guests[i].streaming { all = all | 1u32 << i.to_u32() } }
+    for w in 0usize..8usize { let row = r.rows[w]
+        if row.settled || ((row.got & all) != all && now - row.at < 4000.0f64) { continue }
+        // the most said is held to be true; the host's word breaks a tie
+        let mut best = 0
+        let mut truth = 0u32
+        for i in 0usize..16usize { if (row.got & 1u32 << i.to_u32()) == 0u32 { continue }
+            let mut votes = if i.to_i32() == r.lobby.host { 1 } else { 0 }
+            for j in 0usize..16usize { if (row.got & 1u32 << j.to_u32()) != 0u32 && row.v[j] == row.v[i] { votes += 2 } }
+            if votes > best { best = votes
+                truth = row.v[i] } }
+        let mut wrong = 0u32
+        for i in 0usize..16usize { if (row.got & 1u32 << i.to_u32()) != 0u32 && row.v[i] != truth { wrong = wrong | 1u32 << i.to_u32() } }
+        r.rows[w].settled = true
+        r.rows[w].truth = truth
+        if wrong != 0u32 { drift(mut r, row.tick, wrong, mut mail) } }
+}
+
+// ---------------------------------------------------------------- listening
+/// A message from member `who`. Nothing in it is trusted.
+pub fn hear(mut r: Room, who: i32, b: [u8], now: f64, mut mail: Vec<u8>) {
+    if who < 0 || who >= MEMBERS || b.len() == 0usize { return }
+    let k = who.to_usize()
+    if r.lobby.members[k].here == GONE || !r.guests[k].linked { return }
+    let dt = ((now - r.guests[k].last) * 0.001f64).to_f32()
+    r.guests[k].last = now
+    r.guests[k].tokens = min(40.0, r.guests[k].tokens + dt * 30.0 * r.pace.to_f32())
+    r.guests[k].manners = min(20.0, r.guests[k].manners + dt * 10.0)
+    r.guests[k].spoke = min(5.0, r.guests[k].spoke + dt)
+    let mut f = finger(1usize)
+    let kind = b[0usize].to_u32()
+    let seat = r.lobby.members[k].seat
+    let choosing = r.lobby.phase == PHASE_LOBBY
+    let host = r.lobby.host == who
+    if kind == C_ORDERS { if r.lobby.phase != PHASE_PLAY || seat < 0 || r.lobby.chairs[seat.to_usize()].held { return }
+        while f.left(b) > 1usize && r.guests[k].tokens >= 1.0 { let o = get_order(mut f, b)
+            if f.bad { return }
+            if o.kind == O_NONE { continue }
+            r.guests[k].tokens -= 1.0
+            if sound(o) { wait(mut r, Order { seat: seat, ..o }) } }
+        return }
+    if kind == C_ACK { let tick = f.get32(b)
+        let at = f.get32(b).to_usize()
+        if f.bad || r.lobby.phase == PHASE_LOBBY || !r.guests[k].streaming || at > r.guests[k].fed || at < r.guests[k].acked || tick > r.guests[k].fed_tick.to_u32() { return }
+        r.guests[k].acked = at
+        r.guests[k].ack_tick = tick.to_i32()
+        if f.left(b) >= 8usize { let t = f.get32(b)
+            let sum = f.get32(b)
+            if t > 0u32 && t <= tick { tell_sum(mut r, k, t.to_i32(), sum, now, mut mail) } }
+        return }
+    if kind == C_BEAT { let rtt = f.get16(b)
+        let stamp = f.get32(b)
+        if f.bad { return }
+        r.lobby.members[k].ping = min(rtt.to_i32(), 9999)
+        let mut m: Vec<u8> = Vec.new()
+        put8(mut m, S_BEAT)
+        put32(mut m, stamp)
+        post(mut mail, k, m)
+        return }
+    if r.guests[k].manners < 1.0 { return }
+    r.guests[k].manners -= 1.0
+    match kind {
+        C_NAME => { let n = get_name(mut f, b)
+            if !f.bad && n.n > 0 { r.lobby.members[k].name = n
+                r.dirty = true } }
+        C_SIT => { let s = f.get8(b).to_i32()
+            if !f.bad { sit(mut r, who, s) } }
+        C_CHAMP => { let s = f.get8(b).to_i32()
+            let c = f.get8(b).to_i32()
+            if !f.bad && choosing && s < SEATS && mine_to_set(r, who, s) && (c == 255 || (c < CHAMPS && r.lobby.free(c, s))) { r.lobby.chairs[s.to_usize()].champ = if c == 255 { -1 } else { c }
+                r.dirty = true } }
+        C_SPELL => { let s = f.get8(b).to_i32()
+            let c = f.get8(b).to_i32()
+            if !f.bad && choosing && s < SEATS && c < SPELLS && mine_to_set(r, who, s) { r.lobby.chairs[s.to_usize()].spell = c
+                r.dirty = true } }
+        C_READY => { let on = f.get8(b) == 1u32
+            if !f.bad && choosing && seat >= 0 { r.lobby.chairs[seat.to_usize()].ready = on
+                r.dirty = true } }
+        C_BOT => { let s = f.get8(b).to_i32()
+            let v = f.get8(b).to_i32()
+            if !f.bad && choosing && host && v <= 4 {
+                if s == 255 && v > 0 { r.lobby.fill = v
+                    r.dirty = true } else if s < SEATS && r.lobby.chairs[s.to_usize()].owner < 0 { r.lobby.chairs[s.to_usize()].bot = v
+                    if v == 0 { r.lobby.chairs[s.to_usize()].champ = -1 }
+                    r.dirty = true } } }
+        C_START => { if choosing && host { if r.lobby.can_start() { begin(mut r, now) } else { refuse(mut mail, k, NO_READY) } } }
+        C_CHAT => { chat(mut r, k, mut f, b, mut mail) }
+        C_LEAVE => { remove(mut r, who)
+            hang_up(mut mail, k) }
+        C_RESUME => { let id = f.get32(b)
+            let tick = f.get32(b)
+            let at = f.get32(b).to_usize()
+            if f.bad || choosing || id != r.lobby.match_id || at > r.log_n || tick > r.ticks.to_u32() { return }
+            r.guests[k].fed = at
+            r.guests[k].acked = at
+            r.guests[k].fed_tick = tick.to_i32()
+            r.guests[k].ack_tick = tick.to_i32()
+            r.guests[k].streaming = true }
+        C_OVER => { let w = f.get8(b).to_i32()
+            if !f.bad && r.lobby.phase == PHASE_PLAY && seat >= 0 && w < 2 { r.guests[k].over = w
+                count_over(mut r) } }
+        C_AGAIN => { if r.lobby.phase == PHASE_OVER { again(mut r) } }
+        C_KICK => { let m = f.get8(b).to_i32()
+            if !f.bad && host && m < MEMBERS && m != who && r.lobby.members[m.to_usize()].here != GONE { refuse(mut mail, m.to_usize(), NO_KICKED)
+                hang_up(mut mail, m.to_usize())
+                remove(mut r, m) } }
+        _ => {}
+    }
+}
+/// One's own chair until one is ready; the host also sees to the empty ones.
+fn mine_to_set(r: Room, who: i32, seat: i32) -> bool { let c = r.lobby.chairs[seat.to_usize()]
+    if c.owner >= 0 { c.owner == who && !c.ready } else { r.lobby.host == who } }
+fn sit(mut r: Room, who: i32, s: i32) {
+    let k = who.to_usize()
+    let old = r.lobby.members[k].seat
+    if s == old || (s >= SEATS && s != 255) { return }
+    if s < SEATS && r.lobby.chairs[s.to_usize()].owner >= 0 { return }
+    if r.lobby.phase == PHASE_PLAY {       // someone who watches may take a place that a bot holds
+        if old >= 0 || s == 255 { return }
+        r.lobby.members[k].seat = s
+        r.lobby.members[k].here = AWAY
+        r.lobby.chairs[s.to_usize()].owner = who
+        r.lobby.chairs[s.to_usize()].held = true
+        r.lobby.chairs[s.to_usize()].bot = 0
+        r.dirty = true
+        return }
+    if r.lobby.phase == PHASE_OVER { return }
+    let mut c = no_chair()
+    if old >= 0 { c = r.lobby.chairs[old.to_usize()]
+        r.lobby.chairs[old.to_usize()] = no_chair() }
+    r.lobby.members[k].seat = if s == 255 { -1 } else { s }
+    if s != 255 { c.owner = who
+        c.ready = false
+        c.bot = 0
+        r.lobby.chairs[s.to_usize()].champ = -1
+        if c.champ >= 0 && !r.lobby.free(c.champ, s) { c.champ = -1 }
+        r.lobby.chairs[s.to_usize()] = c }
+    r.dirty = true
+}
+fn chat(mut r: Room, k: usize, mut f: Finger, b: [u8], mut mail: Vec<u8>) {
+    if r.guests[k].spoke < 1.0 { return }
+    r.guests[k].spoke -= 1.0
+    let seat = r.lobby.members[k].seat
+    let side = f.get8(b) == 1u32 && seat >= 0
+    let mut m: Vec<u8> = Vec.new()
+    put8(mut m, S_CHAT)
+    put8(mut m, k.to_u32())
+    put8(mut m, if side { 1u32 } else { 0u32 })
+    let mut n = 0
+    while f.left(b) > 0usize && n < WORDS { let c = f.get_var(b)
+        if f.bad { break }
+        if drawable(c) { put_var(mut m, c)
+            n += 1 } }
+    if n == 0 { return }
+    for i in 0usize..16usize { let o = r.lobby.members[i].seat
+        if r.guests[i].linked && (!side || (o >= 0 && o / 5 == seat / 5)) { post(mut mail, i, m.clone()) } }
+}
+fn count_over(mut r: Room) { let mut all = 0
+    let mut done = 0
+    let mut dusk = 0
+    for i in 0usize..16usize { if r.guests[i].linked && r.lobby.members[i].seat >= 0 { all += 1
+        if r.guests[i].over > -2 { done += 1
+            dusk += r.guests[i].over } } }
+    if done * 2 > all { finish(mut r, if dusk * 2 > done { 1 } else { 0 }) } }
+
+// ---------------------------------------------------------------- time
+/// To be called every few milliseconds with the time in thousandths of a second. `log` belongs to the room and lies there untouched
+/// between calls; keep eight thousand bytes free in it.
+pub fn turn_room(mut r: Room, now: f64, mut log: [u8], mut mail: Vec<u8>) {
+    let passed = now - r.last
+    r.last = now
+    let mut anyone = false
+    for i in 0..MEMBERS { let k = i.to_usize()
+        if r.lobby.members[k].here == GONE { continue }
+        if r.guests[k].linked { anyone = true
+            continue }
+        let gone = now - r.guests[k].since
+        if gone > KEEP_MS && (r.lobby.phase != PHASE_PLAY || r.lobby.members[k].seat < 0) { remove(mut r, i)
+            continue }
+        if gone > HOST_MS && r.lobby.host == i { let h = r.lobby.host
+            next_host(mut r)
+            if r.lobby.host != h { r.dirty = true } } }
+    if anyone { r.lonely = -1.0f64 } else if r.lonely < 0.0f64 { r.lonely = now }
+
+    if r.lobby.phase == PHASE_PLAY {
+        let tick_ms = TICK_MS / r.pace
+        if !anyone { r.began = r.began + passed }          // nobody here: the match waits
+        let mut due = floor((now - r.began) / tick_ms).trunc_i32()
+        let most = (120.0f64 * r.pace).trunc_i32()
+        if due - r.ticks > most { r.began = r.began + (due - r.ticks - most).to_f64() * tick_ms        // the relay itself slept
+            due = r.ticks + most }
+        while r.ticks + r.turn <= due { let mut full = false
+            for _ in 0..r.turn { if !close_tick(mut r, mut log) { full = true } }
+            if full { break } }
+        if r.ticks >= TICKS_MOST { finish(mut r, -1) }
+        for i in 0..SEATS { let s = i.to_usize()
+            let m = r.lobby.chairs[s].owner
+            if m < 0 { continue }
+            let k = m.to_usize()
+            let g = r.guests[k]
+            if g.linked && g.streaming && (r.ticks - g.ack_tick).to_f64() * tick_ms < BACK_MS { r.guests[k].fresh = now
+                if r.lobby.chairs[s].held { r.lobby.chairs[s].held = false
+                    hand_to_bot(mut r, i, 0)
+                    r.lobby.members[k].here = HERE
+                    r.dirty = true } } else if !r.lobby.chairs[s].held && now - g.fresh > (if g.linked { AWAY_MS } else { GRACE_MS }) { r.lobby.chairs[s].held = true
+                hand_to_bot(mut r, i, STAND_IN)
+                r.lobby.members[k].here = AWAY
+                r.dirty = true } }
+        settle(mut r, now, mut mail)
+    }
+    if r.dirty { r.dirty = false
+        r.lobby.count = max((r.began - now).trunc_i32(), 0)
+        for i in 0..MEMBERS { if r.guests[i.to_usize()].linked { let mut m: Vec<u8> = Vec.new()
+            put8(mut m, S_ROOM)
+            put_lobby(mut m, r.lobby, i)
+            post(mut mail, i.to_usize(), m) } } }
+    if r.lobby.phase != PHASE_LOBBY { for i in 0usize..16usize { feed(mut r, i, log, mut mail) } }
+    if now - r.told > 2000.0f64 { r.told = now
+        let mut m: Vec<u8> = Vec.new()
+        put8(mut m, S_PINGS)
+        for i in 0usize..16usize { put16(mut m, r.lobby.members[i].ping.to_u32()) }
+        for i in 0usize..16usize { if r.guests[i].linked { post(mut mail, i, m.clone()) } } }
+}
