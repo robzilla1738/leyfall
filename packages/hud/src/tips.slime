@@ -103,9 +103,9 @@ fn tip_ink(w: World, seat: i32, id: i32) -> vec4 {
     if id == ID_GOLD { return COIN }
     GOLD
 }
-fn ability_words(v: i32, slot: i32) -> String { let full = ability_text(v, slot)
-    if full.len() > 0usize { full } else { let short = ability_line(v, slot)
-        "{short}" } }
+fn ability_words(w: World, seat: i32, slot: i32) -> String { let u = w.units[seat.to_usize()]
+    let a = ability_of(w, seat, min(slot, 3))
+    ability_text(w.seats[seat.to_usize()].champ, slot, a, a.base + a.by_attack * u.attack + a.by_magic * u.magic) }
 fn write(mut t: Slip, d: Desk, w: World, mut pen: Pen, seat: i32, id: i32) {
     let s = w.seats[seat.to_usize()]
     let u = w.units[seat.to_usize()]
@@ -114,7 +114,7 @@ fn write(mut t: Slip, d: Desk, w: World, mut pen: Pen, seat: i32, id: i32) {
         ability(mut t, mut pen, w, seat, s, slot)
     } else if id == ID_SLOT + 7 {
         t.head(mut pen, SG_ABILITY + s.champ * 5 + 4, ability_name(s.champ, 4), "Always at work")
-        t.words(mut pen, ability_words(s.champ, 4))
+        t.words(mut pen, ability_words(w, seat, 4))
     } else if id == ID_SLOT + S_BLINK {
         t.head(mut pen, SG_BLINK, "Blink", "D")
         t.words(mut pen, "Jumps you 4.5 toward the pointer at once, over walls too.")
@@ -181,7 +181,7 @@ fn ability(mut t: Slip, mut pen: Pen, w: World, seat: i32, s: Seat, slot: i32) {
     let long = s.cool_max[k]
     if long > 0.0 { let w = "{long:.1}"
         t.pair(mut pen, "{c} mana", MANA_INK, "rests {w} s", QUIET) } else { t.pair(mut pen, "{c} mana", MANA_INK, "", QUIET) }
-    t.words(mut pen, ability_words(s.champ, slot))
+    t.words(mut pen, ability_words(w, seat, slot))
     t.line(mut pen)
     let surge = surge_name(m)
     let does = surge_text(m)
