@@ -71,26 +71,35 @@ pub fn banner(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let hurry = if waiting > 2 { 1.8 } else if waiting > 1 { 1.3 } else { 1.0 }
     d.banners[at.to_usize()].age += pen.dt * hurry
     let b = d.banners[at.to_usize()]
-    let long = if b.kind == 0 || b.kind == SAY_END { LONG + 1.4 } else { LONG }
+    let last = b.kind == SAY_END
+    let long = if last { 9.0 } else if b.kind == 0 { LONG + 1.4 } else { LONG }
     if b.age > long { d.banners[at.to_usize()].live = false
         return }
     if d.page != PAGE_NONE || d.scores { return }
     let t = b.age
     let enter = ease_out(sat(t / 0.45))
     let leave = ramp(long, long - 0.55, t)
-    let grand = b.kind == 0 || b.kind == SAY_BEAST || b.kind == SAY_TOWER || b.kind == SAY_WAKE || b.kind == SAY_END
-    let size = if grand { 50.0 } else { 42.0 }
+    let grand = b.kind == 0 || b.kind == SAY_BEAST || b.kind == SAY_TOWER || b.kind == SAY_WAKE
+    let size = if last { 128.0 } else if grand { 50.0 } else { 42.0 }
     let ink = if b.kind == 0 { tint(0xc8a4ffu32, 1.0) } else if b.kind == SAY_TOWER { side_ink(1 - b.team) } else if b.kind == SAY_WAKE && b.a == 4 || b.kind == SAY_BEAST && b.a == 4 { magic_ink(b.b) } else if b.team == 0 || b.team == 1 { side_ink(b.team) } else { GOLD_LIGHT }
     let x = pen.w * 0.5
-    let faces = b.kind == SAY_TAKEDOWN || b.kind == SAY_MULTI || b.kind == SAY_STREAK || b.kind == SAY_FIRST_BLOOD
-    let y = p.calm + if faces { 62.0 } else { 14.0 } - 12.0 * (1.0 - leave)
+    let faces = b.kind == SAY_TAKEDOWN || b.kind == SAY_MULTI || b.kind == SAY_STREAK || b.kind == SAY_FIRST_FALL
+    let y = if last { pen.h * 0.42 } else { p.calm + if faces { 62.0 } else { 14.0 } - 12.0 * (1.0 - leave) }
     pen.fade = enter * leave
     // dusk gathers behind the words
-    pen.gloom(x, y - if faces { 40.0 } else { 6.0 }, 1300.0, if faces { 330.0 } else { 220.0 }, 0.62)
-    pen.glow(x, y - 16.0, 760.0, 150.0, thin(ink, 0.26 + 0.6 * (1.0 - sat(t / 0.5))))
+    if !last { pen.gloom(x, y - if faces { 40.0 } else { 6.0 }, 1300.0, if faces { 330.0 } else { 220.0 }, 0.62) }
+    if last { // the side that won rises behind its word
+        let sy = y - 210.0 + 50.0 * (1.0 - enter)
+        pen.gloom(x, y - 90.0, 2100.0, 900.0, 0.78)
+        pen.glow(x, sy, 620.0, 560.0, thin(ink, 0.26))
+        for k in 0..3 { let f = k.to_f32()
+            let turn = pen.time * (0.03 + 0.02 * f) * if k == 1 { -1.0 } else { 1.0 }
+            pen.hoop(x, sy, (104.0 + 26.0 * f) * enter, 2.4 - 0.5 * f, turn + 0.3 * f, 0.72, thin(GOLD_LIGHT, 0.9 - 0.2 * f), thin(ink, 0.0), CLEAR, CLEAR) }
+        pen.sign(around(x, sy, 170.0 * enter, 170.0 * enter), SG_DAWN + b.team, WHITE) }
+    pen.glow(x, y - 16.0, if last { 1300.0 } else { 760.0 }, if last { 380.0 } else { 150.0 }, thin(ink, if last { 0.10 } else { 0.26 } + 0.6 * (1.0 - sat(t / 0.5))))
     if faces {
         let fy = y - 88.0
-        let two = b.kind == SAY_TAKEDOWN || b.kind == SAY_FIRST_BLOOD
+        let two = b.kind == SAY_TAKEDOWN || b.kind == SAY_FIRST_FALL
         let s = 1.0 + 0.5 * (1.0 - ease_over(sat(t / 0.35)))
         if two { bust(mut pen, w, b.a, x - 52.0 * enter, fy, 74.0 * s, false)
             bust(mut pen, w, b.b, x + 56.0 * enter, fy + 4.0, 58.0, true)
@@ -126,9 +135,12 @@ pub fn banner(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
         6 => { let m = magic_name(b.b)
             half = say(mut pen, l, x, y, if b.a == 4 { "The Wyrm has risen" } else { "Hollowhorn walks" })
             if b.a == 4 { under(mut pen, x, y, "It carries {m}. Its gift stays with those who slay it") } else { under(mut pen, x, y, "Whoever fells it wears the Hollow Crown") } }
-        7 => { half = say(mut pen, l, x, y, if b.team == seat / 5 { "Victory" } else { "Defeat" })
+        7 => { if b.team != seat / 5 { // silver, not gold, for those who lost
+                l.head = vec4(0.90, 0.92, 1.0, 1.0)
+                l.foot = vec4(0.46, 0.47, 0.66, 1.0) }
+            half = say(mut pen, l, x, y, if b.team == seat / 5 { "Victory" } else { "Defeat" })
             let who = side_name(b.team)
-            under(mut pen, x, y, "The land belongs to {who}") }
+            pen.text(x, y + 58.0, plain(30.0, CREAM).middle().edged(), "The land belongs to {who}") }
         _ => { let who = champ_name(w.seats[b.a.to_usize()].champ)
             half = say(mut pen, l, x, y, "First to fall")
             let what = champ_name(w.seats[b.b.to_usize()].champ)

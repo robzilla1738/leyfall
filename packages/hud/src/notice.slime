@@ -16,8 +16,8 @@ pub const SAY_STREAK: i32 = 3
 pub const SAY_TOWER: i32 = 4       // team that lost it
 pub const SAY_BEAST: i32 = 5       // team that took beast a
 pub const SAY_WAKE: i32 = 6        // beast a appears
-pub const SAY_END: i32 = 7
-pub const SAY_FIRST_BLOOD: i32 = 8 // a who
+pub const SAY_END: i32 = 7         // team that won
+pub const SAY_FIRST_FALL: i32 = 8 // a who, b whom
 
 /// Kinds of news.
 pub const N_FALL: i32 = 1          // who took target
@@ -53,7 +53,7 @@ pub fn hear_of(mut d: Desk, w: World, seat: i32) {
             11 => { // E_TAKEDOWN
                 d.tell(News { kind: N_FALL, who: e.who, target: e.target, team: if e.who >= 0 && e.who < 10 { e.who / 5 } else { 1 - e.target / 5 }, mark: -1, age: 0.0 })
                 let falls = w.score[0] + w.score[1]
-                if falls <= 1 && e.who >= 0 && e.who < 10 { d.announce(SAY_FIRST_BLOOD, e.who, e.target, e.who / 5) }
+                if falls <= 1 && e.who >= 0 && e.who < 10 { d.announce(SAY_FIRST_FALL, e.who, e.target, e.who / 5) }
                 else if e.a >= 2 { d.announce(SAY_MULTI, e.who, e.a, e.who / 5) }
                 else if e.who == seat { d.announce(SAY_TAKEDOWN, e.who, e.target, e.who / 5) }
                 else if e.b >= 3 && e.who >= 0 && e.who < 10 { d.announce(SAY_STREAK, e.who, e.b, e.who / 5) } }
@@ -65,8 +65,10 @@ pub fn hear_of(mut d: Desk, w: World, seat: i32) {
             19 => { if e.who / 5 == seat / 5 { let k = (d.ping_n % 12).to_usize()
                 d.pings[k] = Ping { kind: e.a, at: e.at, who: e.who, age: 0.0, live: true }
                 d.ping_n += 1 } }
-            20 => { d.announce(0, e.a, 0, -1)
-                if e.a == SAY_LEYFALL { d.said_leyfall = true } }
+            21 => { for k in 0usize..6usize { d.banners[k].live = false }
+                d.announce(SAY_END, 0, 0, e.a) }
+            20 => { // the first to fall and one's own fall are told elsewhere
+                if e.a != SAY_FIRST && e.a != SAY_FELL { d.announce(0, e.a, 0, -1) } }
             22 => { if (e.target == seat || e.who == seat) && d.wish.numbers { rise(mut d, FL_BLOCK, u.pos, high, 0.0, e.target, -1) } }
             23 => { let b = if e.b > 0 { e.b } else { e.a }
                 if b >= 4 { d.announce(SAY_WAKE, b, w.wyrm_magic, -1) } }

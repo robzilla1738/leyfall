@@ -5,7 +5,7 @@ Everything between the player and the world: letters, signs, panels, and what a 
 | where | what |
 |---|---|
 | `packages/pane` | pieces: shapes, letters, signs, buttons, the pointer and the keys (`Pen`, `Hand`) |
-| `packages/hud` | a match: bars, hand, top, map, news, shop, scores, sigils, settings, hints, tooltips (`Desk`) |
+| `packages/hud` | a match: bars, hand, top, map, news, whoever was clicked, shop, scores, sigils, settings, hints, tooltips (`Desk`) |
 | `packages/lore/src/voice.slime` | words that only the glass says |
 | `packages/forge/src/letters.slime`, `signs.slime`, `signs/` | paint the two sheets: X_LETTERS and X_SIGNS |
 | `packages/view/src/faces.slime` | renders the ten portraits into X_FACES once |
@@ -95,7 +95,7 @@ Letters: `carved_face.slime` and `plain_face.slime` in pane, one arm for each ch
 ```
 node tools/shoot.mjs 1280x720 run:0.4 call:moment,SEAT,CHAMPION,MOOD run:0.6 shot:a
    mood   0 a fight  1 nearly dead  2 fallen  3 sigils to choose  4 points to spend  5 at the spring  6 going home  7 E armed  8 stunned
-call:uproar,N   0 blows and a Surge  1 a takedown  2 three at once  3 a tower  4 the Wyrm  5 the Leyfall  6 a level  7 pings  8 news  9 what killed me  100+n a line of the announcer
+call:uproar,N   0 blows and a Surge  1 a takedown  2 three at once  3 a tower  4 the Wyrm  5 the Leyfall  6 a level  7 pings  8 news  9 what killed me  10 victory  11 defeat  100+n a line of the announcer
 call:hint,N     one of the hints          call:thaw   lets time run on
 call:gallery,N  0 letters  1 small print  2 shapes  3 large letters  4-7 signs  8 pieces  9 portraits
 key:p hold:tab key:esc hold:g at:510,642

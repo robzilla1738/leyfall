@@ -1,0 +1,84 @@
+//! What a left click picked out in the world: who it is, how it stands, what it carries. At the top left, over one's friends.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use crate.desk.*
+use crate.stats.*
+use crate.board.{group_ink}
+
+fn sign_of(u: Unit) -> i32 {
+    match u.kind {
+        3 => if u.form == 4 { SG_WYRM } else if u.form == 5 { SG_HOLLOWHORN } else { SG_CAMP },
+        4 => SG_SPIRE,
+        5 => SG_DAWN + max(u.team, 0) % 2,
+        6 => if u.form == CHILD_EYE { SG_WATCHER } else { SG_SKULL },
+        _ => SG_MINION,
+    }
+}
+fn name_of(w: World, u: Unit) -> String {
+    match u.kind {
+        1 => champ_name(u.form),
+        3 => camp_name(u.form).to_string(),
+        4 => "Spire".to_string(),
+        5 => "Heartwell".to_string(),
+        6 => if u.form == CHILD_EYE { "Watcher".to_string() } else if u.owner >= 0 && u.owner < 10 { let v = champ_name(w.units[u.owner.to_usize()].form)
+            "Made by {v}" } else { "Made by magic".to_string() },
+        _ => minion_name(u.form).to_string(),
+    }
+}
+pub fn chosen(d: Desk, w: World, mut pen: Pen) {
+    if d.chosen < 0 || d.scores { return }
+    let i = d.chosen
+    let u = w.units[i.to_usize()]
+    let person = u.kind == K_CHAMP
+    let r = rect(-8.0, 12.0, if person { 432.0 } else { 334.0 }, 102.0)
+    let c = side_ink(u.team)
+    pen.shadow(r.shift(0.0, 4.0), 16.0, all_corners(C_CUT), 20.0, vec4(0.01, 0.005, 0.03, 0.6))
+    let mut e = enamel()
+    e.radius = 18.0
+    e.look = corners(C_SHARP, C_CUT, C_SLIDE, C_SHARP)
+    e.line = thin(mingle(GOLD, c, 0.25), 0.95)
+    e.fade = FADE_LEFT
+    e.second = 0.35
+    e.gap = 4.0
+    e.glow = thin(c, 0.20)
+    pen.plate(r, e)
+    pen.spot(ID_BLOCK, r)
+    let x = r.x + 64.0
+    let y = r.mid_y() - 2.0
+    if person {
+        pen.fill(around(x, y, 78.0, 78.0), 39.0, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+        pen.face(around(x, y, 72.0, 72.0), u.form, 36.0, all_corners(C_ROUND), magic_deep(main_magic(u.form)), WHITE, 0.0, 0.0)
+        pen.hoop(x, y, 38.0, 3.0, 0.0, 1.0, mingle(c, WHITE, 0.3), c, CLEAR, CLEAR)
+        pen.gem(x, y + 38.0, 28.0, 28.0, 0.25, mingle(c, WHITE, 0.1), deepen(side_deep(u.team), 0.55), GOLD_LIGHT, CLEAR)
+        let level = w.seats[i.to_usize()].level
+        pen.text(x, y + 43.0, strong(14.0, WHITE).middle().edged(), "{level}")
+    } else { pen.glow(x, y, 110.0, 110.0, thin(c, 0.25))
+        pen.token(x, y, 64.0, sign_of(u), c) }
+    let at = r.x + 116.0
+    let wide = 202.0
+    let name = name_of(w, u)
+    let l = pen.fit(strong(18.0, CREAM), name, wide)
+    pen.text(at, r.y + 25.0, l, name)
+    let bar = rect(at, r.y + 34.0, wide, 17.0)
+    pen.vessel(bar, vec2(8.5, 8.5), sat(u.hp / max(u.hp_max, 1.0)), 0.0, 0.0, 100.0 / max(u.hp_max, 1.0), 10.0, mingle(c, WHITE, 0.1), side_deep(u.team), GOLD, 1.0)
+    let a = whole(u.hp)
+    let b = whole(u.hp_max)
+    pen.text_in(bar, strong(13.5, WHITE).middle().edged(), "{a} / {b}")
+    if u.mana_max > 0.0 { pen.vessel(rect(at + 8.0, bar.foot() + 2.0, wide - 16.0, 7.0), vec2(3.5, 3.5), sat(u.mana / u.mana_max), 0.0, 0.0, 0.0, 0.0, tint(0x9fd4ffu32, 1.0), tint(0x2c49cau32, 1.0), thin(GOLD, 0.6), 0.0) }
+    // four stats
+    let sy = r.foot() - 17.0
+    for k in 0..4 { let st = match k { 0 => ST_ATTACK, 1 => ST_MAGIC, 2 => ST_ARMOR, _ => ST_WARD }
+        let sx = at + k.to_f32() * 52.0
+        pen.sign(around(sx + 8.0, sy, 19.0, 19.0), SG_STAT + st, WHITE)
+        pen.text(sx + 20.0, sy + 5.0, strong(14.5, stat_ink(st)), stat_shown(st, unit_stat(u, st))) }
+    if !person { return }
+    for k in 0..6 { let cell = rect(r.right() - 104.0 + (k % 3).to_f32() * 30.0, r.y + 21.0 + (k / 3).to_f32() * 31.0, 27.0, 27.0)
+        let have = w.seats[i.to_usize()].relics[k.to_usize()]
+        if have < 0 { pen.fill(cell, 6.0, all_corners(C_CUT), thin(ENAMEL_PIT, 0.8), thin(ENAMEL_PIT, 0.8))
+            continue }
+        pen.sign_in(cell, SG_RELIC + have, 6.0, all_corners(C_CUT), WHITE, 0.0, 0.0)
+        pen.frame(cell, 6.0, all_corners(C_CUT), mingle(group_ink(relic(have).group), GOLD_DEEP, 0.5), 1.2)
+        pen.spot(ID_TARGET + k, cell) }
+}
