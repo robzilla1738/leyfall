@@ -1,0 +1,59 @@
+//! What each side sees. Everyone on a side looks around; rock and tall grass stop the look. The picture is drawn over LOOK ticks and then shown.
+use kit.*
+use crate.types.*
+use crate.body.*
+use crate.ground.*
+use crate.bloom.*
+
+const LOOK: i32 = 6            // ticks from one picture of what is seen to the next
+const RAYS: i32 = 72
+const NEAR: f32 = 1.7          // so close one is noticed even in tall grass
+
+fn eyes(w: World, i: i32) -> f32 { match w.units[i].kind { 1 => w.units[i].sight, 2 => 7.5, 4 => 10.5, 5 => 13.0, 6 => w.units[i].sight, _ => 0.0 } }
+fn patch(p: vec2) -> i32 { let x = clamp((p.x + 60.0) * 0.8, 0.0, 95.0).trunc_i32()
+    let y = clamp((p.y + 60.0) * 0.8, 0.0, 95.0).trunc_i32()
+    y * LAND + x }
+/// Is the land at `p` seen by `team` right now?
+pub fn lit(w: World, p: vec2, team: i32) -> bool { w.sight[patch(p)].to_i32() & (team + 1) != 0 }
+
+pub fn look_around(mut w: World) {
+    let turn = w.tick % LOOK
+    let mut ray = [vec2(0.0, 0.0); 72]
+    for k in 0..RAYS / 2 { let d = from_heading(k.to_f32() * TAU / RAYS.to_f32())
+        ray[k] = d
+        ray[k + RAYS / 2] = vec2(0.0 - d.x, 0.0 - d.y) }
+    let mut i = turn
+    while i < UNITS { let far = eyes(w, i)
+        if far > 0.0 && w.units[i].hp > 0.0 && w.units[i].team < 2 { let p = w.units[i].pos
+            let bit = (w.units[i].team + 1).to_u8()
+            let mine = reed_at(w, p)
+            w.sight_next[patch(p)] = w.sight_next[patch(p)] | bit
+            for k in 0..RAYS { let mut l = 1.0
+                while l <= far { let q = p + ray[k] * l
+                    let c = patch(q)
+                    w.sight_next[c] = w.sight_next[c] | bit
+                    let g = veil_at(w, q)
+                    if g != 0 && g != mine { break }
+                    l += 1.05 } } }
+        i += LOOK }
+    if turn == LOOK - 1 { for c in 0..LAND * LAND {
+        // one's own ground tells what walks on it
+        let v = w.land[c]
+        let bloom = if v > 0.3 { 1u8 } else if v < -0.3 { 2u8 } else { 0u8 }
+        w.sight[c] = w.sight_next[c] | bloom
+        w.sight_next[c] = 0u8 } }
+}
+/// Who is seen by whom. Everything else in the rules asks `unit.seen`.
+pub fn spot(mut w: World) {
+    let mut beds = [0u32; 2]       // the beds of tall grass each side has somebody in
+    for i in 0..UNITS { if w.units[i].hp > 0.0 && w.units[i].team < 2 && w.units[i].kind != K_NONE { let b = reed_at(w, w.units[i].pos)
+        if b > 0 { beds[w.units[i].team] = beds[w.units[i].team] | (1u32 << b.to_u32()) } } }
+    for i in 0..UNITS { if w.units[i].kind == K_NONE || stone(w, i) { continue }
+        let p = w.units[i].pos
+        let bed = reed_at(w, p)
+        for t in 0..2 { w.units[i].seen[t] = if w.units[i].team == t || w.units[i].state[S_SEEN] > 0.0 { true }
+            else if w.units[i].state[S_UNSEEN] > 0.0 { false }
+            else if !lit(w, p, t) { false }
+            else if bed == 0 { true }
+            else { (beds[t] >> bed.to_u32()) & 1u32 == 1u32 || friends(w, t, p, NEAR, F_CHAMP + F_MINION).n > 0 } } }
+}

@@ -1,0 +1,245 @@
+//! Levels, gold, and what all of it is worth: base, level, relics, sigils, gifts, ground and boons become the numbers of a champion, anew every tick.
+//! Feel: XP_FIRST and XP_UP set how fast levels come, TRICKLE and the gold on minions how fast relics do.
+use kit.*
+use crate.types.*
+use crate.relics.*
+use crate.magic.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.bloom.*
+use crate.kits.{base, ability, able, tally}
+
+pub const TOP_LEVEL: i32 = 15
+const XP_FIRST: f32 = 170.0        // from level 1 to 2
+const XP_UP: f32 = 92.0            // more for each level after
+pub const TRICKLE: f32 = 2.0       // gold a second for everyone
+pub const REST: f32 = 5.0          // seconds without a fight until health and mana return faster
+pub const START_GOLD: f32 = 500.0
+
+/// Experience from `level` to the next. `seat.xp` counts from zero in every level.
+pub fn xp_need(level: i32) -> f32 { XP_FIRST + XP_UP * (level - 1).to_f32() }
+
+pub fn earn(mut w: World, seat: i32, gold: f32) { w.seats[seat].gold += gold
+    w.seats[seat].earned += gold }
+/// Experience for one seat; levels follow.
+pub fn learn(mut w: World, seat: i32, xp: f32) {
+    if w.seats[seat].level >= TOP_LEVEL { return }
+    w.seats[seat].xp += xp
+    while w.seats[seat].level < TOP_LEVEL && w.seats[seat].xp >= xp_need(w.seats[seat].level) {
+        w.seats[seat].xp -= xp_need(w.seats[seat].level)
+        w.seats[seat].level += 1
+        w.seats[seat].points += 1
+        let lv = w.seats[seat].level
+        let p = w.units[seat].pos
+        note(mut w, event(E_LEVEL, seat, -1, lv, 0, 0.0, p, vec2(0.0, 0.0)))
+        if lv == 3 || lv == 7 || lv == 11 { w.seats[seat].offers += 1
+            if w.seats[seat].offers == 1 { offer(mut w, seat) } } }
+    if w.seats[seat].level >= TOP_LEVEL { w.seats[seat].xp = 0.0 }
+}
+/// Champions of `team` near `p` share experience: less for each, more in all.
+pub fn teach(mut w: World, team: i32, p: vec2, xp: f32) {
+    let f = champs_near(w, team, p, 13.0)
+    if f.n == 0 { return }
+    let each = xp * match f.n { 1 => 1.0, 2 => 0.65, 3 => 0.48, 4 => 0.39, _ => 0.33 }
+    for k in 0..f.n { learn(mut w, f.id[k], each) }
+}
+
+// ---------------------------------------------------------------- ranks and sigils
+pub fn most_rank(slot: i32) -> i32 { if slot == 3 { 3 } else { 4 } }
+/// May `seat` raise this ability now?
+pub fn can_rank(w: World, seat: i32, slot: i32) -> bool {
+    let r = w.seats[seat].rank[slot]
+    w.seats[seat].points > 0 && r < most_rank(slot) && w.seats[seat].level >= (if slot == 3 { 5 + 4 * r } else { 1 + 2 * r })
+}
+pub fn rank_up(mut w: World, seat: i32, slot: i32) { if slot >= 0 && slot < 4 && can_rank(w, seat, slot) { w.seats[seat].rank[slot] += 1
+    w.seats[seat].points -= 1
+    if w.seats[seat].rank[slot] == 1 { w.seats[seat].charges[slot] = 1 } } }
+fn taken(w: World, seat: i32) -> i32 { let mut n = 0
+    for k in 0..3 { if w.seats[seat].sigils[k] >= 0 { n += 1 } }
+    n }
+/// Three different ones from the row whose turn it is.
+fn offer(mut w: World, seat: i32) {
+    let row = taken(w, seat) * 8
+    let a = w.dice.below(8)
+    let b = (a + 1 + w.dice.below(7)) % 8
+    let mut c = w.dice.below(8)
+    while c == a || c == b { c = (c + 1) % 8 }
+    w.seats[seat].offer = [row + a, row + b, row + c]
+}
+pub fn choose(mut w: World, seat: i32, which: i32) {
+    if w.seats[seat].offers <= 0 || which < 0 || which > 2 { return }
+    let s = w.seats[seat].offer[which]
+    let k = taken(w, seat)
+    w.seats[seat].sigils[k] = s
+    w.seats[seat].offers -= 1
+    let p = w.units[seat].pos
+    note(mut w, event(E_SIGIL, seat, -1, s, 0, 0.0, p, vec2(0.0, 0.0)))
+    if w.seats[seat].offers > 0 { offer(mut w, seat) }
+}
+
+// ---------------------------------------------------------------- all the numbers
+/// What waiting times are multiplied with.
+pub fn quicker(haste: f32) -> f32 { 100.0 / (100.0 + max(haste, 0.0)) }
+/// Works out what a champion is worth right now and writes it on its unit.
+pub fn reckon_numbers(mut w: World, i: i32) {
+    let b = base(w.seats[i].champ)
+    let lv = (w.seats[i].level - 1).to_f32()
+    let team = w.units[i].team
+    let mut n = Numbers { hp: b.hp + b.hp_up * lv, mana: b.mana + b.mana_up * lv, attack: b.attack + b.attack_up * lv, magic: 0.0, armor: b.armor + b.armor_up * lv, ward: b.ward + b.ward_up * lv,
+        rate: 1.0 + b.rate_up * lv, speed: 1.0, reach: b.reach, crit: 0.0, steal: 0.0, pierce: 0.0, haste: 0.0, regen: b.regen + b.regen_up * lv, mana_regen: b.mana_regen + b.mana_regen_up * lv, grow: 1.0 }
+    let mut powers = 0u32
+    for k in 0..6 { let id = w.seats[i].relics[k]
+        if id < 0 { continue }
+        let r = relic(id)
+        n.attack += r.attack
+        n.magic += r.magic
+        n.hp += r.health
+        n.mana += r.mana
+        n.armor += r.armor
+        n.ward += r.ward
+        n.haste += r.haste
+        n.rate += r.rate
+        n.crit += r.crit
+        n.speed += r.speed
+        n.steal += r.steal
+        n.pierce = 1.0 - (1.0 - n.pierce) * (1.0 - r.pierce)
+        n.regen += r.regen
+        n.mana_regen += r.mana_regen
+        powers = powers | (1u32 << r.power.to_u32()) }
+    let mut signs = 0u32
+    for k in 0..3 { if w.seats[i].sigils[k] >= 0 { signs = signs | (1u32 << w.seats[i].sigils[k].to_u32()) } }
+    w.seats[i].powers = powers
+    w.seats[i].signs = signs
+    // gifts of the Wyrm
+    let g = w.gifts[team]
+    n.attack *= 1.0 + 0.05 * g[EMBER].to_f32()
+    n.magic *= 1.0 + 0.05 * g[EMBER].to_f32()
+    n.speed += 0.04 * g[STORM].to_f32()
+    n.haste += 8.0 * g[ASTRAL].to_f32()
+    // relics and sigils that change numbers
+    if power_on(w, i, Z_ROOTS) { n.hp *= 1.08 }
+    if power_on(w, i, Z_NIGHT_INK) { n.magic *= 1.22 }
+    if sign_on(w, i, SIG_GIANT) { n.hp *= 1.15
+        n.grow *= 1.15 }
+    if sign_on(w, i, SIG_LONG_REACH) { n.reach += if b.reach > 3.0 { 0.7 } else { 0.35 } }
+    if sign_on(w, i, SIG_ASCENDANT) && w.share[team] > w.share[1 - team] { n.attack *= 1.10
+        n.magic *= 1.10 }
+    // boons
+    n.attack += much(w, i, S_MIGHT)
+    n.magic += much(w, i, S_FOCUS)
+    n.armor += much(w, i, S_GUARD)
+    n.ward += much(w, i, S_GUARD)
+    n.rate += much(w, i, S_FRENZY)
+    tally(w, i, mut n)
+    // the ground underfoot
+    let mine = own_ground(w, i)
+    let rested = w.units[i].quiet > REST
+    if mine { n.speed += if sign_on(w, i, SIG_BAREFOOT) { 0.20 } else { 0.08 } }
+    n.regen += 0.002 * n.hp * g[WILD_MAGIC].to_f32()
+    if rested {
+        if foe_ground(w, i) { n.regen = 0.0
+            n.mana_regen = 0.0 } else if mine { n.regen = n.regen * 2.0 + n.hp * 0.012
+            n.mana_regen = n.mana_regen * 2.0 + n.mana * 0.010 }
+        if power_on(w, i, Z_MOSS) { n.regen += n.hp * 0.04 } }
+    // onto the unit: more health at most means more health now
+    let up = n.hp - w.units[i].hp_max
+    if w.units[i].hp > 0.0 { w.units[i].hp = if up > 0.0 { w.units[i].hp + up } else { min(w.units[i].hp, n.hp) } }
+    let mup = n.mana - w.units[i].mana_max
+    w.units[i].mana = if mup > 0.0 { w.units[i].mana + mup } else { min(w.units[i].mana, n.mana) }
+    w.units[i].hp_max = n.hp
+    w.units[i].mana_max = n.mana
+    w.units[i].attack = n.attack
+    w.units[i].magic = n.magic
+    w.units[i].armor = n.armor
+    w.units[i].ward = n.ward
+    w.units[i].rate = min(b.rate * n.rate, 2.5)
+    w.units[i].speed = b.speed * n.speed
+    w.units[i].reach = n.reach
+    w.units[i].crit = min(n.crit, 1.0)
+    w.units[i].steal = n.steal
+    w.units[i].pierce = n.pierce
+    w.units[i].haste = n.haste
+    w.units[i].regen = n.regen
+    w.units[i].mana_regen = n.mana_regen
+    w.units[i].grow = near(w.units[i].grow, n.grow, DT * 1.2)
+    w.units[i].radius = b.radius * (0.5 + 0.5 * w.units[i].grow)
+}
+
+// ---------------------------------------------------------------- the seven places of the hand: Q W E R, Blink, the chosen spell, the Watcher
+pub const BLINK_SLOT: i32 = 4
+pub const SPELL_SLOT: i32 = 5
+pub const EYE_SLOT: i32 = 6
+pub const SP_MEND: i32 = 0
+pub const SP_RUSH: i32 = 1
+pub const SP_BARRIER: i32 = 2
+pub const SP_SNARE: i32 = 3
+pub const BLINK_FAR: f32 = 4.4
+pub const EYES: i32 = 2            // Watchers one can have out
+
+fn plain(shape: i32, range: f32, width: f32, rest: f32) -> Ability {
+    let a = Aim { shape: shape, range: range, width: width, speed: 0.0, delay: 0.0, magic: -1, harm: false, heal: false, holds: false, moves: false }
+    Ability { aim: a, cost: 0.0, rest: rest, wind: 0.0, walk: true, show: 0.0, base: 0.0, by_attack: 0.0, by_magic: 0.0, a: 0.0, b: 0.0, c: 0.0, d: 0.0, charges: 1 }
+}
+/// One of the four spells for F, or Blink, or the Watcher.
+fn common(slot: i32, spell: i32, level: i32) -> Ability {
+    if slot == BLINK_SLOT { let mut a = plain(AIM_DASH, BLINK_FAR, 0.6, 180.0)
+        a.aim.moves = true
+        return a }
+    if slot == EYE_SLOT { let mut a = plain(AIM_SPOT, 5.0, 0.5, 45.0)
+        a.a = 90.0
+        a.charges = EYES
+        return a }
+    let lv = level.to_f32()
+    match spell {
+        0 => { let mut a = plain(AIM_SELF, 0.0, 8.0, 180.0)
+            a.aim.heal = true
+            a.base = 90.0 + 16.0 * lv
+            a }
+        1 => { let mut a = plain(AIM_SELF, 0.0, 0.0, 150.0)
+            a.aim.moves = true
+            a.a = 0.32      // faster
+            a.b = 6.0       // seconds
+            a }
+        2 => { let mut a = plain(AIM_SELF, 0.0, 0.0, 150.0)
+            a.aim.heal = true
+            a.base = 110.0 + 20.0 * lv
+            a.b = 2.0
+            a }
+        _ => { let mut a = plain(AIM_FOE, 6.5, 0.0, 130.0)
+            a.aim.holds = true
+            a.a = 0.40      // slower
+            a.b = 3.0
+            a }
+    }
+}
+/// What `slot` (0-6) does for this seat right now, at its rank (rank 1 before it is learned), with all that changes it.
+pub fn ability_of(w: World, seat: i32, slot: i32) -> Ability {
+    if slot > 3 { return common(slot, w.seats[seat].spell, w.seats[seat].level) }
+    let mut a = ability(w.seats[seat].champ, slot, max(w.seats[seat].rank[slot], 1))
+    a.aim.magic = magic_of(w.seats[seat].champ, slot)
+    able(w, seat, slot, mut a)
+    if third_time(w, seat) { a.cost = 0.0
+        a.rest *= 0.75 }
+    a
+}
+fn third_time(w: World, seat: i32) -> bool { sign_on(w, seat, SIG_THIRD_TIME) && w.seats[seat].casts % 3 == 2 }
+pub fn aim_of(w: World, seat: i32, slot: i32) -> Aim { ability_of(w, seat, slot).aim }
+/// Mana.
+pub fn cost(w: World, seat: i32, slot: i32) -> f32 { ability_of(w, seat, slot).cost }
+/// Seconds until it is ready again after use, with haste.
+pub fn rest_of(w: World, seat: i32, slot: i32) -> f32 { ability_of(w, seat, slot).rest * (if slot < 4 { quicker(w.units[seat].haste) } else { 1.0 }) }
+/// Harm or healing of an ability right now, for its words.
+pub fn power_of(w: World, seat: i32, slot: i32) -> f32 { let a = ability_of(w, seat, slot)
+    a.base + a.by_attack * w.units[seat].attack + a.by_magic * w.units[seat].magic }
+/// How many uses are ready: one or none for most, more for abilities that hold several.
+pub fn ready_uses(w: World, seat: i32, slot: i32) -> i32 { if ability_of(w, seat, slot).charges > 1 { w.seats[seat].charges[slot] } else if w.seats[seat].cool[slot] <= 0.0 { 1 } else { 0 } }
+/// Learned, ready, paid for and allowed: would a press do something now?
+pub fn can_cast(w: World, seat: i32, slot: i32) -> bool {
+    if slot < 0 || slot > 6 || w.units[seat].hp <= 0.0 || held(w, seat) || w.winner >= 0 { return false }
+    if slot < 4 { if w.seats[seat].rank[slot] == 0 || has(w, seat, S_SILENCE) { return false }
+        if w.seats[seat].armed[slot] > 0.0 { return true } }
+    let a = ability_of(w, seat, slot)
+    if a.aim.moves && slot < 5 && has(w, seat, S_ROOT) { return false }
+    w.units[seat].mana >= a.cost && ready_uses(w, seat, slot) > 0
+}

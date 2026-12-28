@@ -1,0 +1,81 @@
+//! Boons and banes: how they are given, how they add up, how they run out.
+//! Of slows, hastes and the like the strongest counts and is not added to others. Shields add up. Holds last as long as the longest.
+use kit.*
+use crate.types.*
+use crate.relics.*
+use crate.body.*
+
+pub const UNBROKEN: f32 = 0.65     // what is left of a stun with the sigil
+pub const SURE: f32 = 0.65         // what is left of a slow with Rootwalkers
+
+/// Stops what a unit is in the middle of: a cast winding up, an attack not yet loosed, the way home.
+pub fn break_off(mut w: World, i: i32) {
+    if w.units[i].job >= 0 { w.units[i].job = -1
+        w.units[i].busy = 0.0
+        w.units[i].act_len = 0.0 }
+    if w.units[i].wind > 0.0 { w.units[i].wind = 0.0
+        w.units[i].cool = 0.0
+        w.units[i].act_len = 0.0 }
+    stay(mut w, i)
+}
+/// The way home is given up.
+pub fn stay(mut w: World, i: i32) { if i < SEATS && w.seats[i].going_home > 0.0 { w.seats[i].going_home = 0.0
+        w.units[i].act = A_IDLE
+        w.units[i].act_t = 0.0
+        w.units[i].act_len = 0.0
+        let p = w.units[i].pos
+        note(mut w, event(E_HOME, i, -1, 2, 0, 0.0, p, vec2(0.0, 0.0))) } }
+/// Puts state `s` on unit `i` for `secs` seconds. `by` is the unit it comes from.
+pub fn give(mut w: World, i: i32, s: i32, secs: f32, amount: f32, by: i32) {
+    if !live(w, i) || secs <= 0.0 { return }
+    let hold = s == S_STUN || s == S_TOSS || s == S_ROOT || s == S_SILENCE
+    let bane = hold || s == S_SLOW || s == S_WEAK || s == S_BURN || s == S_SEEN || s == S_MARK
+    if bane && w.units[i].state[S_SAFE] > 0.0 { return }
+    if (hold || s == S_SLOW) && (stone(w, i) || epic(w, i)) { return }
+    if (s == S_STUN || s == S_TOSS || s == S_ROOT) && w.units[i].state[S_STEADY] > 0.0 { return }
+    let seat = if i < SEATS { i } else { -1 }
+    let mut t = secs
+    let mut a = amount
+    if hold && s != S_TOSS && sign_on(w, seat, SIG_UNBROKEN) { t *= UNBROKEN }
+    if s == S_SLOW && power_on(w, seat, Z_SURE) { a *= SURE }
+    let left = w.units[i].state[s]
+    let had = w.units[i].amount[s]
+    if s == S_SHIELD { w.units[i].amount[s] = (if left > 0.0 { had } else { 0.0 }) + a
+        w.units[i].state[s] = max(left, t)
+        w.units[i].source[s] = by
+        w.units[i].shield = w.units[i].amount[s]
+        return }
+    if left <= 0.0 || a > had + 0.001 { w.units[i].amount[s] = a
+        w.units[i].state[s] = if hold { max(left, t) } else { t }
+        w.units[i].source[s] = by } else if a >= had - 0.001 { w.units[i].state[s] = max(left, t)
+        w.units[i].source[s] = by }
+    if hold {
+        if s == S_STUN || s == S_TOSS { break_off(mut w, i)
+            w.units[i].next = -1
+            // whoever is stunned in mid-leap comes down there
+            if w.units[i].dash_t > 0.0 && w.units[i].dash_kind & D_FORCED == 0 { w.units[i].dash_t = 0.0 } }
+        if s == S_SILENCE && w.units[i].job >= 0 { break_off(mut w, i) }
+        if s == S_TOSS { w.units[i].air = t }
+        let p = w.units[i].pos
+        note(mut w, event(E_STATE, by, i, s, 0, t, p, vec2(0.0, 0.0))) }
+}
+pub fn lose(mut w: World, i: i32, s: i32) { w.units[i].state[s] = 0.0
+    w.units[i].amount[s] = 0.0
+    if s == S_SHIELD { w.units[i].shield = 0.0 } }
+/// Takes away everything that binds or slows.
+pub fn free(mut w: World, i: i32) { for s in 0..S_KINDS { if s <= S_SLOW || s == S_TOSS || s == S_BURN || s == S_WEAK { lose(mut w, i, s) } } }
+/// One tick passes for everything on unit `i`.
+pub fn fade(mut w: World, i: i32) {
+    for s in 0..S_KINDS { if w.units[i].state[s] > 0.0 { w.units[i].state[s] -= DT
+        if w.units[i].state[s] <= 0.0001 { lose(mut w, i, s) } } }
+    // tossed bodies follow a curve; leaps of a kit set `lift` themselves
+    if w.units[i].state[S_TOSS] > 0.0 && w.units[i].air > 0.0 { let x = sat(1.0 - w.units[i].state[S_TOSS] / w.units[i].air)
+        w.units[i].lift = 4.0 * max(w.units[i].amount[S_TOSS], 0.6) * x * (1.0 - x) } else if w.units[i].dash_t <= 0.0 { w.units[i].lift = near(w.units[i].lift, 0.0, DT * 9.0) }
+}
+
+// ---------------------------------------------------------------- how a dash goes: `dash_kind`, added up
+pub const D_OVER: i32 = 1      // flies over walls
+pub const D_FORCED: i32 = 2    // somebody else's doing: pushed or pulled
+pub const D_LEAP: i32 = 4      // rises and falls: `air` is its whole length in seconds
+pub const D_WALL: i32 = 64     // set by the walk when it ran into a wall
+pub const D_DONE: i32 = 128    // set by the walk when it is over: a kit may look for it once and clear it

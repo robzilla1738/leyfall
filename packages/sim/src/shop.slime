@@ -1,0 +1,117 @@
+//! Buying, selling and using relics. Parts already carried come off the price and go into the finished piece.
+use kit.*
+use field.*
+use crate.types.*
+use crate.relics.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.growth.*
+use crate.verbs.*
+
+pub const SPRING_R: f32 = 9.0      // the shop is open this close to the spring
+const BACK: f32 = 0.7              // share of the price one gets back
+const SIPS: i32 = 5                // draughts that fit in one place
+
+pub fn at_spring(w: World, i: i32) -> bool { dist(w.units[i].pos, seat(SPRING, w.units[i].team)) < SPRING_R }
+/// Which places hold parts of `id`: one bit a place. Each part counts once.
+fn parts_held(w: World, s: i32, id: i32) -> i32 {
+    let r = relic(id)
+    let mut used = 0
+    for q in 0..3 { if r.parts[q] < 0 { continue }
+        for k in 0..6 { if w.seats[s].relics[k] == r.parts[q] && (used >> k.to_u32()) & 1 == 0 { used = used | (1 << k.to_u32())
+            break } } }
+    used
+}
+/// Gold it costs this seat now, parts taken off.
+pub fn price_for(w: World, s: i32, id: i32) -> i32 {
+    let r = relic(id)
+    let mut whole = r.cost.to_f32()
+    if r.group >= G_SHOES && sign_on(w, s, SIG_THRIFT) { whole *= 0.92 }
+    let used = parts_held(w, s, id)
+    for k in 0..6 { if (used >> k.to_u32()) & 1 == 1 { whole -= relic(w.seats[s].relics[k]).cost.to_f32() } }
+    max(whole, 0.0).trunc_i32()
+}
+fn owns(w: World, s: i32, id: i32) -> bool { for k in 0..6 { if w.seats[s].relics[k] == id { return true } }
+    false }
+/// Where it would go, or -1 when there is no room.
+fn room_for(w: World, s: i32, id: i32) -> i32 {
+    if id == 4 { for k in 0..6 { if w.seats[s].relics[k] == 4 { return if w.seats[s].relic_n[k] < SIPS { k } else { -1 } } } }
+    let used = parts_held(w, s, id)
+    for k in 0..6 { if w.seats[s].relics[k] < 0 || (used >> k.to_u32()) & 1 == 1 { return k } }
+    -1
+}
+/// Can this seat buy it where it stands? One pair of shoes, one of each finished relic.
+pub fn can_buy(w: World, s: i32, id: i32) -> bool {
+    if id < 0 || id >= RELICS || w.winner >= 0 { return false }
+    if w.units[s].hp > 0.0 && !at_spring(w, s) { return false }
+    let g = relic(id).group
+    if g >= G_SHOES && owns(w, s, id) { return false }
+    if g == G_SHOES { for k in 0..6 { if w.seats[s].relics[k] >= 0 && relic(w.seats[s].relics[k]).group == G_SHOES { return false } } }
+    w.seats[s].gold >= price_for(w, s, id).to_f32() && room_for(w, s, id) >= 0
+}
+pub fn buy(mut w: World, s: i32, id: i32) {
+    if !can_buy(w, s, id) { return }
+    w.seats[s].gold -= price_for(w, s, id).to_f32()
+    let used = parts_held(w, s, id)
+    for k in 0..6 { if (used >> k.to_u32()) & 1 == 1 { w.seats[s].relics[k] = -1
+        w.seats[s].relic_n[k] = 0
+        w.seats[s].relic_cool[k] = 0.0 } }
+    let k = room_for(w, s, id)
+    w.seats[s].relics[k] = id
+    w.seats[s].relic_n[k] += if id == 4 { 1 } else { 0 }
+    let p = w.units[s].pos
+    note(mut w, event(E_BUY, s, -1, id, k, 0.0, p, vec2(0.0, 0.0)))
+}
+pub fn worth_back(w: World, s: i32, k: i32) -> i32 { let id = w.seats[s].relics[k]
+    if id < 0 { 0 } else { (relic(id).cost.to_f32() * BACK * (if id == 4 { w.seats[s].relic_n[k].to_f32() } else { 1.0 })).trunc_i32() } }
+pub fn sell(mut w: World, s: i32, k: i32) {
+    if k < 0 || k > 5 || w.seats[s].relics[k] < 0 || w.units[s].hp > 0.0 && !at_spring(w, s) { return }
+    w.seats[s].gold += worth_back(w, s, k).to_f32()
+    w.seats[s].relics[k] = -1
+    w.seats[s].relic_n[k] = 0
+    w.seats[s].relic_cool[k] = 0.0
+}
+/// Uses the relic in place `k` of champion `i`, at a place or on a friend.
+pub fn use_relic(mut w: World, i: i32, k: i32, at: vec2, to: i32) {
+    if k < 0 || k > 5 || w.seats[i].relics[k] < 0 || w.seats[i].relic_cool[k] > 0.0 || !live(w, i) || held(w, i) { return }
+    let id = w.seats[i].relics[k]
+    let r = relic(id)
+    if !r.usable { return }
+    let team = w.units[i].team
+    let lv = w.seats[i].level.to_f32()
+    let p = w.units[i].pos
+    let mut rest = 1.0
+    match r.power {
+        25 => { if has(w, i, S_MEND) { return }
+            give(mut w, i, S_MEND, 8.0, 130.0 / 8.0, i)
+            w.seats[i].relic_n[k] -= 1
+            if w.seats[i].relic_n[k] <= 0 { w.seats[i].relics[k] = -1 } }
+        10 => { break_off(mut w, i)
+            w.units[i].want = W_NONE
+            stand(mut w, i, 2.0)
+            show(mut w, i, A_HELD, 2.0)
+            give(mut w, i, S_SAFE, 2.0, 1.0, i)
+            rest = 90.0 }
+        19 => { let f = pals(w, i, p, 6.0)
+            for q in 0..f.n { give(mut w, f.id[q], S_HASTE, 3.0, 0.35, i) }
+            rest = 60.0 }
+        20 => { let mut a = at - p
+            let l = len2(a)
+            if l > 7.0 { a = a * (7.0 / l) }
+            let z = lay(mut w, i, ASIDE, L_RAIN, p + a, 4.0, 0.4, 2.4, 0.0)
+            w.zones[z].beat = 0.5
+            w.zones[z].a = (120.0 + 15.0 * lv) / 4.0
+            rest = 90.0 }
+        21 => { let f = pals(w, i, p, 8.0)
+            let mut j = if to >= 0 && to < SEATS && to != i && live(w, to) && w.units[to].team == team && dist(w.units[to].pos, p) < 8.0 { to } else { -1 }
+            if j < 0 { j = frailest(w, f, i) }
+            let a = 150.0 + 15.0 * lv
+            shield(mut w, i, i, a, 3.0)
+            if j >= 0 { shield(mut w, i, j, a, 3.0) }
+            rest = 45.0 }
+        _ => { return }
+    }
+    if w.seats[i].relics[k] == id { w.seats[i].relic_cool[k] = rest }
+    note(mut w, event(E_USE, i, to, k, id, rest, p, at - p))
+}

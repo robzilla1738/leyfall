@@ -1,0 +1,145 @@
+//! The order in which everything happens in one thirtieth of a second.
+use kit.*
+use field.*
+use crate.types.*
+use crate.relics.*
+use crate.magic.*
+use crate.body.*
+use crate.ground.*
+use crate.state.*
+use crate.fight.*
+use crate.walk.*
+use crate.bloom.*
+use crate.eyes.*
+use crate.verbs.*
+use crate.kits.{tick}
+use crate.growth.*
+use crate.powers.*
+use crate.shop.*
+use crate.deeds.*
+use crate.flight.*
+use crate.reckon.*
+use crate.folk.*
+use crate.spires.*
+use crate.wilds.*
+
+const SPRING_HEAL: f32 = 0.14      // share of health and mana a second at one's own spring
+
+/// Time passes for everyone, before anybody acts.
+pub fn pass_time(mut w: World) {
+    w.tick += 1
+    w.clock = w.tick.to_f32() * DT
+    w.event_n = 0
+    w.heard = 0
+    for i in 0..UNITS { if w.units[i].kind == K_NONE { continue }
+        w.units[i].old = w.units[i].pos
+        w.units[i].old_face = w.units[i].face
+        w.units[i].old_lift = w.units[i].lift
+        w.units[i].act_t += DT
+        if w.units[i].hp <= 0.0 { continue }
+        w.units[i].quiet += DT
+        w.units[i].struck += DT
+        w.units[i].anger = max(w.units[i].anger - DT, 0.0)
+        w.units[i].surge_rest = max(w.units[i].surge_rest - DT, 0.0)
+        if w.units[i].prime_t > 0.0 { w.units[i].prime_t -= DT
+            if w.units[i].prime_t <= 0.0 { w.units[i].prime = -1
+                w.units[i].prime_t = 0.0 } }
+        // burning bites twice a second
+        if w.units[i].state[S_BURN] > 0.0 && (w.tick + i) % 15 == 0 { let x = w.units[i].amount[S_BURN] * 0.5
+            let by = w.units[i].source[S_BURN]
+            harm(mut w, by, i, x, H_MAGIC, ASIDE, B_BURN) }
+        if w.units[i].state[S_MEND] > 0.0 { w.units[i].hp = min(w.units[i].hp + w.units[i].amount[S_MEND] * DT, w.units[i].hp_max) }
+        fade(mut w, i) }
+    regrid(mut w)
+}
+/// All champions, in turns from both ends so that neither side is always first.
+pub fn champions_act(mut w: World) {
+    for n in 0..SEATS { let i = if w.tick % 2 == 0 { n } else { SEATS - 1 - n }
+        for s in 0..SEATS { w.seats[i].credit[s] = min(w.seats[i].credit[s] + DT, 99.0) }
+        w.seats[i].multi_t = max(w.seats[i].multi_t - DT, 0.0)
+        wane(mut w, i)
+        let trickle = TRICKLE + (if power_on(w, i, Z_SHARE) { 1.2 } else { 0.0 })
+        earn(mut w, i, trickle * DT)
+        reckon_numbers(mut w, i)
+        if w.units[i].hp <= 0.0 { for q in 0..7 { w.seats[i].cool[q] = max(w.seats[i].cool[q] - DT, 0.0) }
+            if w.seats[i].back_in > 0.0 { w.seats[i].back_in -= DT
+                if w.seats[i].back_in <= 0.0 { w.seats[i].back_in = 0.0
+                    return_to_life(mut w, i) } }
+            continue }
+        // a second dawn
+        if w.seats[i].power_n[Z_SECOND_DAWN] == 1 && !has(w, i, S_SAFE) { w.seats[i].power_n[Z_SECOND_DAWN] = 0
+            w.units[i].hp = w.units[i].hp_max * 0.5
+            show(mut w, i, A_SPAWN, 0.6) }
+        w.units[i].hp = min(w.units[i].hp + w.units[i].regen * DT, w.units[i].hp_max)
+        w.units[i].mana = min(w.units[i].mana + w.units[i].mana_regen * DT, w.units[i].mana_max)
+        if at_spring(w, i) { w.units[i].hp = min(w.units[i].hp + w.units[i].hp_max * SPRING_HEAL * DT, w.units[i].hp_max)
+            w.units[i].mana = min(w.units[i].mana + w.units[i].mana_max * SPRING_HEAL * DT, w.units[i].mana_max) }
+        if (w.tick + i * 3) % 15 == 0 { hum(mut w, i) }
+        live_on(mut w, i)
+        tick(mut w, i) }
+}
+pub fn others_act(mut w: World) {
+    for n in 0..UNITS - SEATS { let i = if w.tick % 2 == 0 { SEATS + n } else { UNITS - 1 - n }
+        if w.units[i].kind == K_NONE || w.units[i].hp <= 0.0 { continue }
+        match w.units[i].kind {
+            2 => { march(mut w, i) }
+            3 => { prowl(mut w, i) }
+            4 => { guard(mut w, i) }
+            5 => { guard(mut w, i) }
+            6 => { grow_old(mut w, i) }
+            _ => {}
+        } }
+    if w.tick % 15 == 0 { crown_folk(mut w) }
+    for t in 0..2 { w.crown[t] = max(w.crown[t] - DT, 0.0) }
+}
+/// Children fade when their time is over.
+fn grow_old(mut w: World, i: i32) {
+    if w.units[i].dash_t > 0.0 { glide(mut w, i) }
+    if w.units[i].act != A_IDLE && w.units[i].act_t > w.units[i].act_len { show(mut w, i, A_IDLE, 0.0) }
+    if w.units[i].life <= 0.0 { return }
+    w.units[i].life -= DT
+    if w.units[i].life > 0.0 { return }
+    w.units[i].killer = -1
+    w.units[i].hp = 0.0
+}
+pub fn world_goes_on(mut w: World) {
+    fly(mut w)
+    smoulder(mut w)
+    reckon(mut w)
+    elbow(mut w)
+    regrid(mut w)
+    tend_land(mut w)
+    look_around(mut w)
+    spot(mut w)
+    clear_fallen(mut w)
+    waves(mut w)
+    camps(mut w)
+    heralds(mut w)
+}
+fn at_time(w: World, t: f32) -> bool { w.tick == (t * 30.0).trunc_i32() }
+/// What is called out by the clock.
+fn heralds(mut w: World) {
+    if at_time(w, 2.0) { say(mut w, SAY_WELCOME, -1, -1, 0.0) }
+    if at_time(w, FIRST_WAVE - 10.0) { say(mut w, SAY_WAVES_SOON, -1, -1, 10.0) }
+    if at_time(w, FIRST_WAVE) { say(mut w, SAY_WAVES, -1, -1, 0.0) }
+    if at_time(w, WYRM_FROM - 30.0) { let wyrm_magic = w.wyrm_magic.to_f32()
+        say(mut w, SAY_WYRM_SOON, -1, -1, wyrm_magic) }
+    if at_time(w, LEYFALL - 60.0) { say(mut w, SAY_LEYFALL_SOON, -1, -1, 60.0) }
+    if at_time(w, LEYFALL) { say(mut w, SAY_LEYFALL, -1, -1, 0.0) }
+}
+/// Somebody has won: everything rests, the winners rejoice.
+pub fn afterwards(mut w: World) {
+    w.tick += 1
+    w.event_n = 0
+    w.heard = 0
+    if w.over_t <= 0.0 { for i in 0..UNITS { if w.units[i].kind == K_NONE || w.units[i].hp <= 0.0 { continue }
+            if w.units[i].kind == K_CHAMP && w.units[i].team == w.winner { show(mut w, i, A_JOY, 0.0) } else if w.units[i].act != A_IDLE { show(mut w, i, A_IDLE, 0.0) } }
+        for k in 0..BOLTS { w.bolts[k].live = false }
+        for k in 0..ZONES { w.zones[k].live = false } }
+    w.over_t += DT
+    for i in 0..UNITS { w.units[i].old = w.units[i].pos
+        w.units[i].old_face = w.units[i].face
+        w.units[i].old_lift = w.units[i].lift
+        w.units[i].lift = near(w.units[i].lift, 0.0, DT * 9.0)
+        w.units[i].act_t += DT }
+}

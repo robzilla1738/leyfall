@@ -1,0 +1,180 @@
+//! Kessa, the Stormstring. Marksman, Storm with Wild.
+//! Looks: 0 arrow, 1 charged arrow (leaps on), 2 Skyshot, 3 Thornfall in flight, 4 its brambles (zone), 5 Downdraft gust (zone), 6 Tempest Volley arrow, 7 its last burst (zone).
+//! For the animation, own 0-3: charge of the string 0..1; 1 while the next attack is empowered; Tempest Volley 1..0; none.
+//! Told (E_KIT): 0 the string is full, 1 a wave of the Volley.
+use kit.*
+use crate.types.*
+use crate.magic.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.bloom.*
+use crate.verbs.*
+
+const FULL: f32 = 5.0          // charge at which the next attack leaps on
+const LEAP: f32 = 5.5          // how far it leaps
+const REACH: f32 = 1.2         // more range against those in the brambles
+const VOLLEY: f32 = 2.5        // seconds of the Tempest Volley, five waves
+const BEAT: f32 = 0.5
+const LONG: f32 = 11.0
+const WIDE: f32 = 0.40         // half its angle
+// the rest of `own`: 4 charge, 5 seconds the empowered attack waits, 6 harm it adds, 7 seconds to the next wave, 8 and 9 where the Volley points; tag 0 waves loosed, 1 the tick of the last charge
+pub fn base() -> Base { Base { hp: 570.0, hp_up: 84.0, mana: 320.0, mana_up: 38.0, attack: 59.0, attack_up: 3.2, armor: 23.0, armor_up: 3.7, ward: 26.0, ward_up: 1.1, rate: 0.68, rate_up: 0.028,
+    regen: 0.8, regen_up: 0.10, mana_regen: 1.6, mana_regen_up: 0.12, reach: 5.8, speed: 3.85, radius: 0.5 } }
+pub fn ability(slot: i32, rank: i32) -> Ability {
+    match slot {
+        0 => { let mut a = ability_new(aim(AIM_LINE, 9.0, 0.45), 45.0, per(rank, 8.0, -0.6), 0.22)
+            a.aim.speed = 24.0
+            a.base = per(rank, 55.0, 35.0)
+            a.by_attack = 0.70
+            a.by_magic = 0.40
+            a }
+        1 => { let mut a = ability_new(aim(AIM_SPOT, 7.5, 2.6), 60.0, per(rank, 14.0, -1.0), 0.18)
+            a.aim.delay = 0.45
+            a.base = per(rank, 40.0, 25.0)
+            a.by_attack = 0.25
+            a.by_magic = 0.50
+            a.a = per(rank, 0.25, 0.05)     // slow
+            a.b = 5.0                       // seconds
+            a }
+        2 => { let mut a = ability_new(aim(AIM_DASH, 3.2, 2.2), 40.0, per(rank, 15.0, -1.5), 0.0)
+            a.aim.moves = true
+            a.walk = true
+            a.base = per(rank, 25.0, 20.0)      // the gust, and as much again on the next attack
+            a.by_attack = 0.20
+            a.by_magic = 0.30
+            a.a = 2.2                       // how far it shoves
+            a }
+        _ => { let mut a = ability_new(aim(AIM_FAN, LONG, WIDE), 100.0, per(rank, 100.0, -15.0), 0.20)
+            a.aim.speed = 19.0
+            a.base = per(rank, 45.0, 25.0)      // each wave
+            a.by_attack = 0.25
+            a.by_magic = 0.20
+            a.a = per(rank, 70.0, 45.0)     // the burst of the last
+            a.b = VOLLEY
+            a }
+    }
+}
+pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
+pub fn tally(w: World, me: i32, mut n: Numbers) {}
+pub fn stretch(w: World, me: i32, foe: i32) -> f32 { if zone_at(w, me, 4, w.units[foe].pos) >= 0 { REACH } else { 0.0 } }
+
+pub fn cast(mut w: World, me: i32, c: Cast) {
+    match c.slot {
+        0 => { let k = shoot(mut w, me, Q, 2, c.dir, c.a.aim.speed, c.a.aim.range, c.a.aim.width, c.harm)
+            w.bolts[k].pierce = 99 }
+        1 => { let k = lob(mut w, me, W, 3, c.at, c.a.aim.delay)
+            w.bolts[k].harm = c.harm
+            w.bolts[k].a = c.a.a
+            w.bolts[k].b = c.a.b }
+        2 => { let p = w.units[me].pos
+            lay(mut w, me, E, 5, p, c.a.aim.width, 0.0, 0.45, c.harm)
+            dash(mut w, me, c.dir, c.a.aim.range, 12.0, D_LEAP)
+            w.units[me].own[5] = 5.0
+            w.units[me].own[6] = c.harm
+            fresh_attack(mut w, me) }
+        _ => { w.units[me].own[2] = 1.0
+            w.units[me].own[7] = 0.05
+            w.units[me].own[8] = c.dir.x
+            w.units[me].own[9] = c.dir.y
+            w.units[me].tag[0] = 0
+            stand(mut w, me, VOLLEY)
+            show(mut w, me, A_R, VOLLEY + 0.2)
+            arm(mut w, me, R, VOLLEY) }
+    }
+}
+/// Pressing the Volley again ends it.
+pub fn again(mut w: World, me: i32, c: Cast) { if c.slot == R { end_volley(mut w, me) } }
+fn end_volley(mut w: World, me: i32) { w.units[me].own[2] = 0.0
+    w.units[me].busy = 0.0
+    w.units[me].act_len = 0.0
+    disarm(mut w, me, R) }
+
+pub fn tick(mut w: World, me: i32) {
+    w.units[me].own[0] = w.units[me].own[4] / FULL
+    w.units[me].own[5] = max(w.units[me].own[5] - DT, 0.0)
+    w.units[me].own[1] = flag(w.units[me].own[5] > 0.0)
+    if w.units[me].own[2] > 0.0 {
+        if held(w, me) || w.units[me].dash_t > 0.0 { end_volley(mut w, me)
+            return }
+        w.units[me].own[2] -= DT / VOLLEY
+        w.units[me].own[7] -= DT
+        if w.units[me].own[7] <= 0.0 && w.units[me].tag[0] < 5 { wave(mut w, me) } }
+}
+/// Seven arrows side by side; one foe is met by only one of them.
+fn wave(mut w: World, me: i32) {
+    let n = w.units[me].tag[0]
+    w.units[me].tag[0] = n + 1
+    w.units[me].own[7] = BEAT
+    let a = ability(R, rank_of(w, me, R))
+    let dir = vec2(w.units[me].own[8], w.units[me].own[9])
+    let x = power(w, me, a)
+    let p = w.units[me].pos
+    let same = w.tick.to_f32()
+    for i in 0..7 { let d = turned(dir, (i.to_f32() - 3.0) * WIDE / 3.0)
+        let k = shoot(mut w, me, R, 6, d, a.aim.speed, LONG, 0.5, x)
+        w.bolts[k].pierce = if n == 4 { 0 } else { 99 }
+        w.bolts[k].a = if n == 4 { a.a } else { 0.0 }
+        w.bolts[k].b = same }
+    tell(mut w, me, 1, p, dir)
+}
+pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {
+    if w.units[me].own[4] >= FULL { b.look = 1
+        b.mark = 1.0
+        w.units[me].own[4] = 0.0 }
+    if w.units[me].own[5] > 0.0 { b.more += w.units[me].own[6]
+        w.units[me].own[5] = 0.0 }
+}
+pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {
+    if b.mark < 1.0 { charge(mut w, me)
+        return }
+    // leaps on to two more, whoever is closest
+    let at = w.units[foe].pos
+    let x = 15.0 + 5.0 * w.seats[me].level.to_f32() + 0.35 * w.units[me].attack
+    let f = in_ring(w, me, at, LEAP)
+    let mut left = 2
+    for k in 0..f.n { let j = f.id[k]
+        if j == foe || left == 0 || !w.units[j].seen[w.units[me].team] { continue }
+        left -= 1
+        let q = shoot_at(mut w, me, ASIDE, 1, j, 26.0, x)
+        w.bolts[q].pos = at
+        w.bolts[q].old = at }
+}
+fn charge(mut w: World, me: i32) {
+    if w.units[me].tag[1] == w.tick || w.units[me].own[4] >= FULL { return }
+    w.units[me].tag[1] = w.tick
+    w.units[me].own[4] += 1.0
+    if w.units[me].own[4] >= FULL { let p = w.units[me].pos
+        tell(mut w, me, 0, p, vec2(0.0, 0.0)) }
+}
+/// `foe` is -1 at the end of the flight.
+pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
+    let b = w.bolts[k]
+    if b.look == 3 { let z = lay(mut w, me, W, 4, b.pos, 2.6, 0.0, b.b, b.harm)
+        w.zones[z].a = b.a
+        w.zones[z].beat = 0.2
+        burst(mut w, me, b.pos, 2.6, 0.35) }
+    if b.look == 6 {
+        if foe >= 0 { share_hit(mut w, k, foe) }
+        if b.a > 0.0 { let z = lay(mut w, me, R, 7, b.pos, 1.5, 0.0, 0.5, 0.0)
+            let f = foes_in(w, z)
+            for i in 0..f.n { let j = f.id[i]
+                if !marked(b.hit, j) || j == foe { harm(mut w, me, j, b.a, H_MAGIC, R, 0)
+                    share_hit(mut w, k, j)
+                    mark(mut w.bolts[k].hit, j) } } } }
+}
+/// `n` is 0 when the zone goes off, 1, 2 ... for each beat after it, -1 when it is over.
+pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
+    let z = w.zones[k]
+    if z.look == 4 && n >= 0 { let f = foes_in(w, k)
+        give_all(mut w, me, f, S_SLOW, 0.35, z.a)
+        give_all(mut w, me, f, S_SEEN, 0.5, 1.0) }
+    if z.look == 5 && n == 0 { let f = foes_in(w, k)
+        for i in 0..f.n { let j = f.id[i]
+            let d = dir2(w.units[j].pos - z.pos)
+            push(mut w, j, d, 2.2) } }
+}
+pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) { if slot >= 0 { charge(mut w, me) } }
+pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {}
+pub fn takedown(mut w: World, me: i32, foe: i32) {}
+pub fn fall(mut w: World, me: i32) -> bool { false }

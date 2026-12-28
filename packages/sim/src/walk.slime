@@ -1,0 +1,147 @@
+//! How everything moves: along its way, in dashes, and past each other.
+//! Feel: TURN is how fast a body faces where it goes (it walks there at once), ELBOW how firmly bodies part, SIDESTEP how readily they walk around each other.
+use kit.*
+use crate.types.*
+use crate.body.*
+use crate.ground.*
+use crate.state.*
+
+pub const TURN: f32 = 15.0         // radians a second
+const ELBOW: f32 = 0.38            // share of an overlap undone in a tick
+const TOUCH: f32 = 0.92            // bodies may overlap this little without minding
+const SIDESTEP: f32 = 0.75
+const SLOWEST: f32 = 0.9
+const FASTEST: f32 = 9.5
+
+/// How fast it walks right now.
+pub fn pace(w: World, i: i32) -> f32 {
+    let v = w.units[i].speed * (1.0 + much(w, i, S_HASTE)) * (1.0 - min(much(w, i, S_SLOW), 0.9))
+    if v < SLOWEST { SLOWEST } else if v > FASTEST { FASTEST } else { v }
+}
+pub fn halt(mut w: World, i: i32) { w.units[i].path_i = 0
+    w.units[i].path_n = 0 }
+pub fn walking(w: World, i: i32) -> bool { w.units[i].path_i < w.units[i].path_n }
+/// Turns toward a direction as fast as a body can.
+pub fn look(mut w: World, i: i32, d: vec2) { if d.x * d.x + d.y * d.y > 0.000001 { w.units[i].face = turn_to(w.units[i].face, bearing(d), DT * TURN) } }
+/// One tick along the way. Returns false when there is nowhere left to go.
+pub fn travel(mut w: World, i: i32) -> bool {
+    let n = w.units[i].path_n
+    if w.units[i].path_i >= n { return false }
+    let mut p = w.units[i].pos
+    let mut left = pace(w, i) * DT
+    let mut d = vec2(0.0, 0.0)
+    while left > 0.0 && w.units[i].path_i < n {
+        d = w.paths[i][w.units[i].path_i] - p
+        let l = len2(d)
+        if l <= left { p = p + d
+            left -= l
+            w.units[i].path_i += 1
+            w.units[i].path_d = 9999.0
+            w.units[i].path_age = 0.0 } else { p = p + d * (left / l)
+            left = 0.0 } }
+    look(mut w, i, d)
+    w.units[i].pos = fit(w, p, w.units[i].radius)
+    // no progress for a while: somebody or something is in the way
+    w.units[i].path_age += DT
+    if w.units[i].path_age > 0.4 && w.units[i].path_i < n { let away = dist(w.units[i].pos, w.paths[i][w.units[i].path_i])
+        if w.units[i].path_d - away < pace(w, i) * 0.1 {
+            if w.units[i].path_i == n - 1 && away < 1.6 { halt(mut w, i)
+                return false }
+            let goal = w.paths[i][n - 1]
+            seek(mut w, i, goal) }
+        w.units[i].path_d = away
+        w.units[i].path_age = 0.0 }
+    true
+}
+/// Walks until `t` is within `reach`. True once it is. The way is looked for again as the target moves.
+pub fn chase_down(mut w: World, i: i32, t: i32, reach: f32) -> bool {
+    if within(w, i, t, reach) { halt(mut w, i)
+        return true }
+    let p = w.units[i].pos
+    let mut goal = w.units[t].pos
+    // stand in front of it, not inside it
+    if stone(w, t) { goal = goal + dir2(p - goal) * (w.units[t].radius + w.units[i].radius + 0.15) }
+    let n = w.units[i].path_n
+    let stale = w.units[i].path_i >= n || dist_sq(w.paths[i][max(n - 1, 0)], goal) > 0.5
+    if stale && (n - w.units[i].path_i <= 1 || (w.tick + i) % 8 == 0) { seek(mut w, i, goal) }
+    travel(mut w, i)
+    false
+}
+
+// ---------------------------------------------------------------- dashes
+/// Sends a unit off along `v` (units a second) for `secs`. See D_* in `state` for `how`.
+pub fn fling(mut w: World, i: i32, v: vec2, secs: f32, how: i32) {
+    w.units[i].dash_v = v
+    w.units[i].dash_t = secs
+    w.units[i].dash_kind = how
+    if how & D_LEAP != 0 { w.units[i].air = secs }
+    halt(mut w, i)
+}
+/// One tick of a dash. Marks `dash_kind` when it ends or meets a wall.
+pub fn glide(mut w: World, i: i32) {
+    let how = w.units[i].dash_kind
+    let v = w.units[i].dash_v
+    let t = min(w.units[i].dash_t, DT)
+    let r = w.units[i].radius
+    let step = v * t
+    let p = w.units[i].pos
+    let mut q = p + step
+    w.units[i].dash_t -= DT
+    if how & D_OVER == 0 { q = fit(w, q, r)
+        let went = dot2(q - p, dir2(v))
+        if went < len2(step) * 0.35 { w.units[i].dash_t = 0.0
+            w.units[i].dash_kind = w.units[i].dash_kind | D_WALL } }
+    if how & D_LEAP != 0 { let x = sat(1.0 - w.units[i].dash_t / max(w.units[i].air, 0.05))
+        w.units[i].lift = 4.0 * x * (1.0 - x) * (0.5 + 0.12 * len2(v) * w.units[i].air) }
+    if how & D_FORCED == 0 { look(mut w, i, v) }
+    if w.units[i].dash_t <= 0.0001 { w.units[i].dash_t = 0.0
+        w.units[i].dash_kind = w.units[i].dash_kind | D_DONE
+        q = fit(w, q, r) }
+    w.units[i].pos = q
+}
+
+// ---------------------------------------------------------------- not standing in each other
+fn weight(w: World, i: i32) -> f32 {
+    let m = match w.units[i].kind { 1 => 3.0 + 3.0 * w.units[i].radius, 2 => 0.6 + w.units[i].radius, 3 => if w.units[i].form >= 4 { 9999.0 } else { 6.0 }, _ => 5.0 }
+    let d = w.units[i].pos - w.units[i].old
+    // whoever stands and fights stands firm
+    if d.x * d.x + d.y * d.y < 0.0001 { m * 2.5 } else { m }
+}
+fn bodily(w: World, i: i32) -> bool {
+    let k = w.units[i].kind
+    (k == K_CHAMP || k == K_MINION || k == K_BEAST || k == K_CHILD && w.units[i].form != CHILD_EYE) && w.units[i].hp > 0.0 && w.units[i].dash_t <= 0.0 && w.units[i].lift < 0.4 &&
+        w.units[i].state[S_SAFE] <= 0.0 && w.units[i].state[S_GHOST] <= 0.0
+}
+/// Parts all bodies a little. Everyone looks first, then all move, so the order does not matter.
+pub fn elbow(mut w: World) {
+    let mut push = [vec2(0.0, 0.0); 300]
+    for i in 0..UNITS { if !bodily(w, i) { continue }
+        let p = w.units[i].pos
+        let r = w.units[i].radius
+        let f = around(w, p, r + 0.3, 9, F_BODIES)
+        if f.n < 2 { continue }
+        let mine = weight(w, i)
+        let went = p - w.units[i].old
+        let moved = len2(went)
+        let mut s = vec2(0.0, 0.0)
+        for k in 0..f.n { let j = f.id[k]
+            if j == i || !bodily(w, j) { continue }
+            let mut d = p - w.units[j].pos
+            let mut l = len2(d)
+            if l < 0.01 { d = from_heading((w.units[i].id - w.units[j].id).to_f32() * 2.4 + (if i < j { 0.0 } else { PI }))
+                l = 0.01 }
+            else { d = d * (1.0 / l) }
+            let room = r + w.units[j].radius
+            let deep = room * TOUCH - l
+            if deep > 0.0 { let theirs = weight(w, j)
+                s = s + d * (deep * ELBOW * theirs / (mine + theirs)) }
+            // on the move and somebody is right ahead: go around on the freer side
+            if moved > 0.02 && l < room + 0.2 && j != w.units[i].target { let m = went * (1.0 / moved)
+                if dot2(m, d) < -0.35 { let c = cross2(m, d)
+                    s = s + side(m) * ((if c > 0.05 { -1.0 } else { 1.0 }) * moved * SIDESTEP) } } }
+        let l = len2(s)
+        let most = max(moved, 0.09)
+        push[i] = if l > most { s * (most / l) } else { s } }
+    for i in 0..UNITS { if push[i].x != 0.0 || push[i].y != 0.0 { let q = fit(w, w.units[i].pos + push[i], w.units[i].radius)
+        w.units[i].pos = q } }
+}

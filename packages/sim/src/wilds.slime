@@ -1,0 +1,298 @@
+//! Monsters: where they live, how they fight, when they come back.
+//! Every one stays near its camp: whoever draws it too far loses it, and it heals on the way home.
+//! Feel: PATIENCE and LEASH set how far they follow; the numbers in `make` how strong they are.
+use kit.*
+use field.*
+use crate.types.*
+use crate.magic.*
+use crate.body.*
+use crate.ground.*
+use crate.state.*
+use crate.fight.*
+use crate.walk.*
+use crate.verbs.*
+
+pub const CAMPS_FROM: f32 = 40.0
+pub const WYRM_FROM: f32 = 240.0
+pub const WYRM_BACK: f32 = 240.0
+pub const HORN_FROM: f32 = 540.0
+pub const HORN_BACK: f32 = 300.0
+const BACK: f32 = 95.0             // small camps
+const RUNE_BACK: f32 = 150.0       // the two with a rune
+const LEASH: f32 = 7.5
+const PATIENCE: f32 = 6.0
+// what `own` and `tag` hold: own 0 patience left, 1 seconds to the next pattern, 2 seconds until a charge starts, 3 and 4 its direction; tag 0 going home, 1 patterns so far
+
+fn make(mut w: World, c: i32, form: i32, at: vec2) {
+    let m = w.clock / 60.0
+    let mut u = unit_new()
+    u.kind = K_BEAST
+    u.form = form
+    u.team = WILD
+    u.home = c
+    match form {
+        0 => { u.hp = 1500.0 + 85.0 * m
+            u.attack = 62.0 + 3.5 * m
+            u.rate = 0.5
+            u.reach = 1.7
+            u.radius = 1.05
+            u.speed = 3.4
+            u.armor = 25.0
+            u.ward = 10.0
+            u.worth = 90.0
+            u.lore = 135.0 }
+        1 => { u.hp = 1350.0 + 80.0 * m
+            u.attack = 58.0 + 3.5 * m
+            u.rate = 0.62
+            u.reach = 1.6
+            u.radius = 1.0
+            u.speed = 3.9
+            u.armor = 10.0
+            u.ward = 25.0
+            u.worth = 90.0
+            u.lore = 135.0 }
+        2 => { u.hp = 420.0 + 26.0 * m
+            u.attack = 22.0 + 1.4 * m
+            u.rate = 0.6
+            u.reach = 4.6
+            u.radius = 0.45
+            u.speed = 3.6
+            u.armor = 0.0
+            u.ward = 20.0
+            u.worth = 28.0
+            u.lore = 45.0 }
+        3 => { u.hp = 720.0 + 42.0 * m
+            u.attack = 34.0 + 2.0 * m
+            u.rate = 0.85
+            u.reach = 1.5
+            u.radius = 0.55
+            u.speed = 4.3
+            u.armor = 8.0
+            u.ward = 8.0
+            u.worth = 42.0
+            u.lore = 65.0 }
+        4 => { u.hp = 3600.0 + 330.0 * m
+            u.attack = 105.0 + 8.0 * m
+            u.rate = 0.6
+            u.reach = 5.0
+            u.radius = 1.7
+            u.speed = 3.0
+            u.armor = 35.0
+            u.ward = 35.0
+            u.worth = 60.0
+            u.lore = 300.0 }
+        _ => { u.hp = 6200.0 + 420.0 * m
+            u.attack = 190.0 + 10.0 * m
+            u.rate = 0.55
+            u.reach = 2.6
+            u.radius = 1.9
+            u.speed = 3.2
+            u.armor = 50.0
+            u.ward = 45.0
+            u.worth = 60.0
+            u.lore = 500.0 }
+    }
+    u.hp_max = u.hp
+    u.pos = open_spot(w, at, u.radius)
+    u.goal = u.pos
+    let v = vec2(0.0 - at.x, 0.0 - at.y)
+    u.face = bearing(v)
+    u.act = A_SPAWN
+    u.act_len = if form >= 4 { 2.0 } else { 0.6 }
+    u.own[0] = PATIENCE
+    u.own[1] = 3.0
+    let i = bring(mut w, u)
+    if i >= 0 { w.camp_live[c] += 1
+        let p = w.units[i].pos
+        note(mut w, event(E_WAKE, i, -1, form, c, 0.0, p, vec2(0.0, 0.0))) }
+}
+/// When each camp wakes for the first time.
+pub fn first_wake(c: i32) -> f32 { if c == 12 { WYRM_FROM } else if c == 13 { HORN_FROM } else { CAMPS_FROM } }
+pub fn camps(mut w: World) {
+    for c in 0..CAMPS {
+        if w.camp_live[c] > 0 { continue }
+        if w.camp_live[c] == 0 && w.camp_t[c] <= 0.0 { // it was emptied just now
+            w.camp_live[c] = -1
+            let f = camp_beast(c)
+            w.camp_t[c] = if f == 4 { WYRM_BACK } else if f == 5 { HORN_BACK } else if f < 2 { RUNE_BACK } else { BACK }
+            continue }
+        w.camp_t[c] -= DT
+        if w.camp_t[c] > 0.0 { continue }
+        w.camp_t[c] = 0.0
+        w.camp_live[c] = 0
+        let form = camp_beast(c)
+        let p = camp(c)
+        let s = if c >= 6 && c < 12 { -1.0 } else { 1.0 }
+        match form {
+            2 => { for k in 0..3 { let d = from_heading(k.to_f32() * TAU / 3.0)
+                make(mut w, c, 2, p + d * (1.1 * s)) } }
+            3 => { make(mut w, c, 3, p + vec2(0.9 * s, 0.0))
+                make(mut w, c, 3, p - vec2(0.9 * s, 0.0)) }
+            _ => { make(mut w, c, form, p) }
+        }
+        if form == 4 { let wyrm_magic = w.wyrm_magic.to_f32()
+            say(mut w, SAY_WYRM, -1, -1, wyrm_magic) }
+        if form == 5 { say(mut w, SAY_HORN, -1, -1, 0.0) }
+    }
+}
+
+// ---------------------------------------------------------------- one tick of one
+/// The whole camp takes offence together.
+fn alarmed(w: World, i: i32) -> i32 {
+    let c = w.units[i].home
+    if w.units[i].struck < 0.1 { return seat_of(w, w.units[i].killer) }
+    let f = around(w, w.units[i].pos, 6.0, WILD, F_BEAST)
+    for k in 0..f.n { let j = f.id[k]
+        if w.units[j].home == c && w.units[j].struck < 0.1 { return seat_of(w, w.units[j].killer) } }
+    -1
+}
+/// The champion who hurt the camp and is closest.
+fn nearest_guest(w: World, i: i32) -> i32 {
+    let p = w.units[i].pos
+    let f = around(w, w.units[i].goal, LEASH + 2.0, -1 - WILD, F_CHAMP)
+    let mut best = -1
+    let mut low = 999.0
+    for k in 0..f.n { let j = f.id[k]
+        // whoever fought lately counts as one of them
+        if w.units[j].quiet > 2.5 || !shown(w, j, WILD) { continue }
+        let d = dist(w.units[j].pos, p)
+        if d < low { low = d
+            best = j } }
+    best
+}
+pub fn prowl(mut w: World, i: i32) {
+    w.units[i].cool = max(w.units[i].cool - DT, 0.0)
+    if w.units[i].act == A_SPAWN && w.units[i].act_t < w.units[i].act_len { return }
+    if held(w, i) { if w.units[i].dash_t > 0.0 { glide(mut w, i) }
+        if w.units[i].act != A_HELD { show(mut w, i, A_HELD, 0.0) }
+        return }
+    if w.units[i].dash_t > 0.0 { glide(mut w, i)
+        return }
+    if w.units[i].busy > 0.0 { w.units[i].busy -= DT
+        if w.units[i].own[2] > 0.0 { charge(mut w, i) }
+        return }
+    let home = w.units[i].goal
+    let p = w.units[i].pos
+    let away = dist(p, home)
+    if w.units[i].tag[0] == 1 { go_back(mut w, i, away)
+        return }
+    let who = alarmed(w, i)
+    let mut t = w.units[i].target
+    if t < 0 && who >= 0 { t = who
+        w.units[i].own[0] = PATIENCE }
+    if t < 0 { if w.units[i].hp < w.units[i].hp_max { w.units[i].hp = min(w.units[i].hp + w.units[i].hp_max * 0.08 * DT, w.units[i].hp_max) }
+        if w.units[i].act != A_IDLE && w.units[i].act_t > w.units[i].act_len { show(mut w, i, A_IDLE, 0.0) }
+        return }
+    // patience runs out far from home, and with nobody to strike
+    if (w.tick + i) % 15 == 0 || !shown(w, t, WILD) { t = nearest_guest(w, i) }
+    let lost = t < 0
+    if away > LEASH || lost { w.units[i].own[0] -= DT * (if away > LEASH + 3.0 { 6.0 } else { 2.5 }) } else { w.units[i].own[0] = min(w.units[i].own[0] + DT, PATIENCE) }
+    if w.units[i].own[0] <= 0.0 { w.units[i].tag[0] = 1
+        w.units[i].target = -1
+        w.units[i].wind = 0.0
+        halt(mut w, i)
+        return }
+    if lost { return }
+    w.units[i].target = t
+    if w.units[i].wind > 0.0 { w.units[i].wind -= DT
+        if w.units[i].wind <= 0.0 { w.units[i].wind = 0.0
+            strike_one(mut w, i, t) }
+        return }
+    w.units[i].own[1] -= DT
+    if w.units[i].own[1] <= 0.0 && pattern(mut w, i, t) { return }
+    if within(w, i, t, w.units[i].reach) { halt(mut w, i)
+        let d = w.units[t].pos - p
+        look(mut w, i, d)
+        if w.units[i].cool <= 0.0 { w.units[i].cool = 1.0 / w.units[i].rate
+            w.units[i].wind = 0.35
+            w.units[i].act_n += 1
+            show(mut w, i, A_ATTACK, 0.9)
+            let e = event(E_ATTACK, i, t, w.units[i].form, 0, 0.35, p, dir2(d))
+            note(mut w, e) } else if w.units[i].act == A_RUN { show(mut w, i, A_IDLE, 0.0) } }
+    else if !has(w, i, S_ROOT) { let r = w.units[i].reach - 0.05
+        let _ = chase_down(mut w, i, t, r)
+        if w.units[i].act != A_RUN { show(mut w, i, A_RUN, 0.0) } }
+}
+fn go_back(mut w: World, i: i32, away: f32) {
+    w.units[i].hp = min(w.units[i].hp + w.units[i].hp_max * 0.22 * DT, w.units[i].hp_max)
+    if away < 0.6 { halt(mut w, i)
+        if w.units[i].hp >= w.units[i].hp_max { w.units[i].tag[0] = 0
+            w.units[i].own[0] = PATIENCE }
+        if w.units[i].act != A_IDLE { show(mut w, i, A_IDLE, 0.0) }
+        return }
+    if !walking(w, i) { let home = w.units[i].goal
+        let _ = seek(mut w, i, home) }
+    give(mut w, i, S_HASTE, 0.2, 0.5, i)
+    let _ = travel(mut w, i)
+    if w.units[i].act != A_RUN { show(mut w, i, A_RUN, 0.0) }
+}
+fn strike_one(mut w: World, i: i32, t: i32) {
+    if !within(w, i, t, w.units[i].reach + 1.5) { return }
+    let x = w.units[i].attack
+    if w.units[i].reach < 3.0 { harm(mut w, i, t, x, H_BODY, -1, 0)
+        return }
+    let form = w.units[i].form
+    let k = shoot_at(mut w, i, -1, if form == 4 { L_WYRM } else { L_BEAST }, t, if form == 4 { 14.0 } else { 12.0 }, x)
+    w.bolts[k].kind = H_MAGIC
+}
+/// The big ones have more than claws: places marked on the ground a moment before they are struck. Returns whether it begins one.
+fn pattern(mut w: World, i: i32, t: i32) -> bool {
+    let p = w.units[i].pos
+    let at = w.units[t].pos
+    let to = dir2(at - p)
+    let x = w.units[i].attack
+    let n = w.units[i].tag[1]
+    match w.units[i].form {
+        0 => { // Grumblestone brings his whole weight down
+            if !within(w, i, t, 3.0) { return false }
+            busy_with(mut w, i, A_Q, 0.9, 6.0)
+            let k = lay(mut w, i, ASIDE, L_BEAST, p + to * 1.2, 2.6, 0.75, 1.2, x * 1.5)
+            w.zones[k].kind = H_BODY
+            w.zones[k].b = 0.6 }
+        1 => { // Emberback charges
+            busy_with(mut w, i, A_Q, 0.65, 7.0)
+            let k = lay_lane(mut w, i, ASIDE, L_BEAST, p, to, 5.5, 0.9, 0.7, 1.1, x * 1.4)
+            w.zones[k].a = 0.35
+            w.units[i].own[2] = 0.65
+            w.units[i].own[3] = to.x
+            w.units[i].own[4] = to.y
+            face(mut w, i, to) }
+        4 => { w.units[i].tag[1] = n + 1
+            if n % 2 == 0 { // breath across the pool
+                busy_with(mut w, i, A_Q, 1.0, 5.0)
+                face(mut w, i, to)
+                let k = lay_lane(mut w, i, ASIDE, L_WYRM, p, to, 9.0, 1.4, 0.85, 1.4, x * 1.5)
+                w.zones[k].a = 0.35 }
+            else { // it dives, and the water rises under everyone near
+                busy_with(mut w, i, A_W, 1.3, 5.5)
+                let k = lay(mut w, i, ASIDE, L_WYRM, p, 4.6, 1.1, 1.6, x * 1.6)
+                w.zones[k].b = 0.7 } }
+        5 => { w.units[i].tag[1] = n + 1
+            if n % 3 == 0 { // claws in a wide sweep before him
+                busy_with(mut w, i, A_Q, 1.0, 4.5)
+                face(mut w, i, to)
+                let k = lay(mut w, i, ASIDE, L_HOLLOWHORN, p + to * 3.4, 3.2, 0.85, 1.3, x * 1.3)
+                w.zones[k].kind = H_BODY }
+            else if n % 3 == 1 { // candles fall on everyone around
+                busy_with(mut w, i, A_W, 1.0, 4.5)
+                let f = around(w, p, 11.0, -1 - WILD, F_CHAMP)
+                for k in 0..f.n { let q = w.units[f.id[k]].pos
+                    let z = lay(mut w, i, ASIDE, L_HOLLOWHORN, q, 1.7, 1.0, 1.5, x * 0.9)
+                    w.zones[z].a = 0.40 } }
+            else { // the ground gives way
+                busy_with(mut w, i, A_R, 1.4, 5.5)
+                let k = lay(mut w, i, ASIDE, L_HOLLOWHORN, p, 5.0, 1.2, 1.8, x * 1.4)
+                w.zones[k].b = 0.9 } }
+        _ => { w.units[i].own[1] = 99.0
+            return false }
+    }
+    true
+}
+fn busy_with(mut w: World, i: i32, act: i32, secs: f32, next: f32) { halt(mut w, i)
+    show(mut w, i, act, secs)
+    w.units[i].busy = secs
+    w.units[i].own[1] = next }
+fn charge(mut w: World, i: i32) { w.units[i].own[2] -= DT
+    if w.units[i].own[2] <= 0.0 { let d = vec2(w.units[i].own[3], w.units[i].own[4])
+        w.units[i].busy = 0.0
+        let _ = dash(mut w, i, d, 5.0, 14.0, 0) } }

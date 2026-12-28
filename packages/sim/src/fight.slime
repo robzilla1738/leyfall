@@ -1,0 +1,255 @@
+//! One way for harm to be done, whoever does it: armour, shields, stealing, the six magics and their Surges.
+//! Healing too. Nobody dies in here: health at zero is dealt with by `reckon`, in the same tick.
+//! Feel: PRIME_T and SURGE_REST set how often magics react, SURGE_BASE and SURGE_UP how hard.
+use kit.*
+use crate.types.*
+use crate.relics.*
+use crate.magic.*
+use crate.body.*
+use crate.state.*
+
+pub const PRIME_T: f32 = 4.0        // seconds a target stays primed
+pub const SURGE_REST: f32 = 5.0     // seconds until it can surge again
+pub const SURGE_BASE: f32 = 40.0
+pub const SURGE_UP: f32 = 10.0
+pub const AID_T: f32 = 10.0         // seconds a blow or a kindness counts toward a takedown
+pub const CRIT: f32 = 1.75
+pub const ANGER_T: f32 = 2.2        // seconds minions and towers remember who struck a champion
+
+/// Extra facts about a blow, `b` of E_HIT.
+pub const B_CRIT: i32 = 1
+pub const B_MAGIC: i32 = 2
+pub const B_TRUE: i32 = 4
+pub const B_BURN: i32 = 8
+pub const B_SURGE: i32 = 16
+/// `slot` of harm that is neither an attack (-1) nor an ability (0-3).
+pub const ASIDE: i32 = -2
+
+/// What is left of harm after armour or ward.
+pub fn through(armor: f32) -> f32 { if armor >= 0.0 { 100.0 / (100.0 + armor) } else { 2.0 - 100.0 / (100.0 - armor) } }
+pub fn level_of(w: World, i: i32) -> f32 { let s = seat_of(w, i)
+    if s >= 0 { w.seats[s].level.to_f32() } else { 1.0 } }
+/// Towers and wells stand behind each other: outer, inner of the same lane, both beside the well, the well.
+pub fn guarded(w: World, i: i32) -> bool {
+    if !stone(w, i) { return false }
+    let d = w.down[w.units[i].team]
+    if w.units[i].kind == K_WELL { return !(d[6] && d[7]) }
+    let f = w.units[i].form
+    if f < 3 { false } else if f < 6 { !d[f - 3] } else { !(d[3] || d[4] || d[5]) }
+}
+/// Armour or ward of a unit against `by`, after everything that lowers it.
+fn resist(w: World, by: i32, to: i32, kind: i32) -> f32 {
+    let more = if w.units[to].kind == K_CHAMP { 0.0 } else { much(w, to, S_GUARD) }     // a champion's own already holds it
+    let s = seat_of(w, by)
+    if kind == H_BODY { let a = w.units[to].armor + more
+        if a <= 0.0 { a } else { a * (1.0 - (if by >= 0 { w.units[by].pierce } else { 0.0 })) * (1.0 - much(w, to, S_CRACK)) } }
+    else { let a = w.units[to].ward + more
+        if a > 0.0 && power_on(w, s, Z_THIN) { a * 0.65 } else { a } }
+}
+
+/// Hurts `to`. `by` is the unit that does it (-1 nobody), `kind` H_*, `slot` 0-3 for an ability (which primes), -1 for an attack, ASIDE for the rest.
+/// Returns the health and shield it cost.
+pub fn harm(mut w: World, by: i32, to: i32, amount: f32, kind: i32, slot: i32, bits: i32) -> f32 {
+    if amount <= 0.0 || !live(w, to) || w.units[to].state[S_SAFE] > 0.0 || guarded(w, to) || w.winner >= 0 { return 0.0 }
+    let at = w.units[to].pos
+    let s = seat_of(w, by)
+    let hero = w.units[to].kind == K_CHAMP
+    // a guard that catches
+    if w.units[to].state[S_PARRY] > 0.0 && (slot == -1 || slot >= 0 && w.units[to].amount[S_PARRY] < 100.0) {
+        w.units[to].amount[S_PARRY] += if slot == -1 { 1.0 } else { 100.0 }
+        note(mut w, event(E_BLOCK, to, by, slot, 0, amount, at, vec2(0.0, 0.0)))
+        return 0.0 }
+    let mut x = amount
+    if s >= 0 {
+        if sign_on(w, s, SIG_GLASS) { x *= 1.15 }
+        if hero && sign_on(w, s, SIG_GRUDGE) && w.seats[s].bane == to { x *= 1.12 }
+        if w.seats[s].sig[SIG_MOMENTUM] > 0.0 { x *= 1.0 + 0.03 * w.seats[s].sig_n[SIG_MOMENTUM].to_f32() }
+        if w.seats[s].sig_n[SIG_BLOOD_OATH] > 0 { x *= 1.1 } }
+    x *= 1.0 + much(w, to, S_WEAK)
+    if kind != H_TRUE { x *= through(resist(w, by, to, kind)) }
+    x *= 1.0 - min(much(w, to, S_TOUGH), 0.8)
+    if hero {
+        if sign_on(w, to, SIG_GLASS) { x *= 1.08 }
+        if w.seats[to].sig_n[SIG_OLD_BARK] > 0 { x *= 0.88 }
+        if slot == -1 && is_champ(w, by) && power_on(w, to, Z_BLOCK) { x = max(x - 8.0, x * 0.4) } }
+    // the shield first
+    let mut left = x
+    if w.units[to].state[S_SHIELD] > 0.0 { let took = min(w.units[to].amount[S_SHIELD], left)
+        left -= took
+        w.units[to].amount[S_SHIELD] -= took
+        w.units[to].shield = w.units[to].amount[S_SHIELD]
+        if w.units[to].shield <= 0.01 { lose(mut w, to, S_SHIELD) } }
+    let cost = min(left, w.units[to].hp)
+    w.units[to].hp -= left
+    // who fights whom
+    w.units[to].struck = 0.0
+    w.units[to].quiet = 0.0
+    if by >= 0 { w.units[to].killer = by }
+    if s >= 0 && w.units[to].kind != K_MINION { w.units[s].quiet = 0.0 }
+    if hero {
+        w.seats[to].taken_dmg += x
+        stay(mut w, to)
+        if s >= 0 { w.seats[to].credit[s] = 0.0
+            w.seats[s].dealt += x
+            w.units[s].anger = ANGER_T
+            w.units[s].prey = to } }
+    let kinds = bits | (if kind == H_MAGIC { B_MAGIC } else if kind == H_TRUE { B_TRUE } else { 0 })
+    let dir = if by >= 0 { dir2(at - w.units[by].pos) } else { vec2(0.0, 0.0) }
+    note(mut w, event(E_HIT, by, to, slot, kinds, x, at, dir))
+    if s >= 0 { give_back(mut w, s, cost, slot, hero) }
+    if w.units[to].hp > 0.0 {
+        if hero { last_stand(mut w, to) }
+        if s >= 0 && slot >= 0 && slot < 4 { after_ability(mut w, s, to, slot) } }
+    if slot == -1 && by >= 0 && hero && power_on(w, to, Z_SPINES) && live(w, by) && !stone(w, by) { let y = 12.0 + w.units[to].armor * 0.12
+        harm(mut w, to, by, y, H_MAGIC, ASIDE, 0) }
+    x
+}
+/// What the striker gets back from it.
+fn give_back(mut w: World, s: i32, cost: f32, slot: i32, hero: bool) {
+    if !live(w, s) { return }
+    let t = w.units[s].team
+    let mut share = w.gifts[t][SHADE].to_f32() * 0.04
+    if slot == -1 { share += w.units[s].steal }
+    if slot >= 0 && hero && sign_on(w, s, SIG_SIPHON) { share += 0.10 }
+    if share > 0.0 { mend(mut w, s, cost * share, s) }
+}
+/// Powers that wake when health runs low.
+fn last_stand(mut w: World, i: i32) {
+    let part = w.units[i].hp / w.units[i].hp_max
+    if part < 0.30 && power_on(w, i, Z_LAST_EMBER) && w.seats[i].power[Z_LAST_EMBER] <= 0.0 { w.seats[i].power[Z_LAST_EMBER] = 60.0
+        let a = 200.0 + w.units[i].attack * 0.6
+        give(mut w, i, S_SHIELD, 4.0, a, i)
+        woke(mut w, i, Z_LAST_EMBER) }
+    if part < 0.35 && sign_on(w, i, SIG_SECOND_WIND) && w.seats[i].sig[SIG_SECOND_WIND] <= 0.0 { w.seats[i].sig[SIG_SECOND_WIND] = 30.0
+        give(mut w, i, S_HASTE, 3.0, 0.25, i) }
+}
+pub fn woke(mut w: World, i: i32, z: i32) { let p = w.units[i].pos
+    note(mut w, event(E_RELIC, i, -1, z, 0, 0.0, p, vec2(0.0, 0.0))) }
+/// An ability of seat `s` hurt `to`: priming, Surges, and what relics and sigils make of it.
+fn after_ability(mut w: World, s: i32, to: i32, slot: i32) {
+    let lv = w.seats[s].level.to_f32()
+    let hero = w.units[to].kind == K_CHAMP
+    if sign_on(w, s, SIG_MOMENTUM) { w.seats[s].sig[SIG_MOMENTUM] = 5.0
+        w.seats[s].sig_n[SIG_MOMENTUM] = min(w.seats[s].sig_n[SIG_MOMENTUM] + 1, 6) }
+    if power_on(w, s, Z_EMBER) { let a = min(w.units[to].hp_max * 0.015, 60.0)
+        give(mut w, to, S_BURN, 3.0, a, s) }
+    if hero && power_on(w, s, Z_ECHO) && w.seats[s].power[Z_ECHO] <= 0.0 { w.seats[s].power[Z_ECHO] = 9.0
+        let a = 60.0 + w.units[s].magic * 0.25
+        woke(mut w, s, Z_ECHO)
+        harm(mut w, s, to, a, H_MAGIC, ASIDE, 0)
+        spread(mut w, s, to, 4.5, 2, a, 0) }
+    if hero { ambush(mut w, s, to) }
+    if (hero || epic(w, to)) && live(w, to) { let m = magic_of(w.seats[s].champ, slot)
+        touch(mut w, s, to, m, slot == 3, lv) }
+}
+/// The sigil's first strike on somebody fresh.
+pub fn ambush(mut w: World, s: i32, to: i32) {
+    if !sign_on(w, s, SIG_AMBUSH) || w.seats[s].sig[SIG_AMBUSH] > 0.0 || w.units[to].hp < w.units[to].hp_max * 0.9 || !live(w, to) { return }
+    w.seats[s].sig[SIG_AMBUSH] = 8.0
+    let a = 50.0 + 8.0 * w.seats[s].level.to_f32()
+    harm(mut w, s, to, a, H_MAGIC, ASIDE, 0)
+}
+/// Hurts up to `most` others hostile to the seat near unit `i`.
+pub fn spread(mut w: World, s: i32, i: i32, r: f32, most: i32, amount: f32, bits: i32) {
+    let p = w.units[i].pos
+    let f = foes(w, w.units[s].team, p, r, F_BODIES)
+    let mut n = 0
+    for pass in 0..2 { for k in 0..f.n { let j = f.id[k]
+        // champions first
+        if j == i || n >= most || is_champ(w, j) != (pass == 0) { continue }
+        n += 1
+        harm(mut w, s, j, amount, H_MAGIC, ASIDE, bits) } }
+}
+
+// ---------------------------------------------------------------- the six magics
+/// Magic `m` of seat `s` touches `to`: it primes, or finishes a Surge. `any`: ultimates surge with their own magic too.
+fn touch(mut w: World, s: i32, to: i32, m: i32, any: bool, lv: f32) {
+    let at = w.units[to].pos
+    let was = if w.units[to].prime_t > 0.0 { w.units[to].prime } else { -1 }
+    let long = sign_on(w, s, SIG_DEEP_MARK)
+    if was >= 0 && (was != m || any) && w.units[to].surge_rest <= 0.0 && (w.units[to].prime_by < 0 || side_of(w.units[to].prime_by) == side_of(s)) {
+        let deep = long || sign_on(w, w.units[to].prime_by, SIG_DEEP_MARK)
+        w.units[to].surge_rest = if deep { 3.0 } else { SURGE_REST }
+        w.units[to].prime = -1
+        w.units[to].prime_t = 0.0
+        w.seats[s].surges += 1
+        note(mut w, event(E_SURGE, s, to, m, was, lv, at, vec2(0.0, 0.0)))
+        surge(mut w, s, to, m, lv)
+        return }
+    w.units[to].prime = m
+    w.units[to].prime_t = if long { PRIME_T * 2.0 } else { PRIME_T }
+    w.units[to].prime_by = s
+    if was != m { note(mut w, event(E_PRIME, s, to, m, 0, 0.0, at, vec2(0.0, 0.0))) }
+}
+fn surge(mut w: World, s: i32, to: i32, m: i32, lv: f32) {
+    let k = if power_on(w, s, Z_PRISM) { 1.4 } else { 1.0 }
+    if k > 1.0 { w.units[s].mana = min(w.units[s].mana + w.units[s].mana_max * 0.15, w.units[s].mana_max) }
+    let at = w.units[to].pos
+    let team = w.units[s].team
+    let near_one = if sign_on(w, s, SIG_WILDFIRE) { closest_but(w, team, at, 5.0, to) } else { -1 }
+    harm(mut w, s, to, (SURGE_BASE + SURGE_UP * lv) * k, H_MAGIC, ASIDE, B_SURGE)
+    if near_one >= 0 { harm(mut w, s, near_one, (SURGE_BASE + SURGE_UP * lv) * k * 0.6, H_MAGIC, ASIDE, B_SURGE) }
+    match m {
+        0 => { let f = foes(w, team, at, 2.4, F_BODIES)
+            for i in 0..f.n { harm(mut w, s, f.id[i], (60.0 + 15.0 * lv) * k * (if f.id[i] == to { 0.4 } else { 1.0 }), H_MAGIC, ASIDE, B_SURGE) } }
+        1 => { give(mut w, to, S_STUN, 0.8, 1.0, s) }
+        2 => { spread(mut w, s, to, 5.0, 3, (40.0 + 10.0 * lv) * k, B_SURGE) }
+        3 => { let a = (40.0 + 10.0 * lv) * k
+            mend(mut w, s, a, s)
+            let here = w.units[s].pos
+            let f = friends(w, team, here, 9.0, F_CHAMP)
+            let j = nearest_but(w, f, here, s)
+            if j >= 0 { mend(mut w, s, a, j) } }
+        4 => { for q in 0..3 { w.seats[s].cool[q] = max(w.seats[s].cool[q] - w.seats[s].cool_max[q] * 0.25, 0.0) } }
+        _ => { give(mut w, to, S_SILENCE, 0.6, 1.0, s)
+            give(mut w, to, S_WEAK, 3.0, 0.10, s) }
+    }
+}
+fn nearest_but(w: World, f: Found, p: vec2, but: i32) -> i32 {
+    let mut best = -1
+    let mut low = 999.0
+    for k in 0..f.n { let i = f.id[k]
+        let d = dist(w.units[i].pos, p)
+        if i != but && d < low { low = d
+            best = i } }
+    best
+}
+pub fn closest_but(w: World, team: i32, p: vec2, r: f32, but: i32) -> i32 { nearest_but(w, foes(w, team, p, r, F_BODIES), p, but) }
+
+// ---------------------------------------------------------------- kindness
+/// Whoever fights a foe of `to` has a hand in it for as long as `to` has.
+fn aid(mut w: World, s: i32, to: i32) {
+    if s < 0 || to >= SEATS || s == to { return }
+    for e in 0..SEATS { if side_of(e) != side_of(s) && w.seats[e].credit[to] < AID_T { w.seats[e].credit[s] = min(w.seats[e].credit[s], w.seats[e].credit[to]) } }
+}
+fn kind_share(w: World, s: i32) -> f32 { (if sign_on(w, s, SIG_WARM_HANDS) { 1.2 } else { 1.0 }) * (if power_on(w, s, Z_CHALICE) { 1.2 } else { 1.0 }) }
+/// Gives health back to `to`. Returns how much it gained. Small sums make no fuss.
+pub fn mend(mut w: World, by: i32, amount: f32, to: i32) -> f32 {
+    if !live(w, to) || amount <= 0.0 { return 0.0 }
+    let got = min(amount, w.units[to].hp_max - w.units[to].hp)
+    w.units[to].hp += got
+    let s = seat_of(w, by)
+    if s >= 0 { w.seats[s].healed += got }
+    if got >= 8.0 { let p = w.units[to].pos
+        note(mut w, event(E_HEAL, by, to, 0, 0, got, p, vec2(0.0, 0.0))) }
+    got
+}
+/// A healing ability or relic of `by`: stronger with the right things, and it counts as a helping hand.
+pub fn heal(mut w: World, by: i32, to: i32, amount: f32) -> f32 {
+    let s = seat_of(w, by)
+    let a = amount * kind_share(w, s)
+    let got = mend(mut w, by, a, to)
+    kindness(mut w, s, to)
+    got
+}
+pub fn shield(mut w: World, by: i32, to: i32, amount: f32, secs: f32) {
+    let s = seat_of(w, by)
+    let a = amount * kind_share(w, s)
+    if s >= 0 { w.seats[s].healed += a * 0.5 }
+    give(mut w, to, S_SHIELD, secs, a, by)
+    kindness(mut w, s, to)
+}
+fn kindness(mut w: World, s: i32, to: i32) {
+    aid(mut w, s, to)
+    if power_on(w, s, Z_CHALICE) { give(mut w, to, S_FRENZY, 4.0, 0.25, s) }
+}

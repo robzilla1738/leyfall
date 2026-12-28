@@ -1,0 +1,180 @@
+//! Mossgar, the Walking Hill. Tank, Wild with Ember.
+//! Looks (all zones): 10 Rootwave, 11 the eruption at its end, 12 Magma Shell while he is drawn in (follows him), 13 its ring of lava, 14 Landslide (follows him), 15 Wake the Valley, 16 a monolith.
+//! For the animation, own 0-3: 1 while drawn in; the tree in bloom 1..0; 1 while rolling; lava stored 0..1.
+//! Told (E_KIT): 0 the tree blooms, 1 Landslide met a champion, 2 it met a wall.
+use kit.*
+use crate.types.*
+use crate.magic.*
+use crate.body.*
+use crate.ground.*
+use crate.state.*
+use crate.fight.*
+use crate.bloom.*
+use crate.verbs.*
+
+const TREE_AT: f32 = 0.35      // Perennial: below this share of health
+const TREE_HEAL: f32 = 0.18
+const TREE_T: f32 = 5.0
+const TREE_REST: f32 = 60.0
+const SHELL_T: f32 = 1.8
+const SHELL_LESS: f32 = 0.45
+const ROLL: f32 = 6.5
+const ROLL_SPEED: f32 = 12.5
+const VALLEY: f32 = 5.0        // radius of the ring
+const VALLEY_T: f32 = 4.0
+const STONES_N: i32 = 14
+// the rest of `own`: 4 seconds left in the shell, 5 harm stored, 6 rest of the tree; tag 0 the champion carried, plus one
+pub fn base() -> Base { Base { hp: 680.0, hp_up: 105.0, mana: 300.0, mana_up: 36.0, attack: 62.0, attack_up: 3.5, armor: 35.0, armor_up: 4.2, ward: 30.0, ward_up: 1.8, rate: 0.62, rate_up: 0.018,
+    regen: 1.7, regen_up: 0.17, mana_regen: 1.5, mana_regen_up: 0.11, reach: 2.0, speed: 3.8, radius: 0.9 } }
+pub fn ability(slot: i32, rank: i32) -> Ability {
+    match slot {
+        0 => { let mut a = ability_new(aim(AIM_LINE, 8.0, 0.9), 50.0, per(rank, 8.5, -0.6), 0.28)
+            a.aim.delay = 0.12
+            a.aim.holds = true
+            a.base = per(rank, 65.0, 45.0)
+            a.by_magic = 0.60
+            a.a = per(rank, 0.28, 0.04)     // slow, 1.5 s
+            a.b = 0.8                       // root at the far end
+            a }
+        1 => { let mut a = ability_new(aim(AIM_SELF, 0.0, 3.2), 50.0, per(rank, 13.0, -1.0), 0.0)
+            a.walk = true
+            a.base = per(rank, 60.0, 40.0)
+            a.by_magic = 0.55
+            a.a = SHELL_LESS
+            a.b = 0.5                       // share of the harm taken that comes back out
+            a }
+        2 => { let mut a = ability_new(aim(AIM_DASH, ROLL, 1.3), 55.0, per(rank, 15.0, -1.2), 0.18)
+            a.aim.speed = ROLL_SPEED
+            a.aim.holds = true
+            a.aim.moves = true
+            a.base = per(rank, 60.0, 40.0)
+            a.by_magic = 0.50
+            a.a = 1.2                       // stun at a wall
+            a }
+        _ => { let mut a = ability_new(aim(AIM_SPOT, 5.5, VALLEY), 100.0, per(rank, 120.0, -15.0), 0.40)
+            a.aim.delay = 0.30
+            a.aim.holds = true
+            a.base = per(rank, 150.0, 90.0)
+            a.by_magic = 0.70
+            a.a = 0.75                      // tossed
+            a.b = VALLEY_T
+            a }
+    }
+}
+pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
+pub fn tally(w: World, me: i32, mut n: Numbers) {}
+pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
+
+pub fn cast(mut w: World, me: i32, c: Cast) {
+    let p = w.units[me].pos
+    match c.slot {
+        0 => { let k = lay_lane(mut w, me, Q, 10, p, c.dir, c.a.aim.range, c.a.aim.width, c.a.aim.delay, 0.8, c.harm)
+            w.zones[k].a = c.a.a
+            let end = lay(mut w, me, Q, 11, p + c.dir * (c.a.aim.range - 0.6), 1.5, 0.34, 1.1, c.harm * 0.4)
+            w.zones[end].a = c.a.b
+            burst(mut w, me, p + c.dir * 4.0, 3.0, 0.3)
+            burst(mut w, me, p + c.dir * 8.0, 2.5, 0.4) }
+        1 => { w.units[me].own[4] = SHELL_T
+            w.units[me].own[5] = 0.0
+            give(mut w, me, S_TOUGH, SHELL_T, c.a.a, me)
+            give(mut w, me, S_SLOW, SHELL_T, 0.4, me)
+            show(mut w, me, A_W, SHELL_T)
+            let k = lay(mut w, me, ASIDE, 12, p, 1.4, SHELL_T, SHELL_T, 0.0)
+            w.zones[k].follow = me
+            arm(mut w, me, W, SHELL_T) }
+        2 => { let t = dash(mut w, me, c.dir, c.a.aim.range, ROLL_SPEED, 0)
+            give(mut w, me, S_STEADY, t + 0.1, 1.0, me)
+            give(mut w, me, S_GHOST, t + 0.1, 1.0, me)
+            show(mut w, me, A_E, t + 0.25)
+            w.units[me].tag[0] = 0
+            w.units[me].own[2] = 1.0
+            let k = lay(mut w, me, E, 14, p, c.a.aim.width, 0.0, t + 0.05, 0.0)
+            w.zones[k].follow = me
+            w.zones[k].beat = DT
+            w.zones[k].a = c.harm }
+        _ => { let k = lay(mut w, me, R, 15, c.at, VALLEY, c.a.aim.delay, VALLEY_T + c.a.aim.delay, c.harm)
+            w.zones[k].beat = DT
+            w.zones[k].a = c.a.a
+            burst(mut w, me, c.at, VALLEY + 1.5, 0.9)
+            for i in 0..STONES_N { let d = from_heading(i.to_f32() * TAU / STONES_N.to_f32())
+                lay(mut w, me, ASIDE, 16, c.at + d * VALLEY, 0.55, c.a.aim.delay, VALLEY_T + c.a.aim.delay, 0.0) } }
+    }
+}
+/// Pressing Magma Shell again lets the lava out early.
+pub fn again(mut w: World, me: i32, c: Cast) { if c.slot == W { erupt(mut w, me) } }
+fn erupt(mut w: World, me: i32) {
+    if w.units[me].own[4] <= 0.0 { return }
+    w.units[me].own[4] = 0.0
+    disarm(mut w, me, W)
+    lose(mut w, me, S_TOUGH)
+    lose(mut w, me, S_SLOW)
+    for k in 0..ZONES { if w.zones[k].live && w.zones[k].look == 12 && w.zones[k].owner == me { w.zones[k].live = false } }
+    let a = ability(W, rank_of(w, me, W))
+    let x = power(w, me, a) + min(w.units[me].own[5], w.units[me].hp_max * 0.5) * a.b
+    let p = w.units[me].pos
+    lay(mut w, me, W, 13, p, a.aim.width, 0.08, 0.8, x)
+    show(mut w, me, A_W, 0.45)
+    burst(mut w, me, p, 3.5, 0.45)
+}
+pub fn tick(mut w: World, me: i32) {
+    if w.units[me].own[4] > DT { w.units[me].own[4] -= DT
+        w.units[me].cool = max(w.units[me].cool, 0.1) } else { erupt(mut w, me) }
+    w.units[me].own[0] = flag(w.units[me].own[4] > 0.0)
+    w.units[me].own[3] = if w.units[me].own[4] > 0.0 { sat(w.units[me].own[5] / (w.units[me].hp_max * 0.3)) } else { 0.0 }
+    // Perennial
+    w.units[me].own[6] = max(w.units[me].own[6] - DT, 0.0)
+    w.units[me].own[1] = sat((w.units[me].own[6] - TREE_REST + TREE_T) / TREE_T)
+    if w.units[me].hp < w.units[me].hp_max * TREE_AT && w.units[me].own[6] <= 0.0 { w.units[me].own[6] = TREE_REST
+        let a = w.units[me].hp_max * TREE_HEAL / TREE_T
+        give(mut w, me, S_MEND, TREE_T, a, me)
+        let p = w.units[me].pos
+        tell(mut w, me, 0, p, vec2(0.0, 0.0)) }
+    if w.units[me].own[2] > 0.0 && w.units[me].dash_t <= 0.0 { stop_rolling(mut w, me) }
+}
+fn stop_rolling(mut w: World, me: i32) {
+    w.units[me].own[2] = 0.0
+    let foe = w.units[me].tag[0] - 1
+    w.units[me].tag[0] = 0
+    // whoever he carried is crushed against the wall, or falls down beside him
+    let p = w.units[me].pos
+    if foe >= 0 && live(w, foe) && (hit_wall(w, me) || w.units[foe].dash_kind & D_WALL != 0) { w.units[foe].dash_t = 0.0
+        give(mut w, foe, S_STUN, 1.2, 1.0, me)
+        tell(mut w, me, 2, p, vec2(0.0, 0.0)) }
+}
+pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {}
+pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {}
+pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {}
+pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
+    let z = w.zones[k]
+    let f = foes_in(w, k)
+    match z.look {
+        10 => { if n == 0 { give_all(mut w, me, f, S_SLOW, 1.5, z.a) } }
+        11 => { if n == 0 { give_all(mut w, me, f, S_ROOT, z.a, 1.0) } }
+        14 => { for i in 0..f.n { let j = f.id[i]
+            if marked(w.zones[k].hit, j) { continue }
+            mark(mut w.zones[k].hit, j)
+            harm(mut w, me, j, z.a, H_MAGIC, E, 0)
+            if is_champ(w, j) && w.units[me].tag[0] == 0 && w.units[me].dash_t > 0.0 && w.units[j].state[S_STEADY] <= 0.0 && live(w, j) {
+                w.units[me].tag[0] = j + 1
+                break_off(mut w, j)
+                let v = w.units[me].dash_v
+                let t = w.units[me].dash_t
+                carry(mut w, j, v, t)
+                let p = w.units[j].pos
+                tell(mut w, me, 1, p, dir2(v)) } } }
+        15 => { if n == 0 { for i in 0..f.n { toss(mut w, me, f.id[i], z.a, 1.6) } }
+            // those it rose around cannot walk out; a dash or a blink gets away
+            if n > 0 { for j in 0..SEATS { if !marked(z.hit, j) || !live(w, j) { continue }
+                let d = w.units[j].pos - z.pos
+                let l = len2(d)
+                let edge = VALLEY - 0.4 - w.units[j].radius
+                if l > VALLEY + 0.6 { w.zones[k].hit[j / 32] = w.zones[k].hit[j / 32] & (4294967295u32 ^ (1u32 << (j % 32).to_u32())) }
+                else if l > edge && w.units[j].dash_t <= 0.0 { let q = fit(w, z.pos + d * (edge / l), w.units[j].radius)
+                    w.units[j].pos = q } } } }
+        _ => {}
+    }
+}
+pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {}
+pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) { if w.units[me].own[4] > 0.0 { w.units[me].own[5] += amount } }
+pub fn takedown(mut w: World, me: i32, foe: i32) {}
+pub fn fall(mut w: World, me: i32) -> bool { false }

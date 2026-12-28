@@ -1,0 +1,209 @@
+//! Minions: they come in waves on three lanes, keep to their road, strike what is sensible, and stand up for a champion attacked beside them.
+//! Feel: HEALTH, HURT and the numbers in `make` set how fast lanes move; GROW how much stronger a wave is for every minute.
+use kit.*
+use field.*
+use crate.types.*
+use crate.body.*
+use crate.ground.*
+use crate.state.*
+use crate.fight.*
+use crate.walk.*
+use crate.bloom.*
+use crate.verbs.*
+
+pub const FIRST_WAVE: f32 = 20.0
+pub const WAVE: f32 = 25.0
+const GROW: f32 = 0.055            // stronger by this share for each minute
+const NOTICE: f32 = 6.2            // how far they look for a foe
+const STRAY: f32 = 8.0             // how far from the road they follow one
+const CROWN_MIGHT: f32 = 0.5       // more harm beside a champion with the Hollow Crown
+
+/// One minion of a kind on a lane, `row` places back from the front.
+fn make(mut w: World, team: i32, lane: i32, form: i32, row: i32) {
+    let m = 1.0 + GROW * w.clock / 60.0
+    let mut u = unit_new()
+    u.kind = K_MINION
+    u.form = form
+    u.team = team
+    u.lane = lane
+    u.sight = 7.5
+    match form {
+        0 => { u.hp = 460.0 * m
+            u.attack = 13.0 * m
+            u.rate = 0.85
+            u.reach = 1.25
+            u.radius = 0.42
+            u.worth = 24.0
+            u.lore = 58.0 }
+        1 => { u.hp = 300.0 * m
+            u.attack = 23.0 * m
+            u.rate = 0.62
+            u.reach = 5.2
+            u.radius = 0.38
+            u.worth = 18.0
+            u.lore = 34.0 }
+        2 => { u.hp = 850.0 * m
+            u.attack = 42.0 * m
+            u.rate = 0.55
+            u.reach = 7.0
+            u.radius = 0.6
+            u.worth = 55.0
+            u.lore = 90.0 }
+        _ => { u.hp = 1650.0 * m
+            u.attack = 85.0 * m
+            u.rate = 0.7
+            u.reach = 1.6
+            u.radius = 0.85
+            u.armor = 30.0
+            u.worth = 60.0
+            u.lore = 100.0 }
+    }
+    u.worth += w.clock / 60.0 * 0.4
+    u.hp_max = u.hp
+    u.armor = if form == 3 { 30.0 } else { 0.0 }
+    u.ward = if form == 3 { 20.0 } else { 0.0 }
+    u.speed = if form == 2 { 3.2 } else { 3.3 }
+    // one behind the other, away from the road's first corner
+    let a = road(team, lane, 0)
+    let back = dir2(a - road(team, lane, 1))
+    u.pos = open_spot(w, a + back * (row.to_f32() * 1.25), u.radius)
+    u.face = bearing(vec2(0.0 - back.x, 0.0 - back.y))
+    u.step = 1
+    u.act = A_SPAWN
+    u.act_len = 0.4
+    let i = bring(mut w, u)
+    if i >= 0 { let p = w.units[i].pos
+        note(mut w, event(E_SPAWN, i, -1, form, lane, 0.0, p, vec2(0.0, 0.0))) }
+}
+/// Which of a side's outer towers (0-2) stands on a lane: Dusk's are the half turn of Dawn's, so they count the other way.
+pub fn tower_of(team: i32, lane: i32) -> i32 { if team == 0 { lane } else { 2 - lane } }
+/// Sends the next wave when it is time. Both sides get theirs in the same tick.
+pub fn waves(mut w: World) {
+    if w.clock < FIRST_WAVE { return }
+    w.wave_t -= DT
+    if w.wave_t > 0.0 { return }
+    w.wave_t += WAVE
+    w.wave += 1
+    let n = w.wave
+    let siege = n % 3 == 0 || w.clock > LEYFALL && n % 2 == 0
+    for l in 0..3 { for side in 0..2 { let team = (side + n) % 2
+        // Dusk's top lane is the half turn of Dawn's bottom
+        let lane = if team == 0 { l } else { 2 - l }
+        // the lane is open once the inner tower at its far end has fallen
+        let brute = w.down[1 - team][3 + tower_of(1 - team, lane)]
+        let mut row = 0
+        if brute { make(mut w, team, lane, 3, row)
+            row += 1 }
+        for k in 0..3 { make(mut w, team, lane, 0, row)
+            row += 1 }
+        if siege { make(mut w, team, lane, 2, row)
+            row += 1 }
+        for k in 0..3 { make(mut w, team, lane, 1, row)
+            row += 1 } } }
+}
+// ---------------------------------------------------------------- one tick of one
+fn on_road(w: World, i: i32) -> f32 {
+    let t = w.units[i].team
+    let l = w.units[i].lane
+    let s = clamp(w.units[i].step.to_f32(), 1.0, 5.0).trunc_i32()
+    seg_dist(w.units[i].pos, road(t, l, s - 1), road(t, l, s))
+}
+fn good(w: World, i: i32, t: i32) -> bool { t >= 0 && shown(w, t, w.units[i].team) && w.units[t].team != w.units[i].team && w.units[t].team < 2 && !guarded(w, t) }
+/// Whom to strike. In this order: a champion who strikes a friend beside me, a minion doing so, whatever is closest: minions, stone, champions.
+fn choose_foe(w: World, i: i32) -> i32 {
+    let p = w.units[i].pos
+    let team = w.units[i].team
+    let f = foes(w, team, p, max(NOTICE, w.units[i].reach), F_CHAMP + F_MINION + F_TOWER + F_WELL + F_CHILD)
+    let mut best = -1
+    let mut low = 9999.0
+    for k in 0..f.n { let j = f.id[k]
+        if !good(w, i, j) { continue }
+        let d = max(dist(w.units[j].pos, p) - w.units[j].radius - w.units[i].reach, 0.0)
+        let mut rank = match w.units[j].kind { 2 => 20.0, 6 => 24.0, 4 => 30.0, 5 => 30.0, _ => 40.0 }
+        // stones are what a Lobber came for
+        if w.units[i].form == 2 && stone(w, j) { rank = 15.0 }
+        if w.units[j].kind == K_CHAMP && w.units[j].anger > 0.0 { let v = w.units[j].prey
+            if v >= 0 && w.units[v].team == team && dist(w.units[v].pos, p) < 7.5 { rank = 0.0 } }
+        let sum = rank + d * 2.0 + dist(w.units[j].pos, p) * 0.2
+        if sum < low { low = sum
+            best = j } }
+    best
+}
+pub fn march(mut w: World, i: i32) {
+    w.units[i].cool = max(w.units[i].cool - DT, 0.0)
+    if held(w, i) { if w.units[i].dash_t > 0.0 { glide(mut w, i) }
+        if w.units[i].act != A_HELD { show(mut w, i, A_HELD, 0.0) }
+        return }
+    if w.units[i].dash_t > 0.0 { glide(mut w, i)
+        return }
+    let team = w.units[i].team
+    let bound = has(w, i, S_ROOT)
+    if w.units[i].wind > 0.0 { w.units[i].wind -= DT
+        if w.units[i].wind <= 0.0 { w.units[i].wind = 0.0
+            blow(mut w, i) }
+        return }
+    // think a few times a second, not all in the same tick
+    let mut t = w.units[i].target
+    if t >= 0 && !good(w, i, t) { t = -1
+        w.units[i].target = -1
+        w.units[i].path_n = 0
+        w.units[i].path_i = 0 }
+    if (w.tick + w.units[i].id) % 9 == 0 { let keep = t >= 0 && w.units[t].kind == K_MINION && within(w, i, t, w.units[i].reach)
+        let j = choose_foe(w, i)
+        let far = on_road(w, i) > STRAY
+        // one does not turn from minion to minion, only to champions who ask for it
+        if far { t = if j >= 0 && within(w, i, j, w.units[i].reach) { j } else { -1 } } else if !keep || j >= 0 && is_champ(w, j) { t = j }
+        if t != w.units[i].target { halt(mut w, i) }
+        w.units[i].target = t }
+    if t >= 0 {
+        if within(w, i, t, w.units[i].reach) { halt(mut w, i)
+            let d = w.units[t].pos - w.units[i].pos
+            look(mut w, i, d)
+            if w.units[i].cool <= 0.0 { let period = 1.0 / (w.units[i].rate * (1.0 + much(w, i, S_FRENZY)))
+                w.units[i].cool = period
+                w.units[i].wind = 0.28
+                w.units[i].act_n += 1
+                show(mut w, i, A_ATTACK, 0.75)
+                let p = w.units[i].pos
+                let e = event(E_ATTACK, i, t, w.units[i].form, 0, 0.28, p, dir2(d))
+                note(mut w, e) } else if w.units[i].act == A_RUN { show(mut w, i, A_IDLE, 0.0) }
+            return }
+        if !bound { let r = w.units[i].reach - 0.05
+            let _ = chase_down(mut w, i, t, r)
+            run_shown(mut w, i) }
+        return }
+    if bound { return }
+    // along the road
+    if !walking(w, i) { let mut s = w.units[i].step
+        while s < 5 && dist(w.units[i].pos, road(team, w.units[i].lane, s)) < 4.0 { s += 1 }
+        w.units[i].step = s
+        let goal = road(team, w.units[i].lane, s) + vec2(((w.units[i].id % 5) - 2).to_f32() * 0.5, ((w.units[i].id % 3) - 1).to_f32() * 0.5)
+        let _ = seek(mut w, i, goal) }
+    if travel(mut w, i) { run_shown(mut w, i) }
+}
+fn run_shown(mut w: World, i: i32) { if w.units[i].act != A_RUN && (w.units[i].act != A_ATTACK || w.units[i].act_t > 0.4) { show(mut w, i, A_RUN, 0.0) } }
+/// The strike itself. Against stone they are stronger or weaker by kind, against champions softer.
+fn blow(mut w: World, i: i32) {
+    let t = w.units[i].target
+    if !live(w, t) || !within(w, i, t, w.units[i].reach + 1.2) { w.units[i].cool = 0.1
+        return }
+    let form = w.units[i].form
+    let mut x = w.units[i].attack + much(w, i, S_MIGHT)
+    if stone(w, t) { x *= match form { 0 => 0.9, 1 => 0.6, 2 => 2.2, _ => 1.6 } } else if is_champ(w, t) { x *= if form == 3 { 0.75 } else { 0.8 } }
+    if form == 0 || form == 3 { harm(mut w, i, t, x, H_BODY, -1, 0)
+        return }
+    let k = shoot_at(mut w, i, -1, if form == 1 { L_SPARKER } else { L_LOBBER }, t, if form == 1 { 13.0 } else { 9.0 }, x)
+    w.bolts[k].kind = H_BODY
+}
+/// Twice a second: minions beside a champion whose side wears the Hollow Crown are stronger.
+pub fn crown_folk(mut w: World) {
+    for t in 0..2 { if w.crown[t] <= 0.0 { continue }
+        for s in t * 5..t * 5 + 5 { if w.units[s].hp <= 0.0 { continue }
+            let p = w.units[s].pos
+            let f = friends(w, t, p, 9.0, F_MINION)
+            for k in 0..f.n { let i = f.id[k]
+                let a = w.units[i].attack * CROWN_MIGHT
+                give(mut w, i, S_MIGHT, 1.0, a, s)
+                give(mut w, i, S_TOUGH, 1.0, 0.45, s)
+                give(mut w, i, S_HASTE, 1.0, 0.25, s) } } }
+}

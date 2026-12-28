@@ -1,0 +1,116 @@
+//! Halvard, the Empty King. Fighter, Frost with Shade. A plain kit: right numbers, simple shapes.
+//! Looks (zones): 80 Grave Step's slash, 81 Kingsguard answers, 82 Winter's Reach, 83 Last Crown comes down, 84 the ghostly swords (follow him).
+//! own 0-3: third attack 0..1; 1 behind his blade; Last Crown 1..0; none.
+use kit.*
+use crate.types.*
+use crate.magic.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.bloom.*
+use crate.verbs.*
+
+pub fn base() -> Base { Base { hp: 655.0, hp_up: 101.0, mana: 300.0, mana_up: 34.0, attack: 64.0, attack_up: 4.0, armor: 34.0, armor_up: 4.1, ward: 29.0, ward_up: 1.5, rate: 0.63, rate_up: 0.024,
+    regen: 1.6, regen_up: 0.15, mana_regen: 1.6, mana_regen_up: 0.11, reach: 2.2, speed: 3.85, radius: 0.75 } }
+pub fn ability(slot: i32, rank: i32) -> Ability {
+    match slot {
+        0 => { let mut a = ability_new(aim(AIM_DASH, 2.6, 1.6), 30.0, per(rank, 9.0, -0.8), 0.0)
+            a.aim.moves = true
+            a.base = per(rank, 45.0, 28.0)
+            a.by_attack = 0.60
+            a.charges = 2
+            a }
+        1 => { let mut a = ability_new(aim(AIM_SELF, 0.0, 2.6), 40.0, per(rank, 16.0, -1.2), 0.0)
+            a.aim.holds = true
+            a.base = per(rank, 60.0, 35.0)
+            a.by_attack = 0.70
+            a.a = 0.75      // seconds behind the blade
+            a.b = 0.9       // stunned
+            a }
+        2 => { let mut a = ability_new(aim(AIM_LINE, 4.6, 0.7), 45.0, per(rank, 9.0, -0.6), 0.28)
+            a.base = per(rank, 65.0, 36.0)
+            a.by_attack = 0.75
+            a.a = per(rank, 0.28, 0.05)     // slow
+            a }
+        _ => { let mut a = ability_new(aim(AIM_DASH, 6.0, 2.8), 100.0, per(rank, 110.0, -15.0), 0.15)
+            a.aim.moves = true
+            a.aim.holds = true
+            a.base = per(rank, 150.0, 80.0)
+            a.by_attack = 0.80
+            a.a = per(rank, 24.0, 12.0)     // each cut of the ghostly swords
+            a.b = 6.0
+            a }
+    }
+}
+pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
+pub fn tally(w: World, me: i32, mut n: Numbers) {}
+pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
+
+pub fn cast(mut w: World, me: i32, c: Cast) {
+    let p = w.units[me].pos
+    match c.slot {
+        0 => { dash(mut w, me, c.dir, c.a.aim.range, 13.0, 0)
+            let k = lay(mut w, me, Q, 80, p + c.dir * c.a.aim.range, c.a.aim.width, 0.16, 0.5, c.harm)
+            w.zones[k].kind = H_BODY
+            fresh_attack(mut w, me) }
+        1 => { give(mut w, me, S_PARRY, c.a.a, 0.0, me)
+            stand(mut w, me, c.a.a)
+            show(mut w, me, A_W, c.a.a + 0.3)
+            w.units[me].own[1] = 1.0
+            w.units[me].own[4] = c.a.a - DT }
+        2 => { let k = lay_lane(mut w, me, E, 82, p, c.dir, c.a.aim.range, c.a.aim.width, 0.0, 0.4, c.harm)
+            w.zones[k].kind = H_BODY
+            w.zones[k].a = c.a.a }
+        _ => { let t = dash_to(mut w, me, c.at, c.a.aim.range, 13.0, D_LEAP + D_OVER)
+            let k = lay(mut w, me, R, 83, c.at, c.a.aim.width, t, t + 0.6, c.harm)
+            w.zones[k].kind = H_BODY
+            let s = lay(mut w, me, ASIDE, 84, c.at, 2.6, t, t + c.a.b, 0.0)
+            w.zones[s].follow = me
+            w.zones[s].beat = 0.5
+            w.zones[s].a = c.a.a
+            w.units[me].own[5] = c.a.b }
+    }
+}
+pub fn again(mut w: World, me: i32, c: Cast) {}
+pub fn tick(mut w: World, me: i32) {
+    w.units[me].own[5] = max(w.units[me].own[5] - DT, 0.0)
+    w.units[me].own[2] = w.units[me].own[5] / 6.0
+    w.units[me].own[0] = (w.units[me].tag[0] % 3).to_f32() / 2.0
+    if w.units[me].own[1] > 0.0 { w.units[me].own[4] -= DT
+        if w.units[me].own[4] <= 0.0 || held(w, me) { w.units[me].own[1] = 0.0
+            if much(w, me, S_PARRY) > 0.0 && !held(w, me) { let a = ability(W, rank_of(w, me, W))
+                let x = power(w, me, a)
+                let p = w.units[me].pos
+                let k = lay(mut w, me, W, 81, p, a.aim.width, 0.05, 0.5, x)
+                w.zones[k].a = a.b }
+            lose(mut w, me, S_PARRY) } }
+}
+pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {}
+pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {
+    w.units[me].tag[0] += 1
+    if w.units[me].tag[0] % 3 != 0 { return }
+    let at = w.units[foe].pos
+    let x = w.units[me].attack * 0.55
+    let f = in_ring(w, me, at, 1.6)
+    strike(mut w, me, f, x, H_BODY, ASIDE)
+    let a = 14.0 + 4.0 * w.seats[me].level.to_f32()
+    mend(mut w, me, a, me)
+}
+pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {}
+pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
+    let z = w.zones[k]
+    let f = foes_in(w, k)
+    match z.look {
+        81 => { if n == 0 { give_all(mut w, me, f, S_STUN, z.a, 1.0) } }
+        82 => { if n == 0 { for i in 0..f.n { if dist(w.units[f.id[i]].pos, z.pos) > 2.9 { give(mut w, f.id[i], S_SLOW, 1.5, z.a, me)
+            harm(mut w, me, f.id[i], z.harm * 0.35, H_BODY, ASIDE, 0) } } } }
+        84 => { if n > 0 { let x = z.a + 0.12 * w.units[me].attack
+            let m = strike(mut w, me, f, x, H_BODY, ASIDE)
+            mend(mut w, me, z.a * 0.5 * m.to_f32(), me) } }
+        _ => {}
+    }
+}
+pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {}
+pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {}
+pub fn takedown(mut w: World, me: i32, foe: i32) {}
+pub fn fall(mut w: World, me: i32) -> bool { false }

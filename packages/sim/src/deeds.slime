@@ -1,0 +1,393 @@
+//! What a champion does with its orders: walking, attacking, casting, going home. Orders take hold in the tick they arrive.
+//! Feel: WIND is the share of the time between attacks before one is let go; until then it can be called off, afterwards one may walk on.
+//! PATIENCE is how early a press may come and still count. STRIKE is where in the picture of an act the strike falls.
+use kit.*
+use field.*
+use crate.types.*
+use crate.relics.*
+use crate.magic.*
+use crate.body.*
+use crate.ground.*
+use crate.state.*
+use crate.fight.*
+use crate.walk.*
+use crate.bloom.*
+use crate.verbs.*
+use crate.kits.{cast, again, stretch, swing, landed}
+use crate.growth.*
+use crate.powers.*
+use crate.shop.*
+
+const WIND_NEAR: f32 = 0.24        // melee
+const WIND_FAR: f32 = 0.20         // at range
+const WIND_MOST: f32 = 0.38        // seconds
+const PATIENCE: f32 = 0.35         // seconds a press waits for its moment
+pub const STRIKE: f32 = 0.35       // share of an act at which its strike falls
+const STONE_MAGIC: f32 = 0.45     // share of magic an attack on a tower adds
+const HOMEWARD: f32 = 6.0          // seconds to go home
+const WATCHFUL: f32 = 2.5          // how much further than its reach it looks for a foe when told to prowl
+
+// ---------------------------------------------------------------- orders
+/// An order from a player or a bot.
+pub fn obey(mut w: World, o: Order) {
+    let i = o.seat
+    if i < 0 || i >= SEATS || w.winner >= 0 { return }
+    let ok = o.at.x > -100.0 && o.at.x < 100.0 && o.at.y > -100.0 && o.at.y < 100.0
+    let at = if ok { o.at } else { w.units[i].pos }
+    let to = if o.target >= 0 && o.target < UNITS { o.target } else { -1 }
+    // these work for the fallen as well
+    match o.kind {
+        6 => { rank_up(mut w, i, o.a) }
+        7 => { buy(mut w, i, o.a) }
+        8 => { sell(mut w, i, o.a) }
+        9 => { choose(mut w, i, o.a) }
+        11 => { note(mut w, event(E_PING, i, to, o.a, 0, 0.0, at, vec2(0.0, 0.0))) }
+        13 => { w.seats[i].bot = clamp(o.a.to_f32(), 0.0, 4.0).trunc_i32() }
+        _ => {}
+    }
+    if w.units[i].hp <= 0.0 { return }
+    match o.kind {
+        1 => { stop_winding(mut w, i)
+            w.units[i].want = W_GO
+            w.units[i].goal = seek(mut w, i, at) }
+        2 => { if to < 0 || !shown(w, to, w.units[i].team) || w.units[to].team == w.units[i].team { return }
+            if w.units[i].want == W_HIT && w.units[i].target == to { return }
+            stop_winding(mut w, i)
+            halt(mut w, i)
+            w.units[i].want = W_HIT
+            w.units[i].target = to }
+        3 => { stop_winding(mut w, i)
+            w.units[i].want = W_PROWL
+            w.units[i].target = -1
+            w.units[i].goal = seek(mut w, i, at) }
+        4 => { stop_winding(mut w, i)
+            halt(mut w, i)
+            w.units[i].want = W_HOLD
+            w.units[i].target = -1 }
+        5 => { press(mut w, i, o.a, at, to) }
+        10 => { if w.seats[i].going_home <= 0.0 && !held(w, i) && !at_spring(w, i) { stop_winding(mut w, i)
+            halt(mut w, i)
+            w.units[i].want = W_NONE
+            w.seats[i].going_home = if w.crown[w.units[i].team] > 0.0 { HOMEWARD * 0.5 } else { HOMEWARD }
+            let t = w.seats[i].going_home
+            show(mut w, i, A_RETURN, t)
+            let p = w.units[i].pos
+            note(mut w, event(E_HOME, i, -1, 0, 0, t, p, vec2(0.0, 0.0))) } }
+        14 => { use_relic(mut w, i, o.a, at, to) }
+        _ => {}
+    }
+}
+/// A new order calls off an attack that is not let go yet, a press that is waiting, and the way home.
+fn stop_winding(mut w: World, i: i32) {
+    if w.units[i].wind > 0.0 { w.units[i].wind = 0.0
+        w.units[i].cool = 0.05
+        w.units[i].act_len = 0.0 }
+    w.units[i].next = -1
+    stay(mut w, i)
+}
+
+// ---------------------------------------------------------------- casting
+fn press(mut w: World, i: i32, slot: i32, at: vec2, to: i32) {
+    if slot < 0 || slot > 6 { return }
+    if slot < 4 && w.seats[i].armed[slot] > 0.0 { if !held(w, i) && !has(w, i, S_SILENCE) { let c = cast_of(w, i, slot, at, to)
+        again(mut w, i, c) }
+        return }
+    if slot < 4 && w.seats[i].rank[slot] == 0 { return }
+    let a = ability_of(w, i, slot)
+    // soon enough is good enough
+    if ready_uses(w, i, slot) == 0 && w.seats[i].cool[slot] > PATIENCE || w.units[i].mana < a.cost { return }
+    let mut who = to
+    let foe_only = a.aim.shape == AIM_FOE
+    if foe_only || a.aim.shape == AIM_ANY || a.aim.shape == AIM_FRIEND {
+        let side = if foe_only { 1 } else if a.aim.shape == AIM_FRIEND { 2 } else { 0 }
+        if who < 0 || !fits(w, i, who, a.aim.shape) { who = pick(w, i, at, side, a.aim.shape) }
+        if who < 0 && a.aim.shape == AIM_FRIEND { who = i }
+        if who < 0 { return } }
+    w.units[i].next = slot
+    w.units[i].next_t = PATIENCE
+    w.units[i].next_at = at
+    w.units[i].next_to = who
+    try_next(mut w, i)
+}
+fn fits(w: World, i: i32, to: i32, shape: i32) -> bool {
+    if !shown(w, to, w.units[i].team) || stone(w, to) { return false }
+    let friend = w.units[to].team == w.units[i].team
+    if friend && w.units[to].kind != K_CHAMP { return false }
+    if shape == AIM_FOE { !friend && w.units[to].kind != K_CHILD } else if shape == AIM_FRIEND { friend } else { true }
+}
+/// Whoever is closest to the pointer.
+fn pick(w: World, i: i32, at: vec2, side: i32, shape: i32) -> i32 {
+    let team = w.units[i].team
+    let f = around(w, at, 1.6, if side == 0 { 9 } else if side == 1 { -1 - team } else { team }, F_BODIES)
+    let mut best = -1
+    let mut low = 999.0
+    for k in 0..f.n { let j = f.id[k]
+        if !fits(w, i, j, shape) || j == i && side == 0 { continue }
+        let d = dist(w.units[j].pos, at) - (if is_champ(w, j) { 1.0 } else { 0.0 })
+        if d < low { low = d
+            best = j } }
+    best
+}
+/// Begins the waiting ability as soon as nothing is in the way. Returns whether the champion now stands for it.
+fn try_next(mut w: World, i: i32) -> bool {
+    let slot = w.units[i].next
+    if slot < 0 { return false }
+    w.units[i].next_t -= DT
+    let a = ability_of(w, i, slot)
+    let to = w.units[i].next_to
+    let single = a.aim.shape == AIM_FOE || a.aim.shape == AIM_FRIEND || a.aim.shape == AIM_ANY
+    if single && !fits(w, i, to, a.aim.shape) { w.units[i].next = -1
+        return false }
+    if single && to != i && !within(w, i, to, a.aim.range) {
+        // walk up to it first, for as long as it takes
+        if w.units[i].want != W_CAST { w.units[i].want = W_CAST
+            halt(mut w, i) }
+        return false }
+    let free_now = w.units[i].job < 0 && w.units[i].busy <= 0.0 && w.units[i].dash_t <= 0.0
+    if !free_now || !can_cast(w, i, slot) { if w.units[i].next_t <= 0.0 && w.units[i].want != W_CAST { w.units[i].next = -1 }
+        return false }
+    w.units[i].next = -1
+    if w.units[i].want == W_CAST { w.units[i].want = W_NONE
+        halt(mut w, i) }
+    stay(mut w, i)
+    if w.units[i].wind > 0.0 { w.units[i].wind = 0.0
+        w.units[i].cool = 0.0 }
+    let at = if single { w.units[to].pos } else { w.units[i].next_at }
+    let d = at - w.units[i].pos
+    if a.aim.shape != AIM_SELF && dot2(d, d) > 0.01 { face(mut w, i, d) }
+    if slot < 4 { let len = if a.show > 0.0 { a.show } else { clamp(a.wind / STRIKE, 0.45, 1.2) }
+        show(mut w, i, A_Q + slot, len) } else if slot == BLINK_SLOT { show(mut w, i, A_BLINK, 0.4) }
+    w.units[i].job = slot
+    w.units[i].job_t = a.wind
+    w.units[i].job_at = at
+    w.units[i].job_to = to
+    if a.wind <= 0.0 { release(mut w, i) }
+    !a.walk
+}
+/// What the kit gets to know: the place brought within range, the direction, the harm.
+fn cast_of(w: World, i: i32, slot: i32, at: vec2, to: i32) -> Cast {
+    let a = ability_of(w, i, slot)
+    let p = w.units[i].pos
+    let d = at - p
+    let l = len2(d)
+    let dir = if l < 0.05 { from_heading(w.units[i].face) } else { d * (1.0 / l) }
+    let spot = if a.aim.range > 0.0 && l > a.aim.range { p + dir * a.aim.range } else { at }
+    let end = if a.aim.shape == AIM_SPOT || a.aim.shape == AIM_DASH { vec2(clamp(spot.x, -59.0, 59.0), clamp(spot.y, -59.0, 59.0)) } else { spot }
+    Cast { slot: slot, rank: if slot < 4 { w.seats[i].rank[slot] } else { 1 }, at: end, dir: dir, to: to, a: a, harm: power(w, i, a) }
+}
+/// The ability goes off: paid for now, so one that is broken off costs nothing.
+fn release(mut w: World, i: i32) {
+    let slot = w.units[i].job
+    let to = w.units[i].job_to
+    w.units[i].job = -1
+    if !can_cast(w, i, slot) { return }
+    let mut at = w.units[i].job_at
+    let mut c = cast_of(w, i, slot, at, to)
+    // one meant for somebody follows them
+    if c.a.aim.shape == AIM_FOE || c.a.aim.shape == AIM_ANY || c.a.aim.shape == AIM_FRIEND { if !fits(w, i, to, c.a.aim.shape) { return }
+        at = w.units[to].pos
+        c = cast_of(w, i, slot, at, to) }
+    w.units[i].mana -= c.a.cost
+    let rest = rest_of(w, i, slot)
+    if c.a.charges > 1 { if w.seats[i].charges[slot] >= c.a.charges || w.seats[i].cool[slot] <= 0.0 { w.seats[i].cool[slot] = rest
+            w.seats[i].cool_max[slot] = rest }
+        w.seats[i].charges[slot] -= 1 } else { w.seats[i].cool[slot] = rest
+        w.seats[i].cool_max[slot] = rest }
+    let p = w.units[i].pos
+    note(mut w, event(E_CAST, i, to, slot, c.rank, c.a.aim.width, c.at, c.dir))
+    if slot < 4 { let from = if c.a.aim.shape == AIM_SELF { p } else { c.at }
+        burst(mut w, i, from, 1.6, 0.18)
+        on_cast(mut w, i, slot)
+        cast(mut w, i, c) } else { common_deed(mut w, i, slot, c) }
+}
+/// Blink, the four spells and the Watcher.
+fn common_deed(mut w: World, i: i32, slot: i32, c: Cast) {
+    let p = w.units[i].pos
+    if slot == BLINK_SLOT { blink(mut w, i, c.at, BLINK_FAR)
+        if w.units[i].want == W_GO { let goal = w.units[i].goal
+            seek(mut w, i, goal) }
+        return }
+    if slot == EYE_SLOT { let mine = children(w, i, CHILD_EYE)
+        if mine.n >= EYES { dismiss(mut w, mine.id[0]) }
+        let e = child(mut w, i, CHILD_EYE, c.at, 3.0, c.a.a)
+        if e >= 0 { w.units[e].sight = 9.0
+            w.units[e].radius = 0.3
+            w.units[e].worth = 15.0
+            let q = w.units[e].pos
+            note(mut w, event(E_EYE, i, e, 0, 0, 0.0, q, vec2(0.0, 0.0))) }
+        return }
+    match w.seats[i].spell {
+        0 => { heal(mut w, i, i, c.a.base)
+            let j = frailest(w, pals(w, i, p, c.a.aim.width), i)
+            if j >= 0 { heal(mut w, i, j, c.a.base) } }
+        1 => { give(mut w, i, S_HASTE, c.a.b, c.a.a, i) }
+        2 => { shield(mut w, i, i, c.a.base, c.a.b) }
+        _ => { give(mut w, c.to, S_SLOW, c.a.b, c.a.a, i)
+            give(mut w, c.to, S_SEEN, c.a.b, 1.0, i)
+            let q = w.units[c.to].pos
+            let z = lay(mut w, i, ASIDE, L_SNARE, q, 1.2, c.a.b, c.a.b, 0.0)
+            w.zones[z].follow = c.to }
+    }
+}
+
+// ---------------------------------------------------------------- attacking
+/// Reach against one foe, from the middle of `i` to the edge of `t`.
+pub fn reach_to(w: World, i: i32, t: i32) -> f32 { w.units[i].reach + stretch(w, i, t) }
+/// In reach: winds up when it may. Out of reach: walks there, unless told to stay.
+fn fight_on(mut w: World, i: i32, t: i32, follow: bool) {
+    let r = reach_to(w, i, t)
+    if !within(w, i, t, r) { if follow { chase_down(mut w, i, t, r - 0.1) }
+        return }
+    halt(mut w, i)
+    let d = w.units[t].pos - w.units[i].pos
+    look(mut w, i, d)
+    if w.units[i].cool <= 0.0 && w.units[i].wind <= 0.0 { let far = w.units[i].reach > 3.0
+        let period = 1.0 / w.units[i].rate
+        let wind = min(period * (if far { WIND_FAR } else { WIND_NEAR }), WIND_MOST)
+        w.units[i].wind = wind
+        w.units[i].cool = period
+        w.units[i].target = t
+        w.units[i].act_n += 1
+        show(mut w, i, A_ATTACK, min(wind / STRIKE, period))
+        let p = w.units[i].pos
+        note(mut w, event(E_ATTACK, i, t, 0, 0, wind, p, dir2(d))) }
+}
+/// The attack is let go: struck at once up close, a bolt from afar.
+fn let_go(mut w: World, i: i32) {
+    let t = w.units[i].target
+    if !shown(w, t, w.units[i].team) || w.units[t].team == w.units[i].team || !within(w, i, t, reach_to(w, i, t) + 1.6) { w.units[i].cool = 0.1
+        return }
+    let crit = w.dice.luck(w.units[i].crit)
+    let mut b = Blow { harm: w.units[i].attack, crit: crit, more: 0.0, look: w.seats[i].champ * 10, mark: 0.0 }
+    swing(mut w, i, t, mut b)
+    sharpen(mut w, i, mut b)
+    if crit { b.harm *= if power_on(w, i, Z_LONG_DUSK) { CRIT + 0.4 } else { CRIT } }
+    // tall grass does not hide whoever strikes out of it
+    if reed_at(w, w.units[i].pos) > 0 && is_champ(w, t) { give(mut w, i, S_SEEN, 0.8, 1.0, i) }
+    if w.units[i].reach > 3.0 { let k = shoot_at(mut w, i, -1, b.look, t, 21.0, b.harm)
+        w.bolts[k].kind = H_BODY
+        w.bolts[k].crit = crit
+        w.bolts[k].a = b.more
+        w.bolts[k].b = b.mark } else { arrive(mut w, i, t, b) }
+}
+/// An attack of champion `i` lands on `t`.
+pub fn arrive(mut w: World, i: i32, t: i32, b: Blow) {
+    if !live(w, t) { return }
+    // magic breaks stone as well as muscle does
+    let more = if stone(w, t) { w.units[i].magic * STONE_MAGIC } else { 0.0 }
+    harm(mut w, i, t, b.harm + more, H_BODY, -1, if b.crit { B_CRIT } else { 0 })
+    if b.more > 0.0 && !stone(w, t) { harm(mut w, i, t, b.more, H_MAGIC, ASIDE, 0) }
+    on_attack(mut w, i, t)
+    landed(mut w, i, t, b)
+}
+/// Whom to attack without being told: champions in reach first, then whatever is closest.
+fn prey_near(w: World, i: i32, r: f32) -> i32 {
+    let p = w.units[i].pos
+    let team = w.units[i].team
+    let f = foes(w, team, p, r, F_ALL)
+    let mut best = -1
+    let mut low = 999.0
+    for k in 0..f.n { let j = f.id[k]
+        if !shown(w, j, team) || guarded(w, j) || w.units[j].kind == K_BEAST && w.units[j].quiet > 6.0 { continue }
+        let d = dist(w.units[j].pos, p) - w.units[j].radius + (if is_champ(w, j) { -3.0 } else if stone(w, j) { 2.0 } else { 0.0 })
+        if d < low { low = d
+            best = j } }
+    best
+}
+
+// ---------------------------------------------------------------- one tick of a living champion
+pub fn live_on(mut w: World, i: i32) {
+    for q in 0..7 { rest_a_tick(mut w, i, q) }
+    for q in 0..4 { w.seats[i].armed[q] = max(w.seats[i].armed[q] - DT, 0.0) }
+    w.units[i].cool = max(w.units[i].cool - DT, 0.0)
+    let was = w.units[i].pos
+    if w.units[i].dash_t <= 0.0 { w.units[i].dash_kind = w.units[i].dash_kind & (D_FORCED + D_WALL) }
+    if held(w, i) { if w.units[i].act != A_HELD { show(mut w, i, A_HELD, 0.0) }
+        if w.units[i].dash_t > 0.0 { glide(mut w, i) }
+        return }
+    if w.units[i].act == A_HELD && w.units[i].busy <= 0.0 { show(mut w, i, A_IDLE, 0.0) }
+    if w.units[i].dash_t > 0.0 { glide(mut w, i)
+        // orders given on the way count from where it comes down
+        if w.units[i].dash_t <= 0.0 && w.units[i].want == W_GO { let goal = w.units[i].goal
+            seek(mut w, i, goal) }
+        return }
+    if w.units[i].job >= 0 { w.units[i].job_t -= DT
+        let d = w.units[i].job_at - w.units[i].pos
+        if w.units[i].job_t <= 0.0 { release(mut w, i) } else if dot2(d, d) > 0.04 { look(mut w, i, d) }
+        return }
+    if w.units[i].busy > 0.0 { w.units[i].busy = max(w.units[i].busy - DT, 0.0)
+        return }
+    if w.seats[i].going_home > 0.0 { go_home(mut w, i)
+        return }
+    if try_next(mut w, i) { return }
+    if w.units[i].wind > 0.0 { w.units[i].wind -= DT
+        let t = w.units[i].target
+        if live(w, t) { let d = w.units[t].pos - w.units[i].pos
+            look(mut w, i, d) }
+        if w.units[i].wind <= 0.0 { w.units[i].wind = 0.0
+            let_go(mut w, i) }
+        return }
+    act_on(mut w, i)
+    let moving = dist_sq(w.units[i].pos, was) > 0.00002
+    settle(mut w, i, moving)
+}
+fn rest_a_tick(mut w: World, i: i32, q: i32) {
+    if w.seats[i].cool[q] <= 0.0 && q != EYE_SLOT && (q > 3 || w.seats[i].rank[q] == 0) { return }
+    let most = if q < 4 && w.seats[i].rank[q] == 0 { 1 } else { ability_of(w, i, q).charges }
+    if most > 1 { if w.seats[i].charges[q] >= most { w.seats[i].cool[q] = 0.0
+            return }
+        if w.seats[i].cool[q] <= 0.0 { w.seats[i].cool[q] = rest_of(w, i, q)
+            w.seats[i].cool_max[q] = w.seats[i].cool[q] }
+        w.seats[i].cool[q] -= DT
+        if w.seats[i].cool[q] <= 0.0 { w.seats[i].cool[q] = 0.0
+            w.seats[i].charges[q] += 1 } }
+    else { w.seats[i].cool[q] = max(w.seats[i].cool[q] - DT, 0.0) }
+}
+/// Follows the standing order.
+fn act_on(mut w: World, i: i32) {
+    let team = w.units[i].team
+    let bound = has(w, i, S_ROOT)
+    let t = w.units[i].target
+    match w.units[i].want {
+        1 => { if !bound && !travel(mut w, i) { w.units[i].want = W_NONE
+            w.units[i].act_t = 0.0 } }
+        2 => { if shown(w, t, team) { fight_on(mut w, i, t, !bound) }
+            // gone: go and look where it was last
+            else if live(w, t) { let p = w.units[t].old
+                w.units[i].want = W_GO
+                w.units[i].goal = seek(mut w, i, p) } else { w.units[i].want = W_NONE } }
+        3 => { let keep = shown(w, t, team) && w.units[t].team != team && within(w, i, t, w.units[i].reach + WATCHFUL + 1.0) && !guarded(w, t)
+            let j = if keep { t } else { prey_near(w, i, w.units[i].reach + WATCHFUL) }
+            if j >= 0 { w.units[i].target = j
+                w.units[i].path_n = if keep { w.units[i].path_n } else { 0 }
+                fight_on(mut w, i, j, !bound) } else { if t >= 0 { w.units[i].target = -1
+                    let goal = w.units[i].goal
+                    seek(mut w, i, goal) }
+                if !bound && !travel(mut w, i) { w.units[i].want = W_NONE } } }
+        5 => { let to = w.units[i].next_to
+            if w.units[i].next < 0 || !live(w, to) { w.units[i].want = W_NONE } else if !bound { let far = ability_of(w, i, w.units[i].next).aim.range
+                chase_down(mut w, i, to, far - 0.05) } }
+        _ => { // standing: strikes what comes into reach
+            let j = if shown(w, t, team) && t >= 0 && w.units[t].team != team && within(w, i, t, reach_to(w, i, t)) && !guarded(w, t) { t } else { prey_near(w, i, w.units[i].reach) }
+            if j >= 0 && (w.units[i].want == W_HOLD || w.units[i].act_t > 0.25 || w.units[i].act == A_ATTACK) { fight_on(mut w, i, j, false) } }
+    }
+}
+/// Which picture shows when nothing else does. An act under way is shown to its end unless it walks on.
+fn settle(mut w: World, i: i32, moving: bool) {
+    let a = w.units[i].act
+    let over = w.units[i].act_t >= w.units[i].act_len
+    if moving { if a != A_RUN && (over || w.units[i].act_t > w.units[i].act_len * 0.55) { show(mut w, i, A_RUN, 0.0) } }
+    else if a != A_IDLE && (a == A_RUN || over) { show(mut w, i, A_IDLE, 0.0) }
+}
+fn go_home(mut w: World, i: i32) {
+    w.seats[i].going_home -= DT
+    if w.seats[i].going_home > 0.0 { return }
+    w.seats[i].going_home = 0.0
+    let from = w.units[i].pos
+    let to = open_spot(w, seat(SPRING + vec2(2.0 * (i % 5).to_f32() - 4.0, 0.0), w.units[i].team), w.units[i].radius)
+    w.units[i].pos = to
+    w.units[i].old = to
+    regrid(mut w)
+    show(mut w, i, A_IDLE, 0.0)
+    note(mut w, event(E_HOME, i, -1, 1, 0, 0.0, to, from))
+}
