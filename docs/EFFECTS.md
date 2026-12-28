@@ -1,0 +1,134 @@
+# Effects
+
+Spells are the loudest thing in the picture. They are painted, not blurred: brush strokes, facets, tongues of flame, thorns, stars. This is how they are made.
+
+- `packages/view/src/fx.slime` decides who is asked when: `feel` once a tick (events), `drift` once a picture (units, bolts, places, the land), `show_aim` for the pointer.
+- `fx/engine` holds the pools and draws them. `fx/verbs` is the vocabulary. **Write effects with verbs**; go down to `Speck`, `Print`, `Form`, `Zap` only for what no verb says.
+- `fx/surges`, `fx/common`, `fx/world` are what every match is full of. Each champion has a file.
+- `shaders/fx` draws all of it. The 64 shapes are painted by `packages/forge/src/sprites.slime`, the meshes by `packages/forge/src/shapes.slime`.
+- `fx/stage` makes up units, events, bolts and zones, and `tools/fxsheet.mjs` takes contact sheets of them.
+
+## Look at it
+
+    export SLIME=/path/to/slime; tools/build.sh fast
+    node tools/fxsheet.mjs cast:0,0-3 at=0.05,0.2,0.4,0.8,1.5 cell=260      # Kessa's four abilities, time to the right
+    node tools/fxsheet.mjs surge:0-5,2 common:0-9 out=many load=1           # load=1 prints what it cost
+    node tools/fxsheet.mjs verb:3,0-5                                       # one verb in six magics
+    node tools/fxsheet.mjs sprites                                          # every shape
+
+The first lines of the tool list everything it knows. `common:30` is ten champions throwing everything at once: look at it after every change, for both beauty and load.
+
+## Time
+
+An effect is a sentence with three words.
+
+| | seconds | what it does |
+|---|---|---|
+| anticipation | 0.1 – 0.5 | things are drawn in: `gather`, a warning that fills, a circle being written |
+| strike | 0.05 – 0.2 | one bright frame (`flash`), one hard edge that travels (`shock`, `slash`, `crown`), pieces thrown (`burst`) |
+| linger | 0.4 – 2 | what is left: `stain`, `crack`, `smoke`, leaves that settle. It is dark or thin, and it wears away in pieces, never by fading to grey |
+
+Start sharp: the first picture must already show the shape. Two things at the same moment are one thing; set `x.wait` (seconds) to put 0.03 – 0.1 between them. One effect has one hero (the spikes, the wave, the eye) and everything else is smaller or later.
+
+`x.wait` delays, and `x.on = i` ties to unit `i`, everything added after it. Both are cleared after every hook, so an effect never has to tidy up behind itself.
+
+## Colour
+
+`magic` is 0 – 5 (EMBER, FROST, STORM, WILD_MAGIC, ASTRAL, SHADE) or one of PLAIN 6, EARTH 7, GOLD 8, LIFE 9, DAWN_SIDE 10, DUSK_SIDE 11, DANGER 12, SLIME 13. `hue(magic)` gives `ink` (main), `two` (second), `core` (brightest) and `deep` (shadow). Each magic also throws its own things in its own way:
+
+| magic | throws | moves |
+|---|---|---|
+| Ember | tongues, sparks, coals, ash, dark curls of smoke | licks upward, bursts |
+| Frost | splinters, snow, plates | flies straight, bounces, hangs; grows in facets and shatters |
+| Storm | thin sparks, jags | snaps out, stops at once, forks |
+| Wild | leaves, thorns, tendrils, soil | whirls and settles; roots coil |
+| Astral | stars, glints, a third of them gold | circles, folds inward, falls |
+| Shade | hooked wisps with a lit rim, cuts | creeps, slices, is gone |
+
+- `cover` 0 is pure light, 1 is paint. Paint is drawn first and hides what is behind it. Give an effect both: light alone turns into fog over bright ground, paint alone looks dead.
+- Ink up to 2, core up to 3. Above about 1 it blooms. White belongs to the first tenth of a second.
+- Red with a filling edge (DANGER) is only for what will hurt the one who looks. Never use it for beauty.
+- A lasting place is bright while it opens and then steps back (`lasting` does this).
+
+## Warnings
+
+A friend's mark is thin and quiet in the colour of the side; an enemy's is red, strong, and **fills until it touches the border at the moment it lands**. The outer edge of the line is the edge of the blow. A live `Zone` with `fuse` > 0.1 is warned of by itself: a lane when `reach` > 0 (`radius` is half its width), else a disc. For anything else call `warn_disc`, `warn_lane` or `warn_fan` every picture with `grow` 0..1.
+
+## Verbs
+
+All take `mut x: Fx` first. Places are `vec3`: `over(p, up)` is `up` above the ground at `p`, `part(x, w, i, share)` is a place on unit `i` (0 its feet, 0.5 its middle, 1 its head), `flat(v)` is back to the field. Radii and heights are in units, times in seconds.
+
+**Thrown** – `burst(at, magic, n, speed, size)` all round · `spray(at, dir, magic, n, speed, size, spread)` along `dir`, `spread` 0..1 · `dust(at, n, speed, size)` · `smoke(at, magic, n, speed, size)`. `n` counts handfuls; each is two to four particles.
+
+**Drawn in, rising** – `gather(at, radius, magic, n, secs)` · `climb(at, radius, magic, n, high, secs)` · `stream(from, to, i, magic, n, secs)` flies to unit `i` wherever it goes · `runes(at, magic, radius, n, high, secs)` · `haunt(at, radius, magic, rate)` small life in a place, every picture, `rate` a second.
+
+**Light** – `flash(at, magic, size)` · `glow(at, magic, reach, secs)` a lamp on the ground and on figures · `shake(at, much)` 0.1 a heavy blow, 0.25 an ultimate, 0.5 the end of the match.
+
+**On the ground** – `shock(at, magic, radius, secs)` a round stroke running out · `circle` a magic circle with the figure of its magic and turning runes · `crack` · `stain` scorch, frost, soot · `gust` · `sheen` (all: `at, magic, radius, secs`) · `fissure(at, dir, magic, long, wide, secs)`.
+
+**Lasting, every picture** – `lasting(drawing, number, at, magic, radius, age, life)` with D_POOL (`number` 0 lava, 1 ice, 2 storm, 3 moss, 4 night sky, 5 ink, 6 slime), D_BRIAR, D_CIRCLE, D_CHART or D_RIME · `border(at, radius, team)` · `shell(at, magic, radius, high, pattern, much)` · `show(at, shape, size, angle, ink, core, cover)` one sprite.
+
+**Shapes in the air** – `slash(at, dir, magic, size, tilt, secs)` · `dome(at, magic, radius, secs)` · `pillar(at, magic, radius, high, secs)` · `crown(at, magic, radius, high, secs)` a wall thrown outward · `whirl(at, magic, radius, high, secs)` · `spike(at, lean, magic, high, secs)` ice, root, stone or claw · `spikes(at, magic, radius, n, high, secs)` · `surf(at, dir, magic, wide, high, speed, secs)` a curling wave.
+
+**Strokes** – `zigzag(a, b, magic, wide, limbs, secs)` lightning, redrawn every other picture · `strike(at, magic, high, wide, secs)` from the sky · `streak(a, b, bow, magic, wide, secs)` one stroke bent by `bow` · `trail(key, at, magic, wide, secs)` behind something that moves, every picture; keys from `bolt_key(i, k)` and `unit_key(i, k)`, `k` 0 – 3.
+
+**Whole sentences** – `impact(at, dir, magic, size)` a bolt that arrives · `slam(at, magic, radius)` something that comes down · `sign(at, shape, magic, size, secs)`.
+
+`x.many(rate)` says how many to add in this picture for `rate` a second; `x.any_way()` is a direction; `x.somewhere(p, r)` a place in a disc; `x.dice.span(a, b)`, `x.dice.luck(p)`, `x.pick()`. Use only these for chance, so every run is the same.
+
+A borrow to know: inside `burst(mut x, ...)` no argument may read `x`. Take `x.dice.span(..)`, `x.time` or `part(x, ..)` into a `let` first.
+
+## Shapes
+
+`SPR_` MOTE SPARK FLAME FLAMES EMBER SMOKE PUFF ASH · SNOW PLATE SHARD CHUNK DROP FORK FORKS LEAF · FROND PETAL THORN DUST ROCK STAR GLINT COMET · RUNE + 0..7 · WISP EYE SLASH DAB STROKE BUBBLE FEATHER RING · HALO, SIGN + magic (46 is Shade's), SWIRL · CRACK SPLAT COIN BLOSSOM ROOT MOTH, two cells of noise · GEAR CLOUD BURST BLADE CLAW ARROW. Red in the sheet is cover, green the bright part, blue shading, alpha the order in which it wears away.
+
+Traits to add up: FLAT lies on the ground, LICKS sways like fire, DIAL wears like a clock, THIN, AFLOAT does not fade at the ground, LATE dark but over the lights.
+Meshes: MESH_BALL RING CONE SHARD CRESCENT DISC LANE PETAL HELIX FANG SURF TUBE. Patterns: G_VEIL ICE FIRE STONE SHADOW BARK BLADE COLUMN STORM STARS PLATES WIND. Ribbons: R_BRUSH BOLT FIRE SHADOW STARS VINE ICE WIND.
+
+## A champion's file
+
+Look numbers are `champion * 10 + n` for bolts and zones, 100 and up belong to everyone. `fx.slime` calls these, and each may do nothing:
+
+    pub fn cast(mut x: Fx, w: World, e: Event)                              // E_CAST, slot e.a 0..3
+    pub fn hit(mut x: Fx, w: World, e: Event)                               // E_HIT of an ability, slot e.a
+    pub fn fire(mut x: Fx, w: World, e: Event, z: Zone)                     // E_FIRE: look e.a at e.at, radius e.amount; z is its zone (slot -1 if there is none)
+    pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3)   // every picture; go is the way it flies
+    pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3)           // it ended here
+    pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32)           // every picture, also while the fuse burns (age < z.fuse)
+    pub fn body(mut x: Fx, w: World, i: i32, at: vec3)                      // every picture while visible
+    pub fn kit(mut x: Fx, w: World, e: Event)                               // E_KIT; Kessa and Mossgar have it
+
+Kessa and Mossgar choose by look: 0 arrow, 1 charged arrow, 2 Skyshot, 3 Thornfall in flight, 4 brambles, 5 Downdraft, 6 arrow of the Volley, 7 its last burst; 10 Rootwave (a lane zone), 11 the eruption at its end, 12 Magma Shell, 13 its ring of lava, 14 the end of Landslide, 15 Wake the Valley, 16 a monolith. The others choose by `slot`, so any number of their ten will do as long as the bolt or zone carries its slot.
+
+What the pictures expect of the rules beyond events:
+- Kessa `own[0]` is her Static, 0..5. E_KIT 1: the charge leaps from `at` to `target`; 2: she is fully charged. Mossgar E_KIT: his tree blossoms.
+- A zone that opens without an E_FIRE still gets its opening blow; one that sends E_FIRE at the same place gets it once.
+- A hit with bit 16 in `b` shows nothing, because the Surge does; with bit 8 it is a burn's tick.
+- Dashes are seen by `dash_t` > 0, leaps by `lift`, stances by `act` (Halvard's A_W, Kessa's A_R).
+- Ability hits without a file of their own fall to `struck`, `school_cast`, `school_bolt`, `school_fire`, `school_zone` in `fx/common`, which draw something good for any magic.
+
+## An example
+
+A star falls, freezes the ground, and leaves ice standing.
+
+    pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
+        let at = over(e.at, 0.0)
+        let r = e.amount
+        gather(mut x, at + UP, r, FROST, 10, 0.12)          // a breath before
+        x.wait = 0.10
+        strike(mut x, at, ASTRAL, 9.0, 0.3, 0.3)            // the hero comes down
+        flash(mut x, at + UP * 0.6, FROST, 1.6)
+        shock(mut x, at, FROST, r * 1.1, 0.3)               // the edge of the blow, exact
+        spikes(mut x, at, FROST, r * 0.8, 9, 2.0, 1.2)
+        burst(mut x, at + UP * 0.5, FROST, 12, 8.0, 0.5)
+        x.wait = 0.16
+        stain(mut x, at, FROST, r, 2.4)                     // what is left
+    }
+
+## Budgets
+
+Room for 4000 particles, 256 marks, 256 shapes (40 of one mesh, light and paint apart), 96 strokes, 80 trails, 48 lamps. When a pool is full the oldest goes. In one picture an ability should stay under 150 particles, 6 marks and 25 shapes, a Surge under the same; `common:30` peaks at about 900 particles, 41 marks and 74 shapes.
+
+What costs is area, not number: every layer of a big mark is paid for each pixel. So: one large circle, not three. Short lives. No quad larger than a champion that lives longer than half a second, unless it is the place itself. Lamps with `reach` above 10 only for ultimates.
+
+`x.shake` moves the camera by itself and dies away within a third of a second. `x.freeze` is only a wish, in seconds: whoever keeps time may run slower while it is above 0.
