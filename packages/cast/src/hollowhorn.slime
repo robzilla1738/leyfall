@@ -90,7 +90,7 @@ fn candle(mut s: Shape, at: vec3, high: f32, wax: i32, fire: i32, seed: i32) {
 /// How wide the front stands open at `v` down it, to each side of the middle.
 fn gap(v: f32) -> f32 { 0.34 + 0.52 * ramp(0.10, 0.75, v) }
 const FALL: [vec4; 7] = [vec4(0.26, 3.42, -0.10, 0.0), vec4(0.86, 3.46, -0.34, 0.0), vec4(1.42, 3.02, -0.48, 0.0), vec4(1.36, 2.14, -0.44, 0.0), vec4(1.24, 1.32, -0.42, 0.0), vec4(1.46, 0.56, -0.54, 0.0), vec4(2.10, 0.03, -0.70, 0.0)]
-/// A place on the mantle: `u` goes round it from its right edge over the back to its left edge, `v` down from the neck. It drags behind.
+/// A place on the mantle: `u` goes round it from its left edge over the back to its right edge, `v` down from the neck. It drags behind.
 fn mantle(u: f32, v: f32) -> vec3 {
     let a = PI + (u * 2.0 - 1.0) * (PI - gap(v))
     let q = curve(FALL, v)
@@ -105,7 +105,7 @@ fn round_of(u: f32, v: f32) -> vec3 { let a = mantle(u + 0.01, v) - mantle(u - 0
 /// Which bones carry a place on it.
 fn hung(u: f32, v: f32) -> Carry {
     let side = ramp(0.10, 0.52, abs(u * 2.0 - 1.0))
-    let pair = if u > 0.5 { SIDE } else { SIDE + 1 }
+    let pair = if u < 0.5 { SIDE } else { SIDE + 1 }
     let x = clamp((v - 0.08) / 0.92 * 3.0 - 0.5, 0.0, 2.0)
     let i = min(floor(x).trunc_i32(), 1)
     let k = x - i.to_f32()
@@ -113,7 +113,7 @@ fn hung(u: f32, v: f32) -> Carry {
         return Carry { bones: vec4(CHEST.to_f32(), pair.to_f32(), TRAIN.to_f32(), 0.0), shares: vec4(c, (1.0 - c) * side, (1.0 - c) * (1.0 - side), 0.0) } }
     Carry { bones: vec4((pair + i * 2).to_f32(), (pair + i * 2 + 2).to_f32(), (TRAIN + i).to_f32(), (TRAIN + i + 1).to_f32()), shares: vec4(side * (1.0 - k), side * k, (1.0 - side) * (1.0 - k), (1.0 - side) * k) } }
 /// The same for the leaves about the neck and shoulders, which bristle.
-fn bristly(u: f32) -> Carry { let k = ramp(0.35, 0.65, u)
+fn bristly(u: f32) -> Carry { let k = ramp(0.65, 0.35, u)
     Carry { bones: vec4(RUFF.to_f32(), (RUFF + 1).to_f32(), CHEST.to_f32(), 0.0), shares: vec4(0.8 * k, 0.8 * (1.0 - k), 0.2, 0.0) } }
 fn shell(mut s: Shape) {
     let nu = 18
@@ -159,8 +159,8 @@ fn leaf(mut s: Shape, at: vec3, way: vec3, face: vec3, long: f32, wide: f32, cur
 const ROWS: [vec4; 8] = [vec4(0.05, 10.0, 0.80, 0.0), vec4(0.14, 15.0, 1.00, 0.0), vec4(0.26, 18.0, 1.06, 0.0), vec4(0.39, 20.0, 1.06, 0.0), vec4(0.53, 21.0, 1.04, 0.0), vec4(0.68, 22.0, 1.02, 0.0), vec4(0.82, 22.0, 0.98, 0.0), vec4(0.93, 19.0, 0.86, 0.0)]
 /// Rows of dead leaves over the mantle, burnt gold on the shoulders and almost black where it drags. A row: place down the mantle, how many, how long.
 fn leaves(mut s: Shape) {
-    let inks = [0x5a2e10u32, 0x4a1c0eu32, 0x3a100eu32, 0x2a0b12u32, 0x1c0810u32, 0x14080eu32]
-    let tips = [0xb06a1au32, 0x883612u32, 0x661c12u32, 0x481218u32, 0x320e16u32, 0x260c14u32]
+    let inks = [0x421e0eu32, 0x3c150cu32, 0x340f0du32, 0x280a10u32, 0x200a0cu32, 0x18080au32]
+    let tips = [0x8c4614u32, 0x762b10u32, 0x5e1a11u32, 0x461117u32, 0x3c1010u32, 0x300e0eu32]
     let mut k = 0
     for r in 0..8 { let row = ROWS[r.to_usize()]
         let n = row.y.trunc_i32()
@@ -174,9 +174,10 @@ fn leaves(mut s: Shape) {
             let way = down * cosine(turn) + across * sine(turn) + out * (0.14 + 0.30 * hash1(k, 14u32))
             // now and then one that kept its gold
             let kept = hash1(k, 18u32) > 0.90
-            let tone = clamp((v * 5.4 + 1.9 * (hash1(k, 15u32) - 0.5)).trunc_i32() - (if kept { 2 } else { 0 }), 0, 5).to_usize()
+            let tone = clamp((v * 5.4 + 1.9 * (hash1(k, 15u32) - 0.5)).trunc_i32(), 0, 5).to_usize()
+            let paint = if kept { glaze(0x7a3c10u32, M_PETAL, 0).fade(0xd08a22u32, 0.10, 0.9) } else { glaze(inks[tone], M_PETAL, 0).fade(tips[tone], 0.15, 1.0) }
             let long = row.z * (0.72 + 0.62 * hash1(k, 16u32))
-            leaf(mut s, mantle(u, v) + out * 0.03, way, out, long, long * 0.74, 0.22 * (hash1(k, 17u32) - 0.35), glaze(inks[tone], M_PETAL, 0).fade(tips[tone], 0.15, 1.0).sheer(0.25).swaying(0.25), if r < 2 { bristly(u) } else { hung(u, v) }, r > 6, k) } }
+            leaf(mut s, mantle(u, v) + out * 0.03, way, out, long, long * 0.74, 0.22 * (hash1(k, 17u32) - 0.35), paint.sheer(0.25).swaying(0.25), if r < 2 { bristly(u) } else { hung(u, v) }, r > 6, k) } }
 }
 
 pub fn horn_body(mut s: Shape) {
@@ -251,8 +252,8 @@ fn arm(mut s: Shape) {
     ball(mut s, vec3(2.32, 1.0, 1.20), vec3(0.15, 0.13, 0.19), wood.on(HAND), 8, 5)
     for i in 0..3 { let k = i.to_f32() - 1.0
         let long = 1.0 - 0.16 * abs(k + 0.25)
-        let out = 0.52 * k + 0.05
-        s.blade([vec4(2.32 + 0.09 * k, 1.0, 1.26, 0.085), vec4(2.32 + out * 0.60, 1.28, 1.26 + 0.66 * long, 0.165), vec4(2.32 + out * 1.10, 0.92, 1.26 + 1.40 * long, 0.135), vec4(2.32 + out * 1.16, 0.02, 1.26 + 1.60 * long, 0.0)], vec3(0.0, 0.5, 0.8), 0.10, 0.38, claw, claw.inked(0xb8a07cu32).fade(0xfff6dcu32, 0.1, 0.7), 6) }
+        let out = 0.60 * k + 0.05
+        s.blade([vec4(2.32 + 0.10 * k, 1.0, 1.26, 0.110), vec4(2.32 + out * 0.80, 1.34, 1.26 + 0.60 * long, 0.205), vec4(2.32 + out * 1.20, 1.00, 1.26 + 1.42 * long, 0.165), vec4(2.32 + out * 1.30, 0.02, 1.26 + 1.78 * long, 0.0)], vec3(0.0, 0.5, 0.8), 0.10, 0.38, claw, claw.inked(0xb8a07cu32).fade(0xfff6dcu32, 0.1, 0.7), 6) }
     s.mirror(m, ARM)
 }
 
@@ -519,20 +520,21 @@ fn settle(r: Rig, c: Cue, a: Horn, mut p: Pose) {
     let b = breath(c, 0.42)
     p.swell(HEART, vec3(0.90 + 0.22 * b))
     // the mantle hangs from the shoulders and always ends on the ground
-    let high = clamp((2.9 + a.at.y) / 2.9, 0.16, 1.3)
-    let up = ramp(0.20, 0.90, high)
-    let wide = 1.45 - 0.45 * up
+    let left = (2.9 + a.at.y) / 2.9
+    let up = ramp(0.20, 0.90, left)
+    let flat = 0.75 * (1.0 - up)     // where it has no height left it lies down round it
+    let high = clamp(left / cosine(flat), 0.50, 1.3)
     let lean = a.lean + a.chest
-    p.bend(TRAIN, (0.75 * a.open - 0.7 * lean.x) * up, 0.0, -0.6 * lean.z * up)
-    p.swell(TRAIN, vec3(wide, high, wide))
+    p.bend(TRAIN, (0.75 * a.open - 0.7 * lean.x) * up + 0.6 * flat, 0.0, -0.6 * lean.z * up)
+    p.swell(TRAIN, vec3(1.0, high, 1.0))
     r.trail(mut p, c, TRAIN, 3, 1, 0.55)
     r.wave(mut p, c.time, TRAIN, 3, 1, 0.05, 0.03, 0.23, 0.5)
     for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
-        p.bend(SIDE + i, -0.7 * lean.x * up, 0.0, (x * 0.80 * a.open - 0.7 * lean.z) * up)
-        p.swell(SIDE + i, vec3(wide, high, wide))
+        p.bend(SIDE + i, -0.7 * lean.x * up, 0.0, (x * 0.80 * a.open - 0.7 * lean.z) * up + x * flat)
+        p.swell(SIDE + i, vec3(1.0, high, 1.0))
         r.trail(mut p, c, SIDE + i, 3, 2, 0.40)
         r.wave(mut p, c.time + 1.3 * i.to_f32(), SIDE + i, 3, 2, 0.02, 0.035, 0.21, 0.6)
-        p.bend(RUFF + i, -0.10 * a.ruff, 0.0, -x * 0.42 * a.ruff)
+        p.bend(RUFF + i, -0.10 * a.ruff, 0.0, x * 0.42 * a.ruff)
         let j = i.to_usize()
         let rest = r.at[(HAND + i).to_usize()]
         let goal = rest + vec3(x * a.hands[j].x, a.hands[j].y, a.hands[j].z)
