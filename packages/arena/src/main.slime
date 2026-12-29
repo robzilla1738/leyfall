@@ -5,6 +5,8 @@
 use kit.*
 use field.*
 use sim.*
+mod why
+use why.{Watched, watched, look_on, words, whole_words}
 mod place
 use place.{place, draw, ill, mmss}
 mod bench
@@ -85,8 +87,9 @@ fn tell_events(w: World) {
         } }
 }
 /// Plays one match to its end and returns its digest.
-fn play(mut w: World, s: Setup, most: i32, mode: i32, eye: i32, mut sum: Sums) -> u32 uses { Clock } {
+fn play(mut w: World, s: Setup, most: i32, mode: i32, eye: i32, mut sum: Sums, mut o: Watched) -> u32 uses { Clock } {
     open_match(mut w, s)
+    o = watched()
     let none: Vec<Order> = []
     let from = Clock.now_ns()
     let mut last = from
@@ -95,6 +98,7 @@ fn play(mut w: World, s: Setup, most: i32, mode: i32, eye: i32, mut sum: Sums) -
     let mut still = [0; 300]
     let mut place = [vec2(0.0, 0.0); 300]
     while w.winner < 0 && w.tick < most * 60 * RATE { step(mut w, none)
+        look_on(w, mut o)
         n += 1
         if n % 30 == 0 { let now = Clock.now_ns()
             worst = max(worst, (now - last).to_f32() / 30.0)
@@ -135,16 +139,18 @@ fn play(mut w: World, s: Setup, most: i32, mode: i32, eye: i32, mut sum: Sums) -
     hash(w)
 }
 fn nothing() -> Sums { Sums { played: 0, won: [0; 2], secs: 0.0, kills: [0.0; 10], deaths: [0.0; 10], helps: [0.0; 10], dealt: [0.0; 10], gold: [0.0; 10], surges: [0.0; 10], games: [0.0; 10], wins: [0.0; 10], healed: [0.0; 10], ticks: 0.0, spent: 0.0, worst: 0.0, late: 0 } }
-/// One match in one line, for tools/league.mjs: seed, 1 when the sides were swapped, seconds, who won, then ten times champion:part:level:k:d:a:hits:dealt:taken:healed:gold:surges.
-fn row(w: World, seed: i32, swapped: i32) {
+/// One match in one line, for tools/league.mjs: seed, 1 when the sides were swapped, seconds, who won, then ten times champion:part:level:k:d:a:hits:dealt:taken:healed:gold:surges
+/// and what why.slime adds, and last what it says of the whole match.
+fn row(w: World, seed: i32, swapped: i32, o: Watched) {
     let mut l: String = "row {seed} {swapped} {w.clock:.0} {w.winner}"
     for i in 0..10 { let q = w.seats[i]
-        l = "{l} {q.champ}:{q.plan[0]}:{q.level}:{q.kills}:{q.deaths}:{q.assists}:{q.hits}:{q.dealt:.0}:{q.taken_dmg:.0}:{q.healed:.0}:{q.earned:.0}:{q.surges}" }
-    println("{l}")
+        l = "{l} {q.champ}:{q.plan[0]}:{q.level}:{q.kills}:{q.deaths}:{q.assists}:{q.hits}:{q.dealt:.0}:{q.taken_dmg:.0}:{q.healed:.0}:{q.earned:.0}:{q.surges}{words(o, i)}" }
+    println("{l} {whole_words(o)}")
 }
 /// Each draw twice, the second time with the sides swapped, so that neither the side nor the company favours anybody.
 fn league(mut w: World, from: i32, draws: i32, skill: i32) uses { Clock } {
     let mut sum = nothing()
+    let mut o = watched()
     for m in 0..draws { for swapped in 0..2 { let mut s = draw(from + m, false, skill)
         if swapped == 1 { for i in 0..5 { let c = s.champs[i]
             s.champs[i] = s.champs[i + 5]
@@ -152,8 +158,8 @@ fn league(mut w: World, from: i32, draws: i32, skill: i32) uses { Clock } {
             let p = s.spells[i]
             s.spells[i] = s.spells[i + 5]
             s.spells[i + 5] = p } }
-        let _ = play(mut w, s, 40, 0, 0, mut sum)
-        row(w, from + m, swapped) } }
+        let _ = play(mut w, s, 40, 0, 0, mut sum, mut o)
+        row(w, from + m, swapped, o) } }
 }
 fn table(w: World) {
     println("  seat  champion  part  lv  k/d/a      last hits  gold    dealt   taken   healed  surges  land won")
@@ -182,12 +188,13 @@ fn main(argc: i32, argv: usize) -> i32 uses { Clock } {
         return 0 }
     let mut sum = nothing()
     let mut wrong = 0
+    let mut o = watched()
     for m in 0..matches { let s = draw(seed + m, mirror, skill)
-        let h = play(mut pool[0][0], s, minutes, mode, eye, mut sum)
+        let h = play(mut pool[0][0], s, minutes, mode, eye, mut sum, mut o)
         let win = if pool[0][0].winner == 0 { "Dawn" } else if pool[0][0].winner == 1 { "Dusk" } else { "nobody" }
         println("match {seed + m}: {mmss(pool[0][0].clock)}  {win} wins  {pool[0][0].score[0]}-{pool[0][0].score[1]}  digest {h}")
         if mode == 1 || mode >= 3 { table(pool[0][0]) }
-        if mode == 2 { let again = play(mut pool[0][0], s, minutes, 0, eye, mut sum)
+        if mode == 2 { let again = play(mut pool[0][0], s, minutes, 0, eye, mut sum, mut o)
             if again != h { wrong += 1
                 println("  the second time it came out as {again}") } } }
     println("\nchampion  games  wins   k/d/a per match    dealt/min  healed/min  gold/min  surges")
