@@ -90,7 +90,8 @@ So an effect cannot cover a champion, and need not try to avoid it. What it can 
 **What to keep to**
 
 - One hero, and the middle stays open. A shell is a rim and a few plates near its edge, a storm or a thicket is a ring round a free middle.
-- What grows around somebody stays low on the side toward the eye: multiply its height by `clear_view(x, d)`, `d` the direction from the middle.
+- What grows around somebody stands `clear_of(unit)` away from its middle, or a large body swallows it, and stays low on the side toward the eye: multiply its height by
+  `clear_view(x, d)`, `d` the direction from the middle.
 - A `flash` lasts a tenth of a second and belongs to a blow. Nothing that lasts begins with one.
 - A state is one small clear sign, at the feet or over the head, never on the chest.
 - Circles speak a language. **Red, filling, hard outer line**: it will hurt you. **Its own colour with a hard red line**: a foe owns it. **Thin and broken, hardly any fill**: a friend's.
