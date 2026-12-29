@@ -68,7 +68,8 @@ export function room({deliver, page = globalThis.location, program = id => bytes
     if (state !== WIRE.CALLING) say(WIRE.CALLING)
     again = setTimeout(call, Math.min(4000, 250 * 2 ** tries++) * (.75 + Math.random() * .5))
   }
-  function end(how, why) { clearTimeout(again); const old = line; line = want = null; old?.close(); say(how, why); show(0) }
+  function end(how, why) { if (why === NO.ROOM && want?.shown) why = NO.CLOSED       // it was there a moment ago
+    clearTimeout(again); const old = line; line = want = null; old?.close(); say(how, why); show(0) }
   /// Puts the room into the address, so that a reload comes back to it.
   function show(code) {
     if (!page.href || !globalThis.history?.replaceState) return
@@ -109,7 +110,7 @@ export function room({deliver, page = globalThis.location, program = id => bytes
   function tabs({open, hear, closed}) {
     const id = crypto.getRandomValues(new Uint32Array(1))[0], air = new BroadcastChannel('leyfall')
     let kept = null, found = false, code = want.code, over = false
-    const shut = why => { if (over) return; over = true; air.close(); kept?.terminate(); closed(why) }
+    const shut = why => { if (over) return; over = true; if (kept) { air.postMessage({code, gone:true}); kept.terminate() } air.close(); closed(why) }
     if (!code) {
       code = 1 + crypto.getRandomValues(new Uint32Array(1))[0] % 3200000
       kept = new Worker(URL.createObjectURL(new Blob([keeper], {type:'text/javascript'})))

@@ -384,7 +384,8 @@ impl Link {
             let b = l.members[i]
             if a.here == GONE && b.here != GONE { self.tell(SAY_CAME, b) }
             if a.here != GONE && b.here == GONE { self.tell(SAY_LEFT, a) }
-            if a.here != GONE && b.here != GONE && a.seat >= 0 && a.seat == b.seat { let was = old.chairs[a.seat.to_usize()].held
+            if a.here != GONE && b.here != GONE { self.renamed(a.name, b.name) }
+            if a.here != GONE && b.here != GONE && i.to_i32() != l.me && a.seat >= 0 && a.seat == b.seat { let was = old.chairs[a.seat.to_usize()].held
                 let is = l.chairs[b.seat.to_usize()].held
                 if is && !was { self.tell(SAY_BOT, b) }
                 if was && !is { self.tell(SAY_BACK, b) } } } } else { self.said_n = 0
@@ -436,7 +437,14 @@ impl Link {
             if most > self.late { self.late = self.late + min(most - self.late, DT64) * 0.8f64 } }
     }
     fn tell(mut self, what: i32, m: Member) { self.note(about(what, m)) }
+    /// Who has just come in says their name a moment later.
+    fn renamed(mut self, a: Name, b: Name) { if same(a, b) { return }
+        for i in 0usize..SAIDS { if self.said[i].what == SAY_CAME && self.said[i].age < 20.0 && same(self.said[i].name, a) { self.said[i].name = b
+            return } } }
     fn note(mut self, s: Said) { self.said[(self.said_n % 24).to_usize()] = s
         self.said_n += 1 }
 }
+fn same(a: Name, b: Name) -> bool { if a.n != b.n { return false }
+    for i in 0usize..16usize { if a.c[i] != b.c[i] { return false } }
+    true }
 fn about(what: i32, m: Member) -> Said { Said { what: what, seat: m.seat, name: m.name, n: 0, text: [0u32; 120], age: 0.0 } }

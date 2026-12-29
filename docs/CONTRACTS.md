@@ -38,6 +38,7 @@ Look at the pictures you make. Software rendering here is slow (about a second f
 | `view` | camera, light, passes, effects (`fx`), sound orders (`ear`) | all above |
 | `pane` | interface kit: shapes, letters, signs | kit wire |
 | `hud` | what is on the glass: bars, hand, map, shop, menus | pane view sim lore |
+| `front` | the pages around a match: title, choosing, rooms, results, how to play, chat | pane hud view sim lore net |
 | `audio` | how every sound and the music are made, sound numbers | kit |
 | `speaker` | wasm: runs `audio` in the browser's audio thread | audio |
 | `net` | lockstep and the words sent between players | kit sim |

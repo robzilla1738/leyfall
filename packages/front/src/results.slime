@@ -47,16 +47,21 @@ pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
         chart(mut f, mut pen, if some { rect(mid - wide * 0.5 + bw + 24.0, y, wide - bw - 24.0, left) } else { rect(mid - wide * 0.5, y, wide, left) }) }
     let by = sh - if small { 56.0 } else { 76.0 }
     let bh = if small { 42.0 } else { 54.0 }
-    if pen.button(ID_RESULT + 1, rect(mid - 330.0, by, 320.0, bh), if l.wire == WIRE_NONE { "Play again" } else { "Again with these friends" }, B_MAIN, true) || f.field == FIELD_NONE && f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { f.reading = false
+    if pen.button(ID_RESULT + 1, rect(mid - 330.0, by, 320.0, bh), if l.wire == WIRE_NONE { "Play again" } else if l.lobby.phase == PHASE_LOBBY { "Back to the others" } else { "Again with these friends" }, B_MAIN, true) || f.field == FIELD_NONE && f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { f.reading = false
         if l.lobby.phase == PHASE_OVER { l.again() } else if l.lobby.phase == PHASE_LOBBY { arrive(mut f, AT_CHOOSE) } }
     if pen.button(ID_RESULT + 2, rect(mid + 10.0, by, 320.0, bh), "Back to the title", B_QUIET, true) || f.field == FIELD_NONE && f.sheet == SHEET_NONE && pen.hand.takes(KY_ESC) { quit(mut f, mut l) }
     let talks = f.field == FIELD_TALK
-    if l.wire != WIRE_NONE && !small { lines(mut f, mut pen, l, rect(24.0, sh - 250.0, 330.0, 190.0), 16.0, talks)
-        if talks { writing(mut f, mut pen, rect(24.0, sh - 52.0, 330.0, 36.0), true) } }
+    if l.wire != WIRE_NONE && !small { lines(mut f, mut pen, l, rect(24.0, sh - 254.0, 330.0, 190.0), 16.0, talks)
+        writing(mut f, mut pen, rect(24.0, sh - 54.0, 330.0, 38.0), true) }
     pen.fade = 1.0
 }
 
 const COLS: usize = 6usize
+/// How much of the room each column gets, and where its middle is, as shares of all of it.
+fn col_room(i: usize) -> f32 { match i { 0usize => 0.235, 3usize | 4usize => 0.14, _ => 0.161 } }
+fn col_mid(i: usize) -> f32 { let mut x = 0.0
+    for k in 0usize..i { x += col_room(k) }
+    x + col_room(i) * 0.5 }
 fn col_name(i: usize) -> str { match i { 0usize => "Takedowns", 1usize => "Harm", 2usize => "Healing", 3usize => "Land", 4usize => "Surges", _ => "Gold" } }
 fn team_board(mut pen: Pen, l: Link, w: World, r: Rect, team: i32, row: f32, seat: i32, small: bool) {
     let c = side_ink(team)
@@ -64,10 +69,10 @@ fn team_board(mut pen: Pen, l: Link, w: World, r: Rect, team: i32, row: f32, sea
     pen.sign(around(r.x + 38.0, r.y + 32.0, 36.0, 36.0), SG_DAWN + team, WHITE)
     pen.text(r.x + 62.0, r.y + 40.0, carved(26.0, mingle(c, WHITE, 0.35)), side_name(team))
     // the columns share what the names leave over
-    let from = r.x + r.w * 0.40
-    let step = (r.right() - 20.0 - from) / COLS.to_f32()
+    let from = r.x + r.w * 0.335
+    let all = r.right() - 20.0 - from
     for i in 0usize..COLS { let n = col_name(i)
-        pen.tight(from + step * (i.to_f32() + 0.5), r.y + 40.0, plain(if small { 14.0 } else { 16.0 }, tint(0xb5abc9u32, 1.0)).middle(), n, step - 4.0); }
+        pen.tight(from + all * col_mid(i), r.y + 40.0, plain(if small { 14.0 } else { 16.0 }, tint(0xb5abc9u32, 1.0)).middle(), n, all * col_room(i) - 4.0); }
     for j in 0..5 { let i = team * 5 + j
         let s = w.seats[i.to_usize()]
         let b = rect(r.x + 16.0, r.y + 54.0 + j.to_f32() * row, r.w - 32.0, row - 4.0)
@@ -80,7 +85,6 @@ fn team_board(mut pen: Pen, l: Link, w: World, r: Rect, team: i32, row: f32, sea
         let room = from - tx - 6.0
         let l1 = strong(if small { 15.5 } else { 20.0 }, if me { GOLD_LIGHT } else { CREAM })
         let two = b.h > 34.0
-        let level = s.level
         pen.text(tx, if two { b.mid_y() - 1.0 } else { b.mid_y() + 6.0 }, l1, champ_name(s.champ))
         if two { sitter_name(mut pen, tx, b.mid_y() + 19.0, plain(16.0, tint(0xb5abc9u32, 1.0)), l.lobby, i, room); }
         let n = strong(if small { 14.5 } else { 19.0 }, CREAM).middle()
@@ -95,7 +99,7 @@ fn team_board(mut pen: Pen, l: Link, w: World, r: Rect, team: i32, row: f32, sea
                 4usize => { let a = s.surges
                     "{a}" }
                 _ => grouped(s.earned.trunc_i32()) }
-            pen.tight(from + step * (q.to_f32() + 0.5), y, n, t, step - 4.0); } }
+            pen.tight(from + all * col_mid(q), y, n, t, all * col_room(q) - 8.0); } }
 }
 /// The four of the ten who stood out the most at something, each named once if there are enough of them. False when nobody did anything yet.
 fn bests(mut pen: Pen, l: Link, w: World, r: Rect, seat: i32) -> bool {
@@ -162,10 +166,14 @@ fn chart(mut f: Front, mut pen: Pen, r: Rect) {
             y0 = y }
         pen.gem(x0, y0, 10.0, 12.0, 1.0, c, side_deep(t), WHITE, thin(c, 0.5)) }
     let end = clock_text(f.past.n.to_f32() * f.past.every.to_f32() / 30.0)
-    pen.text(g.x, g.foot() + 18.0, plain(13.5, FAINT), "0:00")
-    pen.text(g.right(), g.foot() + 18.0, plain(13.5, FAINT).right(), end)
+    pen.text(g.x, g.foot() + 19.0, plain(15.0, tint(0xb5abc9u32, 1.0)), "0:00")
+    pen.text(g.right(), g.foot() + 19.0, plain(15.0, tint(0xb5abc9u32, 1.0)).right(), end)
 }
 /// Steps of a scale that ends at `top`, about four of them.
 fn nice(top: f32) -> f32 { let mut s = 250.0
     for k in [500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0, 50000.0] { if top / s > 4.6 { s = k } }
     s }
+test "a scale has a few steps, never none and never a crowd" {
+    for top in [260.0, 900.0, 4100.0, 12500.0, 61000.0, 180000.0] { let n = top / nice(top)
+        assert n > 1.0 && n <= 4.7 }
+}

@@ -25,7 +25,7 @@ pub fn hard_name(n: i32) -> str { match n { 1 => "Easy to begin with", 2 => "Tak
 pub fn strength(n: i32) -> str { match n { 1 => "Gentle", 2 => "Steady", 3 => "Keen", _ => "Fierce" } }
 
 pub fn trouble_head(why: i32) -> str { match why {
-    NO_ROOM => "There is no such room", NO_PLACE => "The room is full", NO_BUILD => "Two different games", NO_KICKED => "You were asked to leave", NO_BUSY => "Too many rooms",
+    NO_ROOM => "There is no such room", NO_PLACE => "The room is full", NO_BUILD => "Two different games", NO_KICKED => "You were sent away", NO_BUSY => "Too many rooms",
     NO_ELSEWHERE => "You are playing on another page", NO_READY => "Someone is not ready", NO_CLOSED => "The room was closed", NO_RELAY => "Nobody answers", NO_LINE => "The connection is gone",
     _ => "Your match went astray" } }
 /// And what one can do about it.
@@ -37,19 +37,19 @@ pub fn trouble_text(why: i32) -> str { match why {
     NO_BUSY => "The relay takes no more rooms just now. Wait a minute and try again.",
     NO_ELSEWHERE => "The same seat was opened in another tab or window. Go on over there, or join again here.",
     NO_READY => "Everyone who sits must press Ready before the host can start.",
-    NO_CLOSED => "Whoever kept the room has closed their page. Open a new one and send the link around.",
+    NO_CLOSED => "Whoever kept it has closed their page, or it stood empty for too long. Open a new one and send the link around.",
     NO_RELAY => "The relay did not answer. It may be off, or your network does not let you through.",
     NO_LINE => "It broke and did not come back in time. A bot has your seat. Join again with the same letters and you get it back.",
     _ => "This copy did not agree with the others, twice. Load the page again to come back into the match." } }
 
-/// Has a side one of every type but the assassin?
-pub fn whole(types: u32) -> bool { (types & 57u32) == 57u32 }
+/// Has a side someone for every task? Then `lacks` has nothing to ask for.
+pub fn whole(types: u32) -> bool { (types & 49u32) == 49u32 && (types & 12u32) != 0u32 }
 /// What a side could still use.
 pub fn lacks(types: u32) -> str {
     // Tank, Fighter, Assassin, Mage, Marksman, Support
     if (types & 1u32) == 0u32 && (types & 2u32) == 0u32 { return "Nobody stands in front yet. A Tank or a Fighter would." }
     if (types & 8u32) == 0u32 && (types & 4u32) == 0u32 { return "Little magic so far. A Mage would help." }
-    if (types & 16u32) == 0u32 { return "Nobody strikes from afar all the time. A Marksman does." }
+    if (types & 16u32) == 0u32 { return "Nobody shoots from afar yet. A Marksman would." }
     if (types & 32u32) == 0u32 { return "Nobody looks after the others. A Support would." }
     if (types & 1u32) == 0u32 { return "A Tank could start the fights." }
     "A good mix. Every one of them has a task."
@@ -70,7 +70,11 @@ pub fn tip_text(i: i32) -> str { match i {
     5 => "The Wyrm rises by the river. Its gift lasts for the whole match, so do not go there alone.",
     6 => "Press D to jump a short way at once. It rests for a long time after that: keep it for when you need it.",
     7 => "Press 4 to plant a small stone eye. It sees around itself for a while, and so do your friends.",
-    8 => "With every level you can raise one ability. Hold Shift and press its key.",
+    8 => "With every level you can raise one ability: Shift and its key.",
     9 => "Prime a foe and let a friend finish the Surge. Nobody can carry all six magics alone.",
     10 => "After fourteen minutes the Leyfall comes and everything hits harder. Long matches end quickly.",
     _ => "The creatures between the roads give gold, and some of them give their power for a while." } }
+test "a side with someone for every task lacks nothing" {
+    let full = lacks(63u32)
+    for t in 0u32..64u32 { assert whole(t) == (lacks(t) == full) }
+}

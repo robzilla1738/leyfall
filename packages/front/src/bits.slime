@@ -125,8 +125,8 @@ pub fn bars(mut pen: Pen, x: f32, y: f32, ping: i32, away: bool) {
         let r = rect(x + i.to_f32() * 6.0, y - h, 4.0, h)
         pen.fill(r, 1.0, 0.0, if i < n { c } else { thin(FAINT, 0.5) }, if i < n { deepen(c, 0.75) } else { thin(FAINT, 0.4) }) } }
 
-/// A tooltip: a sign, a name, a second line and some words. Goes beside the pointer and stays on the screen.
-pub fn slip(mut f: Front, mut pen: Pen, id: i32, sign: i32, name: str, more: str, words: str, last: str, ink: vec4) {
+/// A tooltip: a sign, a name, a second line and some words. Stands at `x`, as high as the pointer, and stays on the screen.
+pub fn slip(mut f: Front, mut pen: Pen, x: f32, id: i32, sign: i32, name: str, more: str, words: str, last: str, ink: vec4) {
     let sw = pen.w
     let sh = pen.h
     if pen.hot != id { return }
@@ -141,18 +141,17 @@ pub fn slip(mut f: Front, mut pen: Pen, id: i32, sign: i32, name: str, more: str
     let text_h = pen.prose_high(wide - 40.0, l, words)
     let last_h = if last.len() > 0usize { pen.prose_high(wide - 40.0, q, last) + 14.0 } else { 0.0 }
     let high = 82.0 + text_h + last_h
-    let mut r = rect(pen.x + 24.0, pen.y - high * 0.5, wide, high)
-    if r.right() > sw - 12.0 { r.x = pen.x - wide - 20.0 }
+    let mut r = rect(min(x, sw - wide - 12.0), pen.y - high * 0.5, wide, high)
     r.y = clamp(r.y, 12.0, max(sh - high - 12.0, 12.0))
     pen.fade = up
     pen.note(r, ink)
     let s = rect(r.x + 20.0, r.y + 16.0, 46.0, 46.0)
     if sign >= 0 { pen.token(s.mid_x(), s.mid_y(), 48.0, sign, ink) }
-    let x = if sign >= 0 { s.right() + 12.0 } else { r.x + 20.0 }
-    let head = pen.fit(strong(20.0, CREAM), name, r.right() - 18.0 - x)
-    pen.text(x, r.y + 36.0, head, name)
-    let second = pen.fit(plain(15.5, mingle(ink, CREAM, 0.35)), more, r.right() - 18.0 - x)
-    pen.text(x, r.y + 57.0, second, more)
+    let tx = if sign >= 0 { s.right() + 12.0 } else { r.x + 20.0 }
+    let head = pen.fit(strong(20.0, CREAM), name, r.right() - 18.0 - tx)
+    pen.text(tx, r.y + 36.0, head, name)
+    let second = pen.fit(plain(15.5, mingle(ink, CREAM, 0.35)), more, r.right() - 18.0 - tx)
+    pen.text(tx, r.y + 57.0, second, more)
     let h = pen.prose(r.x + 20.0, r.y + 70.0, wide - 40.0, l, words)
     if last.len() > 0usize { pen.rule(r.x + 20.0, r.y + 76.0 + h, r.right() - 20.0, r.y + 76.0 + h, 1.0, thin(GOLD, 0.5), thin(GOLD, 0.0))
         pen.prose(r.x + 20.0, r.y + 80.0 + h, wide - 40.0, q, last) }

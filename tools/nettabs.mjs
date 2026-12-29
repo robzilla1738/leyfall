@@ -21,7 +21,7 @@ async function wind(page) {
 async function open(context, address, query) {
   const page = await context.newPage()
   page.on('pageerror', e => { console.error('page:', e); bad++ })
-  await page.goto(address + '?harness=1&only=0&crew=1' + query)
+  await page.goto(address + '?harness=1&only=none' + query)
   await wind(page)
   return {page, told:what => page.evaluate(w => leyfall.x.told(leyfall.state, w), what), press:(what, a = 0, b = 0) => page.evaluate(v => leyfall.x.press(leyfall.state, ...v), [what, a, b]),
     until:async (what, f) => { for (let i = 0; i < 400; i++) { if (await page.evaluate(f)) return true; await wait(25) } expect(false, what); return false }}
