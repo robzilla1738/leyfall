@@ -88,6 +88,16 @@ Letters: `carved_face.slime` and `plain_face.slime` in pane, one arm for each ch
 
 `view.faces` renders each champion's own model. `framing(v)` holds for every one: height of the middle of the picture and half its height as shares of the model's height, turn, tilt. **It was set for stand-in models: look at sheet 9 once the real ones are there, and change that table.**
 
+## The pages around a match
+
+`packages/front`: `state` says which page is open (`AT_*`) and how one gets to another, `lib` decides from `net.Link` where one belongs, `scene` prepares the land behind the page, and every page has a file. `words` holds all they say, with the name of the game (`GAME`; the tab takes its own from `web/page.html`).
+
+- The land is always the real one. Behind the title bots play a match of their own in `Front.land`, seen from the places in `station`; for the one who is being chosen the match's own world is emptied and he stands at the `CLEARING`. `Stage.nobody` turns off what belongs to a player: rings, pain, sound of the fight.
+- A page draws and answers in one call. Give each thing that can be clicked a number from `bits.slime`; `node tools/shoot.mjs ... spot:NUMBER` and `menutest` click it by that number.
+- Text goes into a `pane.Entry` through `Hand.type_into`, and `Hand.hush` keeps those keys from everything else. `Pen.field` draws it. `Front.field` says where letters go.
+- The page keeps the name and the last choice (`KEPT_*`).
+- `begin`, `moment`, `sit` and `fx_try` lead straight into a match, whatever page is open.
+
 ## Looking at it
 
 `packages/play/src/trial.slime` makes up moments of a match, standing still. `gallery.slime` has the sheets.
@@ -99,6 +109,8 @@ call:uproar,N   0 blows and a Surge  1 a takedown  2 three at once  3 a tower  4
 call:hint,N     one of the hints          call:thaw   lets time run on
 call:gallery,N  0 letters  1 small print  2 shapes  3 large letters  4-7 signs  8 pieces  9 portraits
 key:p hold:tab key:esc hold:g at:510,642
+spot:5001       clicks what has that number, here Play on the title (front/bits.slime, hud/desk.slime)
+call:gaze,X,Y,Z,YAW,PITCH,AWAY,FOV        holds the lens of whatever land is shown; AWAY 0 lets go
 node tools/hands.mjs                      presses keys and buttons without a browser and checks the orders, two seconds
 ```
 
