@@ -136,6 +136,8 @@ const hold = {
     if (performance.now() < hold.still && r.width === hold.wide) return
     hold.wide = r.width
     hold.lies = hold.touch && r.height > r.width
+    // what the page itself writes lies the same way
+    document.documentElement.classList.toggle('lies', hold.lies)
     hold.w = hold.lies ? r.height : r.width; hold.h = hold.lies ? r.width : r.height
     hold.edges = hold.lies ? [t, right, b, l] : [l, t, right, b]
     const s = view.style, w = hold.w + 'px', h = hold.h + 'px', turn = hold.lies ? `translateX(${r.width}px) rotate(90deg)` : ''
@@ -359,7 +361,7 @@ async function launch() {
   const name = card(gpu.gl)
   pace = pacer(plainName(name))
   if (byHand(name) && !harness) {
-    word.textContent = 'This browser draws without your graphics card, so Leyfall will be very slow.\nTurn on hardware acceleration in its settings and open the page again.\n\nClick to go on all the same.'
+    word.textContent = 'This browser draws without your graphics card, so Leyfall will be very slow.\nTurn on hardware acceleration in its settings and open the page again.\n\n' + (hold.touch ? 'Tap' : 'Click') + ' to go on all the same.'
     word.hidden = false; word.className = 'over'
     word.addEventListener('pointerdown', () => { word.hidden = true; word.className = ''; view.focus() }, {once:true})
   }
