@@ -83,6 +83,7 @@ pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32, 
     for i in 10..UNITS { let u = w.units[i.to_usize()]
         if great_beast(u) && u.act != A_DEATH && u.seen[mine] { let q = above(st, pen, u, k, 0.45)
             if q.z > 0.0 { d.room.take(around(q.x, q.y - 8.0, 224.0, 40.0)) } } }
+    let mut clear = [1.0; 10]
     // everybody's place first: the player's own bar keeps it, foes come next, friends step aside for both
     let mut body = [Body { on: false, x: 0.0, top: 0.0, foot: 0.0, wide: 0.0 }; 10]
     for i in 0..10 { let j = i.to_usize()
@@ -97,12 +98,18 @@ pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32, 
             continue }
         let q = above(st, pen, w.units[j], k, 0.36)
         let size = if i == seat { vec2(206.0, 52.0) } else { vec2(168.0, 46.0) }
+        let area = size.x * size.y
         let r = rect(clamp(q.x - size.x * 0.5, 6.0, pen.w - size.x - 6.0), clamp(q.y - size.y, 6.0, pen.h - size.y - 6.0), size.x, size.y)
         let was = d.plates[j]
         let goal = d.room.aside(r, was.goal, was.on, if i < 5 { -1.0 } else { 1.0 })
-        d.plates[j].go(goal, dt)
+        d.plates[j].go(goal, 14.0, dt)
         d.plate_at[j] = r.shift(d.plates[j].at.x, d.plates[j].at.y)
-        d.room.take(r.shift(goal.x, goal.y)) }
+        d.room.take(r.shift(goal.x, goal.y))
+        // on its way past another it goes under that one, faintly
+        for m in 0..n { let o = nth(seat, m).to_usize()
+            if body[o].on { clear[j] = min(clear[j], 1.0 - 0.75 * sat(common(d.plate_at[o], d.plate_at[j]) / (area * 0.2))) } } }
+    // whatever looks for a place from here on keeps off the bars where they are, not only where they go
+    for j in 0usize..10usize { if body[j].on { d.room.take(d.plate_at[j]) } }
     // small bars below everything
     for i in 10..UNITS { let u = w.units[i.to_usize()]
         if u.kind == K_NONE || u.act == A_DEATH || !u.seen[mine] || u.hp_max <= 0.0 { continue }
@@ -123,7 +130,9 @@ pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32, 
         let layer = if i == seat { 2 } else if share < LOW && i / 5 != seat / 5 { 1 } else { 0 }
         if layer != pass { continue }
         let was = chip(mut d, i, i + 1, share, dt)
+        pen.fade = clear[j]
         plate(d, mut pen, w, u, i, d.plate_at[j], was, seat) } }
+    pen.fade = 1.0
     for i in 0..10 { d.flash_t[i.to_usize()] += dt
         if i != seat && !body[i.to_usize()].on && shown(w, i, mine) { outside(mut d, mut pen, st, w, i, seat, k) } }
 }
@@ -151,6 +160,8 @@ fn small_bar(mut d: Desk, mut pen: Pen, me: Unit, u: Unit, i: i32, q: vec3, shar
     let mut goal = 1.0
     // an unhurt one has nothing to tell
     if share >= 0.999 && !under && (u.kind == K_MINION || u.kind == K_CHILD) { goal = 0.0 }
+    // nobody asks after his own minions while champions fight
+    if u.kind == K_MINION && u.team == me.team && !under && d.fighting() { goal = 0.0 }
     for j in 0usize..10usize { if d.plates[j].on && !great_beast(u) && near_plate(d.plate_at[j], r) { if ready { r.y = d.plate_at[j].foot() + 5.0 } else { goal = 0.0 } } }
     let n = i.to_usize()
     d.dim[n] = near(d.dim[n], goal, pen.dt * 7.0)
@@ -168,10 +179,18 @@ fn small_bar(mut d: Desk, mut pen: Pen, me: Unit, u: Unit, i: i32, q: vec3, shar
             let great = great_beast(u)
             if ready { pen.shine(r, 3.0, all_corners(C_CUT), 8.0, vec4(1.0, 0.8, 0.35, 0.55)) }
             if great { pen.shadow(r, 6.0, all_corners(C_CUT), 9.0, vec4(0.01, 0.005, 0.03, 0.5)) }
-            pen.vessel(r, vec2(r.h * 0.5, r.h * 0.5), share, was, 0.0, if great { 0.1 } else { 0.0 }, 5.0, light, deep, if great { GOLD } else { thin(ENAMEL_PIT, 0.9) }, 0.0)
+            if u.kind == K_BEAST { pen.vessel(r, vec2(r.h * 0.5, r.h * 0.5), share, was, 0.0, if great { 0.1 } else { 0.0 }, 5.0, light, deep, if great { GOLD } else { thin(ENAMEL_PIT, 0.9) }, 0.0) } else { slim(mut pen, r, share, was, light, deep) }
             if beast && (great || under) { pen.text(q.x, q.y - 12.0, if great { carved(19.0, GOLD_LIGHT).middle().edged() } else { strong(14.0, CREAM).middle().edged() }, camp_name(u.form)) } }
     }
 }
+/// A bar too slim for a crystal: a dark thread with colour in it.
+fn slim(mut pen: Pen, r: Rect, share: f32, was: f32, light: vec4, deep: vec4) {
+    let edge = 1.4
+    let long = r.w - edge * 2.0
+    let q = rect(r.x + edge, r.y + edge, long, max(r.h - edge * 2.0, 2.4))
+    pen.fill(rect(r.x, r.y, r.w, q.h + edge * 2.0), 2.0, all_corners(C_ROUND), thin(ENAMEL_PIT, 0.82), thin(ENAMEL_PIT, 0.82))
+    if was > share + 0.01 { pen.fill(rect(q.x, q.y, long * was, q.h), 0.0, 0.0, thin(CREAM, 0.8), thin(CREAM, 0.8)) }
+    pen.fill(rect(q.x, q.y, max(long * share, 1.5), q.h), 0.0, 0.0, light, mingle(light, deep, 0.45)) }
 fn near_plate(p: Rect, r: Rect) -> bool { r.x < p.right() + 3.0 && p.x < r.right() + 3.0 && r.y < p.foot() + 3.0 && p.y < r.foot() + 3.0 }
 
 // ---------------------------------------------------------------- champions
@@ -213,6 +232,7 @@ fn medallion(mut pen: Pen, champ: i32, team: i32, x: f32, y: f32, size: f32, own
         pen.frame(r.inset(0.0 - 0.5), size * 0.31, look, red, 3.0) }
 }
 fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, r: Rect, was: f32, seat: i32) {
+    let clear = pen.fade
     let own = i == seat
     let friend = i / 5 == seat / 5
     let s = w.seats[i.to_usize()]
@@ -233,15 +253,15 @@ fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, r: Rect, was: f32, se
     let rim = if own { GOLD_LIGHT } else if friend { GOLD } else { FOE }
     let ends = if friend { vec2(0.0, thick * 0.5) } else { vec2(0.0, 0.0) }
     // a foe about to fall burns
-    if ready { pen.shine(rect(r.x, bar.y, r.w, thick + 5.0), 5.0, all_corners(C_CUT), 18.0, thin(tint(0xffc040u32, 1.0), 0.65 + 0.3 * beat)) }
-    else if low && !friend { pen.shine(rect(r.x, bar.y, r.w, thick + 5.0), 5.0, all_corners(C_CUT), 16.0, thin(tint(0xff2840u32, 1.0), 0.55 + 0.35 * beat)) }
+    if ready { pen.shine(rect(r.x, bar.y, r.w, thick + 5.0), 5.0, all_corners(C_CUT), 24.0, thin(tint(0xffc040u32, 1.0), 0.75 + 0.25 * beat)) }
+    else if low && !friend { pen.shine(rect(r.x, bar.y, r.w, thick + 5.0), 5.0, all_corners(C_CUT), 24.0, thin(tint(0xff2438u32, 1.0), 0.75 + 0.25 * beat)) }
     pen.shadow(rect(r.x + 4.0, bar.y, r.w - 4.0, thick + 6.0), 4.0, all_corners(C_SOFT), 10.0, vec4(0.01, 0.005, 0.03, 0.62))
     pen.fill(rect(r.x + m * 0.5, bar.y, m * 0.5, thick + 6.0), 0.0, 0.0, ENAMEL_PIT, ENAMEL_PIT)
     // the shield lies on top of the health and never runs out of the bar
     let all = max(u.hp_max, u.hp + u.shield)
     pen.vessel(bar, ends, u.hp / all, was * u.hp_max / all, u.shield / all, 100.0 / all, 10.0, light, deep, rim, if own { 1.0 } else { 0.0 })
     if low && !friend { let x = bar.x + bar.w * share
-        pen.fill(rect(x, bar.y + 2.0, bar.right() - x - 2.0, thick - 4.0), 0.0, 0.0, thin(tint(0xff2038u32, 1.0), 0.20 + 0.22 * beat), thin(tint(0xff2038u32, 1.0), 0.10)) }
+        pen.fill(rect(x, bar.y + 2.0, bar.right() - x - 2.0, thick - 4.0), 0.0, 0.0, thin(tint(0xff2c44u32, 1.0), 0.40 + 0.35 * beat), thin(tint(0xff2c44u32, 1.0), 0.25 + 0.20 * beat)) }
     if u.mana_max > 0.0 { let q = rect(bar.x, bar.foot() + 1.0, bar.w - (if friend { thick * 0.5 } else { 0.0 }), 5.0)
         pen.vessel(q, vec2(0.0, 2.0), sat(u.mana / u.mana_max), 0.0, 0.0, 0.0, 0.0, tint(0x9cccffu32, 1.0), tint(0x3050c8u32, 1.0), thin(ENAMEL_PIT, 1.0), 0.0) }
     medallion(mut pen, u.form, team, r.x + m * 0.5, r.mid_y(), m, own, friend, if low && !friend { beat } else { 0.0 })
@@ -288,18 +308,17 @@ fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, r: Rect, was: f32, se
         let c = magic_ink(f)
         let go = ease_out(sat(since / 0.35))
         let size = 46.0 - 18.0 * go
-        pen.fade = ramp(0.8, 0.5, since)
+        pen.fade = clear * ramp(0.8, 0.5, since)
         pen.glow(x, top, 40.0 + 60.0 * go, 40.0 + 60.0 * go, thin(c, 0.7 * (1.0 - go)))
         pen.hoop(x, top, 12.0 + 20.0 * go, 3.0 * (1.0 - go) + 0.6, 0.0, 1.0, magic_light(f), c, CLEAR, CLEAR)
         if !primed { pen.sign(around(x, top, size, size), SG_MAGIC + f, WHITE) }
-        pen.fade = 1.0 }
+        pen.fade = clear }
     // the name, when it is quiet or asked for
     if !own { let calm = under || d.clash < 0.05 && d.fought[i.to_usize()] > 4.0 && n == 0
         let up = pen.warm(NAMES_AT + i, calm, 6.0)
-        if up > 0.02 { pen.fade = up
+        if up > 0.02 { pen.fade = up * clear
             let name = champ_name(u.form)
-            pen.text(bar.x + 7.0, if n > 0 { r.y - 5.0 } else { bar.y - 5.0 }, strong(14.5, if friend { CREAM } else { tint(0xffd2ccu32, 1.0) }).edged(), name)
-            pen.fade = 1.0 } }
+            pen.text(bar.x + 7.0, if n > 0 { r.y - 5.0 } else { bar.y - 5.0 }, strong(14.5, if friend { CREAM } else { tint(0xffd2ccu32, 1.0) }).edged(), name) } }
 }
 /// Whether the player has a different magic at hand to set the Surge off with.
 fn can_finish(w: World, seat: i32, prime: i32) -> bool {

@@ -22,8 +22,7 @@ impl Room {
         true }
     /// How much of `r` lies on faces, in square units.
     fn over(self, r: Rect) -> f32 { let mut a = 0.0
-        for i in 0..self.soft_n { let s = self.soft[i.to_usize()]
-            a += max(min(s.right(), r.right()) - max(s.x, r.x), 0.0) * max(min(s.foot(), r.foot()) - max(s.y, r.y), 0.0) }
+        for i in 0..self.soft_n { a += common(self.soft[i.to_usize()], r) }
         a }
     /// How far `r` has to step to stand free. `was` is the last answer, if it was `held` there: it changes sides only for a clear gain, so nothing
     /// ever flickers between two places. `lean` says which side is the better one when both are alike: -1 left, 1 right.
@@ -58,6 +57,8 @@ impl Room {
         best
     }
 }
+/// How much two places share, in square units.
+pub fn common(a: Rect, b: Rect) -> f32 { max(min(a.right(), b.right()) - max(a.x, b.x), 0.0) * max(min(a.foot(), b.foot()) - max(a.y, b.y), 0.0) }
 fn meets(a: Rect, b: Rect) -> bool { a.x < b.right() && b.x < a.right() && a.y < b.foot() && b.y < a.foot() }
 /// Rather up than down, where a bar would lie on its own body, and rather a little to the side than far up.
 fn toll(x: f32, y: f32, lean: f32) -> f32 { let a = abs(x) * if x * lean > 0.0 { 0.50 } else { 0.56 }
@@ -71,13 +72,13 @@ fn stay(far: f32) -> f32 { min(far, 60.0) * 0.9 }
 @copy
 pub struct Slide { pub on: bool, pub goal: vec2, pub at: vec2, pub speed: vec2 }
 impl Slide {
-    pub fn go(mut self, goal: vec2, dt: f32) {
+    /// `k` is how much of a hurry it is in: within 4/k seconds it is as good as there.
+    pub fn go(mut self, goal: vec2, k: f32, dt: f32) {
         self.goal = goal
         if !self.on { self.on = true
             self.at = goal
             self.speed = vec2(0.0, 0.0)
             return }
-        let k = 12.0
         let e = exp(0.0 - k * dt)
         let a = self.at - goal
         let b = self.speed + a * k
@@ -94,7 +95,7 @@ fn picture(mut c: Crowd, at: [vec2; 10], n: usize, dt: f32) {
     for i in 0usize..n { let r = around(at[i].x, at[i].y, 160.0, 42.0)
         let b = c.bar[i]
         let goal = c.room.aside(r, b.goal, b.on, if i < 5usize { -1.0 } else { 1.0 })
-        c.bar[i].go(goal, dt)
+        c.bar[i].go(goal, 14.0, dt)
         c.room.take(r.shift(goal.x, goal.y)) }
 }
 fn overlaps(c: Crowd) -> i32 { let mut n = 0
