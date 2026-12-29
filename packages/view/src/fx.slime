@@ -2,7 +2,7 @@
 //! It reads the world and its events and keeps its own small state; the rules never read it back.
 //!
 //! `fx/engine` moves and draws, `fx/verbs` is the vocabulary, `fx/common` and `fx/surges` are what every match is full of,
-//! `fx/world` is the life of the land, and each champion has a file. This file decides who is asked when. See docs/EFFECTS.md.
+//! `fx/world` is the life of the land, and each champion and the Wyrm have a file. This file decides who is asked when. See docs/EFFECTS.md.
 use kit.*
 use wire.*
 use field.*
@@ -24,6 +24,7 @@ pub mod azhur
 pub mod tock
 pub mod halvard
 pub mod oolo
+pub mod wyrm
 pub mod stage
 pub use engine.{Fx, open_fx, load, marks, motes, load_of}
 pub use stage.{Show, begin_show, play_show, SITE}
@@ -80,7 +81,7 @@ fn happened(mut x: Fx, w: World, e: Event) {
                 if it.look == look && dist_sq(it.pos, e.at) < 0.3 { z = i
                     if it.live { break } } }
             went_off(mut x, w, e, if z >= 0 { w.zones[z.to_usize()] } else { no_zone(e) }) }
-        E_DEATH => { common.fallen(mut x, w, e) }
+        E_DEATH => { if is_wyrm(w, e.who) { wyrm.fallen(mut x, w, e) } else { common.fallen(mut x, w, e) } }
         E_LAST => { common.gold(mut x, w, e) }
         E_PRIME => { common.marked(mut x, w, e) }
         E_SURGE => { surges.surge(mut x, w, e) }
@@ -90,7 +91,8 @@ fn happened(mut x: Fx, w: World, e: Event) {
         E_BEAST => { let at = over(e.at, 0.0)
             verbs.pillar(mut x, at, verbs.side_hue(e.a), 1.6, 12.0, 1.8)
             verbs.shock(mut x, at, verbs.side_hue(e.a), 5.0, 0.6)
-            verbs.climb(mut x, at, 2.4, if e.b == 4 { w.wyrm_magic } else { verbs.side_hue(e.a) }, 26, 5.0, 1.8) }
+            verbs.climb(mut x, at, 2.4, verbs.side_hue(e.a), 26, 5.0, 1.8)
+            if e.b == 4 { wyrm.taken(mut x, w, e) } }
         E_BUY => { common.bought(mut x, w, e) }
         E_RELIC => { common.relic_wakes(mut x, w, e) }
         E_BLINK => { common.blinked(mut x, w, e) }
@@ -98,9 +100,11 @@ fn happened(mut x: Fx, w: World, e: Event) {
         E_SPAWN => { common.arrive(mut x, over(p, 0.0), verbs.side_hue(max(w.units[max(e.who, 0).to_usize()].team, 0))) }
         E_PING => { common.called(mut x, w, e) }
         E_BLOCK => { common.parried(mut x, w, e) }
-        E_WAKE => { let at = over(e.at, 0.0)
-            verbs.circle(mut x, at, if e.b == 4 { w.wyrm_magic } else { WILD_MAGIC }, 2.8, 1.6)
-            verbs.climb(mut x, at, 2.0, if e.b == 4 { w.wyrm_magic } else { WILD_MAGIC }, 18, 3.0, 1.2)
+        E_WAKE => { if is_wyrm(w, e.who) { wyrm.wake(mut x, w, e)
+                return }
+            let at = over(e.at, 0.0)
+            verbs.circle(mut x, at, WILD_MAGIC, 2.8, 1.6)
+            verbs.climb(mut x, at, 2.0, WILD_MAGIC, 18, 3.0, 1.2)
             verbs.dust(mut x, at, 6, 3.0, 0.8) }
         E_SIGIL => { common.sealed(mut x, w, e) }
         E_KIT => { match form_of(w, e.who) { 0 => { kessa.kit(mut x, w, e) }
@@ -109,6 +113,7 @@ fn happened(mut x: Fx, w: World, e: Event) {
         _ => {}
     }
 }
+fn is_wyrm(w: World, i: i32) -> bool { i >= 0 && w.units[i.to_usize()].kind == K_BEAST && w.units[i.to_usize()].form == 4 }
 fn form_of(w: World, i: i32) -> i32 { if i >= 0 && i < 10 { w.units[i.to_usize()].form } else { -1 } }
 fn no_zone(e: Event) -> Zone { Zone { live: false, look: e.a, owner: e.who, slot: -1, pos: e.at, dir: e.dir, radius: e.amount, done: true, ..zone_new() } }
 fn remember(mut x: Fx, look: i32, at: vec2) { let i = (x.fired_i % 16).to_usize()
@@ -162,7 +167,9 @@ fn went_off(mut x: Fx, w: World, e: Event, z: Zone) {
         7 => { tock.fire(mut x, w, e, z) }
         8 => { halvard.fire(mut x, w, e, z) }
         9 => { oolo.fire(mut x, w, e, z) }
-        _ => { common.school_fire(mut x, over(e.at, 0.0), dir2(e.dir), max(e.amount, 1.0), z.reach, common.own_magic(w, z.look, z.owner, z.team)) }
+        _ => { if z.look == L_WYRM { wyrm.fire(mut x, w, e, z)
+                return }
+            common.school_fire(mut x, over(e.at, 0.0), dir2(e.dir), max(e.amount, 1.0), z.reach, common.own_magic(w, z.look, z.owner, z.team)) }
     }
 }
 
@@ -222,6 +229,7 @@ fn attend(mut x: Fx, w: World, i: i32, u: Unit) {
         _ => {}
     }
     common.states(mut x, w, i)
+    if is_wyrm(w, i) { wyrm.body(mut x, w, i) }
     if u.kind != K_CHAMP || u.act == A_DEATH { return }
     let left = w.seats[i.to_usize()].going_home
     if left > 0.0 { common.homeward(mut x, w, i, left, HOME_WAY) }
@@ -276,7 +284,7 @@ fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
         7 => { tock.bolt(mut x, w, b, i, at, go) }
         8 => { halvard.bolt(mut x, w, b, i, at, go) }
         9 => { oolo.bolt(mut x, w, b, i, at, go) }
-        _ => { common.common_bolt(mut x, w, b, i, at, go) }
+        _ => { if b.look == L_WYRM { wyrm.bolt(mut x, w, b, i, at, go) } else { common.common_bolt(mut x, w, b, i, at, go) } }
     }
 }
 /// Height of a bolt whose rules say nothing of it: chest high; a Spire's shot comes down from its crystal, a lobbed one goes up and over.
@@ -299,7 +307,7 @@ fn bolt_lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
         7 => { tock.lost(mut x, w, b, at, go) }
         8 => { halvard.lost(mut x, w, b, at, go) }
         9 => { oolo.lost(mut x, w, b, at, go) }
-        _ => { common.common_lost(mut x, w, b, at, go) }
+        _ => { if b.look == L_WYRM { wyrm.lost(mut x, w, b, at, go) } else { common.common_lost(mut x, w, b, at, go) } }
     }
 }
 /// One place: its warning while the fuse burns, then whatever lasts of it.
@@ -332,7 +340,7 @@ fn hold(mut x: Fx, w: World, i: i32, k: f32) {
         7 => { tock.zone(mut x, w, z, at, age) }
         8 => { halvard.zone(mut x, w, z, at, age) }
         9 => { oolo.zone(mut x, w, z, at, age) }
-        _ => { if age >= z.fuse { common.school_zone(mut x, z, at, age - z.fuse, z.life - z.fuse, common.own_magic(w, z.look, z.owner, z.team)) } }
+        _ => { if z.look == L_WYRM { wyrm.zone(mut x, w, z, at, age) } else if age >= z.fuse { common.school_zone(mut x, z, at, age - z.fuse, z.life - z.fuse, common.own_magic(w, z.look, z.owner, z.team)) } }
     }
 }
 
