@@ -62,6 +62,16 @@ fn spill(mut w: World, team: i32, p: vec2, r: f32, amount: f32, most: f32) -> f3
         w.land[c] = n * s } }
     won
 }
+/// Seconds from the last blow until the Heartwell lets go of its light, as in cast.spires.WELL_BURST.
+const BURST: f32 = 2.55
+/// A side has won: from the broken Heartwell outward all the land becomes its own.
+pub fn win_land(mut w: World) {
+    let t = w.over_t - BURST
+    if t < 0.0 { return }
+    let from = seat(HEART, 1 - w.winner)
+    let far = 2.0 + 11.0 * t + 6.0 * t * t
+    for c in 0..LAND * LAND { if w.soil[c] != 0 && dist(mid(c), from) < far { w.land[c] = near(w.land[c], sign_of(w.winner), DT * 1.7) } }
+}
 /// Magic bursts into the ground for unit `i`: an ability, a last hit, a takedown.
 pub fn burst(mut w: World, i: i32, p: vec2, r: f32, amount: f32) {
     let t = w.units[i].team

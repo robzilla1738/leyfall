@@ -89,8 +89,10 @@ pub fn heed(mut t: Troupe, w: World) {
     for i in 0usize..w.event_n.to_usize() { let e = w.events[i]
         if e.kind == E_HIT && e.target >= 0 && e.target < UNITS { let k = e.target.to_usize()
             let share = sat(e.amount / max(w.units[k].hp_max, 1.0) * 9.0)
+            // stones are struck without a pause, they would never show their own colour
+            let stone = w.units[k].kind == K_TOWER || w.units[k].kind == K_WELL
             if (e.b & 8) != 0 { t.body[k].flash = max(t.body[k].flash, 0.10) } else {
-                t.body[k].flash = max(t.body[k].flash, 0.32 + 0.45 * share)
+                t.body[k].flash = max(t.body[k].flash, (0.32 + 0.45 * share) * (if stone { 0.3 } else { 1.0 }))
                 t.body[k].flinch = max(t.body[k].flinch, 0.45 + 0.55 * share) } }
         else if (e.kind == E_CAST || e.kind == E_ATTACK) && e.who >= 0 && e.who < UNITS { let k = e.who.to_usize()
             let to = if e.target >= 0 && e.target < UNITS { w.units[e.target.to_usize()].pos } else if e.kind == E_CAST { e.at } else { w.units[k].pos + from_heading(w.units[k].face) }
@@ -159,8 +161,10 @@ fn ruins(mut t: Troupe, w: World, team: i32, air: Air, mut d: Deck, bones: i32) 
             let mut out = [vec4(0.0); 120]
             rows(r, p, mut out)
             for j in 0..r.n * 3 { d.put4(bones + row * 480 + j * 4, out[j.to_usize()]) } }
-        t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: false, a: on(at, 1.0), b: vec4(sine(u.face), cosine(u.face), row.to_f32(), 0.0),
-            tint: on(team_ink(team), 0.99), fx: vec4(0.0, 0.0, 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, 1.5), ring: vec4(0.0) }
+        // no two lie alike
+        let yaw = u.face + ([0.0, 0.65, -0.55, 0.30, -0.70, 0.85, -0.25, 0.60])[f.to_usize()]
+        t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: false, a: on(at, 0.92 + 0.04 * (f % 4).to_f32()), b: vec4(sine(yaw), cosine(yaw), row.to_f32(), 0.0),
+            tint: on(team_ink(team), 0.99), fx: vec4(0.0, 0.0, 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, 2.5), ring: vec4(0.0) }
         t.thing_n += 1 }
 }
 /// Seconds into its fall when a Spire's ruin comes up through the dust.
@@ -255,9 +259,9 @@ fn live(mut b: Body, u: Unit, w: World, team: i32, dt: f32, k: f32, me: bool) {
     b.since += dt
     // magic gathers while it casts, runs low when it is hurt
     let hp = sat(u.hp / max(u.hp_max, 1.0))
-    let calm = (if u.act == A_R { 0.55 } else if u.act >= A_Q && u.act <= A_E { 0.35 } else if u.act == A_RETURN { 0.40 } else { 0.0 }) + (if u.wind > 0.0 && (u.kind == K_TOWER || u.kind == K_BEAST) { 0.8 } else { 0.0 }) - 0.30 * ramp(0.45, 0.10, hp)
-    // stones show their hurt by going dark, and go out once their crystal is gone
-    let stone_calm = if u.act != A_DEATH { calm - 0.14 * b.lost } else if u.act_t < (if u.kind == K_WELL { WELL_BURST } else { CRYSTAL_BURSTS }) { 0.1 } else { -1.1 }
+    let calm = (if u.act == A_R { 0.55 } else if u.act >= A_Q && u.act <= A_E { 0.35 } else if u.act == A_RETURN { 0.40 } else { 0.0 }) + (if u.wind > 0.0 && u.kind == K_BEAST { 0.8 } else { 0.0 }) - 0.30 * ramp(0.45, 0.10, hp)
+    // stones gather it in their signs and their crystal, not in their skin; they show their hurt by going dark and go out once the crystal is gone
+    let stone_calm = if u.act != A_DEATH { -0.14 * b.lost } else if u.act_t < (if u.kind == K_WELL { WELL_BURST } else { CRYSTAL_BURSTS }) { 0.1 } else { -1.1 }
     b.power = blend(b.power, if u.kind == K_TOWER || u.kind == K_WELL { stone_calm } else { calm }, chase(5.0, dt))
     if u.kind == K_TOWER || u.kind == K_WELL { b.heat = near(b.heat, wrath(u).to_f32(), dt * 5.0)
         b.lost = near(b.lost, max(lost_of(u), b.lost), dt / 0.55) }
@@ -340,7 +344,8 @@ fn show(mut t: Troupe, i: usize, w: World, seat: i32) {
     let mine = i == seat.to_usize()
     let me = seat / 5
     let live = 1.0 - sat(b.dead * 3.0)
-    let wide = if b.kind == K_CHAMP { max(u.radius, 0.45) * 1.35 } else { u.radius * 1.15 }
+    // the steps of a Spire or a Heartwell reach well beyond the round that stops a walker
+    let wide = if b.kind == K_CHAMP { max(u.radius, 0.45) * 1.35 } else if b.kind == K_TOWER || b.kind == K_WELL { u.radius * 2.6 } else { u.radius * 1.15 }
     let slope = vec2(height(vec2(b.at.x + 0.5, b.at.z)) - height(vec2(b.at.x - 0.5, b.at.z)), height(vec2(b.at.x, b.at.z + 0.5)) - height(vec2(b.at.x, b.at.z - 0.5)))
     let hot = i.to_i32() + 1 == t.hover
     let ring = if b.kind == K_CHAMP || hot && b.kind != K_TOWER && b.kind != K_WELL { wide * (if b.kind == K_CHAMP { 1.12 } else { 1.25 }) } else { 0.0 }
