@@ -2,7 +2,7 @@
 use kit.*
 use sim.*
 use sim.body.{foes, friends, around, within, F_CHAMP, F_BODIES}
-use sim.ground.{room_at, reed_at}
+use sim.ground.{room_at, reed_at, clear}
 use crate.facts.*
 
 /// Where it goes, whom it is meant for (-1 nobody), and whether it meets anybody there.
@@ -23,10 +23,10 @@ pub fn ahead(w: World, i: i32, secs: f32) -> vec2 {
     if room_at(w, to) < 0.1 { v.pos } else { to }
 }
 /// Foes near enough for an aim, and where each will be when it strikes.
-struct Marks { n: i32, id: [i32; 48], at: [vec2; 48], worth: [f32; 48], r: [f32; 48] }
+struct Marks { n: i32, id: [i32; 48], at: [vec2; 48], worth: [f32; 48], r: [f32; 48], first: bool }   // `first`: it takes the first it meets and nobody behind
 fn marks(w: World, seat: i32, a: Aim, wind: f32, reach: f32) -> Marks {
     let me = w.units[seat.to_usize()]
-    let mut m = Marks { n: 0, id: [0; 48], at: [vec2(0.0, 0.0); 48], worth: [0.0; 48], r: [0.0; 48] }
+    let mut m = Marks { n: 0, id: [0; 48], at: [vec2(0.0, 0.0); 48], worth: [0.0; 48], r: [0.0; 48], first: a.shape == AIM_LINE && w.seats[seat.to_usize()].champ == OOLO }
     let f = foes(w, me.team, me.pos, reach + 1.5, F_BODIES)
     for k in 0..f.n { let i = f.id[k.to_usize()]
         if !shown(w, i, me.team) { continue }
@@ -49,9 +49,14 @@ fn marks(w: World, seat: i32, a: Aim, wind: f32, reach: f32) -> Marks {
             m.n += 1 } }
     m
 }
+/// Whose arm takes hold of the first it meets; the strikes of all others go through everybody.
+const OOLO: i32 = 9
+const VEYRA: i32 = 3
 /// How well a strike of shape `a` from `p` toward `at` does.
 fn score(m: Marks, a: Aim, p: vec2, at: vec2) -> f32 {
     let way = dir2(at - p)
+    if m.first { let k = met(m, a, p, way)
+        return if k < 0 { 0.0 } else { m.worth[k.to_usize()] } }
     let mut sum = 0.0
     for k in 0..m.n { let n = k.to_usize()
         let d = m.at[n] - p
@@ -63,6 +68,17 @@ fn score(m: Marks, a: Aim, p: vec2, at: vec2) -> f32 {
         if off <= 1.0 { sum += m.worth[n] * (1.0 - 0.15 * off) } }
     sum
 }
+/// Whom a strike along `way` meets first, -1 nobody.
+fn met(m: Marks, a: Aim, p: vec2, way: vec2) -> i32 {
+    let mut best = -1
+    let mut low = a.range
+    for k in 0..m.n { let n = k.to_usize()
+        let d = m.at[n] - p
+        let along = dot2(d, way)
+        if along > 0.0 - m.r[n] && along < low && abs(cross2(d, way)) < a.width + m.r[n] { low = along
+            best = k } }
+    best
+}
 /// `at` brought within `range` of `p`.
 fn within_range(p: vec2, at: vec2, range: f32) -> vec2 { let d = at - p
     let l = len2(d)
@@ -73,6 +89,14 @@ fn best_of(m: Marks, a: Aim, p: vec2) -> Guess {
     let mut g = at_all(p)
     let mut most = 0.0
     for k in 0..m.n { let n = k.to_usize()
+        // past whoever stands before them: a little to one side, or to the other
+        if m.first { let d = m.at[n] - p
+            let s = dir2(vec2(0.0 - d.y, d.x)) * ((a.width + m.r[n]) * 0.8)
+            for q in 0..3 { let to = p + dir2(d + s * [0.0, 1.0, -1.0][q.to_usize()]) * a.range
+                let v = score(m, a, p, to) - 0.1 * min(q, 1).to_f32()
+                if v > most { most = v
+                    g = Guess { at: to, to: m.id[n], sure: true } } }
+            continue }
         for more in 0..2 { if more == 1 && !round { continue }
             let mut at = m.at[n]
             if more == 1 { let mut sum = at * m.worth[n]
@@ -81,7 +105,8 @@ fn best_of(m: Marks, a: Aim, p: vec2) -> Guess {
                     if q != n && dist(m.at[q], at) < a.width * 1.5 { sum = sum + m.at[q] * m.worth[q]
                         all += m.worth[q] } }
                 at = sum * (1.0 / all) }
-            let to = if round { within_range(p, at, a.range) } else { p + dir2(at - p) * a.range }
+            // a dash that always goes all of its way strikes at the end of it
+            let to = if round && !a.whole { within_range(p, at, a.range) } else { p + dir2(at - p) * a.range }
             let s = score(m, a, p, to)
             if s > most { most = s
                 g = Guess { at: to, to: m.id[n], sure: true } } }
@@ -145,20 +170,73 @@ pub fn guess(w: World, seat: i32, slot: i32, way: vec2, prey: i32) -> Guess {
             if i < 0 { at_all(p + look * a.range * 0.7) } else { let d = w.units[i.to_usize()].pos - p
                 let far = clamp(len2(d) - 2.0, 0.8, a.range)
                 Guess { at: p + dir2(d) * far, to: i, sure: true } } }
-        _ => { let m = marks(w, seat, a, b.wind, a.range + if a.shape == AIM_SPOT { a.width } else { 0.0 })
+        _ => { let mut m = marks(w, seat, a, b.wind, a.range + if a.shape == AIM_SPOT { a.width } else { 0.0 })
+            spare_small(w, seat, slot, a, mut m)
             let g = best_of(m, a, p)
-            if g.sure { g } else { at_all(p + look * a.range * if a.shape == AIM_SPOT { 0.8 } else { 1.0 }) } }
+            if g.sure { return g }
+            // nobody it could meet: toward a champion who is not much too far, or else the way one looks
+            let far = near_champ(w, seat, a.range + 5.0)
+            let v = if far < 0 { look } else { dir2(w.units[far.to_usize()].pos - p) }
+            at_all(p + v * a.range * if a.shape == AIM_SPOT && far < 0 { 0.8 } else { 1.0 }) }
     }
+}
+/// The nearest champion of the others who can be seen within `r`, or -1.
+fn near_champ(w: World, seat: i32, r: f32) -> i32 { let me = w.units[seat.to_usize()]
+    let f = foes(w, me.team, me.pos, r, F_CHAMP)
+    let mut best = -1
+    let mut low = 999.0
+    for k in 0..f.n { let i = f.id[k.to_usize()]
+        let d = dist(w.units[i.to_usize()].pos, me.pos)
+        if d < low && shown(w, i, me.team) { low = d
+            best = i } }
+    best
+}
+/// The great ability is not meant for runelings while a champion can be seen near by, not even if he stands a step too far.
+fn spare_small(w: World, seat: i32, slot: i32, a: Aim, mut m: Marks) {
+    if slot != 3 || near_champ(w, seat, a.range + 5.0) < 0 { return }
+    for k in 0..m.n { let n = k.to_usize()
+        if w.units[m.id[n].to_usize()].kind != K_CHAMP { m.worth[n] = 0.0 } }
+}
+/// How far a leap along `way` really gets: those that cross rock need room where they come down, the others stop where rock begins.
+fn leaps(w: World, p: vec2, way: vec2, far: f32, r: f32, over: bool) -> f32 {
+    if over { let mut l = far
+        while l > 0.4 && room_at(w, p + way * l) < r * 0.8 { l -= 0.4 }
+        return l }
+    let mut l = 0.0
+    while l < far && clear(w, p, p + way * (l + 0.4), r) { l += 0.4 }
+    min(l, far)
+}
+/// Nobody leaps into a rock on purpose: where the way of the thumb ends at once, the nearest way beside it that does not.
+fn beside_rock(w: World, seat: i32, way: vec2, far: f32, over: bool) -> vec2 {
+    let u = w.units[seat.to_usize()]
+    let on = leaps(w, u.pos, way, far, u.radius, over)
+    if on > far * 0.7 { return way }
+    let mut best = way
+    let mut most = on + far * 0.15
+    for k in 0..8 { let a = ((k + 2) / 2).to_f32() * 0.26 * if k % 2 == 0 { 1.0 } else { -1.0 }
+        let v = vec2(way.x * cosine(a) - way.y * sine(a), way.x * sine(a) + way.y * cosine(a))
+        let l = leaps(w, u.pos, v, far, u.radius, over) * cosine(a)
+        if l > most + 0.2 { most = l
+            best = v } }
+    best
 }
 fn aim_foe(a: Aim) -> Aim { let mut b = a
     b.shape = AIM_FOE
     b }
 /// A dash goes the way of the stick, and to a foe who is that way. Without the stick it goes for the best foe, and Kessa away from the nearest.
+/// Blink without the stick goes the way one looks, but whoever is badly hurt and has a foe at the throat wants to get away from there.
 fn dash(w: World, seat: i32, slot: i32, a: Aim, wind: f32, look: vec2, led: bool) -> Guess {
     let p = w.units[seat.to_usize()].pos
-    let on = Guess { at: p + look * a.range, to: -1, sure: led }
+    let me = w.units[seat.to_usize()]
+    let mut way = look
+    if slot == S_BLINK && !led { let foe = near_champ(w, seat, 7.0)
+        if foe >= 0 && me.hp < me.hp_max * 0.35 && me.hp / me.hp_max < w.units[foe.to_usize()].hp / w.units[foe.to_usize()].hp_max { way = dir2(p - w.units[foe.to_usize()].pos) } }
+    // the leaps that always go all of their way run along the ground, but for Veyra's
+    let over = slot == S_BLINK || !a.whole || w.seats[seat.to_usize()].champ == VEYRA
+    let on = Guess { at: p + beside_rock(w, seat, way, a.range, over) * a.range, to: -1, sure: led }
     if slot == S_BLINK { return on }
     let mut m = marks(w, seat, a, wind, a.range + a.width)
+    spare_small(w, seat, slot, a, mut m)
     if a.blow == BLOW_FOOT { if led { return on }
         // it strikes where one stood: away from whoever is close
         let mut near = -1
@@ -167,12 +245,15 @@ fn dash(w: World, seat: i32, slot: i32, a: Aim, wind: f32, look: vec2, led: bool
             let d = dist(m.at[n], p) - if m.worth[n] > 10.0 { 1.0 } else { 0.0 }
             if d < low { low = d
                 near = k } }
-        return if near < 0 { on } else { Guess { at: p + dir2(p - m.at[near.to_usize()]) * a.range, to: m.id[near.to_usize()], sure: true } } }
+        return if near < 0 { on } else { Guess { at: p + beside_rock(w, seat, dir2(p - m.at[near.to_usize()]), a.range, over) * a.range, to: m.id[near.to_usize()], sure: true } } }
     if led { // only champions who are the way one goes
         for k in 0..m.n { let n = k.to_usize()
             if m.worth[n] < 10.0 || dot2(dir2(m.at[n] - p), look) < 0.64 { m.worth[n] = 0.0 } } }
     let g = best_of(m, a, p)
-    if g.sure { g } else { on }
+    if g.sure { return g }
+    // the great leap goes toward a champion who is not much too far
+    let far = if slot == 3 && !led { near_champ(w, seat, a.range + 5.0) } else { -1 }
+    if far < 0 { on } else { at_all(p + dir2(w.units[far.to_usize()].pos - p) * a.range) }
 }
 /// Where a Watcher sees and is not seen: the tall grass that is most the way one looks, or else as far as it goes.
 fn hiding(w: World, p: vec2, look: vec2, range: f32) -> vec2 {
@@ -214,4 +295,19 @@ pub fn pointed(w: World, seat: i32, slot: i32, way: vec2, much: f32) -> Guess {
     let b = ability_of(w, seat, slot)
     let m = marks(w, seat, a, b.wind, a.range + a.width)
     Guess { at: at, to: -1, sure: a.width < 1.0 || score(m, a, p, at) > 0.0 }
+}
+/// Where along a line that is cast toward `at` it matters: at the most worthy one it meets. Tock's sentries fire at that place; with a mouse it is where the pointer is.
+pub fn crossing(w: World, seat: i32, slot: i32, at: vec2) -> vec2 {
+    let b = ability_of(w, seat, slot)
+    let p = w.units[seat.to_usize()].pos
+    let way = dir2(at - p)
+    let m = marks(w, seat, b.aim, b.wind, b.aim.range)
+    let mut best = at
+    let mut most = 0.0
+    for k in 0..m.n { let n = k.to_usize()
+        let d = m.at[n] - p
+        let along = dot2(d, way)
+        if along > 0.5 && along < b.aim.range && abs(cross2(d, way)) < b.aim.width + m.r[n] && m.worth[n] > most { most = m.worth[n]
+            best = p + way * along } }
+    best
 }

@@ -293,7 +293,7 @@ pub fn begin(mut g: Game, champ: i32, bot: i32, seed: u32) {
 }
 
 // ---------------------------------------------------------------- for tools/clarity.mjs
-/// Leaves things out of the picture: 1 effects, 2 champions, 4 the glass.
+/// Leaves things out of the picture: 1 effects, 2 champions, 4 the glass, 8 everything, for whoever only plays.
 @export("bare")
 pub fn bare(mut g: Game, n: i32) { g.stage.bare = n }
 /// Lets the rules of a match alone run on by `secs`, with nobody watching: many times quicker than pictures. Whoever looks afterwards
@@ -374,16 +374,34 @@ pub fn renew(mut g: Game) { g.stage.made = false
     g.stage.fx.made = false }
 /// Numbers of unit `i` for tools/fingers.mjs: 0 and 1 where it stands, 2 its health, 3 its kind, 4 its side, 5 what it wants, 6 how many blows it began, 7 its wait for the next,
 /// 8 the ability that waits, 9 how far the nearest rock is, 10 its radius, 11 whom it goes for, 12 runelings felled, 13 its gold, 14 its mana, 15 and 16 where it walks to, 17 in how many bends; from 20 on the waits of its seven slots, from 30 on how many uses each has left.
+/// From 40 on: its level, takedowns, falls, help, harm done and taken, healing done, seconds until it is back, most health, 1 when the player's side sees it, whether it is in reach of the player's attack,
+/// 51 its reach, 52 seconds held or in the air, 53 its spell, 54 most mana, 55 seconds of the way home, 56 since it was struck, 57 gold earned, 58 its strength as a bot, 59 its form. 60 and 61 the clock and who won, 62 to 65 whom the attack and the aim mean and where that goes,
+/// 66 the tick, 67 how many things happened in it; 70 to 75 of happening `i`: kind, who, target, a, b, how much. 80 on: shape, reach, width and flags (1 harm, 2 heal, 4 holds, 8 moves) of the aims of seat 0's slot `i`. 90 to 93 its first four relics.
 @export("probe")
 pub fn probe(g: Game, i: i32, part: i32) -> f32 {
     let u = g.world.units[i.to_usize()]
     let s = g.world.seats[(i % 10).to_usize()]
+    if part >= 40 { return probe_more(g, i, part) }
     if part >= 30 { return ready_uses(g.world, i, part - 30).to_f32() }
     if part >= 20 { return s.cool[(part - 20).to_usize()] }
     match part { 0 => u.pos.x, 1 => u.pos.y, 2 => u.hp, 3 => u.kind.to_f32(), 4 => u.team.to_f32(), 5 => u.want.to_f32(), 6 => u.act_n.to_f32(), 7 => u.cool, 8 => u.next.to_f32(), 9 => room_at(g.world, u.pos), 10 => u.radius,
         11 => u.target.to_f32(), 12 => s.hits.to_f32(), 13 => s.gold, 14 => u.mana, 15 => u.goal.x, 16 => u.goal.y, _ => u.path_n.to_f32() } }
+fn probe_more(g: Game, i: i32, part: i32) -> f32 {
+    let u = g.world.units[i.to_usize()]
+    let s = g.world.seats[(i % 10).to_usize()]
+    let me = g.world.units[g.seat.to_usize()]
+    if part >= 90 { return s.relics[(part - 90).to_usize()].to_f32() }
+    if part >= 80 { let a = aim_of(g.world, g.seat, i)
+        return match part { 80 => a.shape.to_f32(), 81 => a.range, 82 => a.width, _ => if a.harm { 1.0 } else { 0.0 } + if a.heal { 2.0 } else { 0.0 } + if a.holds { 4.0 } else { 0.0 } + if a.moves { 8.0 } else { 0.0 } } }
+    if part >= 70 { let e = g.world.events[i.to_usize()]
+        return match part { 70 => e.kind.to_f32(), 71 => e.who.to_f32(), 72 => e.target.to_f32(), 73 => e.a.to_f32(), 74 => e.b.to_f32(), _ => e.amount } }
+    match part { 40 => s.level.to_f32(), 41 => s.kills.to_f32(), 42 => s.deaths.to_f32(), 43 => s.assists.to_f32(), 44 => s.dealt, 45 => s.taken_dmg, 46 => s.healed, 47 => s.back_in, 48 => u.hp_max,
+        49 => if u.kind != K_NONE && u.hp > 0.0 && u.act != A_DEATH && u.seen[(g.seat / 5).to_usize()] && u.state[S_SAFE] <= 0.0 { 1.0 } else { 0.0 },
+        50 => dist(u.pos, me.pos) - me.reach - u.radius - me.radius, 51 => u.reach, 52 => max(u.state[S_STUN], u.state[S_TOSS]), 53 => s.spell.to_f32(), 54 => u.mana_max, 55 => s.going_home, 56 => u.struck, 57 => s.earned, 58 => s.bot.to_f32(), 59 => u.form.to_f32(),
+        60 => g.world.clock, 61 => g.world.winner.to_f32(), 62 => g.desk.thumb.prey.to_f32(), 63 => g.desk.thumb.aim_to.to_f32(), 64 => g.desk.thumb.from.x + g.desk.thumb.aim.x, 65 => g.desk.thumb.from.y + g.desk.thumb.aim.y,
+        66 => g.world.tick.to_f32(), _ => g.world.event_n.to_f32() } }
 /// Sets the stage for them: 0 puts unit `i` at a place, 1 gives it `x` of its health, 2 makes all that seat `i` can do ready, at rank `x`, and its plain attack harmless when `y` is not 0,
-/// 3 stuns it for `x` seconds, 4 sends seat `i` to a place with nobody leading it.
+/// 3 stuns it for `x` seconds, 4 sends seat `i` to a place with nobody leading it, 5 makes it a bot of strength `x` with the spell `y`, 6 gives it relic `x`.
 @export("arrange")
 pub fn arrange(mut g: Game, what: i32, i: i32, x: f32, y: f32) { let k = i.to_usize()
     let mut u = g.world.units[k]
@@ -407,6 +425,10 @@ pub fn arrange(mut g: Game, what: i32, i: i32, x: f32, y: f32) { let k = i.to_us
         if y != 0.0 { u.attack = 0.01 } }
     if what == 3 { u.state[S_STUN.to_usize()] = x }
     g.world.units[k] = u
+    if what == 5 { g.world.seats[k].bot = x.trunc_i32()
+        g.world.seats[k].spell = y.trunc_i32() }
+    if what == 6 { g.world.seats[k].relics[y.trunc_i32().to_usize()] = x.trunc_i32()
+        g.world.seats[k].relic_n[y.trunc_i32().to_usize()] = 1 }
     if what == 4 { g.world.seats[k].bot = 0
         g.world.units[k].want = W_GO
         g.world.units[k].goal = seek(mut g.world, i, vec2(x, y)) } }
