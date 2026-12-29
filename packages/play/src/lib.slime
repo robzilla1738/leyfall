@@ -94,7 +94,7 @@ fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
     listen(mut g.front, mut g.pen, mut g.link, mut g.desk)
     let playing = g.front.page == AT_MATCH
     let page = g.desk.page
-    if playing && g.front.sheet == SHEET_NONE { control(mut g.desk, g.world, mut g.stage, mut g.pen, g.seat, g.link.between, alone) }
+    if playing && g.front.sheet == SHEET_NONE { control(mut g.desk, g.world, mut g.stage, mut g.pen, g.seat, g.link.between, alone) } else { let_go(mut g.desk) }
     // while a made-up moment stands still, orders wait where tools/hands.mjs reads them
     if !g.frozen { for o in orders_of(mut g.desk, g.seat) { g.link.order(o) } }
     g.link.paused = alone && playing && (g.desk.paused || g.front.sheet != SHEET_NONE)
@@ -187,7 +187,7 @@ pub fn press(mut g: Game, what: i32, a: i32, b: i32) { match what {
 } }
 /// Numbers about the link: 0 wire, 1 trouble, 2 room, 3 seat, 4 phase, 5 tick, 6 ticks known, 7 drifts, 8 cushion in hundredths of a tick, 9 seconds stalled in hundredths, 10 round trip, 11 running to catch up, 12 from an order to its tick, 13 a match runs.
 @export("told")
-pub fn told(g: Game, what: i32) -> i32 { match what { 0 => g.link.wire, 1 => g.link.trouble, 2 => g.link.lobby.code, 3 => g.link.lobby.seat(), 4 => g.link.lobby.phase, 5 => g.link.tick, 6 => g.link.have, 7 => g.link.drifts,
+pub fn told(g: Game, what: i32) -> i32 { match what { 0 => g.link.wire, 1 => if g.link.trouble != 0 { g.link.trouble } else { g.front.trouble }, 2 => g.link.lobby.code, 3 => g.link.lobby.seat(), 4 => g.link.lobby.phase, 5 => g.link.tick, 6 => g.link.have, 7 => g.link.drifts,
     8 => (g.link.lead * 100.0).trunc_i32(), 9 => (g.link.stalled * 100.0).trunc_i32(), 10 => g.link.rtt, 11 => if g.link.hurry { 1 } else { 0 }, 12 => g.link.delay, _ => if g.link.playing { 1 } else { 0 } } }
 /// Gives an order for the player's own seat, as a click or a key would.
 @export("give")

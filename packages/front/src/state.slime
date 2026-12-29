@@ -34,6 +34,7 @@ pub struct Front {
     pub ready: f32, pub tabs: bool,             // how much is made; whether only tabs of this browser can play together
     pub set: i32, pub veil: f32,                // what the land shows (scene.SET_*), and how far it is hidden
     pub debt: f32, pub between: f32, pub seeds: u32,
+    pub stride: f32, pub dark_t: f32,           // ticks a picture while a new match of bots is brought to where it is worth seeing, and how long that takes already
     pub land: World,                            // where bots fight behind the title; it waits while something else is shown
     pub station: i32, pub station_t: f32,       // where the title looks
     pub gaze: bool, pub lens: Lens,             // a lens held still, for tools
@@ -47,6 +48,8 @@ pub struct Front {
     pub past: Past,
     pub save: bool, pub counted: i32, pub hall: i32,        // the room one was last in, to say who one is once
     pub sat: i32,                               // the chair one was last on
+    pub sure: f32,                              // seconds left in which a second click leaves the friends in the room
+    pub behind: i32,                            // the tick from which a match is being caught up with, -1 when it is not
 }
 pub fn open_front(mut f: Front, kept: [u32], seed: u32) {
     f.seeds = seed
@@ -58,6 +61,7 @@ pub fn open_front(mut f: Front, kept: [u32], seed: u32) {
     f.sort = -1
     f.place = -1
     f.sat = -1
+    f.behind = -1
     f.veil = 1.0
     f.copied = 99.0
     f.spoke_t = 99.0
@@ -96,11 +100,14 @@ pub fn arrive(mut f: Front, to: i32) {
     f.page = to
     f.t = 0.0
     f.sheet = SHEET_NONE
-    f.field = FIELD_NONE
+    // who writes while the match ends may finish the line
+    if to != AT_RESULT || f.field != FIELD_TALK { f.field = FIELD_NONE
+        f.line.n = 0 }
     f.aim = -1
     f.place = -1
     f.tip_id = 0
     f.over_t = 0.0
+    f.sure = 0.0
     if to == AT_RESULT { f.reading = true
         f.chart = 0 }
     if to == AT_FACES { f.tip = (f.tip + 1) % TIPS

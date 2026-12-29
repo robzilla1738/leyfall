@@ -41,7 +41,8 @@ pub fn body(mut x: Fx, w: World, i: i32) {
     let u = w.units[i.to_usize()]
     let m = nature(w, i)
     let t = u.act_t
-    let before = if x.wyrm_act == u.act && x.wyrm_t <= t { x.wyrm_t } else { -1.0 }
+    // what happens at a moment of an act does not happen late when the Wyrm comes into sight after it
+    let before = if x.wyrm_act == u.act && x.wyrm_t <= t { x.wyrm_t } else { t }
     x.wyrm_act = u.act
     x.wyrm_t = t
     let pool = vec3(u.pos.x, SURFACE, u.pos.y)
@@ -245,14 +246,13 @@ fn breath(mut x: Fx, m: i32, at: vec3, d: vec2, long: f32, wide: f32) {
     let out = vec3(s.x, 0.0, s.y) * 0.45
     match m {
         2 => {}
-        3 => { // two vines wound round each other
-            for i in 0..6 { let k = i / 2
-                let a = blend3(lips, over(end, 0.2), k.to_f32() / 3.0)
-                let b = blend3(lips, over(end, 0.2), (k + 1).to_f32() / 3.0)
-                x.wait = 0.03 * k.to_f32()
-                stroke(mut x, a, b, out * (if i % 2 == k % 2 { 1.5 } else { -1.5 }), R_VINE, h.ink * 0.9, 0.9, 0.25, 0.50) }
+        3 => { // four vines lash out side by side
+            for i in 0..4 { let e = i.to_f32() / 1.5 - 1.0
+                x.wait = 0.02 * (i * 3 % 4).to_f32()
+                let to = over(end - d * (0.5 * x.dice.unit()) + s * (wide * 0.75 * e), 0.15)
+                x.draw_zap(Zap { a: lips, b: to, bow: out * (1.3 * e) + UP * (0.6 - abs(e)), life: 0.60, reach: 0.10, hold: 0.45, wide: 0.21 - 0.05 * abs(e), ink: h.ink * 0.9, cover: 0.9, style: R_VINE, ..zap() }) }
             x.wait = 0.0
-            stroke(mut x, lips, over(end, 0.4), UP * -0.3, R_BRUSH, h.ink * 1.2, 0.35, 0.42, 0.30) }
+            stroke(mut x, lips, over(end, 0.4), UP * -0.3, R_BRUSH, h.core * 0.8, 0.20, 0.34, 0.22) }
         _ => { let style = match m { 0 => R_FIRE, 1 => R_ICE, 4 => R_STARS, _ => R_SHADOW }
             let k = match m { 0 => 1.0, 1 => 0.55, 4 => 0.45, _ => 0.85 }
             if m != ASTRAL { stroke(mut x, lips, over(end, 0.3), UP * -0.4, style, h.ink * 1.3, 0.45, 1.05 * k, 0.40) }
@@ -265,7 +265,7 @@ fn breath(mut x: Fx, m: i32, at: vec3, d: vec2, long: f32, wide: f32) {
             for i in 0..11 { let t = (i.to_f32() + 0.5) / 11.0
                 x.wait = t * 0.16
                 let p = from + d * ((long - NEAR) * t) + s * (x.dice.span(-0.8, 0.8) * wide)
-                for _k in 0..2 { let one = Speck { at: over(p, 0.1), go: UP * 0.8, fall: -0.8, life: x.dice.span(0.5, 0.9), hold: 0.25, size: x.dice.span(0.5, 0.8), grow: 0.16, ink: h.ink, tail: h.ink * 0.3, core: h.core, cover: 0.5, shape: SPR_FLAMES, traits: LICKS, ..speck() }
+                for _k in 0..2 { let one = Speck { at: over(p, 0.1), go: UP * 0.8, fall: -0.8, life: x.dice.span(0.5, 0.9), hold: 0.25, size: x.dice.span(0.8, 1.2), grow: 0.25, ink: h.ink, tail: h.ink * 0.3, core: h.core, cover: 0.5, shape: SPR_FLAMES, traits: LICKS, ..speck() }
                     x.fling(one) }
                 if i % 3 == 0 { smoke(mut x, over(p, 0.6), EMBER, 1, 1.4, 0.5) } } }
         1 => { stain(mut x, over(flat(at) + d * (long * 0.45), 0.0), FROST, wide * 1.15, 1.3)
@@ -294,8 +294,8 @@ fn breath(mut x: Fx, m: i32, at: vec3, d: vec2, long: f32, wide: f32) {
                 let p = from + d * ((long - NEAR) * t) + s * (out * wide * x.dice.span(0.8, 1.0))
                 spike(mut x, over(p, 0.0), d * 0.9 - s * (out * 0.4), WILD_MAGIC, 0.8 + t * 0.7, 0.8)
                 spray(mut x, over(p, 0.4), vec3(d.x, 0.5, d.y), WILD_MAGIC, 3, 6.0, 0.34, 0.5) }
-            x.wait = 0.0
-            gust(mut x, over(flat(at) + d * (long * 0.7), 0.0), WILD_MAGIC, 2.4, 0.6) }
+            for i in 0..2 { x.wait = 0.05 + 0.08 * i.to_f32()
+                x.lay(Print { at: over(flat(at) + d * (long * (0.50 + 0.34 * i.to_f32())), 0.0), radius: wide * 1.2, life: 1.4, rise: 0.25, hold: 0.45, grow: 0.2, ink: h.two * 0.9, core: h.core * 0.8, drawing: D_BRIAR, layer: 0, ..print() }) } }
         4 => { // a ray of the night sky, and stars that fall out of it
             x.draw_zap(Zap { a: lips, b: over(end, 0.2), life: 0.42, reach: 0.07, hold: 0.45, wide: 0.46, ink: h.two * 1.2, cover: 0.15, style: R_BRUSH, ..zap() })
             for i in 0..7 { let t = (i.to_f32() + 0.7) / 7.0
@@ -396,14 +396,14 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     if z.reach > 0.0 { breath(mut x, m, at, dir2(e.dir), z.reach, z.radius) } else { flood(mut x, m, at, max(e.amount, 1.0)) } }
 
 // ---------------------------------------------------------------- the bolt it spits
-/// It leaves the jaws, not the middle of the body, and has caught up with the rules a moment later.
+/// The rules send it from the middle of the body: it gathers between the jaws until they have passed there, then goes with them.
 pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
-    let k = ease_out(b.age / 0.24)
     let lips = x.wyrm[0]
-    let p = blend3(lips, at, k)
-    let way = if k < 0.98 && apart(lips, at) > 0.3 { dir3(at - lips) } else { go }
+    let way = dir3(go)
+    let ahead = dot3(at - lips, way)
+    let p = blend3(lips, at, ramp(0.0, 2.5, ahead))
     if b.age < 0.05 { flash(mut x, lips, nature(w, b.owner), 0.5) }
-    school_bolt(mut x, i, p, way, b.age, nature(w, b.owner), 1.45) }
+    school_bolt(mut x, i, p, way, b.age, nature(w, b.owner), 0.7 + 0.75 * ramp(0.0, 0.18, b.age)) }
 pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { impact(mut x, at, dir2(vec2(go.x, go.z) + vec2(0.0001, 0.0)), nature(w, b.owner), 1.1) }
 
 // ---------------------------------------------------------------- it wakes, it goes

@@ -1,5 +1,5 @@
 // Clicks its way through the pages of the built game as a player would: alone from the title into a match, out of it, into another, to its
-// end and again; then two tabs find each other by the five letters, talk, get ready and play. Under a minute. Needs Playwright.
+// end and again; then two tabs find each other by the five letters, talk, get ready and play, until the one that keeps the room leaves. About a minute. Needs Playwright.
 //   tools/build.sh && node tools/menutest.mjs [shots]        with `shots` it also saves a picture of every page as shots/menu-*.png
 import {createRequire} from 'node:module'
 import fs from 'node:fs'
@@ -8,7 +8,7 @@ const {chromium} = createRequire(import.meta.url)('playwright')
 process.chdir(path.join(import.meta.dirname, '..'))
 const consts = file => Object.fromEntries([...fs.readFileSync(file, 'utf8').matchAll(/pub const (\w+): i32 = (-?\d+)/g)].map(m => [m[1], +m[2]]))
 const ID = {...consts('packages/hud/src/desk.slime'), ...consts('packages/front/src/bits.slime')}, AT = consts('packages/front/src/state.slime')
-const SAY = consts('packages/net/src/link.slime'), O = consts('packages/sim/src/types.slime')
+const SAY = consts('packages/net/src/link.slime'), NO = consts('packages/net/src/room.slime'), O = consts('packages/sim/src/types.slime')
 const [W, H] = [1280, 720], shots = process.argv.includes('shots')
 const browser = await chromium.launch({args:['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']})
 const began = Date.now(), wait = ms => new Promise(r => setTimeout(r, ms))
@@ -77,6 +77,8 @@ async function alone() {
   await p.run(1)
   expect(await p.told(5) === still, 'alone, the match stands still while the menu is open')
   await p.click(LEAVE, 'Leave the match')
+  expect(await p.at() === AT.AT_MATCH, 'one click on Leave only asks')
+  await p.click(LEAVE, 'Really leave?')
   expect(await p.at() === AT.AT_TITLE && await p.told(13) === 0, 'leaving leads back to the title')
   await p.click(PLAY, 'Play')
   await p.key(ENTER)
@@ -126,6 +128,8 @@ async function together() {
   const heard = await one.until(async () => { await one.run(.05); return await one.call('last_said', 0) === SAY.SAY_ALL && await one.call('last_said', 1) === 11 }, 'what the second says arrives')
   if (heard) expect(true, 'what the second says arrives at the first')
   await two.key(ESC)
+  await two.key(ESC)
+  expect(await two.at() === AT.AT_CHOOSE, 'Escape in a room with friends only asks')
   await one.shot('room')
   await two.click(READY, 'Ready')
   await one.until(async () => { for (const p of both) await p.run(.05); return await one.call('can_start') === 1 }, 'the host sees that everyone is ready')
@@ -145,9 +149,18 @@ async function together() {
   const then = await two.told(5)
   await two.until(async () => { for (const p of both) await p.run(.1); return await two.told(5) > then + 10 }, 'with others the menu stops nothing')
   await two.click(LEAVE, 'Leave the match')
+  await two.click(LEAVE, 'Really leave?')
   await two.until(async () => await two.at() === AT.AT_TITLE, 'the one who leaves is back at the title')
   await one.until(async () => { await one.run(.1); return [SAY.SAY_BOT, SAY.SAY_LEFT].includes(await one.call('last_said', 0)) }, 'the other hears of it')
   expect(await one.told(13) === 1, 'and plays on')
+  await two.click(FRIENDS, 'Play with friends')
+  await two.click(ID.ID_FRIENDS + 3, 'the five stones')
+  await two.type(text)
+  await two.until(async () => { await one.run(.05); return await two.at() === AT.AT_MATCH && await two.told(5) > then }, 'the five letters lead back into the running match')
+  await one.key(ESC)
+  await one.click(LEAVE, 'Leave the match')
+  await one.click(LEAVE, 'Really leave?')
+  if (await two.until(async () => await two.at() === AT.AT_FRIENDS, 'when the page that keeps the room leaves, the other hears of it', 3)) expect(await two.told(1) === NO.NO_CLOSED, 'and why: the room was closed')
   await context.close()
 }
 try { await alone(); await together() } finally { await browser.close() }

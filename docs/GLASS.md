@@ -71,7 +71,7 @@ Units: the screen is about 1000 high and at least 1240 wide, whatever its size (
 - **Pictures**: `sign(r, SG_..., ink)` free, `sign_in` cut to a shape, `token` whichever of the two the sign needs, `face(r, champion, ...)`, `face_near(r, champion, part, ...)` for the head alone.
 - **Colours** are in `tones.slime`: `GOLD GOLD_LIGHT GOLD_DEEP CREAM QUIET FAINT COIN GOOD BAD`, `side_ink(team)`, `magic_ink(m)`, `magic_light`, `magic_deep`; `thin`, `deepen`, `mingle`, `tint(0xrrggbb, a)`.
 
-**Words.** Three hands, all drawn here: `carved` and `gilded` for titles, `plain` to read, `strong` for names and numbers. `.middle() .right() .edged() .lit(colour)`. `text(x, base, look, s)`, `text_in(rect, look, s)`, `fit` makes a look small enough, `prose(x, top, width, look, s)` breaks lines and returns the height; numbers and words such as *Surge*, *Bloom* or *heal* take their colour by themselves (`learn` in `draw.slime`). Put names of things through `text`, not `prose`, or "The Long Dusk" turns blue.
+**Words.** Three hands, all drawn here: `carved` and `gilded` for titles, `plain` to read, `strong` for names and numbers. `.middle() .right() .edged() .lit(colour)`. `text(x, base, look, s)`, `text_in(rect, look, s)`, `fit` makes a look small enough, `prose(x, top, width, look, s)` breaks lines (each in the middle with a `.middle()` look) and returns the height; numbers and words such as *Surge*, *Bloom* or *heal* take their colour by themselves (`learn` in `draw.slime`). Put names of things through `text`, not `prose`, or "The Long Dusk" turns blue.
 
 **Pieces** for menus (`parts.slime`, all to be seen on sheet 8):
 
@@ -117,6 +117,16 @@ Letters: `carved_face.slime` and `plain_face.slime` in pane, one arm for each ch
 
 `view.faces` renders each champion's own model. `framing(v)` holds for every one: height of the middle of the picture and half its height as shares of the model's height, turn, tilt. **It was set for stand-in models: look at sheet 9 once the real ones are there, and change that table.**
 
+## The pages around a match
+
+`packages/front`: `state` says which page is open (`AT_*`) and how one gets to another, `lib` decides from `net.Link` where one belongs, `scene` prepares the land behind the page, and every page has a file. `words` holds all they say, with the name of the game (`GAME`; the tab takes its own from `web/page.html`).
+
+- The land is always the real one. Behind the title bots play a match of their own in `Front.land`, seen from the places in `station`; for the one who is being chosen the match's own world is emptied and he stands at the `CLEARING`. `Stage.nobody` turns off what belongs to a player: rings, pain, sound of the fight.
+- A page draws and answers in one call. Give each thing that can be clicked a number from `bits.slime`; `node tools/shoot.mjs ... spot:NUMBER` and `menutest` click it by that number.
+- Text goes into a `pane.Entry` through `Hand.type_into`, and `Hand.hush` keeps those keys from everything else. `Pen.field` draws it. `Front.field` says where letters go.
+- The page keeps the name and the last choice (`KEPT_*`).
+- `begin`, `moment`, `sit` and `fx_try` lead straight into a match, whatever page is open.
+
 ## Looking at it
 
 `packages/play/src/trial.slime` makes up moments of a match, standing still. `gallery.slime` has the sheets.
@@ -125,11 +135,13 @@ Letters: `carved_face.slime` and `plain_face.slime` in pane, one arm for each ch
 node tools/shoot.mjs 1280x720 run:0.4 call:moment,SEAT,CHAMPION,MOOD run:0.6 shot:a
    mood   0 a fight  1 nearly dead  2 fallen  3 sigils to choose  4 points to spend  5 at the spring  6 going home  7 E armed  8 stunned
           20+n   n champions on one spot, with every sort of state on them (22, 24, 26, 30)
-call:uproar,N   0 blows and a Surge  1 a takedown  2 three at once  3 a tower  4 the Wyrm  5 the Leyfall  6 a level  7 pings  8 news  9 what killed me  10 victory  11 defeat  12 two who fight just outside the picture  100+n a line of the announcer
+call:uproar,N   0 blows and a Surge  1 a takedown  2 three at once  3 a tower  4 the Wyrm  5 the Leyfall  6 a level  7 pings  8 news  9 what killed me  10 victory  11 defeat  12 a siege  13 a Spire falls  14 the Heartwell breaks  15 two who fight just outside the picture  100+n a line of the announcer
 call:hint,N     one of the hints          call:thaw   lets time run on
 call:gallery,N  0 letters  1 small print  2 shapes  3 large letters  4-7 signs  8 pieces  9 portraits
 key:p hold:tab key:esc hold:g at:510,642
 node tools/bars.mjs seeds=3 until=300     plays matches without drawing and tells whether bars touched and how calmly they moved
+spot:5001       clicks what has that number, here Play on the title (front/bits.slime, hud/desk.slime)
+call:gaze,X,Y,Z,YAW,PITCH,AWAY,FOV        holds the lens of whatever land is shown; AWAY 0 lets go
 node tools/hands.mjs                      presses keys and buttons without a browser and checks the orders, two seconds
 ```
 

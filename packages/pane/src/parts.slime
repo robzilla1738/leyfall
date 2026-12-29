@@ -186,12 +186,18 @@ impl Pen {
         let left = r.x + r.w * l.side + r.h * 0.35 * (1.0 - 2.0 * l.side)
         let base = r.mid_y() + l.size * CAP_HALF
         let mut end = 0.0
+        let mut slide = 0.0
         if e.n == 0 { if !on || l.side == 0.0 { let mut h = self.fit(l, hollow, room)
                 h.head = FAINT
                 h.foot = FAINT
-                self.text(left + if on { 5.0 } else { 0.0 }, r.mid_y() + h.size * CAP_HALF, h, hollow) } } else { let look = self.codes_fit(l, e.c, e.n, room)
-            end = self.codes(left, r.mid_y() + look.size * CAP_HALF, look, e.c, e.n) }
-        if on && fract(self.time * 1.1) < 0.6 { let x = left + end * (1.0 - l.side) + if e.n > 0 { 3.0 } else { 0.0 }
+                self.text(left + if on { 5.0 } else { 0.0 }, r.mid_y() + h.size * CAP_HALF, h, hollow) } } else { // a name gets a little smaller; a whole sentence slides along, its end in sight
+            let look = if e.most > 24 { l } else { self.codes_fit(l, e.c, e.n, room) }
+            end = self.codes_wide(look, e.c, e.n)
+            slide = max(end - room, 0.0) * (1.0 - l.side)
+            self.clip(rect(r.x + 5.0, r.y, r.w - 10.0, r.h))
+            self.codes(left - slide, r.mid_y() + look.size * CAP_HALF, look, e.c, e.n);
+            self.unclip() }
+        if on && fract(self.time * 1.1) < 0.6 { let x = left + end * (1.0 - l.side) - slide + if e.n > 0 { 3.0 } else { 0.0 }
             self.fill(rect(x, base - l.size * 0.80, 2.0, l.size * 0.92), 0.0, 0.0, GOLD_LIGHT, GOLD_LIGHT) }
         self.spot(id, r)
         self.clicked == id

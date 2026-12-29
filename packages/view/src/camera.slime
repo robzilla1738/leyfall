@@ -35,14 +35,19 @@ pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32
     let me = if jumped { u.pos } else { u.old + (u.pos - u.old) * k }
     if !c.open { c.open = true
         c.at = me
-        c.want = 34.0
-        c.away = 34.0 }
+        if c.want == 0.0 { c.want = 34.0 }
+        c.away = c.want }
     // each notch is a tenth of the distance, and the glass takes a moment to follow
     c.want = clamp(c.want * (1.0 + 0.1 * clamp(h.wheel, -4.0, 4.0)), NEAREST, FARTHEST)
-    c.away = blend(c.away, c.want, chase(9.0, dt))
+    c.away = blend(c.away, if w.winner >= 0 { 30.0 } else { c.want }, chase(9.0, dt))
     if h.jump { c.at = h.to
         c.slide = vec2(0.0) }
-    if h.free && !h.home {
+    if w.winner >= 0 { // a side has won: everybody sees the other's Heartwell break
+        let well = w.units[well_unit(1 - w.winner).to_usize()].pos + vec2(0.0, -1.6)
+        c.at = c.at + (well - c.at) * chase(4.5, dt)
+        c.slide = vec2(0.0)
+        c.lean = c.lean * (1.0 - chase(6.0, dt))
+    } else if h.free && !h.home {
         let goal = h.pan * (c.away * 1.05)
         c.slide = c.slide + (goal - c.slide) * chase(if dist_sq(h.pan, vec2(0.0)) > 0.0 { 11.0 } else { 16.0 }, dt)
         c.at = c.at + c.slide * dt
@@ -55,12 +60,6 @@ pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32
         let push = vec2(clamp(h.point.x, -1.0, 1.0), clamp(h.point.y, -1.0, 1.0))
         c.lean = c.lean + (push * (c.away * 0.035) - c.lean) * chase(3.5, dt)
     }
-    // when a side has won, everybody sees the other's Heartwell break
-    if w.winner >= 0 { let well = w.units[well_unit(1 - w.winner).to_usize()].pos
-        c.at = c.at + (well - c.at) * chase(4.0, dt)
-        c.slide = vec2(0.0)
-        c.lean = c.lean * (1.0 - chase(6.0, dt))
-        c.want = 30.0 }
     let side = HALF - c.away * 0.24
     c.at = vec2(clamp(c.at.x, 0.0 - side, side), clamp(c.at.y, 0.0 - HALF + c.away * 0.16, HALF - c.away * 0.12))
     air.lens = Lens { focus: vec3(c.at.x + c.lean.x, 0.0, c.at.y + c.lean.y + c.away * LOW), yaw: 0.0, pitch: 0.95 - 0.07 * ramp(FARTHEST, NEAREST, c.away), away: c.away, fov: 0.44 }

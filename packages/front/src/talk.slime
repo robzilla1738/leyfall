@@ -15,7 +15,7 @@ fn together(l: Link) -> bool { l.lobby.me >= 0 && l.wire != WIRE_NONE }
 pub fn listen(mut f: Front, mut pen: Pen, mut l: Link, mut d: Desk) {
     f.spoke_t += pen.dt
     f.copied += pen.dt
-    if f.field == FIELD_NONE && (f.page == AT_MATCH || f.page == AT_CHOOSE || f.page == AT_RESULT || f.page == AT_FACES) && together(l) && f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { f.field = FIELD_TALK
+    if f.field == FIELD_NONE && (f.page == AT_MATCH || f.page == AT_CHOOSE || f.page == AT_RESULT) && together(l) && f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { f.field = FIELD_TALK
         f.spoke_t = 0.0
         f.line.n = 0
         d.held = -1
@@ -25,11 +25,14 @@ pub fn listen(mut f: Front, mut pen: Pen, mut l: Link, mut d: Desk) {
         FIELD_NAME => { if pen.hand.type_into(mut f.name) { f.save = true }
             if pen.hand.takes(KY_ENTER) || pen.hand.takes(KY_TAB) { f.field = FIELD_NONE
                 if f.name.n > 0 { l.name(my_name(f)) } }
-            if pen.hand.takes(KY_ESC) { f.field = FIELD_NONE } }
+            if pen.hand.takes(KY_ESC) { f.field = FIELD_NONE
+                if f.name.n > 0 { l.name(my_name(f)) }
+                home(mut f) } }
         FIELD_CODE => { f.code.most = 120
             if pen.hand.type_into(mut f.code) { sift(mut f.code)
                 if f.code.n == 5 { join(mut f, mut l) } }
-            if pen.hand.takes(KY_ESC) { f.field = FIELD_NONE } }
+            if pen.hand.takes(KY_ESC) { f.field = FIELD_NONE
+                home(mut f) } }
         _ => { return }
     }
     // a click elsewhere puts the pen down
@@ -37,6 +40,9 @@ pub fn listen(mut f: Front, mut pen: Pen, mut l: Link, mut d: Desk) {
         if f.name.n > 0 { l.name(my_name(f)) } }
     pen.hand.hush()
 }
+/// Escape while writing a name or a code: nobody wants to press it twice to get back.
+fn home(mut f: Front) { if f.page == AT_FRIENDS { f.trouble = 0
+        arrive(mut f, AT_TITLE) } }
 fn elsewhere(pen: Pen) -> bool {
     if pen.clicked != 0 { return pen.clicked != ID_FRIENDS + 1 && pen.clicked != ID_FRIENDS + 3 && pen.clicked != ID_NAME }
     for i in 0usize..pen.hand.n.to_usize() { if pen.hand.deeds[i].kind == DEED_PRESS { return true } }
@@ -73,35 +79,47 @@ pub fn join(mut f: Front, mut l: Link) {
     l.join(code_number(t))
 }
 
-fn say_ink(what: i32, side: bool) -> vec4 { match what { SAY_ALL => tint(0xffdca0u32, 1.0), SAY_SIDE => tint(0x9fe0ffu32, 1.0), _ => QUIET } }
+fn say_ink(what: i32) -> vec4 { match what { SAY_ALL => tint(0xffdca0u32, 1.0), SAY_SIDE => tint(0x9fe0ffu32, 1.0), _ => tint(0xc9c0dcu32, 1.0) } }
 fn say_text(what: i32) -> str { match what { SAY_CAME => "came in", SAY_LEFT => "left", SAY_BOT => "is gone. A bot plays on in that seat", SAY_BACK => "is back", _ => "" } }
-/// The newest lines, the last one ending at the foot of `r`. In a match (`old` false) they fade after a while.
+/// The newest lines, the last one ending at the foot of `r`. Over a match and what came of it they lie on dusk, and unless `old` they fade after a while.
 pub fn lines(mut f: Front, mut pen: Pen, l: Link, r: Rect, size: f32, old: bool) {
-    let mut y = r.foot()
-    let first = max(l.said_n - 24, 0)
-    let mut i = l.said_n - 1
-    while i >= first && y > r.y { let s = l.said[(i % 24).to_usize()]
-        i -= 1
-        let up = if old { 1.0 } else { sat((11.0 - s.age) / 1.2) }
-        if up <= 0.0 { break }
-        let k = min(up, sat(s.age / 0.15))
-        let who = strong(size, say_ink(s.what, f.side))
-        let said = plain(size, if s.what <= SAY_SIDE { CREAM } else { QUIET })
-        let mark = if s.what == SAY_SIDE { "(side) " } else { "" }
-        let mw = pen.wide(plain(size * 0.86, FAINT), mark)
-        let nw = if s.name.n > 0 { pen.codes_wide(who, s.name.c, s.name.n) } else { pen.wide(who, "Somebody") }
-        let from = mw + nw + size * 0.55
-        let news = say_text(s.what)
-        let high = if s.what <= SAY_SIDE { pen.codes_prose(0.0, 0.0, r.w, from, said, s.text, s.n, false) } else { size * 1.66 }
-        if y - high < r.y { break }
-        y -= high
-        pen.fade = k
-        if !old { pen.gloom(r.x + min(from + 90.0, r.w) * 0.5, y + high * 0.5, min(from + 420.0, r.w * 1.5), high + 40.0, 0.5) }
-        let base = y + size * 0.98
-        pen.text(r.x, base, plain(size * 0.86, FAINT), mark)
-        if s.name.n > 0 { pen.codes(r.x + mw, base, who, s.name.c, s.name.n); } else { pen.text(r.x + mw, base, who, "Somebody") }
-        if s.what <= SAY_SIDE { pen.codes_prose(r.x, y, r.w, from, said, s.text, s.n, true); } else { pen.text(r.x + from, base, said, news) }
-        pen.fade = 1.0 }
+    let last = l.said_n - 1
+    let mut n = 0
+    let mut high = 0.0
+    let mut clear = 0.0
+    while n < min(l.said_n, 24) { let i = ((last - n) % 24).to_usize()
+        if shown(l.said[i], old) <= 0.0 { break }
+        let h = said(mut pen, l.said[i], r.x, 0.0, r.w, size, false)
+        if high + h > r.h { break }
+        high += h
+        clear = max(clear, shown(l.said[i], old))
+        n += 1 }
+    if n == 0 { return }
+    let mut y = r.foot() - high
+    if f.page != AT_CHOOSE { pen.fade = clear
+        pen.shadow(rect(r.x - 6.0, y - 2.0, r.w + 12.0, high + 6.0), 14.0, all_corners(C_ROUND), 30.0, vec4(0.045, 0.025, 0.10, 0.78)) }
+    for k in 0..n { let i = ((last - n + 1 + k) % 24).to_usize()
+        pen.fade = shown(l.said[i], old)
+        y += said(mut pen, l.said[i], r.x, y, r.w, size, true) }
+    pen.fade = 1.0
+}
+fn shown(s: Said, old: bool) -> f32 { min(if old { 1.0 } else { sat((11.0 - s.age) / 1.2) }, 0.02 + sat(s.age / 0.15)) }
+/// One line of it: who, and what they said or what became of them. Returns how high it is.
+fn said(mut pen: Pen, s: Said, x: f32, y: f32, w: f32, size: f32, show: bool) -> f32 {
+    let talk = s.what <= SAY_SIDE
+    let who = strong(size, say_ink(s.what))
+    let small = plain(size * 0.86, FAINT)
+    let mark = if s.what == SAY_SIDE { "(side) " } else { "" }
+    let mw = pen.wide(small, mark)
+    let nw = if s.name.n > 0 { pen.codes_wide(who, s.name.c, s.name.n) } else { pen.wide(who, "Somebody") }
+    let from = mw + nw + size * 0.55
+    let base = y + size * 0.98
+    if show { pen.text(x, base, small, mark)
+        if s.name.n > 0 { pen.codes(x + mw, base, who, s.name.c, s.name.n); } else { pen.text(x + mw, base, who, "Somebody") } }
+    if talk { return pen.codes_prose(x, y, w, from, plain(size, CREAM), s.text, s.n, show) + size * 0.16 }
+    let mut news = entry(60)
+    for c in say_text(s.what).bytes() { let _ = news.takes(c.to_u32()) }
+    pen.codes_prose(x, y, w, from, plain(size, tint(0xc9c0dcu32, 1.0)), news.c, news.n, show) + size * 0.16
 }
 /// The line one writes in, with whom it goes to.
 pub fn writing(mut f: Front, mut pen: Pen, r: Rect, sides: bool) {
@@ -113,9 +131,9 @@ pub fn writing(mut f: Front, mut pen: Pen, r: Rect, sides: bool) {
         let mut b = pit()
         b.radius = min(r.h * 0.3, 12.0)
         b.look = all_corners(C_CUT)
-        b.line = thin(say_ink(if f.side { SAY_SIDE } else { SAY_ALL }, f.side), 0.6 + 0.4 * k)
+        b.line = thin(say_ink(if f.side { SAY_SIDE } else { SAY_ALL }), 0.6 + 0.4 * k)
         pen.plate(t, b)
-        pen.text_in(t, strong(min(r.h * 0.42, 17.0), say_ink(if f.side { SAY_SIDE } else { SAY_ALL }, f.side)).middle(), to)
+        pen.text_in(t, strong(min(r.h * 0.42, 17.0), say_ink(if f.side { SAY_SIDE } else { SAY_ALL })).middle(), to)
         pen.spot(ID_TALK + 1, t)
         if pen.clicked == ID_TALK + 1 { f.side = !f.side } }
     if pen.field(ID_TALK, rect(r.x + w, r.y, r.w - w, r.h), plain(min(r.h * 0.44, 18.0), CREAM), f.line, on, "Say something (Enter)") { f.field = FIELD_TALK }
@@ -128,16 +146,18 @@ pub fn overlay(mut f: Front, mut pen: Pen, l: Link, w: World) {
     if !together(l) { return }
     let on = f.field == FIELD_TALK
     let up = pen.warm(ID_TALK + 5, on, 20.0)
-    let foot = sh - 26.0
+    let foot = sh - 34.0
     let wide = min(430.0, sw * 0.5 - 420.0 + 60.0)
     lines(mut f, mut pen, l, rect(24.0, foot - 300.0, wide, 252.0), 17.0, on)
     if up > 0.01 { pen.fade = up
         writing(mut f, mut pen, rect(24.0, foot - 40.0, wide, 40.0), true)
-        pen.text(24.0, foot + 17.0, plain(13.5, FAINT), "Tab changes who hears it, Escape closes")
+        pen.text(26.0, foot + 20.0, plain(15.0, tint(0xc9c0dcu32, 1.0)).edged(), "Tab changes who hears it, Escape closes")
         pen.fade = 1.0 }
     let mid = sw * 0.5
     let y = max(sh * 0.24, 150.0)
-    if l.hurry { let k = l.done()
+    // a short gap is made up before anyone could read of it
+    if !l.hurry { f.behind = -1 } else if f.behind < 0 && l.have - l.tick > 75 { f.behind = l.tick }
+    if f.behind >= 0 { let k = (l.tick - f.behind).to_f32() / max(l.have - f.behind, 1).to_f32()
         let r = around(mid, y, 460.0, 104.0)
         pen.note(r, tint(0x8fb8ffu32, 1.0))
         let part = (k * 100.0).trunc_i32()
@@ -168,4 +188,15 @@ fn notice_note(mut pen: Pen, x: f32, y: f32, head: str, words: str) {
     turning(mut pen, r.x + 48.0, r.mid_y(), 20.0)
     pen.text(r.x + 86.0, r.y + 36.0, strong(20.0, HOLD_INK), head)
     pen.text(r.x + 86.0, r.y + 62.0, l, words)
+}
+test "five letters are found in what was typed and in a whole link" {
+    let typed = |s: str| -> Entry { let mut e = entry(120)
+        for c in s.bytes() { let _ = e.takes(c.to_u32()) }
+        sift(mut e)
+        e }
+    let a = typed("b c-dfe g")
+    assert a.n == 5 && a.c[0usize] == 66u32 && a.c[4usize] == 71u32
+    let b = typed("https://example.org/?relay=wss://x.y/ws&room=QRstv")
+    assert b.n == 5 && b.c[0usize] == 81u32 && b.c[4usize] == 86u32
+    assert typed("aeiou 12").n == 0
 }

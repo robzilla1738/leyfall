@@ -154,6 +154,7 @@ pub struct Pen {
     pub letters: Letters, ready: bool,
     line: [i32; 600],
     page: [u32; 1600],                  // the text being set as prose
+    rows: [f32; 32],                    // and how long each of its lines came out
     term_key: [u32; 96], term_ink: [vec4; 96], term_n: i32,     // words that have a colour of their own
     pub hand: Hand,
     pub x: f32, pub y: f32,             // the pointer in units
@@ -470,13 +471,13 @@ impl Pen {
     /// In lines no wider than `w`, the first of them `from` further in; a word too long for a line is broken. Returns how high it is; draws only if `show`.
     pub fn codes_prose(mut self, x: f32, y: f32, w: f32, from: f32, l: Look, c: [u32], n: i32, show: bool) -> f32 {
         let high = l.size * 1.32
-        let space = l.size * 0.26
+        let space = l.size * 0.215 + if l.size * self.u < 15.0 { self.px * 0.4 } else { 0.0 }
         let mut at = from
+        let mut tail = 0.0
         let mut line_y = y + l.size * 0.98
         let mut i = 0
         while i < n {
             if c[i.to_usize()] == 32u32 { i += 1
-                at += space
                 continue }
             let mut m = 0
             while i + m < n && m < 600 && c[(i + m).to_usize()] != 32u32 { self.line[m.to_usize()] = glyph_of(c[(i + m).to_usize()])
@@ -484,10 +485,12 @@ impl Pen {
             let air = self.small_air(l)
             let k = self.grade(l) * self.px
             let mut wide = self.run(l.hand, 0, m, air) * k
+            if i > 0 && at > 0.0 && c[(i - 1).to_usize()] == 32u32 { at += space + (tail + word_edge(self.letters, l.hand, self.line[0], false)) * l.size * 0.01 }
             if at + wide > w && at > 0.0 { at = 0.0
                 line_y += high }
             while wide > w && m > 1 { m -= 1
                 wide = self.run(l.hand, 0, m, air) * k }
+            tail = word_edge(self.letters, l.hand, self.line[(m - 1).to_usize()], true)
             if show { let px = (x + at) * self.u
                 let py = line_y * self.u
                 self.draw_run(l, 0, m, px, py) }
@@ -495,8 +498,11 @@ impl Pen {
             i += m }
         line_y - y + l.size * 0.34 }
 
-    /// Sets text in lines no wider than `w`, its top at `y`. Numbers and words of the game take their own colours. Returns how high it is.
-    pub fn prose(mut self, x: f32, y: f32, w: f32, l: Look, s: str) -> f32 { self.flow(x, y, w, l, s, true) }
+    /// Sets text in lines no wider than `w`, its top at `y`, each at the left, middle or right of that width by `l.side`. Numbers and words of the
+    /// game take their own colours. Returns how high it is.
+    pub fn prose(mut self, x: f32, y: f32, w: f32, l: Look, s: str) -> f32 {
+        if l.side > 0.0 { let _ = self.flow(x, y, w, l, s, false) }
+        self.flow(x, y, w, l, s, true) }
     /// How high `prose` would be.
     pub fn prose_high(mut self, w: f32, l: Look, s: str) -> f32 { self.flow(0.0, 0.0, w, l, s, false) }
     fn flow(mut self, x: f32, y: f32, w: f32, l: Look, s: str, show: bool) -> f32 {
@@ -509,12 +515,15 @@ impl Pen {
         let mut tail = 0.0
         let mut line_y = y + l.size * 0.98
         let mut at = 0.0
+        let mut row = 0usize
         let mut i = 0
         while i < n {
             let c = self.page[i.to_usize()]
             if c == 32u32 { i += 1
                 continue }
             if c == 10u32 { i += 1
+                if !show { self.rows[row] = at }
+                row = min(row + 1usize, 31usize)
                 at = 0.0
                 line_y += high * 1.12
                 continue }
@@ -543,13 +552,16 @@ impl Pen {
             let air = self.small_air(look)
             let wide = self.run(look.hand, 0, m, air) * self.grade(look) * self.px
             if at > 0.0 { at += space + (tail + word_edge(self.letters, look.hand, self.line[0], false)) * l.size * 0.01 }
-            if at > 0.0 && at + wide > w { at = 0.0
+            if at > 0.0 && at + wide > w { if !show { self.rows[row] = at }
+                row = min(row + 1usize, 31usize)
+                at = 0.0
                 line_y += high }
             tail = word_edge(self.letters, look.hand, self.line[(m - 1).to_usize()], true)
-            if show { let px = (x + at) * self.u
+            if show { let px = (x + at + if l.side > 0.0 { (w - self.rows[row]) * l.side } else { 0.0 }) * self.u
                 let py = line_y * self.u
                 self.draw_run(look, 0, m, px, py) }
             at += wide }
+        if !show { self.rows[row] = at }
         line_y - y + l.size * 0.36
     }
     fn teach(mut self, words: str, ink: vec4) {

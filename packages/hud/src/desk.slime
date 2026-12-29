@@ -73,7 +73,7 @@ pub struct Desk {
     pub paused: bool,               // the match stands still: only alone
     pub leaving: bool,              // the player gave the match up
     pub asking: bool,               // wants to read how to play
-    pub sure: f32,                  // seconds left in which a second click gives the match up
+    pub sure: f32, pub sure_of: i32,        // seconds left in which a second click leaves the match (1) or gives it up (2)
     pub page: i32, pub scores: bool, pub menu_tab: i32,
     // orders that wait for the next step of the rules
     pub queue: [Order; 48], pub queue_n: i32,
@@ -115,24 +115,29 @@ pub fn open_desk(mut d: Desk) {
     if d.wish.size == 0.0 { d.wish = wishes() }
     clear_desk(mut d)
 }
+/// Whatever the hand was about to do in the match: nothing of it stays when another page opens.
+pub fn let_go(mut d: Desk) {
+    d.held = -1
+    d.prowl = false
+    d.under = -1
+    d.wheel = false
+}
 pub fn clear_desk(mut d: Desk) {
+    let_go(mut d)
     d.paused = false
     d.leaving = false
     d.asking = false
     d.sure = 0.0
+    d.sure_of = 0
     d.page = PAGE_NONE
     d.scores = false
     d.queue_n = 0
     d.hands = hands()
     d.drag = false
     d.peek = false
-    d.held = -1
-    d.prowl = false
-    d.under = -1
     d.chosen = -1
     d.mark_t = 9.0
     d.denied = -1
-    d.wheel = false
     d.shown_gold = 0.0
     d.level_t = 9.0
     d.gain_t = 9.0
@@ -167,8 +172,10 @@ impl Desk {
     pub fn order(mut self, kind: i32, a: i32) { self.order_at(kind, a, -1, vec2(0.0, 0.0)) }
     pub fn order_at(mut self, kind: i32, a: i32, target: i32, at: vec2) { if self.queue_n < 48 { self.queue[self.queue_n.to_usize()] = Order { seat: 0, kind: kind, a: a, target: target, at: at }
         self.queue_n += 1 } }
-    pub fn announce(mut self, kind: i32, a: i32, b: i32, team: i32) {
-        for i in 0usize..6usize { if !self.banners[i].live { self.banners[i] = Banner { kind: kind, a: a, b: b, team: team, age: 0.0, live: true, waits: 0.0, small: false }
+    pub fn announce(mut self, kind: i32, a: i32, b: i32, team: i32) { self.announce_in(0.0, kind, a, b, team) }
+    /// The same, `wait` seconds from now.
+    pub fn announce_in(mut self, wait: f32, kind: i32, a: i32, b: i32, team: i32) {
+        for i in 0usize..6usize { if !self.banners[i].live { self.banners[i] = Banner { kind: kind, a: a, b: b, team: team, age: 0.0 - wait, live: true, waits: 0.0, small: false }
             return } }
     }
     pub fn tell(mut self, n: News) { for k in 0usize..6usize { self.news[6usize - k] = self.news[5usize - k] }

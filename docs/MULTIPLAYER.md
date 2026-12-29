@@ -131,9 +131,9 @@ If a new kind of `Order` is added to `sim`, or an `a` may be larger, say so in `
 | `host()`, `join(code)`, `leave()`, `copy_link()` | |
 | `name(n)` | once is enough, also before joining; `name_of("Rowan")` makes one |
 | `sit(seat)` | -1 watches. In a running match a watcher may take a bot's place |
-| `champ(seat, c)`, `spell(seat, s)` | one's own seat until ready; the host also chooses for bots |
+| `champ(seat, c)`, `spell(seat, s)` | one's own seat until ready; the host also chooses for bots. What a bot has is free for a person: the bot takes another |
 | `ready(on)` | |
-| `bot(seat, strength)` | host only; seat -1 is how strong the bots are that fill open places |
+| `bot(seat, strength)` | host only; seat -1 is how strong all bots are, also those that fill open places |
 | `start()`, `again()`, `kick(member)` | host only, but anyone may call `again` after a match |
 | `chat(letters, side)` | |
 | `paused` | set it to stop time; alone only |
@@ -176,9 +176,10 @@ node tools/nettest.mjs            # 50 s: a real relay, three players on slow, u
 node tools/nettest.mjs quick      # half a minute
 node tools/nettest.mjs relay=wss://play.example.org       # is my server all right?
 node tools/nettabs.mjs            # 20 s: two real pages, as tabs of a file and over the relay
+node tools/menutest.mjs           # a minute: clicks through every page alone, then two tabs meet, talk, get ready and play
 ```
 
-`press`, `told`, `give` and `hash_now` in `packages/play` exist for the last three.
+`press`, `told`, `give` and `hash_now` in `packages/play` exist for the last four.
 
 ## What Slime 0.0.9 lacked
 

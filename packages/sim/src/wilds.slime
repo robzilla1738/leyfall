@@ -21,6 +21,7 @@ const BACK: f32 = 95.0             // small camps
 const RUNE_BACK: f32 = 150.0       // the two with a rune
 const LEASH: f32 = 7.5
 const PATIENCE: f32 = 6.0
+const RING: f32 = 1.1              // how far the Wisps are from the middle of their dance
 // what `own` and `tag` hold: own 0 patience left, 1 seconds to the next pattern, 2 seconds until a charge starts, 3 and 4 its direction
 // (the Wyrm: 3 its magic, which stays with it while `wyrm_magic` already names the next one's); tag 0 going home, 1 patterns so far
 
@@ -127,9 +128,10 @@ pub fn camps(mut w: World) {
         let s = if c >= 6 && c < 12 { -1.0 } else { 1.0 }
         match form {
             2 => { for k in 0..3 { let d = from_heading(k.to_f32() * TAU / 3.0)
-                make(mut w, c, 2, p + d * (1.1 * s)) } }
-            3 => { make(mut w, c, 3, p + vec2(0.9 * s, 0.0))
-                make(mut w, c, 3, p - vec2(0.9 * s, 0.0)) }
+                make(mut w, c, 2, p + d * (RING * s)) } }
+            3 => { let d = side(dir2(p)) * 1.15 // abreast, for they look to the middle of the map
+                make(mut w, c, 3, p + d)
+                make(mut w, c, 3, p - d) }
             _ => { make(mut w, c, form, p) }
         }
         if form == 4 { let wyrm_magic = w.wyrm_magic.to_f32()
@@ -167,6 +169,8 @@ pub fn prowl(mut w: World, i: i32) {
     if w.units[i].form == 5 { w.units[i].own[3] = max(w.units[i].own[3] - DT, 0.0) }
     if w.units[i].act == A_SPAWN && w.units[i].act_t < w.units[i].act_len { return }
     if held(w, i) { if w.units[i].dash_t > 0.0 { glide(mut w, i) }
+        w.units[i].busy = 0.0
+        w.units[i].own[2] = 0.0
         if w.units[i].act != A_HELD { show(mut w, i, A_HELD, 0.0) }
         return }
     if w.units[i].dash_t > 0.0 { glide(mut w, i)
@@ -185,6 +189,7 @@ pub fn prowl(mut w: World, i: i32) {
         w.units[i].own[0] = PATIENCE }
     if t < 0 { if w.units[i].hp < w.units[i].hp_max { w.units[i].hp = min(w.units[i].hp + w.units[i].hp_max * 0.08 * DT, w.units[i].hp_max) }
         if w.units[i].act != A_IDLE && w.units[i].act_t > w.units[i].act_len { show(mut w, i, A_IDLE, 0.0) }
+        if w.units[i].form == 2 { dance(mut w, i) }
         return }
     // patience runs out far from home, and with nobody to strike
     if (w.tick + i) % 15 == 0 || !shown(w, t, WILD) { t = nearest_guest(w, i) }
@@ -217,6 +222,15 @@ pub fn prowl(mut w: World, i: i32) {
     else if !has(w, i, S_ROOT) { let r = w.units[i].reach - 0.05
         let _ = chase_down(mut w, i, t, r)
         if w.units[i].act != A_RUN { show(mut w, i, A_RUN, 0.0) } }
+}
+/// Undisturbed Wisps circle the middle of their camp, a third of the ring apart. `goal` stays where each was born.
+fn dance(mut w: World, i: i32) {
+    let mid = camp(w.units[i].home)
+    let p = w.units[i].pos
+    let a = bearing(w.units[i].goal - mid) + w.clock * 0.5
+    let d = fit(w, mid + from_heading(a) * RING, w.units[i].radius) - p
+    w.units[i].pos = p + d * min(1.4 * DT / max(len2(d), 0.0001), 1.0)
+    look(mut w, i, d)
 }
 fn go_back(mut w: World, i: i32, away: f32) {
     w.units[i].hp = min(w.units[i].hp + w.units[i].hp_max * 0.22 * DT, w.units[i].hp_max)

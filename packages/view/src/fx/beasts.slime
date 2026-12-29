@@ -41,7 +41,7 @@ pub fn attack(mut x: Fx, w: World, e: Event) {
                 flash(mut x, spot(at, u, 0.35, 0.0, 1.2), LIFE, 0.55) }
             3 => { // a line as thin as the bill
                 x.wait = e.amount - 0.05
-                streak(mut x, spot(at, u, 0.3, 0.0, 1.9), spot(at, u, 2.0, 0.0, 0.85), vec3(0.0, 0.25, 0.0), PLAIN, 0.13, 0.18) }
+                streak(mut x, spot(at, u, 0.5, 0.0, 1.95), spot(at, u, 2.4, 0.0, 0.95), vec3(0.0), PLAIN, 0.10, 0.16) }
             _ => {} } }
     else if u.kind == K_MINION && u.form == 2 { muzzle(mut x, u, e, at) }
     else if u.kind == K_MINION && u.form == 3 { x.wait = e.amount
@@ -75,6 +75,8 @@ fn muzzle(mut x: Fx, u: Unit, e: Event, at: vec3) {
 pub fn shot(mut x: Fx, b: Bolt, i: i32, at: vec3) {
     let h = hue(side_hue(max(b.team, 0)))
     let time = x.time
+    // the rules let it go in front of the snail, its mouth is further back
+    let at = at - vec3(b.dir.x, 0.0, b.dir.y) * (0.65 * sat(1.0 - b.age * 5.0))
     show(mut x, at, SPR_BURST, 0.40, time * 5.0, h.ink * 1.1, h.core, 0.1)
     show(mut x, at, SPR_ROCK, 0.25, time * 7.0, h.ink * 0.55 + vec3(0.10, 0.08, 0.08), h.core, 1.0)
     x.wake(bolt_key(i, 0), at, 0.19, 0.30, h.ink * 1.2, 0.4, R_BRUSH, false)
@@ -171,7 +173,9 @@ fn toad(mut x: Fx, u: Unit, i: i32, at: vec3) {
         if u.act_t > 0.32 && u.act_t < 0.72 && x.many(26.0) > 0 { let p = x.somewhere(flat(at), 0.9)
             let s = Speck { at: vec3(p.x, at.y + 1.3, p.y), fall: 12.0, life: 0.5, hold: 0.7, size: 0.12, grow: 0.07, spin: 5.0, ink: hue(EARTH).ink * 0.55, core: hue(EARTH).core * 0.8, cover: 0.95, shape: SPR_ROCK, floor: 2, ..speck() }
             x.fling(s) }
-        if u.act_t < 0.34 && u.act_t + x.dt >= 0.34 { dust(mut x, at, 7, 3.6, 0.8) } }
+        // one tick long, however many pictures that is
+        if u.act_t > 0.32 && u.act_t < 0.35 { let n = x.many(210.0)
+            dust(mut x, at, n, 3.6, 0.8) } }
     x.light(spot(at, u, 1.3, 0.0, 0.7), 2.2 + open * 1.6, h.ink * (0.35 + open * 0.8), 0.0)
 }
 /// Rushing or not, he smokes. Angry, he showers sparks.
@@ -216,9 +220,9 @@ fn bell(mut x: Fx, u: Unit, i: i32, at: vec3) {
 /// It loses a leaf now and then, and rings spread where it treads, as they did in the marsh.
 fn wader(mut x: Fx, u: Unit, i: i32, at: vec3) {
     let l = hue(WILD_MAGIC)
-    if x.many(0.5) > 0 { let s = Speck { at: spot(at, u, -0.5, 0.0, 1.5), go: x.any_way() * 0.4, fall: 0.6, curl: 1.2, drag: 0.8, life: 1.8, hold: 0.6, size: 0.13, grow: 0.09, spin: 1.5, ink: l.two, core: l.core * 0.6, cover: 0.9, shape: SPR_LEAF, ..speck() }
+    if x.many(0.5) > 0 { let s = Speck { at: spot(at, u, -0.6, 0.0, 1.8), go: x.any_way() * 0.4, fall: 0.6, curl: 1.2, drag: 0.8, life: 1.8, hold: 0.6, size: 0.13, grow: 0.09, spin: 1.5, ink: l.two, core: l.core * 0.6, cover: 0.9, shape: SPR_LEAF, ..speck() }
         x.fling(s) }
-    if u.act == A_RUN && lands(x, u, i, 1.15, 0.0) { let p = spot(at, u, 0.4, 0.0, 0.0)
+    if u.act == A_RUN && lands(x, u, i, 1.36, 0.0) { let p = spot(at, u, 0.5, 0.0, 0.0)
         let seed = x.dice.unit()
         x.lay(Print { at: over(flat(p), 0.0), radius: 0.55, life: 0.55, rise: 0.40, hold: 0.1, grow: 0.15, ink: hue(SLIME).ink * 0.6, core: hue(SLIME).core * 0.4, much: 0.5, drawing: D_SHOCK, seed: seed, ..print() }) }
 }

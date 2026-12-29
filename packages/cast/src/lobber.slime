@@ -33,33 +33,33 @@ pub fn lobber_rig() -> Rig { let mut r = rig_new()
     r.joint(SHELL, 0.0, 1.14, -0.265)
     r.pair(HEAD, 0.075, 0.62, 0.66)
     r }
+/// Stone of which use keeps the turf off, unlike what the rest of the family is cut from: pale even where the land is all gold or all violet.
+pub fn scrubbed(team: i32, bone: i32) -> Glaze { glaze(if team == 0 { 0xddc79eu32 } else { 0xb4bee0u32 }, M_BONE, bone) }
 pub fn lobber_body(team: i32, mut s: Shape) {
     let q = quarry(team)
     let edge = if team == 0 { 0.055 } else { 0.016 }
     let stone = glaze(q.stone, M_STONE, MID)
-    let chalk = if team == 0 { 0xffeccau32 } else { 0xa3aed2u32 }
+    // so that the turns of the shell can be counted from above
+    let clean = scrubbed(team, SHELL)
+    let deep = clean.inked(if team == 0 { 0x6a3a28u32 } else { 0x2a3052u32 })
     let mut c = clay(0.0205, EYE)
     // a foot of three dressed blocks and a wedge
     c.add(brick(vec3(0.0, 0.125, 0.40), vec3(0.225, 0.120, 0.165), edge).tapered(0.86, 0.90), stone.on(FRONT).inked(q.dark).fade(q.stone, 0.3, 0.9))
     c.add(brick(vec3(0.0, 0.135, 0.045), vec3(0.275, 0.130, 0.180), edge).tapered(0.84, 0.94), stone.on(MID).inked(q.dark).fade(q.stone, 0.3, 0.9))
     c.add(brick(vec3(0.0, 0.110, -0.315), vec3(0.225, 0.105, 0.165), edge).tapered(0.82, 0.90), stone.on(REAR).inked(q.dark).fade(q.stone, 0.3, 0.9))
     c.add(brick(vec3(0.0, 0.065, -0.555), vec3(0.120, 0.060, 0.090), edge * 0.6).tapered(0.7, 0.6), stone.on(REAR).inked(q.dark))
-    // neck and head, the brow juts over a mouth that disapproves
-    c.add(brick(vec3(0.0, 0.33, 0.535), vec3(0.120, 0.135, 0.100), edge * 0.7).turned(0.30, 0.0, 0.0), stone.on(HEAD).inked(q.dark))
-    c.add(brick(vec3(0.0, 0.515, 0.640), vec3(0.180, 0.115, 0.145), edge).tapered(0.86, 0.90), stone.on(HEAD).fade(q.pale, 0.2, 1.0))
-    c.carve(brick(vec3(0.0, 0.470, 0.795), vec3(0.120, 0.018, 0.060), 0.01), glaze(0x1d1626u32, M_STONE, HEAD))
     // ---- the shell: an arch that did not stop, eight stones laid round the hub, each larger than the last, dark and pale by turns, and then
     // the barrel
-    c.add(cone(HUB - vec3(0.205, 0.0, 0.0), HUB + vec3(0.205, 0.0, 0.0), 0.265, 0.265, 0.03), stone.on(SHELL).inked(q.dark))
+    c.add(cone(HUB - vec3(0.205, 0.0, 0.0), HUB + vec3(0.205, 0.0, 0.0), 0.265, 0.265, 0.03), deep)
     let mut a = 0.62
     for i in 0..8 { let u = i.to_f32() / 7.0
         let r = 0.262 + 0.108 * u
         let long = 0.076 + 0.056 * u
         a -= long / r
         let at = HUB + vec3(0.0, sine(a), cosine(a)) * r
-        c.add(brick(at, vec3(0.165 + 0.095 * u, 0.078 + 0.062 * u, long - 0.006), edge * (0.6 + 0.4 * u)).tapered(1.0, 1.14).turned(PI * 0.5 - a, 0.0, 0.0), stone.on(SHELL).inked(if i % 2 == 0 { q.dark } else { chalk }))
+        c.add(brick(at, vec3(0.165 + 0.095 * u, 0.078 + 0.062 * u, long - 0.006), edge * (0.6 + 0.4 * u)).tapered(1.0, 1.14).turned(PI * 0.5 - a, 0.0, 0.0), if i % 2 == 0 { deep } else { clean })
         a -= long / r + 0.02 }
-    c.add(cone(MOUTH - AIM * 0.25, MOUTH, 0.205, 0.245, 0.02), stone.on(SHELL).inked(q.dark))
+    c.add(cone(MOUTH - AIM * 0.25, MOUTH, 0.205, 0.245, 0.02), deep)
     c.wear(orb(HUB, 0.75).cracked(0.42, 0.012, 0.045, if team == 0 { 9u32 } else { 4u32 }), q.trim.on(SHELL), 1.0)
     // the bore
     c.carve(limb(MOUTH - AIM * 0.16, MOUTH + AIM * 0.30, 0.165, 0.185), glaze(0x1d1626u32, M_STONE, SHELL))
@@ -67,9 +67,16 @@ pub fn lobber_body(team: i32, mut s: Shape) {
     c.twin = true
     c.carve(egg(HUB + vec3(0.225, 0.0, 0.0), vec3(0.070, 0.175, 0.175)), glaze(0x1d1626u32, M_STONE, SHELL))
     c.twin = false
-    c.fire(mut s, 1070)
+    c.fire(mut s, 895)
+    // neck and head, the brow juts over a mouth that disapproves; a stone of its own, so that no skin stretches when it rolls away
+    let mut h = clay(0.0205, EYE)
+    h.add(brick(vec3(0.0, 0.33, 0.535), vec3(0.120, 0.135, 0.100), edge * 0.7).turned(0.30, 0.0, 0.0), stone.on(HEAD).inked(q.dark))
+    h.add(brick(vec3(0.0, 0.515, 0.640), vec3(0.180, 0.115, 0.145), edge).tapered(0.86, 0.90), stone.on(HEAD).fade(q.pale, 0.2, 1.0))
+    h.carve(brick(vec3(0.0, 0.470, 0.795), vec3(0.120, 0.018, 0.060), 0.01), glaze(0x1d1626u32, M_STONE, HEAD))
+    h.fire(mut s, 180)
     for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
-        face(mut s, team, HUB + vec3(0.172 * x, 0.0, 0.0), vec3(x, 0.0, 0.0), 0.150, SHELL) }
+        // near the rim of the hollow, whose floor is a bowl and would swallow the ends of the strokes
+        face(mut s, team, HUB + vec3(0.206 * x, 0.0, 0.0), vec3(x, 0.0, 0.0), 0.165, SHELL) }
     muzzle(mut s, team)
     // eyes on stalks
     let half = s.mark()

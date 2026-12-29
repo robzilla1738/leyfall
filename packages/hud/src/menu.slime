@@ -9,7 +9,8 @@ use crate.plan.*
 /// `gave`: this player has already asked to end the match.
 pub fn menu(mut d: Desk, mut pen: Pen, mut deck: Deck, alone: bool, gave: bool) {
     let up = pen.warm(ID_MENU, d.page == PAGE_MENU, 14.0)
-    if up < 0.01 { return }
+    if up < 0.01 { d.sure_of = 0
+        return }
     pen.fade = up
     let all = rect(0.0, 0.0, pen.w, pen.h)
     pen.fill(all, 0.0, 0.0, vec4(0.03, 0.02, 0.07, 0.55), vec4(0.02, 0.01, 0.05, 0.75))
@@ -22,12 +23,18 @@ pub fn menu(mut d: Desk, mut pen: Pen, mut deck: Deck, alone: bool, gave: bool) 
     let y = r.foot() - 68.0
     if d.page == PAGE_MENU {
         d.sure = max(d.sure - pen.dt, 0.0)
-        if pen.button(ID_MENU + 1, rect(r.x + 40.0, y, 160.0, 44.0), "Leave the match", B_GRAVE, true) { d.leaving = true
-            d.page = PAGE_NONE }
-        if pen.button(ID_MENU + 4, rect(r.x + 210.0, y, 126.0, 44.0), if gave { "Fight on" } else if d.sure > 0.0 { "Really?" } else { "Give up" }, B_QUIET, true) {
-            if gave || d.sure > 0.0 { d.order(O_GIVE_UP, if gave { 0 } else { 1 })
+        if d.sure <= 0.0 { d.sure_of = 0 }
+        // both ways out ask once more
+        if pen.button(ID_MENU + 1, rect(r.x + 40.0, y, 160.0, 44.0), if d.sure_of == 1 { "Really leave?" } else { "Leave the match" }, B_GRAVE, true) {
+            if d.sure_of == 1 { d.leaving = true
                 d.sure = 0.0
-                d.page = PAGE_NONE } else { d.sure = 2.5 } }
+                d.page = PAGE_NONE } else { d.sure = 2.5
+                d.sure_of = 1 } }
+        if pen.button(ID_MENU + 4, rect(r.x + 210.0, y, 126.0, 44.0), if gave { "Fight on" } else if d.sure_of == 2 { "Really?" } else { "Give up" }, B_QUIET, true) {
+            if gave || d.sure_of == 2 { d.order(O_GIVE_UP, if gave { 0 } else { 1 })
+                d.sure = 0.0
+                d.page = PAGE_NONE } else { d.sure = 2.5
+                d.sure_of = 2 } }
         if pen.button(ID_MENU + 3, rect(r.x + 346.0, y, 134.0, 44.0), "How to play", B_QUIET, true) { d.asking = true }
         if pen.button(ID_MENU + 2, rect(r.right() - 40.0 - 170.0, y, 170.0, 44.0), if alone { "Go on" } else { "Back" }, B_MAIN, true) { d.page = PAGE_NONE } }
     pen.fade = 1.0
@@ -41,7 +48,7 @@ fn row(mut pen: Pen, r: Rect, i: i32, name: str, more: str) -> f32 {
 }
 /// The page of settings in any place 560 or more wide and 420 high. Changes are kept by `keep_wishes`.
 pub fn settings(mut d: Desk, mut pen: Pen, mut deck: Deck, r: Rect) {
-    let names = ["Sound", "Play", "Glass"]
+    let names = ["Sound", "Play", "Screen"]
     for i in 0..3 { let t = rect(r.x + i.to_f32() * 126.0, r.y, 118.0, 38.0)
         if pen.tab(ID_MENU + 10 + i, t, names[i.to_usize()], d.menu_tab == i) { d.menu_tab = i } }
     let before = d.wish
@@ -68,7 +75,7 @@ pub fn settings(mut d: Desk, mut pen: Pen, mut deck: Deck, r: Rect) {
         d.wish.hints = pen.toggle(ID_MENU + 37, rect(r.right() - 66.0, y4 + 9.0, 60.0, 28.0), d.wish.hints)
         if d.wish.hints && !before.hints { d.hints = 0u32 }
     } else {
-        let y = row(mut pen, r, 0, "Size", "Of everything on the glass")
+        let y = row(mut pen, r, 0, "Size", "Of words, bars and buttons")
         let v = pen.slider(ID_MENU + 40, rect(x, y + 8.0, wide, 26.0), sat((d.size_goal - 0.8) / 0.4))
         d.size_goal = 0.8 + 0.4 * v
         // it changes only when the slider is let go, or it would run away from the pointer
@@ -79,7 +86,7 @@ pub fn settings(mut d: Desk, mut pen: Pen, mut deck: Deck, r: Rect) {
         d.wish.shake = pen.toggle(ID_MENU + 42, rect(r.right() - 66.0, y2 + 9.0, 60.0, 28.0), d.wish.shake)
         let y3 = row(mut pen, r, 3, "Painted pointer", "Turn it off if it lags behind your hand")
         d.wish.pointer = pen.toggle(ID_MENU + 43, rect(r.right() - 66.0, y3 + 9.0, 60.0, 28.0), d.wish.pointer)
-        let y4 = row(mut pen, r, 4, "Whole screen", "Fills the screen with the game")
+        let y4 = row(mut pen, r, 4, "Full screen", "The game and nothing else")
         if pen.button(ID_MENU + 44, rect(r.right() - 140.0, y4 + 3.0, 136.0, 38.0), "Change", B_QUIET, true) { deck.ask(1, 0) }
     }
     if !same(before, d.wish) { d.save = true }
