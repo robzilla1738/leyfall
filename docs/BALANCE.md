@@ -35,30 +35,30 @@ Rules for changing anything:
 
 ## Where it stands
 
-400 matches on draws nobody tuned on: `node tools/league.mjs 400 from=5600 why=1`.
+400 matches on draws nobody tuned on: `node tools/league.mjs 400 from=30000 why=1`.
 
 ```
 champion    wins          worth   k / d / a          lv   dealt  taken healed   gold  surges   top mid low wild
-Kessa       52% ±  4.7    +1.4   3.8  5.2  5.5   13.3   1039   1006    139    457   27.0      -   -  52   -
-Mossgar     49% ±  4.7    -1.2   2.7  2.2  6.7   13.9    719   1419    170    415   14.7     41  40  51  52
-Ysmere      50% ±  4.7    +0.0   3.6  4.6  6.3   14.0    911    975     49    439   22.8     50  52  46  55
-Veyra       45% ±  4.7    -4.2   6.4  2.6  3.9   14.1    730   1172    138    482   13.3      -  45  58  45
-Kindle      52% ±  4.7    +1.6   3.1  2.4  2.2   14.4    755   1269    174    458   12.1     51   -  25  58
-Thimble     49% ±  4.7    -0.4   2.1  3.7  8.4   13.3    656   1182   1027    412   18.6      -   -  49   -
-Azhur       48% ±  4.7    -0.6   3.5  4.1  6.4   13.9   1082   1065     57    425   29.4     75  47  52  40
-Tock        51% ±  4.7    +1.3   3.9  5.5  5.3   13.7   1145   1087     64    469   29.0     50  53  46  56
-Halvard     52% ±  4.7    +1.3   3.2  2.6  2.4   14.5    691   1300    253    474    9.4     51   -  45  55
-Oolo        51% ±  4.7    +0.8   2.8  2.5  6.4   13.9    571   1713    341    391   13.9     47  25  50  55
-400 matches in 2616 s: Dawn wins 49% ± 5.1, 0 without an end, 19:22 on average (15 to 30 min)
+Kessa       51% ±  5.2    +1.1   3.6  5.4  5.7   13.2   1016   1014    132    447   27.2      -   -  51   -
+Mossgar     53% ±  5.1    +2.4   2.6  2.5  6.5   13.9    726   1426    160    403   14.9     59  56  53  48
+Ysmere      55% ±  5.1    +4.5   3.6  4.5  6.5   14.0    915    966     48    436   22.8     63  53  56  70
+Veyra       51% ±  5.2    +1.3   6.9  2.5  4.3   14.2    774   1184    131    491   14.3      -  37  50  53
+Kindle      47% ±  5.1    -3.2   3.6  2.3  2.8   14.4    782   1292    170    462   12.8     48   -  42  46
+Thimble     51% ±  5.2    +0.7   2.0  3.8  8.2   13.1    648   1176   1010    407   18.6      -   -  51   -
+Azhur       49% ±  5.2    -0.9   3.5  4.3  6.3   13.8   1043   1064     52    419   29.5      0  46  55  50
+Tock        51% ±  5.2    +1.4   4.0  5.5  5.6   13.7   1137   1068     54    465   28.8     75  54  46  50
+Halvard     46% ±  5.1    -3.6   3.2  2.8  2.6   14.4    732   1334    257    467   10.0     48   -  50  36
+Oolo        47% ±  5.1    -3.8   2.6  2.5  5.5   13.8    563   1687    261    383   13.5     57   0  38  51
+400 matches in 1841 s: Dawn wins 47% ± 4.6, 0 without an end, 19:27 on average (16 to 27 min)
 ```
 
 Before all this (240 matches, seeds 1 to 120) the wins were Tock 69, Thimble 65, Ysmere 64, Kessa 52, Mossgar 49, Oolo 45, Kindle 43, Halvard 43, Azhur 39, Veyra 32.
 
-- **Nine of ten are inside 46 to 54. Veyra is not: 45.** Her rules were the same in the three judgings before, where she won 48, 50 and 48, so she is a little weak rather than broken: 47.7 ± 2.5 over all 1600.
+- **All ten are inside what 400 matches can tell from even**: 46 to 55, and the one at 55 stood at 50 in the 400 before. The four judgings below were made before the last rules changed (Overflow gives each ability one use back, not all; hints, towers and the shop do not touch the numbers).
 - It took four judgings, each on new draws, with small corrections in between: Azhur came out at 57 in the first, Tock at 43 and Ysmere at 56 in the second, Ysmere at 60 in the third. With ± 5 on each of ten numbers, chance alone puts about one outside the band, so the next league will show somebody at 45 or 55 too: look at two before changing anything.
-- **Dawn and Dusk**: 49 to 51 here; 43 ± 4.5, 50 and 52 in the three before, 48.4 ± 2.4 over all 1600.
-- **Length**: 19:22 on average, 4 of 1600 under 15 minutes, none under 12, 5 over 28. It is the long end of what we want: three in ten last over 20.
-- **Who leads**: the side that takes the first tower wins 60 of 100, the first Wyrm 59, the one with more gold at ten minutes 64, at fifteen 70. A lead matters and does not decide; nothing needed softening.
+- **Dawn and Dusk**: 47 to 53 here (± 4.6); 49 to 51 in the last of the four judgings, 43 ± 4.5, 50 and 52 in the three before, 48.4 ± 2.4 over all 1600.
+- **Length**: 19:27 on average here, 16 to 27 minutes; in the four judgings 4 of 1600 under 15 minutes, none under 12, 5 over 28. It is the long end of what we want: three in ten last over 20.
+- **Who leads**: the side that takes the first tower wins 60 of 100, the first Wyrm 55, the one with more gold at ten minutes 64, at fifteen 73. A lead matters and does not decide; nothing needed softening.
 - **A round of everything** at level 8 takes 43% (Thimble) to 75% (Veyra); at 15 Azhur takes 96, Ysmere 80, Veyra 79, Tock 77, nobody else more than 61.
 - **Early and late**: in the shortest and the longest third of matches everybody wins between 39 and 57 of 100 (± 9); it was 26 to 79. What is left, over all 1600: Kindle is better late (44, then 55), Azhur early (57, then 47).
 - **Holds**: between bots the longest anybody is held in a match is about 1.4 s, and more than 2 s without a pause happens to a champion once in fifteen matches or less. A person who chains on purpose holds longer, and `arena grip` plays that person: Oolo 2.1 s with everything he has (it was 2.6, and 37% of half a minute; now 24%), Mossgar 2.1 and Ysmere 1.7 with R, Azhur 1.7, Thimble 1.3, Tock 1.0, Halvard 0.8, Kessa 0.2, Veyra and Kindle nothing.

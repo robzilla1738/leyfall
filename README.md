@@ -2,11 +2,13 @@
 
 A five against five arena game of the League of Legends kind, with a world of its own: three lanes, a jungle between them, Spires, monsters, levels, gold, relics, and an enemy Heartwell to break. Ten champions fight with six magics that react with each other, and the land itself takes the colour of whoever fights on it.
 
-Everything is written in [Slime](https://github.com/robzilla1738/slime): rules, bots, models, animation, shaders, pictures, sound and the server. There are no asset files. The whole game is one HTML page of about 10 MB.
+Everything is written in [Slime](https://github.com/robzilla1738/slime): rules, bots, models, animation, shaders, pictures, sound and the server. There are no asset files. The whole game is one HTML page of about 11 MB, for computers, tablets and phones.
 
 ## Play
 
-Open `dist/index.html` in a browser on a computer with a mouse. It needs WebGL 2 and a graphics card; Chrome, Edge, Firefox and Safari have it. Alone, bots take the other nine places.
+Open `dist/index.html` in a browser. It needs WebGL 2 and a graphics card; Chrome, Edge, Firefox and Safari have it. Alone, bots take the other nine places.
+
+### With a mouse
 
 | | |
 | --- | --- |
@@ -23,9 +25,30 @@ Open `dist/index.html` in a browser on a computer with a mouse. It needs WebGL 2
 | `Y`, `Space` | camera follows you or not; look back at yourself |
 | `Esc` | pause, settings, leave |
 
+### With two thumbs
+
+The game sees by itself that it is played with fingers. Turn the phone; the picture lies on its side already, also when the phone keeps its pages upright.
+
+| | |
+| --- | --- |
+| left thumb, anywhere at the lower left | a stick: draw, and that way you walk |
+| the large sword | attack whoever is near; hold to go on. The small one beside it is for runelings and Spires |
+| tap an ability | cast it at whoever it is meant for |
+| hold it and draw | aim it yourself: lift to cast, go to the cross to let it go |
+| hold it still | read what it does |
+| the stone with a plus | raise an ability after a new level |
+| tap the gold | the shop; at the spring the advised relic is one tap beside it |
+| the house, the pin | go home; point something out to your side |
+| finger on the map | look there |
+| tap a foe, tap the ground | attack it, walk there; draw to look about, two fingers for the distance |
+
+Settings has the size of the buttons.
+
+### To know
+
 **The one thing to know:** an ability leaves its magic on a foe for four seconds. A *different* magic on top, yours or a friend's, sets off a **Surge**, and the second magic decides which: fire detonates, frost freezes, storm leaps, wild heals, astral readies you sooner, shade silences. The land and everything else is under "How to play" on the first page.
 
-**Is it slow?** Settings, Screen, Speed shows how many pictures a second you get, and what draws them. The game lowers its own sharpness on slow computers, where that makes it faster. If it says that the browser draws without the graphics card, turn on hardware acceleration in the browser's settings.
+**Is it slow?** Settings, Screen, Speed (on a phone: Settings, Pictures a second) shows how many pictures a second you get, and what draws them. The game lowers its own sharpness on slow computers, where that makes it faster. If it says that the browser draws without the graphics card, turn on hardware acceleration in the browser's settings.
 
 ## Play with friends
 
@@ -57,9 +80,10 @@ Pictures and browser tests need Node and Playwright; the game does not.
 | [docs/KITS.md](docs/KITS.md) | how a champion's abilities are written |
 | [docs/BALANCE.md](docs/BALANCE.md) | how even the champions are, how that is measured, what is still weak |
 | [docs/CONTRACTS.md](docs/CONTRACTS.md) | how the pieces fit, every command and tool |
+| [docs/TOUCH.md](docs/TOUCH.md) | how it is played with fingers, and what a phone gets instead |
 | [docs/EFFECTS.md](docs/EFFECTS.md), [LIGHT](docs/LIGHT.md), [SCULPTING](docs/SCULPTING.md), [GLASS](docs/GLASS.md), [SOUND](docs/SOUND.md) | magic, light, models, interface, sound |
 | [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) | hosting, and how all see the same world |
 
 ## What is not known yet
 
-The game was made on a machine without a graphics card and without loudspeakers. Pictures, rules, menus and the line between players are tested; how fast it runs on real graphics cards and how it sounds to a human ear is not.
+The game was made on a machine without a graphics card, without loudspeakers and without a phone. Pictures, rules, menus, fingers (made-up ones) and the line between players are tested; how fast it runs on real graphics cards and real phones, how warm they get, and how it sounds to a human ear is not.
