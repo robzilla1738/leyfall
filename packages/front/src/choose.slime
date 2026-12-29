@@ -72,14 +72,17 @@ pub fn choose(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck) {
     card(mut f, mut pen, mut l, small)
     ability_slip(mut f, mut pen, left + if small { 334.0 } else { 470.0 })
     leaf_through(mut f, pen, ID_ABILITY, ID_SPELL + 4)
-    if f.chats { chats(mut f, mut pen, l) }
-    if !alone && (f.name.n == 0 || f.field == FIELD_NAME) { ask_name(mut f, mut pen) }
+    let asks = !alone && (f.name.n == 0 || f.field == FIELD_NAME)
+    if asks && !pen.touch { ask_name(mut f, mut pen) }
     f.sure = max(f.sure - pen.dt, 0.0)
     if f.sure > 0.0 { pen.glow(130.0, 55.0, 420.0, 170.0, thin(tint(0xd8405au32, 1.0), 0.6 * sat(f.sure * 2.0))) }
     if back(mut pen, ID_CHOOSE + 39, if alone { "Back" } else if f.sure > 0.0 { "Really leave?" } else { "Leave the room" }, f.field == FIELD_NONE && f.sheet == SHEET_NONE && f.place < 0 && f.aim < 0) {
         part(mut f, mut l) }
     if pen.hand.takes(KY_ESC) { f.place = -1
         f.aim = -1 }
+    // what one writes in with fingers lies at the top left, over the way back
+    if pen.touch { if asks { ask_name(mut f, mut pen) }
+        if f.chats { chats(mut f, mut pen, l) } }
 }
 fn dusk_foot(mut pen: Pen, high: f32) {
     let sw = pen.w
@@ -396,7 +399,7 @@ fn room(mut f: Front, mut pen: Pen, mut l: Link, small: bool) {
     if pen.button(ID_CHOOSE + 41, rect(x + letters + 24.0, y + size * 0.42 - copy * 0.5, 186.0, copy), if fresh { "Copied" } else { "Copy the link" }, if fresh { B_QUIET } else { B_MAIN }, true) { l.copy_link()
         f.copied = 0.0 }
     let watching = watchers(l.lobby)
-    pen.text(mid, y + size * 0.8 + 26.0, plain(16.0, tint(0xd8d0e8u32, 1.0)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), if watching == 1 { "1 more is watching".to_string() } else if watching > 0 { "{watching} more are watching" } else if f.tabs { "Friends type these letters in another tab of this browser".to_string() } else { "Friends type these letters, or open the link".to_string() })
+    pen.text(mid, y + size * 0.8 + if f.touch { 33.0 } else { 26.0 }, plain(16.0, tint(0xd8d0e8u32, 1.0)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), if watching == 1 { "1 more is watching".to_string() } else if watching > 0 { "{watching} more are watching" } else if f.tabs { "Friends type these letters in another tab of this browser".to_string() } else { "Friends type these letters, or open the link".to_string() })
 }
 /// Five letters over a width of `w`, with the same gap after a narrow one as after a wide one.
 pub fn spread(mut pen: Pen, x: f32, y: f32, w: f32, gold: Look, code: [u8; 5]) {
