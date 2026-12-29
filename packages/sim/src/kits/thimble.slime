@@ -29,7 +29,7 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.show = 0.55
             a.aim.speed = 14.0
             a.aim.heal = true
-            a.base = per(rank, 60.0, 30.0)
+            a.base = per(rank, 65.0, 32.0)
             a.by_magic = 0.50
             a.a = 4.0                       // how many it meets
             a.b = TENDER
@@ -57,7 +57,7 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.aim.delay = 0.40
             a.aim.holds = true
             a.aim.heal = true
-            a.base = per(rank, 130.0, 85.0)
+            a.base = per(rank, 140.0, 90.0)
             a.by_magic = 0.60
             a.a = 1.25                      // stunned
             a.b = per(rank, 60.0, 35.0)     // each of three times it heals
@@ -225,28 +225,38 @@ fn in_need(w: World, me: i32, r: f32) -> i32 {
             best = j } }
     best
 }
-/// The lantern goes where it holds two foes, or where a friend is about to fall, or where one foe can be finished with a friend beside him.
+/// How many foes the lantern would hold at `at`: whole who stands in it now and will when it opens, less who runs in or out.
+fn held_at(w: World, me: i32, at: vec2) -> f32 {
+    let f = champs_of(w, in_ring(w, me, at, 6.5))
+    let mut sum = 0.0
+    for i in 0..f.n { let u = w.units[f.id[i]]
+        if !shown(w, f.id[i], w.units[me].team) || u.state[S_SAFE] > 0.0 { continue }
+        let then = dist(u.pos + (u.pos - u.old) * 18.0, at)
+        sum += 0.5 * flag(dist(u.pos, at) < 3.4) + 0.5 * flag(then < 3.2) }
+    sum
+}
+/// The lantern goes where it holds two foes, or saves a friend who is about to fall, or holds one weak foe with friends beside him.
 fn best_place(w: World, me: i32) -> Urge {
     let p = w.units[me].pos
     let f = champs_of(w, in_ring(w, me, p, 9.0))
     let mut best = vec2(0.0, 0.0)
-    let mut most = 1.95
+    let mut most = 1.9
     for i in 0..f.n { let a = w.units[f.id[i]]
         if !shown(w, f.id[i], w.units[me].team) { continue }
         for k in i..f.n { let b = w.units[f.id[k]]
-            // where the middle between them will be when it opens
-            let to = (a.pos + b.pos) * 0.5 + (a.pos - a.old + b.pos - b.old) * 7.0
+            let to = (a.pos + b.pos) * 0.5 + (a.pos - a.old + b.pos - b.old) * 5.0
             let d = to - p
             let at = if len2(d) > 7.0 { p + dir2(d) * 7.0 } else { to }
-            let g = pals(w, me, at, 4.5)
-            let j = frailest(w, g, -1)
-            let low = if j >= 0 { health(w, j) } else { 1.0 }
-            let mut v = foes_by(w, me, at, 3.2).to_f32() * (if g.n > 0 { 1.0 } else { 0.8 })
-            if low < 0.35 { v += 1.1 }
-            if g.n > 1 && (health(w, f.id[i]) < 0.45 || health(w, f.id[k]) < 0.45) { v += 1.0 }
+            let held = held_at(w, me, at)
+            if held < 0.9 { continue }
+            let j = frailest(w, pals(w, me, at, 3.2), -1)
+            let mut v = held
+            if j >= 0 { v += 0.15 }
+            if j >= 0 && health(w, j) < 0.38 && w.units[j].struck < 1.0 { v += 1.0 }
+            if min(health(w, f.id[i]), health(w, f.id[k])) < 0.45 && pals(w, me, at, 5.5).n > 1 { v += 0.95 }
             if v > most { most = v
                 best = at } } }
-    if most < 1.96 { return not_now() }
+    if most < 1.91 { return not_now() }
     now_at(best, -1)
 }
 /// Into the hat to stand by a friend in trouble, between him and whoever is after him; or away from there himself.

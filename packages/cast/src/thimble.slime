@@ -724,7 +724,7 @@ fn mossing(o: Doll, c: Cue) -> Doll {
 fn hat_trick(o: Doll, t: f32) -> Doll {
     let mut d = o
     let gone = ramp(0.03, 0.12, t) * (1.0 - ramp(0.44, 0.47, t))
-    let away = ramp(0.10, 0.17, t) * (1.0 - ramp(0.45, 0.50, t))
+    let away = ramp(0.10, 0.17, t) * (1.0 - ramp(0.44, 0.51, t))
     let out = ramp(0.44, 0.47, t) * (1.0 - ramp(0.80, 1.0, t))
     let mut leap = o
     leap.a = Puppet { hips: vec3(0.0), hips_turn: vec3(0.05, 0.0, 0.0), chest: vec3(-0.20, 0.0, 0.0), head: vec3(-0.20, 0.0, 0.0), hand_l: vec3(0.50, 0.96, 0.16), hand_r: vec3(-0.50, 0.92, 0.26), held: vec3(-0.20, 0.0, 0.20),
@@ -739,8 +739,8 @@ fn hat_trick(o: Doll, t: f32) -> Doll {
     d.x.size = max(1.0 - away, 0.002)
     d.x.spin = 9.0 * ease_in(sat(t / 0.18)) * (1.0 - ramp(0.40, 0.44, t)) - 11.0 * (1.0 - ease_out((t - 0.45) / 0.37)) * ramp(0.40, 0.44, t)
     // up through the ground, one hop, and down
-    let y = if t < 0.45 { 0.0 } else if t < 0.62 { blend(-1.70, 0.46, ease_out((t - 0.45) / 0.17)) } else { 0.46 * (1.0 - sq(sat((t - 0.62) / 0.16))) }
-    d.x.hop = vec3(0.0, if t < 0.40 { 0.0 } else if t < 0.45 { -1.70 * ramp(0.40, 0.45, t) } else { y }, 0.0)
+    let y = if t < 0.45 { 0.0 } else if t < 0.62 { blend(-1.45, 0.46, ease_out((t - 0.45) / 0.17)) } else { 0.46 * (1.0 - sq(sat((t - 0.62) / 0.16))) }
+    d.x.hop = vec3(0.0, if t < 0.40 { 0.0 } else if t < 0.45 { -1.45 * ramp(0.40, 0.45, t) } else { y }, 0.0)
     d.x.off = d.x.off + vec3(0.0, 0.62 * sine(sat((t - 0.58) / 0.30) * PI), 0.0)
     d.x.squash += -0.30 * pulse(sat((t - 0.76) / 0.20), 0.25)
     d }
@@ -765,10 +765,9 @@ fn unveil(o: Doll, c: Cue) -> Doll {
     s.x.star = 1.5
     s.x.flare = 0.2
     let mut d = o.play(w, s, beats(c.t, HIT, 0.30))
-    let up = ramp(HIT, HIT + 0.22, c.t)
+    let up = ramp(HIT, HIT + 0.22, c.t) * ramp(0.82, 0.60, c.t)
     d.x.loose = vec3(0.0, 1.5 * up, 0.0)
     d.x.star = d.x.star * (1.0 - ramp(HIT + 0.10, HIT + 0.24, c.t) * (1.0 - ramp(0.80, 0.98, c.t)))
-    if c.t > HIT + 0.24 { d.x.loose = vec3(0.0) }
     d }
 /// The hat has slipped over his eyes and he goes round in circles under it.
 fn stunned(o: Doll, c: Cue) -> Doll {
@@ -907,9 +906,15 @@ fn late(was: [Mood; 14], w: f32, z: f32) -> Mood {
 pub fn pose(c: Cue, mut p: Pose) { let r = rig()
     let mut d = acting(c)
     let mut was = [mood(d); 14]
-    for i in 1usize..PAST { was[i] = mood(acting(ago(c, i.to_i32().to_f32() * EACH))) }
-    // what hangs has come to rest when an act is over; and it does not feel the jump through the hat
-    let calm = (if c.act >= 2 && c.act <= 6 { 1.0 - ramp(0.80, 1.0, c.t) } else { 1.0 }) * (if c.act == 5 { ramp(0.60, 0.74, c.t) } else if c.act == 11 { ramp(0.44, 0.6, c.t) } else { 1.0 })
+    // when an act is over, what hangs has forgotten it
+    let over = if c.act >= 2 && c.act <= 6 { ramp(0.80, 1.0, c.t) } else { 0.0 }
+    for i in 1usize..PAST { let mut b = ago(c, i.to_i32().to_f32() * EACH)
+        was[i] = mood(acting(b))
+        if over > 0.0 { b.act = 0
+            let q = mood(acting(b))
+            was[i] = Mood { turn: blend3(was[i].turn, q.turn, over), at: blend3(was[i].at, q.at, over), crook: blend3(was[i].crook, q.crook, over) } } }
+    // and it does not feel the jump through the hat
+    let calm = (if c.act == 5 { ramp(0.05, 0.0, c.t) + ramp(0.60, 0.74, c.t) } else if c.act == 11 { ramp(0.44, 0.6, c.t) } else { 1.0 })
     if c.act != A_DEATH { d.a.chest = d.a.chest + vec3(0.16, 0.10, 0.0) * c.flinch
         d.x.off.y += 0.07 * c.flinch
         d.x.eyes += 0.5 * c.flinch }
