@@ -86,7 +86,7 @@ export function device(canvas, bundle) {
   function mesh(id, corners, indices, cuts = [indices.length]) {
     const m = meshes[id] ??= {v:gl.createBuffer(), i:gl.createBuffer(), arrays:new Map()}
     m.cuts = cuts
-    m.wide = corners.length > 8 * 65536
+    m.wide = corners.length > 8 * 65535
     gl.bindVertexArray(null)
     gl.bindBuffer(gl.ARRAY_BUFFER, m.v)
     gl.bufferData(gl.ARRAY_BUFFER, corners, gl.STATIC_DRAW)

@@ -8,6 +8,7 @@
 //     ten           ten champions in one picture
 //     sweep         the whole land from both distances: only the heaviest places are told
 //     glide         behind the title, every second of the way: the heaviest picture of each of the five places
+//     war:0-11      the heaviest picture between 6 s before one of those moments and 4 s after it; warfar the same with the lens farthest out
 //     page          seconds until the title, seconds of work in the forge, and memory
 //   file=   another build to weigh      shots=NAME saves shots/weigh/NAME/PLACE.png        each=1 lists the models that cost most
 //   node tools/weigh.mjs vs A B       two measurements side by side (shots/weigh/A.json), and for each place the two pictures and what differs, eight times as strong
@@ -74,12 +75,16 @@ async function visit(g, word, see) { const [where, rest] = word.split(':')
     for (let i = 0; i <= Math.max(...want); i++) { await g.run(i ? 17.05 : 8); if (want.includes(i)) await see(`title${i}`) } }
   else if (where === 'glide') { const most = []; await g.run(3.5)
     for (let t = 3.5; t < 86; t++) { await g.frames(1, 0, true); const w = weight(await asked(g)), i = Math.floor((t - 1) / 17.05); if (!(most[i]?.[0].triangles > w.triangles)) most[i] = [w, t]; await g.run(1) }
-    most.forEach(([w, t], i) => console.log(`title${i}: ${k(w.triangles)}k triangles and ${w.draws} draws at most, ${t} s after the start`)) }
+    most.forEach(([w, t], i) => console.log(`title${i}: ${k(w.triangles)}k triangles and ${w.draws} draws in the heaviest picture, ${t} s after the start`)) }
   else if (where === 'choose') { await g.run(3); await spot(g, 5001); await g.run(0.6)
     for (const c of list(rest ?? '0,4,9')) { await spot(g, 5200 + c); await g.run(1.5); await see(`choose${c}`) } }
   else if (where === 'faces') { await g.run(3); await spot(g, 5001); await g.run(1); await g.key('enter'); await g.run(1.2); await see('faces') }
   else if (where === 'results') { await g.run(3); await spot(g, 5001); await g.run(1); await g.key('enter'); await g.run(6); await g.call('give', 12, 1, -1, 0, 0); await g.run(9); await see('results') }
   else if (where === 'fight') for (const i of list(rest ?? '0-11')) { await rush(g, BOOK[i]); await g.shot(); await see(`fight${i}`) }
+  else if (where === 'war' || where === 'warfar') for (const i of list(rest ?? '0-11')) { await rush(g, {...BOOK[i], tick: BOOK[i].tick - 180}); let top
+    if (where === 'warfar') for (let n = 0; n < 4; n++) { await g.page.evaluate(() => leyfall.hand.put(5, 1)); await g.frames(1, 0.001, true) }
+    for (let t = -6; t <= 4; t += 0.5) { await g.frames(15, 1 / 30, true); const w = weight(await asked(g)); if (!(top?.triangles > w.triangles)) top = {...w, t} }
+    console.log(`${where}${i}: ${k(top.triangles)}k triangles and ${top.draws} draws in the heaviest picture, ${top.t} s from the moment`) }
   else if (where === 'siege') { await rush(g, {champ: 4, seed: 7, tick: 15311}); await gaze(g, 12, 43, NEAR); await g.run(0.4); await see('siege') }
   else if (where === 'ten') { await g.run(0.2); await g.call('moment', 0, 4, 0); await g.call('gaze', 0, 0, 1, 0, 0.93, 38, 0.44); await g.run(0.6); await see('ten') }
   else { await rush(g, {champ: 4, seed: 7, tick: 4100})

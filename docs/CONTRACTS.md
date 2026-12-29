@@ -83,6 +83,8 @@ Look at the pictures you make. Software rendering here is slow (about a second f
 
 **Budgets**, on screen at once at 60 frames on a laptop: 400 000 triangles, 250 draws. A model at its finest: a champion up to 14 000 triangles and 40 bones, what belongs to one 2 500, a small minion 1 800 and 12 bones, a large one 3 200 and 20, a beast 9 000, a tower 7 000, a Heartwell 9 000, a ruin 3 000 (`budget` in `cast` holds everybody to it). Each model within 2 s in the forge.
 
+What pictures of 1280x720 ask for now (`tools/weigh.mjs`), triangles and draws: title 136 to 356k and 80 to 153 (388k and 153 in the heaviest picture of its glides); choosing 187k and 90; results 221k and 91; a lane 141 to 207k and 75 to 98; the wilds 108 to 262k and 69 to 104; a siege 257k and 115; the twelve fights of `tools/clarity.json` 205 to 375k and 99 to 150. Keep a match below 380 000, so that a new effect still finds room.
+
 **Levels.** Sculpt a model once, at its finest. The forge makes the rest of it (`packages/forge/src/levels.slime`) with `sculpt.coarser`, which pulls corners together where shape, paint, light and bones change least; all levels share one list of corners. A mesh word names the model and which pieces of it to draw: `level_whole(mesh, MIDDLE)`, `level_solid`, `level_clear`, `level_shape`, `level_caster` in `wire`; a plain mesh number is the whole model at its finest.
 
 - In a match everything keeps one level, however the lens moves, so nothing pops: creatures their middle one, props their finest.
