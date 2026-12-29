@@ -91,7 +91,7 @@ pub fn play_show(mut x: Fx, mut w: World, mut s: Show) {
     let t = s.tick - FIRST
     match s.what {
         SHOW_CAST => { cast_show(mut w, s.a, s.b, t) }
-        SHOW_COMMON => { common_show(mut w, s.a, t) }
+        SHOW_COMMON => { common_show(mut w, s.a, 1 - s.b, t) }
         SHOW_SURGE => { if t == 0 { tell(mut w, E_SURGE, 0, 5, s.a, s.b, 60.0, SITE)
             w.units[FOE].prime = -1 } }
         SHOW_STATE => { if t == 0 { w.units[FOE].state[s.a.to_usize()] = 1.0
@@ -251,9 +251,9 @@ fn besiege(mut w: World, k: i32, into: i32) {
         w.bolts[j].a = k.to_f32() } }
 }
 /// 0 blow, 1 magic blow, 2 crit, 3 heal, 4 level, 5 gold, 6 a champion falls, 7 minions fall, 8 blink, 9 the way home, 10 arrived, 11 back to life,
-/// 12 a Spire shoots at one champion five times, 13 a Spire falls, 14 the Heartwell breaks, 15 minion bolts, 16 primed, 17 Mend, 18 Rush, 19 Barrier, 20 Snare, 21 Watcher,
+/// 12 a Spire shoots at one champion five times, 13 a Spire falls, 14 the Heartwell breaks (`side` whose they are; from the tool 0 Dusk's, 1 Dawn's), 15 minion bolts, 16 primed, 17 Mend, 18 Rush, 19 Barrier, 20 Snare, 21 Watcher,
 /// 22 the land turns, 23 three at once, 24 sigil, 25 parried, 26 a call, 27 warnings of a foe and a friend, 28 a burn's tick, 29 relics, 30 ten champions at once.
-fn common_show(mut w: World, a: i32, t: i32) {
+fn common_show(mut w: World, a: i32, side: i32, t: i32) {
     let me = w.units[ME].pos
     let foe = w.units[FOE].pos
     let own = SITE - ALONG * 2.0
@@ -283,16 +283,16 @@ fn common_show(mut w: World, a: i32, t: i32) {
             tell(mut w, E_BLINK, 0, -1, 0, 0, 0.0, me) }
         10 => { tell(mut w, E_HOME, 0, -1, 1, 0, 0.0, me) }
         11 => { tell(mut w, E_SPAWN, 0, -1, 0, 0, 0.0, me) }
-        13 => { let i = tower_unit(1, 0)
-            stand(mut w, i.to_usize(), K_TOWER, 0, 1, SITE)
+        13 => { let i = tower_unit(side, 0)
+            stand(mut w, i.to_usize(), K_TOWER, 0, side, SITE)
             w.units[i.to_usize()].hp = 0.0
             act(mut w, i.to_usize(), A_DEATH, 2.0)
-            tell(mut w, E_TOWER, i, -1, 1, 0, 0.0, SITE) }
-        14 => { let i = well_unit(1).to_usize()
-            stand(mut w, i, K_WELL, 0, 1, SITE)
+            tell(mut w, E_TOWER, i, -1, side, 0, 0.0, SITE) }
+        14 => { let i = well_unit(side).to_usize()
+            stand(mut w, i, K_WELL, 0, side, SITE)
             w.units[i].hp = 0.0
             act(mut w, i, A_DEATH, 2.0)
-            tell(mut w, E_END, -1, -1, 0, 0, 0.0, SITE) }
+            tell(mut w, E_END, -1, -1, 1 - side, 0, 0.0, SITE) }
         15 => { loose(mut w, L_SPARKER, -1, own + vec2(0.0, -1.0), ALONG, 9.0, 5.0)
             loose(mut w, L_LOBBER, -1, own + vec2(0.0, 1.0), ALONG, 7.0, 5.0) }
         16 => { for i in 0..3 { stand(mut w, (6 + i).to_usize(), K_CHAMP, 0, 1, SITE + vec2(-2.4 + i.to_f32() * 2.4, 1.6))
