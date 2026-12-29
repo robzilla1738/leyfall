@@ -6,7 +6,7 @@
 //       N may be a range, as in verb:0-5,2 or verb:0,0-5
 // keys: out=NAME  from=0  to=1.2 (seconds after the start)  cols=8  cell=280  away=14 (36 is the match camera; 14 in a cell of 300 has its scale)
 //       pitch=0.96  x=0 z=0 (what is looked at, beside the stage)  at=0.1,0.3 (exact times instead)  load=1 (prints what it cost)
-//       foe=1 (seen by the one it is done to)
+//       foe=1 (seen by the one it is done to)  file=old.html (another build, to compare)
 import fs from 'node:fs'
 import zlib from 'node:zlib'
 const KINDS = {cast:0, common:1, surge:2, state:3, bolt:4, zone:5, verb:6, land:7, wyrm:8}
@@ -14,7 +14,7 @@ const args = process.argv.slice(2), o = {from:0, to:1.2, cols:8, cell:280, away:
 const spread = s => { const m = String(s).match(/^(-?\d+)-(\d+)$/); return m ? Array.from({length:m[2] - m[1] + 1}, (_, i) => +m[1] + i) : [+s] }
 for (const a of args) {
   const [k, v] = a.split('='), [kind, rest = '0'] = a.split(':')
-  if (v !== undefined) o[k] = k === 'at' || k === 'out' ? v : +v
+  if (v !== undefined) o[k] = ['at', 'out', 'file'].includes(k) ? v : +v
   else if (kind in KINDS) { const [p, q = '0'] = rest.split(','); for (const i of spread(p)) for (const j of spread(q)) rows.push([KINDS[kind], i, j]) }
 }
 if (args[0] === 'sprites') await sprites()
@@ -27,7 +27,7 @@ async function sheet() {
   if (rows.some(r => r[0] === KINDS.wyrm)) Object.assign(o, {x:o.x + 45.5, z:o.z - .5})
   // the stage starts its effect in the fourth tick
   const start = 0.1
-  const g = await open({width:o.cell, height:o.cell, query:o.full ? '' : 'only=0,1,2,3,4,5,6,7,8,9,20,21,30,31,32,33,34,35,36,37,38,39,40,41,42,43,46,47,48,49,50,51,56,57,58,59,60,61,62,63,64,65,66,67,68,69'})
+  const g = await open({width:o.cell, height:o.cell, file:o.file ?? 'dist/index.html', query:o.full ? '' : 'only=0,1,2,3,4,5,6,7,8,9,20,21,30,31,32,33,34,35,36,37,38,39,40,41,42,43,46,47,48,49,50,51,56,57,58,59,60,61,62,63,64,65,66,67,68,69'})
   await g.page.evaluate(([w, h]) => { const c = globalThis.sheet = document.createElement('canvas'); c.width = w; c.height = h; globalThis.pen = c.getContext('2d') }, [o.cell * times.length, o.cell * rows.length])
   const most = [0, 0, 0, 0]
   for (const [j, [what, a, b]] of rows.entries()) {
