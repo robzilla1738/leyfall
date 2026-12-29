@@ -47,7 +47,7 @@ pub fn body(mut x: Fx, w: World, i: i32) {
     let pool = vec3(u.pos.x, SURFACE, u.pos.y)
     let h = hue(m)
     let under = u.act == A_W && t > 0.45 && t < 1.05 || u.act == A_SPAWN && t < 0.45
-    if u.act != A_DEATH && !under { aura(mut x, i, m, if u.act == A_Q || u.act == A_W { 1.6 } else { 1.0 })
+    if u.act != A_DEATH && !under { aura(mut x, i, m, if u.act == A_Q || u.act == A_W { 1.6 } else { 1.0 }, u.act != A_W && u.act != A_SPAWN)
         let mid = back(x, 0.3)
         x.light(mid + UP * 0.5, 7.0, h.ink * 0.8, 0.0) }
     if u.act == A_IDLE || u.act == A_RUN || u.act == A_ATTACK { drizzle(mut x, m, pool) }
@@ -65,8 +65,8 @@ pub fn body(mut x: Fx, w: World, i: i32) {
         _ => {}
     }
 }
-/// What lives on its back, in the manner of its magic.
-fn aura(mut x: Fx, i: i32, m: i32, much: f32) {
+/// What lives on its back, in the manner of its magic. When it pours itself along too fast (not `calm`), nothing trails round it.
+fn aura(mut x: Fx, i: i32, m: i32, much: f32, calm: bool) {
     let h = hue(m)
     // the tail ends in mist
     let end = back(x, 1.0)
@@ -123,7 +123,7 @@ fn aura(mut x: Fx, i: i32, m: i32, much: f32) {
                 let a = x.time * (1.7 - 0.2 * e) + e * 2.2
                 let q = p + (s * sine(a) + UP * cosine(a)) * (1.05 - 0.12 * e)
                 show(mut x, q, SPR_STAR, 0.44 - 0.04 * e, a, if k % 2 == 0 { h.two * 1.4 } else { h.ink * 1.6 }, h.core, 0.35)
-                x.wake(unit_key(i, k), q, 0.10, 0.95, if k % 2 == 0 { h.two } else { h.ink * 1.3 }, 0.1, R_STARS, false) }
+                if calm { x.wake(unit_key(i, k), q, 0.10, 0.95, if k % 2 == 0 { h.two } else { h.ink * 1.3 }, 0.1, R_STARS, false) } }
             for _k in 0..x.many(9.0 * much) { let p = upon(mut x, 0.0, 1.0)
                 let r = x.any_way()
                 let one = Speck { at: p + r * x.dice.span(0.4, 1.2), go: UP * -0.25, life: x.dice.span(0.8, 1.5), hold: 0.3, size: x.dice.span(0.14, 0.30), grow: 0.01, ink: if x.dice.luck(0.4) { h.two * 1.5 } else { h.ink * 1.5 }, core: h.core, cover: 0.0, shape: SPR_GLINT, ..speck() }
