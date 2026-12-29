@@ -324,8 +324,8 @@ pub fn energy(v: Glow, @builtin(front_facing) front: bool, @binding(0, 0) @unifo
         let a = weave(sheet, soft, vec2(p.x + p.z * 0.5, p.y * 0.9 + p.z * 0.3))
         let b = weave(sheet, soft, vec2(p.x * 2.3 - p.z, p.y * 2.1 + 0.3))
         let lump = a.x * 0.70 + b.x * 0.35
-        let hot = facing * 0.75 + lump * 0.85 + (1.0 - h) * 0.15 - wear * 1.35 - 0.30
-        m = ramp(0.10, 0.18, facing * 1.1 + (lump - 0.5) * 0.9 - wear * 0.75) * keep(sat(lump), max(wear * 1.6 - 0.75, 0.0))
+        let hot = facing * 0.75 + lump * 0.85 + (1.0 - h) * 0.15 - wear * 1.05 - 0.30
+        m = ramp(0.10, 0.18, facing * 1.1 + (lump - 0.5) * 0.9 - wear * 0.95) * keep(sat(lump), max(wear * 2.0 - 0.60, 0.0))
         c = mix3(ink * 0.05 + vec3(0.020, 0.012, 0.022), ink * 0.45, ramp(0.02, 0.24, hot))
         c = mix3(c, ink * 1.15, ramp(0.24, 0.42, hot))
         c = mix3(c, core, ramp(0.52, 0.78, hot))
@@ -490,7 +490,7 @@ fn stuff(sheet: texture2d<f32>, soft: sampler, magic: f32, q: vec2, r: f32, t: f
     vec2(ramp(0.12, 0.02, s.x) * 0.9 + s.y * 0.10, 0.6 + 0.3 * s.y)
 }
 /// Drawings: 0 disc, 1 lane, 2 fan (warnings), 3 shock ring, 4 magic circle, 5 cracks, 6 pool, 7 stain, 8 briar, 9 star map,
-/// 10 fissure (a lane), 11 border, 12 sheen, 13 gust, 14 rime, 15 blast, 16 shadow.
+/// 10 fissure (a lane), 11 border, 12 sheen, 13 gust, 14 rime, 15 blast, 16 shadow, 17 dart (a lane).
 @gpu(fragment)
 pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
     let kind = v.size.z
@@ -795,6 +795,16 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
         let bed = live * ramp(1.0, 0.45, n) * (0.40 + 0.45 * h.x)
         c = (ink * (bed * 0.55 + m * 0.5) + core * (m * 0.65)) * stays
         cover = (bed * 0.62 + m * 0.6) * stays }
+    else if kind > 16.5 {
+        // a drop with its round end foremost: dark within, red at the edge, both dying away behind
+        let k = sat(q.y / long)
+        let nose = 1.0 - far / long
+        let wide = far * (if k < nose { pow(k / nose, 0.7) } else { sqrt(max(1.0 - sq((k - nose) / (1.0 - nose)), 0.0)) })
+        let d = abs(q.x) - wide
+        let m = line(d + 0.05, 0.045, px) * inside(d, px) * ramp(0.12, 0.60, k)
+        let bed = inside(d, px) * k * 0.34
+        c = ink * (1.15 * m) + ink * (bed * 0.10)
+        cover = max(m * 0.92, bed) }
     else if kind < 15.5 {
         // the burst of a blow, lying under everybody: petals that run out to sharp tips, white at the root, eaten from the root outward
         let n = r / far

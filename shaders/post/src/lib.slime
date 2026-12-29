@@ -29,7 +29,7 @@ fn gathered(c: vec3, strict: f32) -> vec3 {
     (own - vec3(white)) * ((hot + room * over / (over + room)) / (1.0 - white))
 }
 /// How much of an effect may lie on a champion.
-const VEIL: f32 = 0.20
+const VEIL: f32 = 0.17
 /// What the land is seen through when it steps back.
 const NIGHT: vec3 = vec3(0.010, 0.016, 0.036)
 
@@ -72,7 +72,8 @@ pub fn meet(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) air: tex
     let s = who.sample_level(soft, v.uv - vec2(e.x, 0.0 - e.y) * 0.9, 0.0)
     let all = mid * 0.2 + (a + b + c + d + p + q + r + s) * 0.1
     let near = who.sample_level(soft, v.uv, 2.0).w
-    let inside = ramp(0.45, 0.80, all.w)
+    // what is thin, a feather or a limb, is body too
+    let inside = max(ramp(0.45, 0.80, all.w), 0.75 * ramp(0.30, 0.80, mid.w))
     let load = max(m.w, top)
     let deep = inside * (0.35 + 0.65 * ramp(0.55, 0.95, near))
     let told = all.xyz * (1.0 / max(all.w, 0.02))
@@ -93,22 +94,22 @@ pub fn meet(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) air: tex
     let outer = sat(0.10 + 1.25 * dot(away, whole * (1.0 / sqrt(dot(whole, whole) + 0.03))))
     let brush = tooth.sample_level(soft, v.clip.xy * (0.011 * 720.0 / f.size.y), 0.0).z
     let band = ramp(0.0, 0.42, all.w) * ramp(0.88, 0.48, all.w)
-    let line = band * outer * sat(told.z * (1.0 + 0.8 * ramp(0.15, 0.8, load))) * (0.74 + 0.26 * up) * (0.72 + 0.5 * brush)
+    let line = band * outer * sat(told.z * (1.0 + 0.8 * ramp(0.15, 0.8, load))) * (0.74 + 0.26 * up) * (0.72 + 0.5 * brush) * (1.0 - 0.70 * ramp(0.4, 0.9, mid.w))
     let friend = mix3(DAWN_LINE, DUSK_LINE, f.look.w)
-    // every champion has a number of his own: where it changes one stands before another
+    // every champion has a number of his own: where it changes one stands before another. The line lies on one of the two, the foe if there is one
     let own = mid.x / max(mid.w, 0.02)
-    let other = max(max(abs(a.x / max(a.w, 0.02) - own) * step(0.6, a.w), abs(b.x / max(b.w, 0.02) - own) * step(0.6, b.w)),
-        max(abs(c.x / max(c.w, 0.02) - own) * step(0.6, c.w), abs(d.x / max(d.w, 0.02) - own) * step(0.6, d.w)))
+    let other = max(max((own - a.x / max(a.w, 0.02)) * step(0.6, a.w), (own - b.x / max(b.w, 0.02)) * step(0.6, b.w)),
+        max((own - c.x / max(c.w, 0.02)) * step(0.6, c.w), (own - d.x / max(d.w, 0.02)) * step(0.6, d.w)))
     let seam = ramp(0.020, 0.035, other) * step(0.6, mid.w)
-    // oneself has a line twice as wide, outside the body, loudest when others are near
+    // oneself has a line twice as wide, wholly outside the body, loudest when others are near
     let me = who.sample_level(soft, v.uv, 1.6 + size).y
-    let wide = ramp(0.05, 0.24, me) * (1.0 - ramp(0.50, 0.85, all.y)) * sat(0.35 + outer) * sat(0.25 + told.z)
+    let wide = ramp(0.05, 0.24, me) * (1.0 - ramp(0.02, 0.30, mid.w)) * sat(outer * 1.1) * sat(0.25 + told.z)
     let ink = mix3(mix3(friend, FOE_LINE, step(0.48, if inside > 0.5 { own } else { told.x })), OWN_LINE, max(ramp(0.3, 0.6, told.y), wide))
     let dark = 1.0 - (1.0 - shade * (0.22 + (0.46 + 0.16 * told.y) * ramp(0.2, 1.0, load)) * told.z) * (1.0 - halo * ramp(0.0, 0.5, load))
     let lit = light * (thin * (1.0 - dark))
     let far = back * (1.0 - inside)
     let hid = 1.0 - (1.0 - cover * thin) * (1.0 - dark * 0.7) * (1.0 - far)
-    let l = max(max(line, seam * 0.9 * (0.72 + 0.5 * brush)) * 0.90, wide * 0.95)
+    let l = max(max(line, seam * 0.46 * (0.72 + 0.5 * brush)) * 0.90, wide * 0.95)
     vec4((lit + NIGHT * (far * (1.0 - hid))) * (1.0 - l) + ink * l, hid * (1.0 - l) + l)
 }
 

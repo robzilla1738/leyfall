@@ -90,6 +90,7 @@ pub const D_GUST: i32 = 13
 pub const D_RIME: i32 = 14
 pub const D_BLAST: i32 = 15    // petals with sharp tips, `number` is the magic
 pub const D_SHADOW: i32 = 16   // of something in the air
+pub const D_DART: i32 = 17     // under what a foe has loosed: as wide as what it hits, pointed behind, a red edge
 /// Something drawn on the ground.
 @copy
 pub struct Print {
@@ -350,7 +351,10 @@ impl Fx {
         p.wide = p.wide * (0.65 + 0.35 * v)
         self.zaps[i.to_usize()] = p }
     /// A light on the things around: brightness fades over `secs`, 0 is this picture only.
-    pub fn light(mut self, at: vec3, reach: f32, ink: vec3, secs: f32) { let i = (self.light_i + 1) % LIGHTS
+    pub fn light(mut self, at: vec3, reach: f32, ink: vec3, secs: f32) {
+        // in a crowd the lamps of minions and friends would only be coloured puffs on the grass
+        if self.voice < 0.5 && reach < 5.0 { return }
+        let i = (self.light_i + 1) % LIGHTS
         self.light_i = i
         self.lights[i.to_usize()] = Glint { at: at, reach: reach, ink: ink * (self.voice * (1.0 - 0.35 * self.full)), age: 0.0 - self.wait, life: secs, live: true } }
     /// Shows a real shape for one picture: call it every picture.
@@ -760,5 +764,7 @@ pub fn shine(mut x: Fx, mut air: Air) {
         let k = if once { 1.0 } else { 1.0 - age / x.lights[i].life }
         let d = x.lights[i].at - x.focus
         if abs(d.x) > x.away * 0.8 || abs(d.z) > x.away * 0.8 { continue }
-        air.lamp(x.lights[i].at, x.lights[i].reach, x.lights[i].ink * (k * k)) }
+        // not so low that it burns a spot into the grass
+        let at = x.lights[i].at
+        air.lamp(vec3(at.x, max(at.y, 1.0), at.z), x.lights[i].reach, x.lights[i].ink * (k * k)) }
 }
