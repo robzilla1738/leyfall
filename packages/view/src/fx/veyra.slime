@@ -61,9 +61,9 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
         _ => { eclipse(mut x, w, e, at) }
     }
 }
-const SUN: f32 = 2.4            // how wide the dark is
-/// It gets dark: every light near the victim is drawn into one point behind it, and there a black sun hangs in a ragged crown of crimson until the
-/// last cut. Against the dark one sees both of them better than before.
+const DARK: f32 = 2.4           // how wide the dark is
+/// It gets dark: every light near the victim is swallowed, the ground goes black under it, and behind it the shadow of a huge moth spreads its
+/// wings and waits there until the last cut. Against the dark one sees both of them better than before.
 fn eclipse(mut x: Fx, w: World, e: Event, at: vec3) {
     let on = if e.target >= 0 { e.target } else { e.who }
     let g = part(x, w, on, 0.0)
@@ -71,12 +71,11 @@ fn eclipse(mut x: Fx, w: World, e: Event, at: vec3) {
     let _ = x.grave(g, 0.9)
     moths(mut x, at + UP, 6, 4.0)
     x.on = on
-    let sun = behind(x, g + UP * (head(w.units[on.to_usize()]) * 0.75), 1.3)
-    gather(mut x, sun, 3.4, SHADE, 10, 0.24)
-    x.lay(Print { at: g, radius: SUN, life: 1.20, rise: 0.12, hold: 0.75, ink: h.ink * 0.30, core: h.ink * 0.9, much: 0.95, drawing: D_POOL, number: 5.0, seed: 0.4, layer: 1, ..print() })
+    let shadow = behind(x, g + UP * (head(w.units[on.to_usize()]) * 0.8), 1.1)
+    gather(mut x, shadow, 3.4, SHADE, 10, 0.24)
+    x.lay(Print { at: g, radius: DARK, life: 1.10, rise: 0.12, hold: 0.80, ink: h.ink * 0.30, core: h.ink * 0.9, much: 0.95, drawing: D_POOL, number: 5.0, seed: 0.4, layer: 1, ..print() })
     x.wait = 0.05
-    x.fling(Speck { at: sun, life: 1.08, hold: 0.86, size: 0.6, grow: 1.35, spin: 0.9, ink: h.ink * 1.3, core: h.core, cover: 0.0, shape: SPR_BURST, traits: AFLOAT, ..speck() })
-    for _k in 0..2 { x.fling(Speck { at: sun, life: 1.08, hold: 0.86, size: 0.8, grow: 0.95, ink: vec3(0.006, 0.002, 0.010), core: vec3(0.006, 0.002, 0.010), cover: 1.0, shape: SPR_MOTE, traits: AFLOAT + LATE, ..speck() }) }
+    x.fling(Speck { at: shadow, life: 0.95, hold: 0.88, size: 1.3, grow: 2.3, ink: h.deep * 0.5, core: h.ink * 1.4, cover: 0.90, shape: SPR_MOTH, traits: AFLOAT, ..speck() })
     x.wait = 0.0
 }
 /// A thin crescent of pale metal with a crimson edge, across `d`.
@@ -106,12 +105,12 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
             let beyond = behind(x, at + through * 0.3, 0.3)
             cut(mut x, beyond, d, if last { long + 0.9 } else { long + 0.1 }, lean, 0.18)
             burst(mut x, at + through * 0.8, SHADE, 2, 6.0, 0.45)
-            // the last one tears the dark open: a moth of light spreads its wings behind the victim
+            // at the last one the shadow behind the victim turns to light and is torn apart
             if last { let ground = over(flat(at), 0.0)
                 let _ = peak(mut x, ground, SHADE, 0.75)
                 let h = hue(SHADE)
                 let high = behind(x, at + UP * 0.5, 0.9)
-                x.fling(Speck { at: high, life: 0.34, hold: 0.45, size: 0.9, grow: 2.2, ink: h.ink * 1.3, core: h.core, cover: 0.5, shape: SPR_MOTH, traits: AFLOAT, ..speck() })
+                x.fling(Speck { at: high, life: 0.30, hold: 0.40, size: 2.1, grow: 2.9, ink: h.ink * 1.3, core: h.core, cover: 0.5, shape: SPR_MOTH, traits: AFLOAT, ..speck() })
                 moths(mut x, at, 7, 5.5) } }
         _ => { cut(mut x, at - through * 0.4, d, 0.95, lean, 0.17)
             burst(mut x, at + through * 0.4, SHADE, 3, 5.0, 0.34)
