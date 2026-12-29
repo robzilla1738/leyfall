@@ -29,7 +29,7 @@ for (const seed of o.seeds.split(',').map(Number)) {
     const on = b.filter(Boolean), sum = list(32, 20), said = list(12, 30), fight = x.spy(game, 0, 40) >= 1 && x.spy(game, 0, 3) > 0
     fights += fight; knots += x.spy(game, 0, 41) > 0.5
     for (const n of sum) { sums++; onBar += on.some(p => meet(n, p)); onSum += sum.some(m => m.i > n.i && meet(n, m)) }
-    for (const s of said) { words++; if (on.some(p => meet(s, p))) { wordOnBar++; onKind[SAID[s.kind]] = (onKind[SAID[s.kind]] ?? 0) + 1 } wordOnWord += said.some(m => m.i > s.i && meet(s, m))
+    for (const s of said) { words++; if (on.some(p => meet(s, p))) { wordOnBar++; onKind[SAID[s.kind]] = (onKind[SAID[s.kind]] ?? 0) + 1 } wordOnWord += said.some(m => m.i > s.i && m.kind !== s.kind && meet(s, m)) || s.kind === 1 && said.some(m => m.i > s.i && m.kind === 1 && meet(s, m))
       if (fight && s.kind > 1) across[SAID[s.kind]] = (across[SAID[s.kind]] ?? 0) + 1
       if (fight && meet(s, middle)) inMiddle[SAID[s.kind]] = (inMiddle[SAID[s.kind]] ?? 0) + 1 }
     if (on.length > 1) { crowded++
