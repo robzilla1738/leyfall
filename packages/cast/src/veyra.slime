@@ -163,8 +163,9 @@ fn wings(mut s: Shape) {
     skin(mut s, 24, [vec2(0.06, 0.0), vec2(0.25, 0.0), vec2(0.50, 0.0), vec2(0.70, 0.0), vec2(0.78, 0.02), vec2(0.785, 0.02), vec2(0.82, 0.02), vec2(0.825, 0.02), vec2(0.90, 0.03), vec2(0.905, 0.03), vec2(1.0, 0.0)],
         [0x4a2058u32, 0x8a4678u32, 0xd890a6u32, 0xeab8b0u32, 0xd888a4u32, 0x341440u32, 0x46205au32, 0xfaeed6u32, 0xeec4b8u32, 0x341440u32, 0x220e30u32],
         [0x4a2058u32, 0x8a4678u32, 0xe09cacu32, 0xf3cabcu32, 0xdc90a8u32, 0x341440u32, 0x46205au32, 0xfaeed6u32, 0xf3d0c0u32, 0x341440u32, 0x220e30u32], |u, v| hind(u, v), |u, v| hind_hold(u), 6.0, thin, thin)
-    lid(mut s, 0.30, 0.44, 0.125)
-    lid(mut s, 0.71, 0.47, 0.105)
+    let asleep = glaze(0xe9cfe0u32, M_PETAL, RIB).lit(0.25)
+    lid(mut s, 0.30, 0.44, 0.125, asleep)
+    lid(mut s, 0.71, 0.47, 0.105, asleep)
     // the eyespots, on both sides
     for f in 0..2 { let k = 1.0 - 2.0 * f.to_f32()
         ring(mut s, SPOT_R * 0.90, SPOT_R, k, glaze(0x341440u32, M_VELVET, HIND))
@@ -181,27 +182,27 @@ fn wings(mut s: Shape) {
     s.sweep([TAIL_WAY[0], TAIL_WAY[1], TAIL_WAY[2], TAIL_WAY[3], TAIL_WAY[4]], vec3(0.0, 0.0, 1.0), [vec2(-1.0, -0.06), vec2(1.0, -0.06), vec2(1.0, 0.06), vec2(-1.0, 0.06)], true, 0.0, glaze(PLUM, M_VELVET, TAIL).chained(2, 2).fade(DUSK_ROSE, 0.55, 0.95).swaying(0.5), 9)
 }
 /// A pale crescent on the dark side of a fore wing. On the shut cloak it is an eye asleep, lashes and all.
-fn lid(mut s: Shape, at: f32, out: f32, r: f32) {
+fn lid(mut s: Shape, at: f32, out: f32, r: f32, g: Glaze) {
     let n = 10
     let first = s.count()
     for i in 0..n + 1 { let a = PI * (i.to_f32() / n.to_f32() - 0.5)
-        dab(mut s, at, out, r * cosine(a), r * sine(a), r)
-        dab(mut s, at, out, r * 0.45 * cosine(a), r * sine(a), r) }
+        dab(mut s, at, out, r * cosine(a), r * sine(a), r, g)
+        dab(mut s, at, out, r * 0.45 * cosine(a), r * sine(a), r, g) }
     for i in 0..n { let k = first + i * 2
         s.quad(k, k + 2, k + 3, k + 1) }
     for i in 0..5 { let a = (i.to_f32() - 2.0) * 0.42
         let k = s.count()
         for j in 0..3 { let b = a + 0.085 * (j - 1).to_f32()
             let d = r * (if j == 1 { 1.42 } else { 1.0 })
-            dab(mut s, at, out, d * cosine(b), d * sine(b), r) }
+            dab(mut s, at, out, d * cosine(b), d * sine(b), r, g) }
         s.face(k, k + 2, k + 1) }
 }
 /// One corner of it, `x` outward and `y` across from the middle.
-fn dab(mut s: Shape, at: f32, out: f32, x: f32, y: f32, r: f32) {
+fn dab(mut s: Shape, at: f32, out: f32, x: f32, y: f32, r: f32, g: Glaze) {
     let u = at + y / (1.6 * out)
     let v = out + (x - 0.4 * r) / 1.6
     let c = fore_hold(u, v)
-    s.stand(fore(u, v) - vec3(0.0, 0.0, 0.014), vec3(0.0, 0.0, -1.0), look_of(glaze(0xe9cfe0u32, M_PETAL, RIB).lit(0.25)), 1.0, 0.0, c.bones, c.shares)
+    s.stand(fore(u, v) - vec3(0.0, 0.0, 0.014), vec3(0.0, 0.0, -1.0), look_of(g), 1.0, 0.0, c.bones, c.shares)
 }
 /// A flat ring of an eyespot on the hind wing. `k` is 1 for the side that faces forward when she is open, -1 for the other.
 fn ring(mut s: Shape, r0: f32, r1: f32, k: f32, g: Glaze) {
@@ -265,9 +266,81 @@ fn ruff(mut s: Shape) {
 }
 
 /// 0: her husk. 1: a blade in flight.
-pub fn other(k: i32, mut s: Shape) {
-    if k == 0 { ball(mut s, vec3(0.0, 0.8, 0.0), vec3(0.4, 0.8, 0.4), glaze(CREAM, M_PETAL, 0), 16, 10) } else { blade(mut s, vec3(0.0), 0) }
+pub fn other(k: i32, mut s: Shape) { if k == 0 { husk(mut s) } else { blade(mut s, vec3(0.0), 0) } }
+/// Her empty skin, still shut and bowed: pale as paper, cracked, a little light in the cracks. It is made of the same wings, held as she
+/// holds them, and then baked where they are.
+fn husk(mut s: Shape) {
+    let pale = glaze(0xcfc0d0u32, M_PETAL, HEAD).glossy(0.2).sheer(0.3)
+    let mut c = clay(0.022, THIGH)
+    c.add(egg(vec3(0.0, 1.755, -0.010), vec3(0.200, 0.180, 0.200)), pale)
+    c.add(tube([vec4(0.0, 1.810, -0.06, 0.160), vec4(0.0, 1.835, -0.20, 0.105), vec4(0.0, 1.790, -0.35, 0.050), vec4(0.0, 1.680, -0.43, 0.012)]).melt(0.07), pale)
+    c.carve(egg(vec3(0.0, 1.735, 0.180), vec3(0.140, 0.150, 0.130)).pinched(0.20).turned(-0.35, 0.0, 0.0).melt(0.01), glaze(0x2a1a36u32, M_SHADOW, HEAD))
+    c.add(limb(vec3(0.0, 1.30, 0.0), vec3(0.0, 1.62, 0.0), 0.10, 0.07), pale.on(CHEST))
+    c.fire(mut s, 700)
+    let half = s.mark()
+    let paper = pale.on(RIB)
+    skin(mut s, 21, [vec2(0.06, 0.0), vec2(0.40, 0.0), vec2(0.70, 0.02), vec2(0.72, 0.02), vec2(1.0, 0.0)], [0x9a88a2u32, 0xd2c4d4u32, 0xe6dce4u32, 0xa890b0u32, 0xc4b2c8u32], [0x5a4668u32, 0x7a6488u32, 0x8a7498u32, 0x8a7498u32, 0x9a86a6u32], |u, v| fore(u, v), |u, v| fore_hold(u, v), 7.0, paper, paper)
+    skin(mut s, 12, [vec2(0.06, 0.0), vec2(0.55, 0.0), vec2(1.0, 0.0)], [0x9a88a2u32, 0xc8b8ccu32, 0xb4a0bau32], [0x5a4668u32, 0x7a6488u32, 0x8a7498u32], |u, v| hind(u, v), |u, v| hind_hold(u), 6.0, paper, paper)
+    lid(mut s, 0.30, 0.44, 0.125, glaze(0x7a6488u32, M_PETAL, RIB))
+    lid(mut s, 0.71, 0.47, 0.105, glaze(0x7a6488u32, M_PETAL, RIB))
+    for k in 0..4 { rift(mut s, 0.10 + 0.25 * k.to_f32(), k) }
+    s.rod([vec4(BROW.x, BROW.y, BROW.z, 0.013), vec4(0.220, 2.120, 0.180, 0.011), vec4(0.440, 2.060, 0.320, 0.008), vec4(0.520, 1.860, 0.380, 0.003)], glaze(0xb8a4b4u32, M_BONE, FEELER), 4, 6)
+    s.mirror(half, THIGH)
+    for i in 0..19 { let a = (i.to_f32() + 0.4 * hash1(i, 3u32)) / 19.0 * TAU
+        let d = vec3(sine(a), 0.0, cosine(a))
+        s.vane(V_LEAF, vec3(0.0, 1.50, 0.0) + d * 0.13, d + vec3(0.0, -0.55 + 0.5 * hash1(i, 5u32), 0.0), vec3(0.0, 1.0, 0.0) + d * 0.2, 0.24 + 0.12 * hash1(i, 9u32), 0.150, 0.30, glaze(0x9c86a0u32, M_FUR, CHEST).fade(0xe8dce2u32, 0.1, 0.8), 2) }
+    let r = rig()
+    let still = cue()
+    let mut a = stand(still)
+    a.hips = vec3(0.0, 0.03, 0.0)
+    a.head = vec3(0.42, 0.0, 0.10)
+    a.open = -0.02
+    a.more = vec4(0.0)
+    let mut p = at_rest()
+    settle(r, still, a, a, mut p)
+    bake(r, p, mut s)
 }
+/// A crack in the skin with light behind it, from out near the hem up toward the shoulder: `u` is where on the wing it runs.
+fn rift(mut s: Shape, u: f32, seed: i32) {
+    let n = 8
+    for f in 0..2 { let g = look_of(if f == 0 { glaze(0x3a2450u32, M_SHADOW, RIB) } else { glaze(0xc9a0ffu32, M_RUNE, RIB).lit(0.85) })
+        let first = s.count()
+        for i in 0..n + 1 { let v = 0.93 - 0.60 * i.to_f32() / n.to_f32()
+            let at = u + (0.13 * (hash1(i, 60u32 + seed.to_u32()) - 0.5)) + 0.05 * (0.9 - v)
+            let w = (if f == 0 { 0.024 } else { 0.010 }) * (1.0 - i.to_f32() / n.to_f32()) / v
+            for j in 0..2 { let x = at + w * (2.0 * j.to_f32() - 1.0)
+                let c = fore_hold(x, v)
+                s.stand(fore(x, v) - vec3(0.0, 0.0, 0.012 + 0.004 * f.to_f32()), vec3(0.0, 0.0, -1.0), g, 1.0, 0.0, c.bones, c.shares) } }
+        for i in 0..n { let k = first + i * 2
+            s.quad(k, k + 1, k + 3, k + 2) } }
+}
+/// Moves every corner to where pose `p` holds it and gives all of it to the one bone of a still thing.
+fn bake(r: Rig, p: Pose, mut s: Shape) {
+    let mut m = [vec4(0.0); 120]
+    rows(r, p, mut m)
+    for i in 0..s.count() { let k = i.to_usize() * 8usize
+        let at = vec4(f32.from_bits(s.corners[k]), f32.from_bits(s.corners[k + 1usize]), f32.from_bits(s.corners[k + 2usize]), 1.0)
+        let n = s.corners[k + 3usize]
+        let way = vec4(part(n), part(n >> 8u32), part(n >> 16u32), 0.0)
+        let mut to = vec3(0.0)
+        let mut out = vec3(0.0)
+        for j in 0u32..4u32 { let share = ((s.corners[k + 7usize] >> (j * 8u32)) & 255u32).to_f32() / 255.0
+            if share <= 0.0 { continue }
+            let b = ((s.corners[k + 6usize] >> (j * 8u32)) & 255u32).to_usize() * 3usize
+            to = to + vec3(dot(m[b], at), dot(m[b + 1usize], at), dot(m[b + 2usize], at)) * share
+            out = out + vec3(dot(m[b], way), dot(m[b + 1usize], way), dot(m[b + 2usize], way)) * share }
+        out = dir3(out)
+        s.corners[k] = to.x.to_bits()
+        s.corners[k + 1usize] = to.y.to_bits()
+        s.corners[k + 2usize] = to.z.to_bits()
+        s.corners[k + 3usize] = byte(out.x) | (byte(out.y) << 8u32) | (byte(out.z) << 16u32)
+        s.corners[k + 6usize] = 0u32
+        s.corners[k + 7usize] = 255u32 }
+}
+fn part(b: u32) -> f32 { let v = (b & 255u32).to_i32()
+    (if v > 127 { v - 256 } else { v }).to_f32() / 127.0 }
+fn byte(x: f32) -> u32 { let v = (clamp(x, -1.0, 1.0) * 127.0).trunc_i32()
+    (if v < 0 { v + 256 } else { v }).to_u32() }
 
 // ---------------------------------------------------------------- movement
 // How the ribs are held: (which way it points, how high, which way its dark side faces, how high), in degrees. 0 is ahead, 90 to her side,
