@@ -3,7 +3,7 @@
 //   node tools/fxsheet.mjs sprites                        every particle shape, straight from the forge
 // WHAT: cast:CHAMP,SLOT (slot -1 attacks)   common:N   surge:FINISH,PRIME   state:S   bolt:LOOK   zone:LOOK[,1 for a lane]
 //       verb:N,MAGIC   land:SIDE[,1 for the Leyfall]     wyrm:MAGIC,ACT (0 idle, 1 attack, 2 breath, 3 dive, 4 wakes, 5 dies)
-//       N may be a range, as in verb:0-5,2 or verb:0,0-5
+//       common:13,1 and common:14,1 show Dawn's Spire and Heartwell in place of Dusk's     N may be a range, as in verb:0-5,2 or verb:0,0-5
 // keys: out=NAME  from=0  to=1.2 (seconds after the start)  cols=8  cell=280  away=14 (36 is the match camera; 14 in a cell of 300 has its scale)
 //       pitch=0.96  x=0 z=0 (what is looked at, beside the stage)  at=0.1,0.3 (exact times instead)  load=1 (prints what it cost)
 import fs from 'node:fs'

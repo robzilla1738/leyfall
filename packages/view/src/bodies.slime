@@ -66,15 +66,15 @@ pub fn mesh_of(u: Unit) -> i32 {
     }
 }
 /// Models that may have parts one can see through (`thin` over 0.6 on ice, jelly and glass, and all slime). They are drawn a second time
-/// for those. Minions may not, since there are many of them.
-pub fn glassy(mesh: i32) -> bool { mesh < 30 || mesh >= 38 }
+/// for those. Minions may not, since there are many of them, and stones have none.
+pub fn glassy(mesh: i32) -> bool { mesh < 30 || mesh >= 38 && (mesh < mesh_tower(0) || mesh > mesh_ruin(1)) }
 pub fn team_ink(team: i32) -> vec3 { if team == 0 { hex(0xff8a34u32) } else if team == 1 { hex(0x3fd8f0u32) } else { hex(0x7fe0a8u32) } }
 /// Colour of a magic (sim.magic), for light.
 pub fn magic_glow(m: i32) -> vec3 { match m { 0 => hex(0xff5a24u32), 1 => hex(0x9fe8ffu32), 2 => hex(0xffe14au32), 3 => hex(0x6fdc4au32), 4 => hex(0xa77bffu32), _ => hex(0xe23b7au32) } }
 
 /// Waits before it comes apart, and how long that takes. A Spire crumbles by itself, and a Heartwell stays as it broke.
 fn ending(kind: i32, form: i32) -> vec2 {
-    match kind { 1 => vec2(1.10, 1.20), 2 => vec2(0.38, 0.60), 3 => if form == 4 { vec2(2.0, 0.95) } else if form == 5 { vec2(3.4, 1.8) } else { vec2(0.9, 0.9) }, 4 => vec2(2.9, 0.3), 5 => vec2(9999.0, 1.0), _ => vec2(0.0, 0.5) }
+    match kind { 1 => vec2(1.10, 1.20), 2 => vec2(0.38, 0.60), 3 => if form == 4 { vec2(2.0, 0.95) } else if form == 5 { vec2(3.4, 1.8) } else { vec2(0.9, 0.9) }, 4 => vec2(3.7, 0.3), 5 => vec2(9999.0, 1.0), _ => vec2(0.0, 0.5) }
 }
 fn spring3(mut x: vec3, mut v: vec3, goal: vec3, rate: f32, calm: f32, dt: f32) { v = v + ((goal - x) * (rate * rate) - v * (2.0 * calm * rate)) * dt
     x = x + v * dt }
@@ -90,8 +90,10 @@ pub fn heed(mut t: Troupe, w: World) {
     for i in 0usize..w.event_n.to_usize() { let e = w.events[i]
         if e.kind == E_HIT && e.target >= 0 && e.target < UNITS { let k = e.target.to_usize()
             let share = sat(e.amount / max(w.units[k].hp_max, 1.0) * 9.0)
+            // stones are struck without a pause, they would never show their own colour
+            let stone = w.units[k].kind == K_TOWER || w.units[k].kind == K_WELL
             if (e.b & 8) != 0 { t.body[k].flash = max(t.body[k].flash, 0.10) } else {
-                t.body[k].flash = max(t.body[k].flash, 0.32 + 0.45 * share)
+                t.body[k].flash = max(t.body[k].flash, (0.32 + 0.45 * share) * (if stone { 0.3 } else { 1.0 }))
                 t.body[k].flinch = max(t.body[k].flinch, 0.45 + 0.55 * share) } }
         else if (e.kind == E_CAST || e.kind == E_ATTACK) && e.who >= 0 && e.who < UNITS { let k = e.who.to_usize()
             let to = if e.target >= 0 && e.target < UNITS { w.units[e.target.to_usize()].pos } else if e.kind == E_CAST { e.at } else { w.units[k].pos + from_heading(w.units[k].face) }
@@ -102,6 +104,12 @@ pub fn heed(mut t: Troupe, w: World) {
             t.body[k].coat_t = if e.a == 1 { 0.8 } else { 0.5 }
             t.body[k].flash = 1.0 }
     }
+}
+
+/// Another match: everybody comes in afresh.
+pub fn forget(mut t: Troupe) {
+    for i in 0usize..300usize { t.body[i].kind = K_NONE }
+    for i in 0usize..40usize { t.husk[i].live = false }
 }
 
 /// Moves everything on by `dt` and works out what to draw. `k` is how far between the last two ticks we are.
@@ -121,9 +129,10 @@ pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f3
         let b = t.body[i]
         if b.show <= 0.0 || b.gone >= 1.0 { t.body[i].posed = false
             continue }
-        // Spires cost most, so they are left out sooner
-        let reach = if u.kind == K_TOWER { 4.6 } else { tall(mesh) * b.size * 1.25 + 1.0 }
-        if !air.sees(b.at + vec3(0.0, if u.kind == K_TOWER { 2.9 } else { reach * 0.4 }, 0.0), reach) || t.row >= ROWS { t.body[i].posed = false
+        let reach = tall(mesh) * b.size * 1.25 + 1.0
+        // Spires cost most, so they are measured closer: the stones, and the shadow they throw
+        let near = if u.kind == K_TOWER { air.sees(b.at + vec3(0.0, 2.7, 0.0), 3.3) || air.sees(b.at - air.key * (2.6 / air.key.y) + vec3(0.0, 2.6, 0.0), 3.2) } else { air.sees(b.at + vec3(0.0, reach * 0.4, 0.0), reach) }
+        if !near || t.row >= ROWS { t.body[i].posed = false
             continue }
         let mut c = cue_of(b, u, air.time, i.to_i32())
         // the match begins with every stone waking
@@ -174,12 +183,14 @@ fn ruins(mut t: Troupe, w: World, team: i32, air: Air, mut d: Deck, bones: i32) 
             let mut out = [vec4(0.0); 120]
             rows(r, p, mut out)
             for j in 0..r.n * 3 { d.put4(bones + row * 480 + j * 4, out[j.to_usize()]) } }
-        t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: false, a: on(at, 1.0), b: vec4(sine(u.face), cosine(u.face), row.to_f32(), 0.0),
-            tint: on(team_ink(team), 0.99), fx: vec4(0.0, 0.0, 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, 1.5), ring: vec4(0.0) }
+        // no two lie alike
+        let yaw = u.face + ([0.0, 0.65, -0.55, 0.30, -0.70, 0.85, -0.25, 0.60])[f.to_usize()]
+        t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: false, a: on(at, 0.92 + 0.04 * (f % 4).to_f32()), b: vec4(sine(yaw), cosine(yaw), row.to_f32(), 0.0),
+            tint: on(team_ink(team), 0.99), fx: vec4(0.0, 0.0, 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, 2.5), ring: vec4(0.0) }
         t.thing_n += 1 }
 }
 /// Seconds into its fall when a Spire's ruin comes up through the dust.
-const RISES: f32 = 1.4
+const RISES: f32 = 2.2
 fn keep(mut to: Pose, from: Pose) { for j in 0usize..40usize { to.turn[j] = from.turn[j]
         to.move[j] = from.move[j]
         to.grow[j] = from.grow[j] } }
@@ -270,9 +281,9 @@ fn live(mut b: Body, u: Unit, w: World, team: i32, dt: f32, k: f32, me: bool) {
     b.since += dt
     // magic gathers while it casts, runs low when it is hurt
     let hp = sat(u.hp / max(u.hp_max, 1.0))
-    let calm = (if u.act == A_R { 0.55 } else if u.act >= A_Q && u.act <= A_E { 0.35 } else if u.act == A_RETURN { 0.40 } else { 0.0 }) + (if u.wind > 0.0 && (u.kind == K_TOWER || u.kind == K_BEAST) { 0.8 } else { 0.0 }) - 0.30 * ramp(0.45, 0.10, hp)
-    // stones show their hurt by going dark, and go out once their crystal is gone
-    let stone_calm = if u.act != A_DEATH { calm - 0.14 * b.lost } else if u.act_t < (if u.kind == K_WELL { WELL_BURST } else { CRYSTAL_BURSTS }) { 0.4 } else { -1.1 }
+    let calm = (if u.act == A_R { 0.55 } else if u.act >= A_Q && u.act <= A_E { 0.35 } else if u.act == A_RETURN { 0.40 } else { 0.0 }) + (if u.wind > 0.0 && u.kind == K_BEAST { 0.8 } else { 0.0 }) - 0.30 * ramp(0.45, 0.10, hp)
+    // stones gather it in their signs and their crystal, not in their skin; they show their hurt by going dark and go out once the crystal is gone
+    let stone_calm = if u.act != A_DEATH { -0.14 * b.lost } else if u.act_t < (if u.kind == K_WELL { WELL_BURST } else { CRYSTAL_BURSTS }) { 0.1 } else { -1.1 }
     b.power = blend(b.power, if u.kind == K_TOWER || u.kind == K_WELL { stone_calm } else { calm }, chase(5.0, dt))
     if u.kind == K_TOWER || u.kind == K_WELL { b.heat = near(b.heat, wrath(u).to_f32(), dt * 5.0)
         b.lost = near(b.lost, max(lost_of(u), b.lost), dt / 0.55) }
@@ -356,7 +367,8 @@ fn show(mut t: Troupe, i: usize, w: World, seat: i32) {
     let mine = i == seat.to_usize()
     let me = seat / 5
     let live = 1.0 - sat(b.dead * 3.0)
-    let wide = if b.kind == K_CHAMP { max(u.radius, 0.45) * 1.35 } else { u.radius * 1.15 }
+    // the steps of a Spire or a Heartwell reach well beyond the round that stops a walker
+    let wide = if b.kind == K_CHAMP { max(u.radius, 0.45) * 1.35 } else if b.kind == K_TOWER || b.kind == K_WELL { u.radius * 2.6 } else { u.radius * 1.15 }
     let slope = vec2(height(vec2(b.at.x + 0.5, b.at.z)) - height(vec2(b.at.x - 0.5, b.at.z)), height(vec2(b.at.x, b.at.z + 0.5)) - height(vec2(b.at.x, b.at.z - 0.5)))
     let hot = i.to_i32() + 1 == t.hover
     let ring = if b.kind == K_CHAMP || hot && b.kind != K_TOWER && b.kind != K_WELL { wide * (if b.kind == K_CHAMP { 1.12 } else { 1.25 }) } else { 0.0 }

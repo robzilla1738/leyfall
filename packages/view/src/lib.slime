@@ -30,6 +30,7 @@ pub struct Stage {
     pub w: i32, pub h: i32, pub made: bool,
     pub hover: i32,         // the unit to outline, plus one; 0 for none
     pub seat: i32,          // whose eyes these are
+    pub tick: i32,          // of the last picture
     pub crackle: f32, pub next_bolt: f32, pub blow: f32,
     pub calm: bool,         // the player wants no shaking
     pub nobody: bool,       // no one plays here: no rings under feet, no pain, nothing to be heard
@@ -120,7 +121,7 @@ fn felt(mut s: Stage, w: World, seat: i32) {
         if u.act == A_DEATH && u.act_t >= CRYSTAL_BURSTS && u.act_t - DT < CRYSTAL_BURSTS && dist(u.pos, mid) < 24.0 { jerk(mut s.camera, vec2(0.0, 1.0), 0.8)
             s.blow = max(s.blow, 0.35) } }
     // the moment the Heartwell lets go of its light
-    if w.winner >= 0 && w.over_t >= WELL_BURST && w.over_t - DT < WELL_BURST { s.blow = 1.0
+    if w.winner >= 0 && w.over_t >= WELL_BURST && w.over_t - DT < WELL_BURST { s.blow = 0.62
         jerk(mut s.camera, vec2(0.0, 1.0), 1.0) }
 }
 /// The mood of the picture: pain, death, and the sky during the Leyfall.
@@ -145,6 +146,11 @@ fn weather(mut s: Stage, w: World, seat: i32, dt: f32) {
 /// himself sets `s.air.lens` instead.
 pub fn look(mut s: Stage, w: World, seat: i32, h: Hands, dt: f32, k: f32) {
     s.seat = seat
+    // time runs back: another match has begun, and nothing of the last one may stay
+    if w.tick < s.tick { s.camera.open = false
+        s.yard.watched = false
+        forget(mut s.troupe) }
+    s.tick = w.tick
     steer(mut s.camera, mut s.air, w, seat, h, dt, k)
 }
 
