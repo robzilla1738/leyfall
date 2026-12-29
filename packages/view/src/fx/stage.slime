@@ -13,6 +13,7 @@ pub const POOL: vec2 = vec2(25.5, 19.5)                  // where the Wyrm lives
 pub const ALONG: vec2 = vec2(0.8, -0.6)                  // the way everything goes
 const ME: usize = 0usize
 const FOE: usize = 5usize
+const HOLLOW: usize = 40usize                            // Hollowhorn, for the shows from 43 on
 
 // What can be shown: `what`, then two numbers.
 pub const SHOW_CAST: i32 = 0      // champion a uses slot b (-1 attacks)
@@ -61,6 +62,13 @@ pub fn begin_show(mut x: Fx, mut w: World, s: Show) {
         return }
     let alone = s.what == SHOW_BOLT || s.what == SHOW_ZONE || s.what == SHOW_COMMON && (s.a == 13 || s.a == 14 || s.a == 21 || s.a == 22 || s.a == 26 || s.a == 27)
     if alone || s.what == SHOW_COMMON && s.a == 30 { return }
+    if s.what == SHOW_COMMON && s.a > 42 { stand(mut w, HOLLOW, K_BEAST, 5, 2, SITE)
+        w.units[HOLLOW].radius = 1.9
+        w.units[HOLLOW].face = 0.0
+        w.units[HOLLOW].old_face = 0.0
+        stand(mut w, FOE, K_CHAMP, 1, 1, SITE + vec2(0.4, 3.6))
+        stand(mut w, FOE + 1usize, K_CHAMP, 0, 1, SITE + vec2(-4.6, 2.4))
+        return }
     stand(mut w, ME, K_CHAMP, if s.what == SHOW_CAST { s.a } else { 4 }, 0, SITE - ALONG * 2.6)
     if s.what == SHOW_CAST && s.b < 0 && reach_of(s.a) < 3.0 { w.units[ME].pos = SITE + ALONG * 0.6 }
     stand(mut w, FOE, K_CHAMP, if s.what == SHOW_CAST && s.a == 1 { 2 } else { 1 }, 1, SITE + ALONG * 2.0)
@@ -303,6 +311,8 @@ fn common_show(mut w: World, a: i32, t: i32) {
     if a == 6 && t >= 0 && t < 30 { w.units[FOE].act = A_DEATH }
     if a == 30 { brawl(mut w, t)
         return }
+    if a > 42 { if t == 0 { hollowhorn_does(mut w, a - 43) }
+        return }
     if a > 30 { camp_show(mut w, a, t)
         return }
     if t != 0 { return }
@@ -394,6 +404,30 @@ fn camp_show(mut w: World, a: i32, t: i32) {
         if k == 0 { place(mut w, L_BEAST, -1, from + ALONG * 1.2, 2.6, 0.0, 0.75, 1.2, 2) } else { place(mut w, L_BEAST, -1, from, 0.9, 5.5, 0.7, 1.1, 2) } }
     if k == 1 && t >= 20 && t < 31 { w.units[20usize].dash_t = DT * 1.5
         w.units[20usize].pos = w.units[20usize].pos + ALONG * (5.0 / 11.0) }
+}
+fn its_place(mut w: World, at: vec2, radius: f32, fuse: f32, life: f32) {
+    place(mut w, L_HOLLOWHORN, -2, at, radius, 0.0, fuse, life, 2)
+    for i in 0usize..128usize { if w.zones[i].live { w.zones[i].owner = HOLLOW.to_i32()
+        w.zones[i].dir = vec2(0.0, 1.0) } } }
+/// Hollowhorn alone with two champions: 0 its claw, 1 the wide sweep, 2 candles, 3 the ground, 4 it wakes, 5 it dies.
+fn hollowhorn_does(mut w: World, n: i32) {
+    let p = w.units[HOLLOW].pos
+    let me = HOLLOW.to_i32()
+    w.units[HOLLOW].act_n += 1
+    match n {
+        0 => { act(mut w, HOLLOW, A_ATTACK, 0.9) }
+        1 => { act(mut w, HOLLOW, A_Q, 1.5)
+            its_place(mut w, p + vec2(0.0, 3.4), 3.2, 0.85, 1.3) }
+        2 => { act(mut w, HOLLOW, A_W, 1.6)
+            w.units[HOLLOW].own[3] = 4.0
+            its_place(mut w, SITE + vec2(0.4, 3.6), 1.7, 1.0, 1.5)
+            its_place(mut w, SITE + vec2(-4.6, 2.4), 1.7, 1.0, 1.5) }
+        3 => { act(mut w, HOLLOW, A_R, 2.0)
+            its_place(mut w, p, 5.0, 1.2, 1.8) }
+        4 => { act(mut w, HOLLOW, A_SPAWN, 2.0)
+            tell(mut w, E_WAKE, me, -1, 5, 0, 0.0, p) }
+        _ => { act(mut w, HOLLOW, A_DEATH, 2.6)
+            tell(mut w, E_DEATH, me, 5, K_BEAST, 5, 0.0, p) } }
 }
 
 /// Five against five, everything thrown within two seconds: the most a fight will ever ask of the pools.
