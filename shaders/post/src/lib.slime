@@ -13,6 +13,74 @@ pub fn sky(v: Screen, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 {
     vec4(backdrop(f, unit(f.front.xyz + f.right.xyz * x + f.up.xyz * y)), 1.0)
 }
 
+// ---------------------------------------------------------------- in a crowd
+/// Light that piles up bends toward its own colour, not toward white, and has a ceiling: the white in it is taken out, the hue stays.
+fn gathered(c: vec3) -> vec3 {
+    let top = max(c.x, max(c.y, c.z))
+    if top <= HOT { return c }
+    let own = c * (1.0 / top)
+    let over = top - HOT
+    let white = min(own.x, min(own.y, own.z)) * 0.80 * ramp(0.0, 2.4, over)
+    (own - vec3(white)) * ((HOT + CEILING * over / (over + CEILING)) / (1.0 - white))
+}
+/// Up to here an effect is shown as painted. Everything above shares what is left.
+const HOT: f32 = 0.80
+const CEILING: f32 = 0.75
+/// How much of an effect may lie on a champion.
+const VEIL: f32 = 0.20
+
+/// Effects meet the scene: the one place where it is decided who gives way to whom. `air` is everything effects have drawn, `who` tells
+/// where champions are to be seen. On a champion an effect is only a thin veil that is thicker toward the outline, so magic lights him from
+/// behind; around him it is darker; and along his outline runs a line in the colour of his side.
+@gpu(fragment)
+pub fn meet(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) air: texture2d<f32>, @binding(0, 6) who: texture2d<f32>,
+    @binding(0, 7) tooth: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let m = air.sample_level(soft, v.uv, 0.0)
+    let wide = who.sample_level(soft, v.uv, 4.0).w
+    let light = gathered(m.xyz)
+    let top = max(light.x, max(light.y, light.z))
+    // strong light is paint as well: it hides some of what lies under it instead of bleaching it
+    let cover = m.w + (1.0 - m.w) * 0.45 * ramp(0.35, 1.4, top)
+    if wide <= 0.002 { return vec4(light, cover) }
+
+    let e = f.size.zw * (f.size.y / 720.0)
+    let mid = who.sample_level(soft, v.uv, 0.0)
+    let a = who.sample_level(soft, v.uv + vec2(e.x * 1.3, 0.0), 0.0)
+    let b = who.sample_level(soft, v.uv - vec2(e.x * 1.3, 0.0), 0.0)
+    let c = who.sample_level(soft, v.uv + vec2(0.0, e.y * 1.3), 0.0)
+    let d = who.sample_level(soft, v.uv - vec2(0.0, e.y * 1.3), 0.0)
+    let p = who.sample_level(soft, v.uv + e * 0.9, 0.0)
+    let q = who.sample_level(soft, v.uv - e * 0.9, 0.0)
+    let r = who.sample_level(soft, v.uv + vec2(e.x, 0.0 - e.y) * 0.9, 0.0)
+    let s = who.sample_level(soft, v.uv - vec2(e.x, 0.0 - e.y) * 0.9, 0.0)
+    let all = mid * 0.2 + (a + b + c + d + p + q + r + s) * 0.1
+    let near = who.sample_level(soft, v.uv, 2.0).w
+    let inside = ramp(0.45, 0.80, all.w)
+    let load = max(m.w, top)
+    let deep = inside * (0.35 + 0.65 * ramp(0.55, 0.95, near))
+    let thin = 1.0 - deep * (1.0 - min(1.0, (VEIL + 0.10 * load) / max(load, 0.001)))
+    let shade = (1.0 - inside) * ramp(0.02, 0.50, near)
+    let told = all.xyz * (1.0 / max(all.w, 0.02))
+    // the line: brightest where the light comes from above
+    let out = vec2(b.w - a.w + (q.w - p.w + s.w - r.w) * 0.7, d.w - c.w + (q.w - p.w + r.w - s.w) * 0.7)
+    let away = out * (1.0 / sqrt(dot(out, out) + 0.02))
+    let up = dot(away, vec2(-0.45, 0.89))
+    // only where it is the edge of the whole figure, not between its feathers
+    let g = e * 7.0
+    let whole = vec2(who.sample_level(soft, v.uv - vec2(g.x, 0.0), 3.0).w - who.sample_level(soft, v.uv + vec2(g.x, 0.0), 3.0).w,
+        who.sample_level(soft, v.uv - vec2(0.0, g.y), 3.0).w - who.sample_level(soft, v.uv + vec2(0.0, g.y), 3.0).w)
+    let outer = sat(0.10 + 1.25 * dot(away, whole * (1.0 / sqrt(dot(whole, whole) + 0.03))))
+    let brush = tooth.sample_level(soft, v.clip.xy * (0.011 * 720.0 / f.size.y), 0.0).z
+    let band = ramp(0.0, 0.42, all.w) * ramp(0.88, 0.48, all.w)
+    let line = band * outer * sat(told.z * (1.0 + 0.8 * ramp(0.15, 0.8, load))) * (0.74 + 0.26 * up) * (0.72 + 0.5 * brush)
+    let ink = mix3(mix3(vec3(1.10, 0.42, 0.12), vec3(0.10, 0.72, 1.15), told.x), vec3(1.15, 1.02, 0.74), told.y)
+    let dark = shade * (0.18 + 0.32 * ramp(0.2, 1.0, load)) * told.z
+    let lit = light * (thin * (1.0 - dark))
+    let hid = 1.0 - (1.0 - cover * thin) * (1.0 - dark * 0.7)
+    let l = line * 0.90
+    vec4(lit * (1.0 - l) + ink * l, hid * (1.0 - l) + l)
+}
+
 /// Half as large. `k.a`: half a pixel of the source, how bright a pixel must be to glow (0 takes everything).
 @gpu(fragment)
 pub fn sink(v: Screen, @binding(0, 1) @uniform k: Knobs, @binding(0, 5) img: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
@@ -99,9 +167,11 @@ pub fn finish(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 1) @unifo
     g = g + vec3(0.014, 0.000, 0.034) * (sq(1.0 - y) * sq(1.0 - y)) + vec3(0.012, 0.005, -0.014) * sq(y)
     let rich = max(g.x, max(g.y, g.z)) - min(g.x, min(g.y, g.z))
     g = vec3(y) + (g - vec3(y)) * (f.look.y * (1.10 + 0.14 * (1.0 - rich)))
-    // hurt: blood beats at the edges
-    let beat = hurt * ramp(0.10, 0.95, round) * (0.80 + 0.20 * sin(f.eye.w * 9.0))
-    g = mix3(g, vec3(0.56, 0.03, 0.09) + g * vec3(0.55, 0.16, 0.20), beat * 0.78)
+    // hurt: blood beats in a frame round the picture, the fight in the middle stays clean
+    let q = mid * mid * 4.0
+    let frame = sqrt(sqrt(q.x * q.x + q.y * q.y))
+    let beat = hurt * ramp(0.80, 1.10, frame) * (0.80 + 0.20 * sin(f.eye.w * 9.0))
+    g = mix3(g, vec3(0.60, 0.03, 0.09) + g * vec3(0.55, 0.16, 0.20), beat * 0.85)
     // dead: the world holds its breath
     let cold = vec3(0.86, 0.93, 1.08) * (y * 0.80 + 0.02)
     g = mix3(g, cold, dead * 0.86)

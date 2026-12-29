@@ -28,15 +28,14 @@ pub fn surge(mut x: Fx, w: World, e: Event) {
     if e.who == x.seat || e.target == x.seat { shake(mut x, at, 0.16)
         x.freeze = max(x.freeze, 0.045) }
 }
-/// Detonate: a white heart, a wall of fire that rolls outward, the ground glowing in its cracks.
+/// Detonate: a white instant, then a wall of fire that rolls outward and leaves the middle free, the ground glowing in its cracks.
 fn detonate(mut x: Fx, at: vec3, mid: vec3) {
     let h = hue(EMBER)
-    flash(mut x, mid, EMBER, 2.0)
+    flash(mut x, mid, EMBER, 1.7)
     crack(mut x, at, EMBER, 2.4, 2.2)
     shock(mut x, at, EMBER, 2.7, 0.34)
-    crown(mut x, at, EMBER, 2.3, 1.9, 0.46)
-    x.conjure(Form { at: at, wide: 0.5, wide_to: 1.7, high: 0.8, high_to: 2.6, life: 0.40, hold: 0.0, ink: h.ink, core: h.core, cover: 0.6, mesh: MESH_BALL, pattern: G_FIRE, seed: 0.3, ..form() })
-    burst(mut x, mid, EMBER, 17, 9.0, 0.62)
+    crown(mut x, at, EMBER, 2.5, 1.5, 0.46)
+    burst(mut x, mid, EMBER, 13, 9.5, 0.56)
     let began = x.wait
     // five tongues thrown out in arcs, each with its own tail
     for i in 0..5 { let a = i.to_f32() * 1.2566 + x.dice.span(-0.3, 0.3)
@@ -47,42 +46,38 @@ fn detonate(mut x: Fx, at: vec3, mid: vec3) {
         x.wait = began + 0.14
         burst(mut x, to + UP * 0.2, EMBER, 2, 3.0, 0.30) }
     x.wait = began + 0.12
-    smoke(mut x, mid, EMBER, 7, 2.6, 0.8)
+    smoke(mut x, mid + UP * 0.8, EMBER, 5, 2.6, 0.7)
     x.wait = began
     stain(mut x, at, EMBER, 2.3, 3.4)
-    glow(mut x, mid, EMBER, 9.0, 0.7)
+    glow(mut x, mid, EMBER, 8.0, 0.45)
 }
-/// Freeze: ice grows shut round the target, stands for as long as it holds, and breaks.
+/// Freeze: a ring of ice stands up round the target and a clear block closes over it; it holds, and breaks.
 fn freeze(mut x: Fx, on: i32, at: vec3, mid: vec3, tall: f32) {
     let h = hue(FROST)
     let began = x.wait
-    flash(mut x, mid, FROST, 1.2)
-    stain(mut x, at, FROST, 2.5, 2.2)
+    flash(mut x, mid, FROST, 1.0)
+    x.lay(Print { at: at, radius: 2.3, life: 1.6, rise: 0.25, hold: 0.45, ink: h.ink * 0.75, core: h.two * 0.6, drawing: D_RIME, layer: 0, ..print() })
     shock(mut x, at, FROST, 2.2, 0.26)
-    spikes(mut x, at, FROST, 1.05, 9, 2.0, 1.0)
-    x.wait = began + 0.05
-    spikes(mut x, at, FROST, 1.7, 7, 1.1, 0.9)
-    x.wait = began
+    spikes(mut x, at, FROST, 1.45, 11, 1.7, 0.95)
     x.on = on
-    x.conjure(Form { at: at - UP * 0.2, face: turn(UP, 0.6), wide: 1.15, wide_to: 1.15, high: tall + 0.9, high_to: tall + 0.9, life: 0.85, rise: 0.16, hold: 0.96, ink: h.ink * 0.9, core: h.core * 0.8, cover: 0.42, mesh: MESH_SHARD, pattern: G_ICE, seed: 0.2, ..form() })
+    x.conjure(Form { at: at - UP * 0.2, face: turn(UP, 0.6), wide: 1.15, wide_to: 1.15, high: tall + 0.9, high_to: tall + 0.9, life: 0.85, rise: 0.16, hold: 0.96, ink: h.ink * 0.55, core: h.two * 0.9, cover: 0.20, mesh: MESH_SHARD, pattern: G_ICE, seed: 0.2, ..form() })
     x.on = -1
-    burst(mut x, mid, FROST, 7, 5.0, 0.40)
-    glow(mut x, mid, FROST, 7.0, 1.0)
+    burst(mut x, mid, FROST, 5, 5.0, 0.36)
+    glow(mut x, mid, FROST, 6.0, 0.5)
     // it holds, then it breaks
     x.wait = began + 0.82
-    burst(mut x, mid, FROST, 14, 7.5, 0.55)
-    flash(mut x, mid, FROST, 0.9)
+    burst(mut x, mid, FROST, 9, 7.5, 0.48)
     shock(mut x, at, FROST, 1.6, 0.22)
 }
 /// Arc: the sky answers, and the bolt leaps on to whoever stands near.
 fn jump(mut x: Fx, w: World, on: i32, at: vec3, mid: vec3) {
     let began = x.wait
     strike(mut x, at, STORM, 10.0, 0.19, 0.34)
-    flash(mut x, mid, STORM, 1.7)
+    flash(mut x, mid, STORM, 1.3)
     shock(mut x, at, STORM, 2.2, 0.24)
     crack(mut x, at, STORM, 1.7, 0.9)
-    burst(mut x, mid, STORM, 12, 9.0, 0.60)
-    glow(mut x, mid, STORM, 10.0, 0.45)
+    burst(mut x, mid, STORM, 9, 9.0, 0.54)
+    glow(mut x, mid, STORM, 8.0, 0.30)
     let mut from = mid
     let mut last = on
     let mut used = [-1; 3]
@@ -92,8 +87,8 @@ fn jump(mut x: Fx, w: World, on: i32, at: vec3, mid: vec3) {
         let to = part(x, w, i, 0.5)
         x.wait = began + 0.07 * (k + 1).to_f32()
         zigzag(mut x, from, to, STORM, 0.15, 1, 0.34)
-        flash(mut x, to, STORM, 0.9)
-        burst(mut x, to, STORM, 6, 7.0, 0.42)
+        flash(mut x, to, STORM, 0.7)
+        burst(mut x, to, STORM, 5, 7.0, 0.38)
         let foot = part(x, w, i, 0.0)
         shock(mut x, foot, STORM, 1.1, 0.2)
         // the way stays lit once more
@@ -117,29 +112,23 @@ fn next_near(w: World, from: i32, of: i32, used: [i32; 3]) -> i32 { let mut best
         if d < far { far = d
             best = i } }
     best }
-/// Overgrow: roots tear out of the ground and close over the target; what they drink flies to the finisher and a friend.
+/// Overgrow: a ring of thorns tears out of the ground and bends in over the target, the middle stays free; what they drink flies to the
+/// finisher and a friend.
 fn overgrow(mut x: Fx, w: World, who: i32, on: i32, at: vec3, mid: vec3) {
     let began = x.wait
     flash(mut x, mid, WILD_MAGIC, 1.1)
     crack(mut x, at, WILD_MAGIC, 2.1, 1.4)
     shock(mut x, at, WILD_MAGIC, 2.3, 0.3)
-    // two canes wind up round it, and roots all round bend inward
-    let bark = hex(0x4b5230u32)
-    x.on = on
-    for k in 0..2 { let a = k.to_f32() * 3.1
-        let r = 1.05 + 0.25 * k.to_f32()
-        let high = 2.5 - 0.6 * k.to_f32()
-        x.conjure(Form { at: at, face: turn(UP, a), spin: 1.6, wide: r, wide_to: r * 0.72, high: high, high_to: high, life: 1.15, rise: 0.22, hold: 0.7, ink: bark * (1.2 - 0.3 * k.to_f32()), core: hue(WILD_MAGIC).core * 0.8, cover: 0.97, mesh: MESH_HELIX, pattern: G_BARK, seed: 0.3 + 0.4 * k.to_f32(), ..form() }) }
-    x.on = -1
-    for i in 0..9 { let a = i.to_f32() * 0.698 + x.dice.span(-0.15, 0.15)
+    x.lay(Print { at: at, radius: 2.0, life: 1.5, rise: 0.25, hold: 0.6, ink: hue(WILD_MAGIC).two * 0.75, core: hue(WILD_MAGIC).core * 0.5, drawing: D_BRIAR, layer: 0, ..print() })
+    for i in 0..11 { let a = i.to_f32() * 0.5712 + x.dice.span(-0.12, 0.12)
         let d = vec2(sine(a), cosine(a))
-        let high = if i % 2 == 0 { x.dice.span(1.9, 2.5) } else { x.dice.span(1.1, 1.5) }
+        let high = (if i % 2 == 0 { x.dice.span(1.6, 2.0) } else { x.dice.span(1.0, 1.3) }) * clear_view(x, d)
         x.wait = began + 0.010 * i.to_f32()
-        spike(mut x, over(flat(at) + d * (if i % 2 == 0 { 1.75 } else { 1.25 }), 0.0), d * -1.0, WILD_MAGIC, high, 1.15) }
+        spike(mut x, over(flat(at) + d * (if i % 2 == 0 { 1.75 } else { 1.45 }), 0.0), d * -1.0, WILD_MAGIC, high, 1.15) }
     x.wait = began
-    burst(mut x, mid, WILD_MAGIC, 15, 7.0, 0.55)
-    burst(mut x, at + UP * 0.2, EARTH, 6, 4.0, 0.36)
-    glow(mut x, mid, WILD_MAGIC, 7.0, 0.8)
+    burst(mut x, mid, WILD_MAGIC, 11, 7.5, 0.48)
+    burst(mut x, at + UP * 0.2, EARTH, 5, 4.0, 0.36)
+    glow(mut x, mid, WILD_MAGIC, 6.0, 0.5)
     x.wait = began + 0.22
     if who >= 0 { let heart = part(x, w, who, 0.5)
         stream(mut x, mid, heart, who, WILD_MAGIC, 11, 0.75)
@@ -176,12 +165,12 @@ fn realign(mut x: Fx, w: World, who: i32, at: vec3, mid: vec3) {
         let s = Speck { at: mid + vec3(sine(a) * 2.6, x.dice.span(-0.4, 1.0), cosine(a) * 2.6), hub: mid, swirl: 6.0, pull: 9.0, life: 0.27, hold: 0.9, size: 0.30, grow: 0.16, spin: 3.0, ink: if i % 2 == 0 { h.two * 1.4 } else { h.ink * 1.6 }, core: h.core, cover: 0.3, shape: SPR_STAR, ..speck() }
         x.fling(s) }
     x.wait = began + 0.25
-    flash(mut x, mid, ASTRAL, 1.9)
+    flash(mut x, mid, ASTRAL, 1.5)
     // a needle of light, up and down and across
     streak(mut x, mid - UP * 1.2, mid + UP * 4.5, vec3(0.0), ASTRAL, 0.30, 0.5)
     shock(mut x, at, ASTRAL, 2.9, 0.4)
-    burst(mut x, mid, ASTRAL, 17, 8.5, 0.60)
-    glow(mut x, mid, ASTRAL, 9.0, 0.7)
+    burst(mut x, mid, ASTRAL, 13, 8.5, 0.54)
+    glow(mut x, mid, ASTRAL, 7.0, 0.45)
     if who < 0 { return }
     let to = part(x, w, who, 0.6)
     for k in 0..3 { x.wait = began + 0.30 + k.to_f32() * 0.08
@@ -201,10 +190,9 @@ fn hex_eye(mut x: Fx, on: i32, at: vec3, mid: vec3, top: vec3) {
     let h = hue(SHADE)
     let began = x.wait
     x.lay(Print { at: at, radius: 2.1, life: 1.5, rise: 0.22, hold: 0.45, ink: h.ink, core: h.core * 0.7, drawing: D_POOL, number: 5.0, seed: 0.3, layer: 0, ..print() })
-    crown(mut x, at, SHADE, 1.7, 1.7, 0.6)
     for i in 0..9 { let a = i.to_f32() * 0.6981 + 0.2
         let d = vec2(sine(a), cosine(a))
-        let high = x.dice.span(1.4, 2.4)
+        let high = x.dice.span(1.3, 1.9) * clear_view(x, d)
         spike(mut x, over(flat(at) + d * 1.7, 0.0), d * -1.0, SHADE, high, 0.75) }
     x.on = on
     // the eye: a slit, then open, then gone
@@ -216,9 +204,7 @@ fn hex_eye(mut x: Fx, on: i32, at: vec3, mid: vec3, top: vec3) {
         x.wait = began + 0.06 + 0.055 * k.to_f32()
         slash(mut x, mid, vec2(sine(a), cosine(a)), SHADE, 1.7, if k % 2 == 0 { 0.7 } else { -0.7 }, 0.26) }
     x.wait = began + 0.05
-    flash(mut x, mid, SHADE, 1.1)
-    burst(mut x, mid, SHADE, 15, 6.5, 0.55)
-    glow(mut x, mid, SHADE, 7.0, 0.7)
-    x.wait = began + 0.25
-    smoke(mut x, at + UP * 0.4, SHADE, 5, 1.6, 0.7)
+    flash(mut x, mid, SHADE, 0.9)
+    burst(mut x, mid, SHADE, 11, 7.0, 0.48)
+    glow(mut x, mid, SHADE, 6.0, 0.45)
 }

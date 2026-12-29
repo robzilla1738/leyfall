@@ -709,8 +709,9 @@ fn painted(v: Body, f: Frame, field: texture2d<f32>, soft: sampler, shade_map: d
     if v.tint.w >= 10.0 { let w = floor(v.tint.w)
         let kind = floor(w * 0.1)
         sum = charm(kind.trunc_i32(), (w - kind * 10.0) / 9.0, sum, v, n, sq(1.0 - sat(dot(n, view))), lit, laid.all, time) }
-    // hurt: a flash of white that keeps the drawing
-    sum = sum + (sum * 0.8 + vec3(1.05, 0.98, 0.92)) * (v.fx.x * (0.55 + 0.45 * sq(1.0 - sat(dot(n, view)))))
+    // hurt: light runs round it, the drawing in the middle stays
+    let turned = 1.0 - sat(dot(n, view))
+    sum = sum + (sum * 0.45 + vec3(0.06, 0.05, 0.04) + vec3(1.20, 1.00, 0.86) * (turned * turned)) * v.fx.x
     // power gathers: edges and thin places light up in the figure's own colour
     let edge = sq(1.0 - sat(dot(n, view)))
     sum = sum + mix3(v.tint.xyz, vec3(1.0), 0.2) * (max(v.fx.z, 0.0) * (edge * 1.4 + 0.10)) + c.glow * (v.fx.z * 0.8)
@@ -754,15 +755,20 @@ pub fn hole(v: Body, @binding(0, 13) soft: sampler, @binding(0, 7) tooth: textur
     vec4(0.0)
 }
 
+/// Where a champion is to be seen, for post.meet. `tint`: side, whether it is one's own, how loud its line is; `fx.y` dissolve, `fx.w` opacity.
+@gpu(fragment)
+pub fn who(v: Body) -> @location(0) vec4 { let seen = v.fx.w * (1.0 - v.fx.y)
+    vec4(v.tint.xyz * seen, seen) }
+
 // ---------------------------------------------------------------- under the feet
 @copy
 struct Foot { @builtin(position) clip: vec4, @location(0) uv: vec2, @location(1) ink: vec4, @location(2) how: vec4 }
 /// Lies on the slope of the ground. `a` place and radius of the shade, `b` slope along x and z, radius of the ring (0 none), turn;
-/// `tint` colour and strength of the ring; `fx` strength of the shade, how bright the ring is, spare, opacity.
+/// `tint` colour and strength of the ring (plus 2 for a foe's, 4 for one's own); `fx` strength of the shade, how bright the ring is, spare, opacity.
 @gpu(vertex)
 pub fn lie(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
     @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4, @binding(0, 0) @uniform f: Frame) -> Foot {
-    let r = max(a.w, b.z * 1.25)
+    let r = max(a.w, b.z * 1.30 + 0.06)
     let q = vec2(p.x, p.z) * r
     let at = vec3(a.x + q.x, a.y + q.x * b.x + q.y * b.y + 0.03, a.z + q.y)
     // as deep as something a little nearer to the eye, so bumps in the ground do not bite pieces out of the ring
@@ -777,12 +783,19 @@ pub fn ring(v: Foot, @binding(0, 13) soft: sampler, @binding(0, 7) tooth: textur
     let brush = tooth.sample(soft, v.uv * 0.30 + vec2(v.how.z)).z
     let dark = vec4(vec3(0.030, 0.014, 0.050) * shade, shade)
     if v.how.y <= 0.0 { return dark }
+    let whose = floor(v.ink.w * 0.5)
+    let much = v.ink.w - whose * 2.0
     let d = (r - v.how.y) + (brush - 0.5) * 0.045
-    let line = ramp(0.050, 0.022, abs(d)) * (0.45 + 0.80 * brush)
-    let halo = ramp(-0.30, 0.0, d) * ramp(0.03, 0.0, d) * 0.13
-    let c = v.ink.xyz * ((line + halo) * v.ink.w)
-    // a dark bed under the line keeps it readable on pale stones of its own colour
-    let bed = ramp(0.135, 0.040, abs(d)) * 0.42
-    let cover = sat((line * 0.85 + bed) * v.ink.w)
+    let mut line = ramp(0.050, 0.022, abs(d)) * (0.45 + 0.80 * brush)
+    // a foe's ring is heavy and has four teeth, one's own is double
+    if whose == 1.0 { let a = atan2(v.uv.x, v.uv.y) / 6.2831853 * 4.0 + 0.5
+        let tooth_at = abs(fract(a) - 0.5) * 6.2831853 * r * 0.25
+        line = max(line, max(ramp(0.075, 0.045, abs(d)) * (0.70 + 0.5 * brush), ramp(0.03, 0.0, tooth_at - 0.62 * sat(0.26 - d)) * step(0.0, d))) }
+    if whose == 2.0 { line = max(line, ramp(0.040, 0.018, abs(d - 0.12)) * 0.8) }
+    let halo = ramp(-0.34, 0.0, d) * ramp(0.03, 0.0, d) * (if whose == 0.0 { 0.10 } else { 0.20 })
+    let c = v.ink.xyz * ((line + halo) * much)
+    // a dark bed under the line keeps it readable on pale stones of its own colour and on light
+    let bed = ramp(0.20, 0.050, abs(d - 0.03)) * 0.62
+    let cover = sat((line * 0.9 + bed) * much)
     vec4(dark.xyz * (1.0 - cover) + c, dark.w * (1.0 - cover) + cover)
 }

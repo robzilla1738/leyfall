@@ -72,6 +72,11 @@ fn easel(mut s: Stage, mut d: Deck, w: i32, h: i32) {
     d.texture(X_COLOR, F_RGBA16F, w, h, 1, T_LINEAR)
     d.texture(X_DEPTH, F_DEPTH24, w, h, 1, 0)
     d.target(S_SCENE, w, h, X_COLOR, -1, X_DEPTH, 4)
+    d.texture(X_MAGIC, F_RGBA16F, w, h, 1, T_LINEAR)
+    d.again(S_MAGIC, S_SCENE, X_MAGIC)
+    d.texture(X_WHO, F_RGBA8, w, h, 5, T_LINEAR)
+    d.target(S_WHO, w, h, X_WHO, -1, X_DEPTH, 1)
+    d.target(S_MEET, w, h, X_COLOR, -1, -1, 1)
     for i in 0..GLOWS { let k = 1 << (i + 1).to_u32()
         d.texture(X_GLOW0 + i, F_R11G11B10F, max(w / k, 1), max(h / k, 1), 1, T_LINEAR)
         d.target(S_GLOW0 + i, max(w / k, 1), max(h / k, 1), X_GLOW0 + i, -1, -1, 1) }
@@ -156,7 +161,7 @@ fn props(mut s: Stage) {
     for i in 0..s.fx.prop_n { let p = s.fx.props[i.to_usize()]
         if s.troupe.thing_n >= 420 { break }
         s.troupe.thing[s.troupe.thing_n.to_usize()] = Thing { mesh: p.mesh, ghost: p.clear < 0.995 || p.gone > 0.0, a: on(p.at, p.size), b: vec4(sine(p.yaw), cosine(p.yaw), -1.0, 0.0),
-            tint: if p.team < 0 { vec4(1.0, 1.0, 1.0, 0.99) } else { on(team_ink(p.team), 0.99) }, fx: vec4(0.0, p.gone, 0.0, p.clear), foot: vec4(0.0), ring: vec4(0.0) }
+            tint: if p.team < 0 { vec4(1.0, 1.0, 1.0, 0.99) } else { on(team_ink(p.team), 0.99) }, fx: vec4(0.0, p.gone, 0.0, p.clear), foot: vec4(0.0), ring: vec4(0.0), who: vec3(0.0) }
         s.troupe.thing_n += 1 }
     s.fx.prop_n = 0
 }
@@ -217,12 +222,28 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     for i in 0usize..40usize { d.draw(P_FLORA, mesh_flora(i.to_i32()), B_FLORA, s.yard.flora_at[i], s.yard.flora_n[i]) }
     d.bare(P_SKY, 3, -1, 0, 1)
     d.draw(P_WATER, MESH_WATER, B_FIGURES, still, 1)
-    d.draw(P_FOOT, MESH_DISC, B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)
-    if s.bare & 1 == 0 { marks(s.fx, mut d) }
+    if s.bare & 1 != 0 { d.draw(P_FOOT, MESH_DISC, B_FIGURES, s.troupe.foot_first, s.troupe.foot_n) }
     ghosts(s.troupe, first, mut d)
-    if s.bare & 1 == 0 { motes(s.fx, mut d) }
     d.resolve(S_SCENE, true, true)
+    if s.bare & 1 == 0 { magic(s, mut d) }
     finish(mut s, mut d, S_SCREEN, vec4(0.0, 0.0, 1.0, 1.0), 1.0)
+}
+/// Effects get a picture of their own, with the rings under feet on top of everything that lies on the ground. Then it meets the scene:
+/// see `meet` in shaders/post and docs/EFFECTS.md, "In a crowd".
+fn magic(s: Stage, mut d: Deck) {
+    let none = vec4(0.0)
+    d.pass(S_MAGIC, 1, none)
+    marks(s.fx, mut d)
+    d.draw(P_FOOT, MESH_DISC, B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)
+    motes(s.fx, mut d)
+    d.resolve(S_MAGIC, true, false)
+    d.pass(S_WHO, 1, none)
+    for i in 0..s.troupe.roll_n { d.draw(P_WHO, s.troupe.roll[i.to_usize()], B_FIGURES, s.troupe.roll_first + i, 1) }
+    d.mips(X_WHO)
+    d.tap(5, X_MAGIC)
+    d.tap(6, X_WHO)
+    d.pass(S_MEET, 0, none)
+    d.bare(P_MEET, 3, -1, 0, 1)
 }
 /// What one can see through, what fades and what falls apart: first only its depth, so nobody sees his own back through his chest.
 fn ghosts(t: Troupe, first: usize, mut d: Deck) {

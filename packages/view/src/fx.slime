@@ -43,6 +43,23 @@ fn visible(x: Fx, w: World, i: i32) -> bool { if i < 0 || i >= 300 { return fals
     u.kind != K_NONE && (u.team == x.team || u.seen[x.team.to_usize()]) }
 fn close_by(x: Fx, p: vec2, more: f32) -> bool { abs(p.x - x.focus.x) < x.away * 0.7 + more && abs(p.y - x.focus.z) < x.away * 0.7 + more }
 
+// ---------------------------------------------------------------- who comes first
+/// The rank of what `who` does to `whom` (-1 for nobody), see `speaks` in fx/engine.
+fn rank(x: Fx, w: World, who: i32, whom: i32) -> i32 {
+    let side = if who >= 0 && who < 300 { w.units[who.to_usize()].team } else { -1 }
+    if whom == x.seat && side != x.team { TO_ME } else if who == x.seat { BY_ME } else { rank_of(x, who, side) } }
+fn rank_of(x: Fx, who: i32, team: i32) -> i32 { if who == x.seat { BY_ME } else if who < 0 || who >= 10 { BY_SMALL } else if team == x.team { BY_FRIENDS } else { BY_FOES } }
+/// A foe's bolt threatens the player when it seeks him or will pass close to him.
+fn rank_of_bolt(x: Fx, w: World, b: Bolt) -> i32 {
+    if b.team != x.team { if b.target == x.seat { return TO_ME }
+        let to = w.units[x.seat.to_usize()].pos - b.pos
+        let along = to.x * b.dir.x + to.y * b.dir.y
+        if b.target < 0 && along > 0.0 && along < b.left + 2.0 && abs(to.x * b.dir.y - to.y * b.dir.x) < b.radius + 2.0 { return TO_ME } }
+    rank_of(x, b.owner, b.team) }
+/// A foe's place threatens the player when he stands in it or near it.
+fn rank_of_place(x: Fx, w: World, z: Zone) -> i32 {
+    if z.team != x.team && dist(w.units[x.seat.to_usize()].pos, z.pos) < z.radius + z.reach + 2.0 { TO_ME } else { rank_of(x, z.owner, z.team) } }
+
 // ---------------------------------------------------------------- once a tick
 /// Once per tick of the rules: what happened becomes sparks and rings.
 pub fn feel(mut x: Fx, w: World, seat: i32) {
@@ -70,6 +87,8 @@ fn happened(mut x: Fx, w: World, e: Event) {
     else if e.kind != E_PING && !(e.who >= 0 && e.who < 300 && w.units[e.who.to_usize()].team == x.team) && !in_sight(w, p, x.team) { return }
     // a unit that has only just appeared has not been drawn yet
     if about >= 0 && dist(flat(x.stood[about.to_usize()]), p) > 3.0 { x.stood[about.to_usize()] = over(p, w.units[about.to_usize()].lift) }
+    let first = rank(x, w, e.who, e.target)
+    x.speaks(first)
     match e.kind {
         E_HIT => {
             if (e.b & 16) != 0 { return }
@@ -197,6 +216,10 @@ pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
     let c = cosine(air.lens.pitch)
     x.front = vec3(0.0 - sine(air.lens.yaw) * c, 0.0 - sine(air.lens.pitch), 0.0 - cosine(air.lens.yaw) * c)
     x.rest()
+    let mut champs = 0.0
+    for i in 0usize..10usize { let u = w.units[i]
+        if u.kind == K_CHAMP && u.act != A_DEATH && visible(x, w, i.to_i32()) { champs += ramp(15.0, 10.0, dist(u.pos, vec2(x.focus.x, x.focus.z))) } }
+    x.listen(champs)
     for i in 0usize..300usize { let u = w.units[i]
         if u.kind == K_NONE { x.shift[i] = vec3(0.0)
             x.gone[i] = 0.0
@@ -210,14 +233,18 @@ pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
         x.stood[i] = at }
     for i in 0..300 { let u = w.units[i.to_usize()]
         if u.kind == K_NONE || !visible(x, w, i) || !close_by(x, u.pos, 2.0) { continue }
+        let first = rank_of(x, i, u.team)
+        x.speaks(first)
         attend(mut x, w, i, u)
         x.rest() }
     for i in 0..256 { fly_on(mut x, w, i, k)
         x.rest() }
     for i in 0..128 { hold(mut x, w, i, k)
         x.rest() }
+    x.speaks(FOR_SHOW)
     spires.ruins(mut x, w)
     x.rest()
+    x.speaks(FOR_SHOW)
     world.ambient(mut x, w, air.wind)
     x.rest()
     x.turn_over()
@@ -272,7 +299,9 @@ fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
     if was.live && (!b.live || b.age + 0.001 < was.age || b.look != was.look) {
         x.flew[n].live = false
         let last = x.flew_at[n]
-        if close_by(x, flat(last), 2.0) && (was.team == x.team || in_sight(w, flat(last), x.team)) { bolt_lost(mut x, w, was, last, dir3(vec3(was.dir.x, 0.0, was.dir.y) + vec3(0.0001, 0.0, 0.0))) }
+        if close_by(x, flat(last), 2.0) && (was.team == x.team || in_sight(w, flat(last), x.team)) { let first = rank_of_bolt(x, w, was)
+            x.speaks(first)
+            bolt_lost(mut x, w, was, last, dir3(vec3(was.dir.x, 0.0, was.dir.y) + vec3(0.0001, 0.0, 0.0))) }
         x.rest() }
     if !b.live { return }
     let p = b.old + (b.pos - b.old) * k
@@ -289,6 +318,8 @@ fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
     // what turns with its age must turn between ticks too
     let b = Bolt { age: max(b.age + (k - 1.0) * DT, 0.0), ..b }
     if !close_by(x, p, 2.0) || b.team != x.team && !in_sight(w, p, x.team) { return }
+    let first = rank_of_bolt(x, w, b)
+    x.speaks(first)
     match b.look / 10 {
         0 => { kessa.bolt(mut x, w, b, i, at, go) }
         1 => { mossgar.bolt(mut x, w, b, i, at, go) }
@@ -347,12 +378,18 @@ fn hold(mut x: Fx, w: World, i: i32, k: f32) {
     if !close_by(x, z.pos, z.radius + z.reach) || z.team != x.team && !in_sight(w, z.pos, x.team) && !in_sight(w, z.pos + z.dir * z.reach, x.team) { return }
     let at = over(z.pos, 0.0)
     if age < z.fuse && z.fuse > 0.1 { let t = age / z.fuse
+        // what a foe announces is never quiet
+        let first = if z.team != x.team { TO_ME } else { rank_of(x, z.owner, z.team) }
+        x.speaks(first)
         if z.reach > 0.0 { verbs.warn_lane(mut x, at, dir2(z.dir), z.reach, z.radius, z.team, t) } else { verbs.warn_disc(mut x, at, z.radius, z.team, t) } }
+    let first = rank_of_place(x, w, z)
+    x.speaks(first)
     // a place that opens without a word from the rules still opens with a blow
     if (fresh || before < z.fuse) && age >= z.fuse && !remembered(x, z.look, z.pos) && z.life - z.fuse > 0.2 { remember(mut x, z.look, z.pos)
         let e = Event { kind: E_FIRE, who: z.owner, target: -1, a: z.look, b: 0, amount: z.radius, at: z.pos, dir: z.dir }
         went_off(mut x, w, e, z)
-        x.rest() }
+        x.rest()
+        x.speaks(first) }
     match z.look / 10 {
         0 => { if age >= z.fuse { kessa.zone(mut x, w, z, at, age) } }
         1 => { if age >= z.fuse || z.look == 12 { mossgar.zone(mut x, w, z, at, age) } }

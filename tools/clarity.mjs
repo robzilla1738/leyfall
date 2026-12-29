@@ -1,7 +1,8 @@
 // Can one still see who is who when everybody fights? Plays real matches between bots, stops at their most crowded moments, and draws each
 // one whole, without effects, and without champions. From the three it reads how much of every champion the effects leave to be seen.
 //   node tools/clarity.mjs find [seeds=3,12,20,34,47,58] [until=900] [each=2]    looks for crowded moments and writes them to tools/clarity.json (minutes)
-//   node tools/clarity.mjs [NAME] [moments=0-11] [jobs=2] [size=1280x720]  measures them: shots/clarity/NAME/*.png, NAME.json and a table
+//   node tools/clarity.mjs [NAME] [moments=0-11] [jobs=2] [size=1280x720] [quick=1]  measures them: shots/clarity/NAME/*.png, NAME.json and a table
+//                                                                          quick lets only the rules run until 12 s before each moment, and stops at its `tick`
 //   node tools/clarity.mjs vs NAME OTHER                                   two measurements side by side, and pictures side by side
 //   node tools/clarity.mjs quiz NAME                                       numbered pictures to show to somebody who has not seen the answers
 //   node tools/clarity.mjs mark NAME ANSWERS.json                          how much of it they saw (see `mark` below for the form)
@@ -34,13 +35,13 @@ async function find() {
       await g.frames(15, 1 / 30, true)
       const u = near(await truth(g), 320, 180), load = await g.page.evaluate(() => [0, 1, 2].map(k => leyfall.x.fx_load(leyfall.state, k)))
       if (await g.call('told', 13) !== 1) break
-      if (u.some(x => x.i === 0)) seen.push({t: t + 0.5, n: u.length, sides: new Set(u.map(x => x.side)).size, load: load[0] + load[1] * 12 + load[2] * 10})
+      if (u.some(x => x.i === 0)) seen.push({t: t + 0.5, tick: await g.call('told', 5), n: u.length, sides: new Set(u.map(x => x.side)).size, load: load[0] + load[1] * 12 + load[2] * 10})
     }
     // both sides present, the most champions first, then the most effects; at least 20 s between two moments
     seen.sort((a, b) => (b.sides - a.sides) || (Math.min(b.n, 6) - Math.min(a.n, 6)) || b.load - a.load)
     const took = []
     for (const s of seen) if (took.length < o.each && took.every(x => Math.abs(x.t - s.t) > 20)) took.push(s)
-    for (const s of took.sort((a, b) => a.t - b.t)) out.push({seed, champ, at: s.t, champions: s.n, load: s.load})
+    for (const s of took.sort((a, b) => a.t - b.t)) out.push({seed, champ, at: s.t, tick: s.tick, champions: s.n, load: s.load})
     console.log(`seed ${seed} as ${NAMES[champ]}: ` + took.map(s => `${s.t} s with ${s.n} champions, load ${s.load}`).join(', '))
     await g.close()
   } }))
@@ -95,11 +96,16 @@ async function measure(name) {
   await Promise.all(Array.from({length: o.jobs}, async () => { while (runs.length) { const run = runs.shift(), g = await open({width: W, height: H, file: o.file, quiet: true})
     await g.call('begin', book[run[0]].champ, 4, book[run[0]].seed)
     let at = 0
-    for (const i of run) { const m = book[i]; await g.run(m.at - at); at = m.at
+    for (const i of run) { const m = book[i]
+      if (o.quick) { const now = () => g.call('told', 5)
+        await g.run(0.2); while (await now() < m.tick - 380) await g.call('rush', 5)
+        for (let n; (n = m.tick - await now()) > 0;) await g.frames(n, 1 / 30, true)
+      } else await g.run(m.at - at)
+      at = m.at
       await g.shot()                                   // the lens moves only while pictures are drawn
       const ten = near(await truth(g), W, H), r = await g.page.evaluate(look, [W, H, ten])
       fs.writeFileSync(`${dir}/${String(i).padStart(2, '0')}.png`, Buffer.from(r.url.slice(22), 'base64'))
-      done.push({moment: i, ...m, cover: r.cover, white: r.white, ten: ten.map(u => ({...u, ...(r.out.find(x => x.i === u.i) ?? {pixels: 0})}))}) }
+      done.push({moment: i, ...m, tick: await g.call('told', 5), cover: r.cover, white: r.white, ten: ten.map(u => ({...u, ...(r.out.find(x => x.i === u.i) ?? {pixels: 0})}))}) }
     await g.close() } }))
   done.sort((a, b) => a.moment - b.moment)
   fs.writeFileSync(`${dir}/${name}.json`, JSON.stringify(done, null, 1))
