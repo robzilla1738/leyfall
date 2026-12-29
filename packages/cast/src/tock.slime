@@ -151,14 +151,14 @@ fn window(mut s: Shape) {
         hoop.push(at4(roof(flat(a, 0.34), 0.012), 0.022))
         rim.push(at4(roof(flat(a, 1.0), 0.004), 0.052)) }
     s.rod(hoop, brass, 4, 12)
-    s.rod(rim, brass, 6, 24)
+    s.rod(rim, brass, 5, 20)
     let mut seam: Vec<vec4> = Vec.new()
     for k in 0..9 { let f = 1.0 - k.to_f32() / 4.0
         seam.push(at4(roof(vec2(SEAM + 0.012, if f > 0.0 { -0.55 * f } else { -1.13 * f }), 0.012), 0.022)) }
     s.rod(seam, brass, 4, 14)
     for i in 0usize..4usize { for h in 0..2 { let q = flat(blend(RAYS[i], RAYS[i + 1usize], if h == 0 { 0.5 } else { 0.98 }), 1.0)
         let n = dir3(bulge(q) + vec3(0.0, 0.6, 0.0))
-        s.stud(roof(q, 0.010) + n * 0.030, n, 0.046, 0.045, brass.inked(PALE), 6) } }
+        s.stud(roof(q, 0.010) + n * 0.030, n, 0.048, 0.045, brass.inked(PALE), 5) } }
     s.mirror(from, SHELL)
 }
 /// Place `x` (-1 to 1) across ray `i` at the share `f` of the way out.
@@ -217,7 +217,7 @@ fn facet(mut s: Shape, a: vec3, b: vec3, c: vec3, d: vec3, g: Glaze, shade: f32)
     s.quad(k, k + 1, k + 2, k + 3) }
 
 // ---------------------------------------------------------------- what is under it
-const WHEEL: vec3 = vec3(0.16, 0.900, -0.78)
+const WHEEL: vec3 = vec3(0.19, 0.880, -0.76)
 /// The iron tub that carries everything.
 fn hull(mut s: Shape) {
     let iron = glaze(IRON, M_STEEL, BODY)
@@ -226,55 +226,62 @@ fn hull(mut s: Shape) {
     c.cut(half(vec3(0.0, 0.76, -0.28), vec3(0.0, -1.0, 0.18)))
     c.fire(mut s, 420)
 }
-/// The fire in him, the cage over it, and the wheels it drives. Seen through the seam, and when the wing cases open.
+/// The fire in him, the grate over it, and the wheels it drives. Seen through the seam, and when the wing cases open.
 fn furnace(mut s: Shape) {
-    let lean = euler(-0.20, 0.0, 0.0)
+    let soot = glaze(0x17141eu32, M_BRONZE, BODY)
     let from = s.mark()
-    ball(mut s, vec3(0.0), vec3(0.64, 0.24, 0.80), glaze(FIRE, M_EMBER, GLOW).lit(0.85), 14, 8)
-    s.place(from, vec3(0.0, 0.78, -0.42), lean, 1.0)
-    let bar = glaze(IRON, M_STEEL, BODY)
-    for i in 0..3 { let z = 0.02 - 0.42 * i.to_f32()
-        let w = if i == 1 { 0.66 } else { 0.52 }
-        s.rod([vec4(0.0 - w, 0.74 + 0.2 * z, z, 0.035), vec4(-0.36, 0.98 + 0.2 * z, z, 0.035), vec4(0.0, 1.05 + 0.2 * z, z, 0.035), vec4(0.36, 0.98 + 0.2 * z, z, 0.035), vec4(w, 0.74 + 0.2 * z, z, 0.035)], bar, 4, 8) }
+    ball(mut s, vec3(0.0), vec3(0.55, 0.19, 0.72), glaze(FIRE, M_EMBER, GLOW).lit(0.70), 12, 6)
+    for i in 0..5 { let z = (i.to_f32() - 2.0) * 0.30
+        arch(mut s, vec3(0.0, 0.0, z), vec3(0.62 * sqrt(1.0 - sq(z / 0.80)), 0.0, 0.0), 0.235 * sqrt(1.0 - sq(z / 0.80)), 0.040, soot) }
+    for i in 0..3 { let x = (i.to_f32() - 1.0) * 0.27
+        arch(mut s, vec3(x, 0.0, 0.0), vec3(0.0, 0.0, 0.80 * sqrt(1.0 - sq(x / 0.62))), 0.235 * sqrt(1.0 - sq(x / 0.62)), 0.030, soot) }
+    let mut sill: Vec<vec4> = Vec.new()
+    for i in 0..17 { let a = i.to_f32() / 16.0 * TAU
+        sill.push(vec4(sine(a) * 0.62, 0.0, cosine(a) * 0.80, 0.042)) }
+    s.rod(sill, glaze(BRASS, M_BRASS, BODY), 4, 18)
+    s.place(from, vec3(0.0, 0.78, -0.42), euler(-0.20, 0.0, 0.0), 1.0)
     // the light in the seam
     s.rod([vec4(0.0, 0.96, 0.24, 0.018), vec4(0.0, 1.05, 0.0, 0.018), vec4(0.0, 1.02, -0.60, 0.018), vec4(0.0, 0.86, -1.02, 0.018), vec4(0.0, 0.56, -1.32, 0.018)], glaze(0xffa63au32, M_RUNE, GLOW).lit(1.0), 4, 9)
     let big = s.mark()
-    cog(mut s, 0.30, 12, 0.06, glaze(BRASS, M_BRASS, KEY))
-    s.place(big, vec3(TOP.x, 0.975, TOP.z), no_turn(), 1.0)
+    cog(mut s, 0.30, 12, 0.06, true, glaze(BRASS, M_BRASS, KEY))
+    s.place(big, vec3(TOP.x, 1.020, TOP.z), no_turn(), 1.0)
     let small = s.mark()
-    cog(mut s, 0.21, 8, 0.06, glaze(PALE, M_BRASS, GEAR))
+    cog(mut s, 0.21, 8, 0.06, true, glaze(PALE, M_BRASS, GEAR))
     s.place(small, WHEEL, euler(-0.20, 0.0, 0.0), 1.0)
     // the spring that will be the end of him, folded in the dark
     let mut line: Vec<vec4> = Vec.new()
     for k in 0..34 { let a = k.to_f32() / 33.0 * TAU * 4.0
-        let r = 0.13 - 0.02 * k.to_f32() / 33.0
-        line.push(vec4(sine(a) * r, 0.94 + 0.62 * k.to_f32() / 33.0, -0.70 + cosine(a) * r, 0.020)) }
-    s.rod(line, glaze(0xb4bccbu32, M_STEEL, SPRING), 4, 40)
+        let r = 0.17 - 0.04 * k.to_f32() / 33.0
+        line.push(vec4(sine(a) * r, 0.94 + 0.86 * k.to_f32() / 33.0, -0.70 + cosine(a) * r, 0.024)) }
+    s.rod(line, glaze(0xb4bccbu32, M_STEEL, SPRING), 3, 32)
 }
-/// A toothed wheel lying flat round the origin, open below.
-fn cog(mut s: Shape, r: f32, teeth: i32, thick: f32, g: Glaze) {
+/// Half a hoop of bar iron over `at`, from one end of `half` to the other and `high` in the middle.
+fn arch(mut s: Shape, at: vec3, half: vec3, high: f32, r: f32, g: Glaze) { let mut line: Vec<vec4> = Vec.new()
+    for k in 0..7 { let a = k.to_f32() / 6.0 * PI
+        line.push(at4(at + half * cosine(a) + vec3(0.0, high * sine(a), 0.0), r)) }
+    s.rod(line, g, 3, 6) }
+/// A toothed wheel lying flat round the origin, open below. `rim` keeps a ring and sinks the middle.
+fn cog(mut s: Shape, r: f32, teeth: i32, thick: f32, rim: bool, g: Glaze) {
     let n = teeth * 4
     let at = |i: i32, y: f32| { let k = i % 4
         let a = ((i / 4).to_f32() + match k { 0 => -0.31, 1 => -0.17, 2 => 0.17, _ => 0.31 }) / teeth.to_f32() * TAU
         let w = if k == 0 || k == 3 { r * 0.80 } else { r }
         vec3(sine(a) * w, y, cosine(a) * w) }
     let up = vec3(0.0, 1.0, 0.0)
-    for i in 0..n { let j = (i + 1) % n
-        let a = at(i, 0.0)
-        let b = at(j, 0.0)
-        let hi = vec3(0.0, thick, 0.0)
+    let hi = vec3(0.0, thick, 0.0)
+    let low = vec3(0.0, thick * 0.45, 0.0)
+    for i in 0..n { let a = at(i, 0.0)
+        let b = at((i + 1) % n, 0.0)
         facet(mut s, a, b, b + hi, a + hi, g, 0.6)
+        if !rim { leaflet(mut s, a + hi, b + hi, hi, g, 0.95)
+            continue }
         let ia = dir3(a) * (r * 0.58)
         let ib = dir3(b) * (r * 0.58)
         facet(mut s, ia + hi, a + hi, b + hi, ib + hi, g, 1.0)
         if i % 2 == 0 { let ic = dir3(at((i + 2) % n, 0.0)) * (r * 0.58)
-            let low = vec3(0.0, thick * 0.45, 0.0)
             facet(mut s, ia + low, ia + hi, ic + hi, ic + low, g, 0.5)
-            let k = s.corner(ia + low, up, g, 0.45, 0.0)
-            s.corner(ic + low, up, g, 0.45, 0.0)
-            s.corner(low, up, g, 0.55, 0.0)
-            s.face(k, k + 1, k + 2) } }
-    s.stud(vec3(0.0, thick * 0.5, 0.0), up, r * 0.26, thick * 0.9, g.inked(PALE), 8)
+            leaflet(mut s, ia + low, ic + low, low, g, 0.5) } }
+    s.stud(vec3(0.0, thick * 0.5, 0.0), up, r * 0.28, thick * 0.9, g.inked(PALE), 6)
 }
 
 // ---------------------------------------------------------------- the front of him
@@ -287,13 +294,13 @@ fn chest(u: f32, v: f32) -> vec3 { let s = u * 2.0 - 1.0
 fn breast(mut s: Shape) {
     let iron = glaze(IRON, M_STEEL, THORAX)
     let brass = glaze(BRASS, M_BRASS, THORAX)
-    s.sheet(14, 6, chest, 0.05, iron, iron, 1)
+    s.sheet(12, 6, chest, 0.05, iron, iron, 1)
     let mut hem: Vec<vec4> = Vec.new()
     for i in 0..15 { hem.push(at4(chest(i.to_f32() / 14.0, 0.0), 0.040)) }
     for i in 1..7 { hem.push(at4(chest(1.0, i.to_f32() / 6.0), 0.040)) }
     for i in 1..15 { hem.push(at4(chest(1.0 - i.to_f32() / 14.0, 1.0), 0.040)) }
     for i in 1..7 { hem.push(at4(chest(0.0, 1.0 - i.to_f32() / 6.0), 0.040)) }
-    s.rod(hem, brass, 6, 44)
+    s.rod(hem, brass, 5, 34)
     let from = s.mark()
     // rays from the dial to the hem, and a rivet at the end of each
     for i in 0..3 { let w = [0.90, 1.0, 0.90][i.to_usize()]
@@ -342,7 +349,7 @@ fn head(mut s: Shape) {
     let iron = glaze(IRON, M_STEEL, HEAD)
     let brass = glaze(BRASS, M_BRASS, HEAD)
     let soot = glaze(0x15131cu32, M_BRONZE, HEAD)
-    let mut h = clay(0.020, SHELL)
+    let mut h = clay(0.021, SHELL)
     h.add(limb(vec3(0.0, 0.84, 0.50), vec3(0.0, 0.85, 0.90), 0.28, 0.25), iron)
     h.add(brick(vec3(0.0, 0.865, 0.99), vec3(0.37, 0.145, 0.24), 0.05).tapered(0.78, 0.74).turned(0.12, 0.0, 0.0).melt(0.02), iron)
     h.add(brick(vec3(0.0, 0.800, 1.20), vec3(0.235, 0.135, 0.13), 0.035).tapered(0.86, 0.90).melt(0.02), iron)
@@ -359,9 +366,9 @@ fn head(mut s: Shape) {
     let from = s.mark()
     let way = dir3(vec3(0.52, 0.50, 0.78))
     // a lens like a lamp: brass barrel, six dark blades, and the light behind them that is the iris
-    s.turned(EYES - way * 0.12, way, [vec2(0.10, -0.08), vec2(0.125, 0.02), vec2(0.150, 0.030), vec2(0.150, 0.060), vec2(0.132, 0.070), vec2(0.150, 0.115), vec2(0.178, 0.130), vec2(0.182, 0.165), vec2(0.160, 0.180), vec2(0.142, 0.170), vec2(0.136, 0.125)], 14, brass)
+    s.turned(EYES - way * 0.12, way, [vec2(0.10, -0.08), vec2(0.125, 0.02), vec2(0.150, 0.030), vec2(0.150, 0.060), vec2(0.132, 0.070), vec2(0.176, 0.125), vec2(0.182, 0.165), vec2(0.160, 0.180), vec2(0.138, 0.130)], 12, brass)
     s.turned(EYES - way * 0.12, way, [vec2(0.138, 0.130), vec2(0.0, 0.100)], 12, soot)
-    ball(mut s, EYES - way * 0.005, vec3(0.098, 0.098, 0.098), glaze(0xffffffu32, M_CORE, EYE).lit(0.9), 12, 8)
+    ball(mut s, EYES - way * 0.005, vec3(0.098, 0.098, 0.098), glaze(0xffffffu32, M_CORE, EYE).lit(0.9), 10, 6)
     let q = facing(way, vec3(0.0, 1.0, 0.0))
     for i in 0..6 { let a = i.to_f32() / 6.0 * TAU
         let one = |t: f32, r: f32, l: f32| EYES + way * l + qrot(q, vec3(sine(t) * r, cosine(t) * r, 0.0))
@@ -387,32 +394,32 @@ fn leg(mut s: Shape, i: i32) {
     let down = dir3(c - b)
     let axle = dir3(cross3(b - a, c - b))      // the pin the knee turns on
     // thigh: a collar at the body, a flat iron bar
-    s.turned(a + up * 0.02, up, [vec2(0.125, 0.0), vec2(0.135, 0.06), vec2(0.105, 0.10), vec2(0.0, 0.10)], 9, brass)
-    let bar = [vec2(1.0, 0.0), vec2(0.45, 0.55), vec2(-0.45, 0.55), vec2(-1.0, 0.0), vec2(-0.45, -0.55), vec2(0.45, -0.55)]
+    s.turned(a + up * 0.02, up, [vec2(0.135, 0.0), vec2(0.145, 0.06), vec2(0.105, 0.10), vec2(0.0, 0.10)], 8, brass)
+    let bar = [vec2(1.0, 0.0), vec2(0.50, 0.78), vec2(-0.50, 0.78), vec2(-1.0, 0.0), vec2(-0.50, -0.78), vec2(0.50, -0.78)]
     let l = (b - a).len()
-    s.sweep([at4(a, 0.090), at4(a + up * (l * 0.45), 0.105), at4(b, 0.066)], axle, bar, true, 0.0, iron, 3)
+    s.sweep([at4(a, 0.105), at4(a + up * (l * 0.45), 0.125), at4(b, 0.080)], axle, bar, true, 0.0, iron, 3)
     // shin: a blade that narrows to a claw, and a piston along its back
     let m = (c - b).len()
     let out = dir3(cross3(axle, down))
     let bone = hip + 2
-    s.sweep([at4(b, 0.070), at4(b + down * (m * 0.22) + out * 0.025, 0.098), at4(b + down * (m * 0.62) + out * 0.02, 0.060), at4(b + down * (m * 0.90), 0.034)], axle, bar, true, 0.0, iron.on(bone), 5)
-    let back = out * 0.105
-    s.rod([at4(b + down * (m * 0.12) + back * 0.8, 0.034), at4(b + down * (m * 0.44) + back, 0.034)], brass.on(bone), 6, 1)
-    s.rod([at4(b + down * (m * 0.42) + back, 0.017), at4(b + down * (m * 0.74) + out * 0.03, 0.017)], glaze(0x9aa2b4u32, M_STEEL, bone), 5, 1)
+    s.sweep([at4(b, 0.080), at4(b + down * (m * 0.20) + out * 0.030, 0.125), at4(b + down * (m * 0.60) + out * 0.02, 0.074), at4(b + down * (m * 0.90), 0.038)], axle, bar, true, 0.0, iron.on(bone), 5)
+    let back = out * 0.135
+    s.rod([at4(b + down * (m * 0.12) + back * 0.8, 0.034), at4(b + down * (m * 0.44) + back, 0.034)], brass.on(bone), 5, 1)
+    s.rod([at4(b + down * (m * 0.42) + back, 0.017), at4(b + down * (m * 0.74) + out * 0.03, 0.017)], glaze(0x9aa2b4u32, M_STEEL, bone), 4, 1)
     // knee
     let one = s.mark()
-    cog(mut s, 0.150, 8, 0.05, brass.on(bone))
+    cog(mut s, 0.150, 7, 0.05, false, brass.on(bone))
     s.place(one, b + axle * 0.035, arc(vec3(0.0, 1.0, 0.0), axle), 1.0)
     let two = s.mark()
-    cog(mut s, 0.150, 8, 0.05, brass.on(bone))
+    cog(mut s, 0.150, 7, 0.05, false, brass.on(bone))
     s.place(two, b - axle * 0.035, arc(vec3(0.0, 1.0, 0.0), axle * -1.0), 1.0)
     // foot: a brass ankle and two hooks
     let foot = hip + 4
-    ball(mut s, c + vec3(0.0, 0.085, 0.0) - down * 0.02, vec3(0.058, 0.058, 0.058), brass.on(foot), 7, 5)
+    ball(mut s, c + vec3(0.0, 0.085, 0.0) - down * 0.02, vec3(0.062, 0.062, 0.062), brass.on(foot), 6, 4)
     for h in 0..2 { let t = (h.to_f32() - 0.5) * 1.1
         let w = dir3(vec3(out.x, 0.0, out.z))
         let d = dir3(w * cosine(t) + cross3(vec3(0.0, 1.0, 0.0), w) * sine(t))
-        s.rod([at4(c + vec3(0.0, 0.09, 0.0), 0.042), at4(c + d * 0.09 + vec3(0.0, 0.065, 0.0), 0.034), at4(c + d * 0.17, 0.004)], iron.on(foot), 5, 3) }
+        s.rod([at4(c + vec3(0.0, 0.09, 0.0), 0.042), at4(c + d * 0.09 + vec3(0.0, 0.065, 0.0), 0.034), at4(c + d * 0.17, 0.004)], iron.on(foot), 4, 2) }
     s.mirror(from, SHELL)
 }
 /// The mandibles: two long horns of brass that rise as they reach out, with one great tooth, a row of small ones and a hooked end.
@@ -444,7 +451,7 @@ fn key(mut s: Shape) {
         let mut line: Vec<vec4> = Vec.new()
         for k in 0..13 { let a = k.to_f32() / 12.0 * TAU
             line.push(vec4(x * (0.255 - 0.225 * cosine(a)), TOP.y + 0.43 + 0.20 * sine(a) + 0.13 * (0.5 - 0.5 * cosine(a)), TOP.z, 0.046)) }
-        s.rod(line, g, 6, 14) }
+        s.rod(line, g, 5, 14) }
 }
 /// Its two other shapes: 0 the Spark Sentry, 1 the Spring Trap.
 pub fn other(k: i32, mut s: Shape) { if k == 0 { sentry(mut s) } else { trap(mut s) } }
@@ -476,7 +483,7 @@ fn sentry(mut s: Shape) {
         ball(mut s, at(0.47, 0.045, 0.0).xyz, vec3(0.062, 0.045, 0.062), brass.on(STAFF + i), 7, 4)
         s.stud(at(0.27, 0.49, 0.0).xyz, vec3(d.x * 0.3, 1.0, d.y * 0.3), 0.045, 0.045, brass.inked(PALE).on(STAFF + i), 6) }
     let hub = s.mark()
-    cog(mut s, 0.205, 9, 0.075, brass)
+    cog(mut s, 0.205, 9, 0.075, true, brass)
     s.place(hub, vec3(0.0, 0.36, 0.0), no_turn(), 1.0)
     s.turned(vec3(0.0, 0.30, 0.0), up, [vec2(0.0, -0.03), vec2(0.10, 0.0), vec2(0.115, 0.08), vec2(0.075, 0.12), vec2(0.060, 0.52), vec2(0.0, 0.52)], 8, iron)
     // the winding: wide below, narrow above
@@ -524,7 +531,7 @@ fn trap(mut s: Shape) {
         line.push(vec4(sine(u * TAU * 3.0) * (0.36 - 0.06 * u), 0.05 + 0.13 * u, cosine(u * TAU * 3.0) * (0.36 - 0.06 * u), 0.026)) }
     s.rod(line, glaze(0xb4bccbu32, M_STEEL, 0), 4, 48)
     let plate = s.mark()
-    cog(mut s, 0.42, 12, 0.05, brass)
+    cog(mut s, 0.42, 12, 0.05, true, brass)
     s.place(plate, vec3(0.0, 0.19, 0.0), no_turn(), 1.0)
     s.turned(vec3(0.0, 0.20, 0.0), up, [vec2(0.17, 0.0), vec2(0.15, 0.055), vec2(0.10, 0.055), vec2(0.09, 0.035)], 12, brass.inked(PALE))
     ball(mut s, vec3(0.0, 0.225, 0.0), vec3(0.10, 0.05, 0.10), glaze(0xffffffu32, M_CORE, 0).lit(0.9), 10, 5)
@@ -855,7 +862,7 @@ fn folded(base: Bug, c: Cue) -> Bug { let mut a = base
     for i in 0usize..6usize { let x = 1.0 - 2.0 * (i % 2usize).to_f32()
         a.feet[i] = vec3(-0.34 * x, 0.0, [-0.30, 0.0, 0.32][i / 2usize]) }
     a }
-/// He shows the window: up on his hind legs, wing cases spread, hopping from one side to the other with the mandibles clapping.
+/// He shows the window: wing cases fanned wide and beating, hopping from one side to the other with the mandibles clapping.
 fn proud(base: Bug, c: Cue) -> Bug { let mut a = base
     let x = c.time * 1.7
     let f = x - floor(x)
@@ -863,20 +870,19 @@ fn proud(base: Bug, c: Cue) -> Bug { let mut a = base
     let up = sine(sat(f * 1.9) * PI)
     let land = if f < 0.53 { 0.0 } else { let q = (f - 0.53) / 0.47
         cosine(q * 16.0) * sq(1.0 - q) }
-    a.body = vec3(0.10 * s, 0.24 + 0.12 * up - 0.08 * land, -0.22)
-    a.lean = vec3(-0.46 + 0.05 * land, 0.16 * s, 0.13 * s)
+    a.body = vec3(0.12 * s, 0.02 + 0.26 * up - 0.08 * land, 0.0)
+    a.lean = vec3(-0.10 + 0.05 * land, 0.22 * s, 0.15 * s)
     a.chest = vec3(0.10, 0.0, 0.0)
-    a.head = vec3(0.30 - 0.12 * up, 0.14 * s, 0.16 * s)
-    a.open = 0.95 + 0.35 * up - 0.2 * land
+    a.head = vec3(-0.16 * up, 0.14 * s, 0.16 * s)
+    a.open = 0.70 + 0.65 * up - 0.2 * land
     a.spread = 0.62 * up - 0.14
     a.lift = 0.16
     a.jaw = 0.8 * up
     a.iris = 1.25
     a.puff = 1.0 - 2.0 * up
     a.lever = vec3(-0.3 + 0.6 * up, 0.3, 0.3 * s)
-    a.feet[0usize] = vec3(0.14, 1.00 + 0.26 * s, 0.16)
-    a.feet[1usize] = vec3(-0.14, 1.00 - 0.26 * s, 0.16)
-    for i in 2usize..6usize { a.feet[i] = vec3(0.0, 0.14 * up * max(0.0, if i % 2usize == 0usize { s } else { 0.0 - s }), 0.05) }
+    for i in 0usize..6usize { let lead = max(0.0, if TRIPOD[i] < 0.25 { s } else { 0.0 - s })
+        a.feet[i] = vec3(0.0, (0.16 + 0.42 * lead) * up, 0.0) }
     a }
 /// Every tick is slower than the last one. Then he goes over on his right side, something in him lets go, and the fire is out.
 fn run_down(base: Bug, t: f32) -> Bug {
