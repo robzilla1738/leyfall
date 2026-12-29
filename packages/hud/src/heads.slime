@@ -209,11 +209,18 @@ fn tie(mut pen: Pen, ink: vec4, r: Rect, b: Body) {
     let x = clamp(b.x, r.x + 23.0, r.right() - 14.0)
     let y = r.foot() - 9.0
     let to = vec2(b.x, b.top + 8.0)
-    let much = ramp(24.0, 50.0, len2(to - vec2(x, y)))
+    let far = len2(to - vec2(x, y))
+    let much = ramp(24.0, 50.0, far)
     if much <= 0.0 { return }
     let my = blend(y, to.y, 0.5)
-    pen.wire(x, y, x, my, to.x, to.y, 13.0, thin(ENAMEL_PIT, 0.80 * much), thin(ENAMEL_PIT, 0.55 * much), 0.0, 1.0)
-    pen.wire(x, y, x, my, to.x, to.y, 8.0, thin(ink, much), thin(mingle(ink, WHITE, 0.4), much), 0.0, 1.0) }
+    // the farther it has to reach the stouter it is, and it ends in a stone
+    let long = ramp(50.0, 120.0, far)
+    let end = 1.0 - 0.45 * long
+    pen.wire(x, y, x, my, to.x, to.y, 13.0 + 3.0 * long, thin(ENAMEL_PIT, 0.80 * much), thin(ENAMEL_PIT, 0.60 * much), 0.0, end)
+    pen.wire(x, y, x, my, to.x, to.y, 8.0 + 2.0 * long, thin(ink, much), thin(mingle(ink, WHITE, 0.4), much), 0.0, end)
+    if long > 0.0 { let s = 17.0 * long
+        pen.gem(to.x, to.y, s + 4.0, s + 4.0, 0.0, ENAMEL_PIT, ENAMEL_PIT, ENAMEL_PIT, CLEAR)
+        pen.gem(to.x, to.y, s, s, 1.0, WHITE, ink, ink, thin(ink, 0.6)) } }
 /// The golden point under the player's own bar.
 fn you(mut pen: Pen, r: Rect) { let x = r.mid_x()
     let y = r.foot() + 2.0 * sine(pen.time * 4.0)
