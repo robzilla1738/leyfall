@@ -1,0 +1,257 @@
+//! Hollowhorn: candle light, dead leaves and what lies open under them. Quiet until it strikes.
+//! One look, 106, for its three deeds; the radius of the place tells them apart: 3.2 its claws, 1.7 a victim's candles, 5.0 the ground.
+//! What leaves its body follows the timing of cast/src/hollowhorn.slime.
+use kit.*
+use wire.*
+use field.*
+use sim.*
+use crate.fx.engine.*
+use crate.fx.verbs.*
+
+const UP: vec3 = vec3(0.0, 1.0, 0.0)
+const CANDLES: i32 = 6         // of the two dozen that hang over each victim
+const LEAVE: f32 = 0.27        // seconds into the act when the first flame leaves the antlers
+const ABOVE: f32 = 0.84        // and when they begin to fall
+fn candle_ink() -> vec3 { hex(0xffa232u32) * 1.5 }
+fn candle_core() -> vec3 { hex(0xfff0c4u32) * 2.8 }
+fn leaf_ink(k: f32) -> vec3 { if k < 0.30 { hex(0xa85a18u32) } else if k < 0.65 { hex(0x8a3414u32) } else { hex(0x5a1a1cu32) } }
+
+/// How much of its crown burns, 0..1.
+fn burning(u: Unit) -> f32 { match u.act {
+    A_W => 1.0 - ramp(0.27, 0.52, u.act_t),
+    A_DEATH => 1.0 - ramp(0.10, 1.50, u.act_t),
+    A_SPAWN => ramp(1.25, 1.95, u.act_t),
+    _ => 1.0 - ramp(0.0, 2.2, u.own[3]) } }
+/// The middle of its crown.
+fn crown_at(u: Unit, at: vec3) -> vec3 {
+    let d = from_heading(u.face)
+    let down = match u.act {
+        A_W => ramp(0.15, 0.45, u.act_t) * (1.0 - ramp(1.10, 1.60, u.act_t)),
+        A_DEATH => ramp(0.10, 1.80, u.act_t),
+        _ => 0.0 }
+    at + vec3(d.x, 0.0, d.y) * (1.0 + 1.9 * down) + UP * (4.8 - 1.7 * down) }
+/// One dead leaf that tumbles down and stays a while.
+fn shed(mut x: Fx, at: vec3, go: vec3, life: f32) {
+    let ink = leaf_ink(x.dice.unit())
+    let s = Speck { at: at, go: go, drag: 1.7, fall: 2.2, curl: 2.6, life: life * x.dice.span(0.8, 1.2), hold: 0.7, size: x.dice.span(0.15, 0.27), grow: 0.12, turn: x.dice.span(0.0, TAU), spin: x.dice.span(-3.0, 3.0), ink: ink, tail: ink * 0.6, core: ink * 1.5, cover: 1.0, shape: SPR_LEAF, floor: 2, ..speck() }
+    x.fling(s) }
+fn flame(mut x: Fx, at: vec3, size: f32) { show(mut x, at, SPR_FLAME, size, 0.0, candle_ink(), candle_core(), 0.25) }
+
+// ---------------------------------------------------------------- all the time
+pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+    let u = w.units[i.to_usize()]
+    let d = from_heading(u.face)
+    let front = vec3(d.x, 0.0, d.y)
+    let much = burning(u)
+    let top = crown_at(u, at)
+    // it lights its own hollow
+    let wind = 0.86 + 0.14 * noise2(x.time * 5.0, i.to_f32(), 3u32)
+    if much > 0.02 { x.light(top, 9.5, candle_ink() * (1.25 * much * wind), 0.0) }
+    let heart = if u.act == A_DEATH { 1.0 - ramp(1.4, 2.6, u.act_t) } else { 0.75 + 0.25 * sine(x.time * 2.6) }
+    x.light(at + front * 0.9 + UP * 1.2, 5.0, hex(0xff5a1cu32) * (1.6 * heart), 0.0)
+    if u.act == A_DEATH { return }
+    for _k in 0..x.many(3.0 * much) { let a = x.dice.span(0.0, TAU)
+        let it = Speck { at: top + vec3(sine(a) * x.dice.span(0.3, 2.2), x.dice.span(-0.2, 0.9), cosine(a) * 0.9), go: UP * 0.7, curl: 1.4, fall: -0.5, life: x.dice.span(0.7, 1.4), hold: 0.3, size: 0.055, grow: 0.01, ink: candle_ink() * 1.3, core: candle_core(), cover: 0.0, shape: SPR_MOTE, ..speck() }
+        x.fling(it) }
+    let step = dist(u.pos, u.old) / DT
+    for _k in 0..x.many(1.6 + step * 1.8) { let a = x.dice.span(0.0, TAU)
+        let o = vec3(sine(a), 0.0, cosine(a))
+        let from = at - front * 0.4 + o * 1.4 + UP * x.dice.span(1.0, 3.1)
+        let go = o * 0.7 + UP * 0.3
+        shed(mut x, from, go, 3.2) }
+    match u.act {
+        A_ATTACK => { claws(mut x, i, u, at, ramp(0.27, 0.40, u.act_t), 0.55, 1.75, 3.6) }
+        A_Q => { claws(mut x, i, u, at, ramp(0.72, 0.92, u.act_t), 2.3, 3.25, 5.0) }
+        A_R => { // the leaves on the ground feel it coming
+            if u.act_t < 1.15 { let k = u.act_t / 1.15
+                for _k in 0..x.many(20.0 + 40.0 * k) { let p = over(x.somewhere(u.pos, 5.0), 0.06)
+                    shed(mut x, p, UP * (1.0 + 2.4 * k), 0.8) } } }
+        _ => {} }
+}
+/// The wake of three claw tips while an arm sweeps from `open` radians beside it, `turn` radians round to the other side.
+fn claws(mut x: Fx, i: i32, u: Unit, at: vec3, go: f32, open: f32, turn: f32, far: f32) {
+    if go <= 0.0 || go >= 1.0 { return }
+    let side = if u.act_n % 2 == 0 { -1.0 } else { 1.0 }
+    for k in 0..3 { let a = u.face + side * (open - turn * go - 0.10 * k.to_f32())
+        let r = far + 0.55 * k.to_f32()
+        let p = at + vec3(sine(a) * r, blend(2.2, 0.45, ease_out(go * 1.5)) + 0.12 * k.to_f32(), cosine(a) * r)
+        x.wake(unit_key(i, k), p, 0.17 - 0.02 * k.to_f32(), 0.26, hex(0xffe0b0u32) * 1.1, 0.45, R_BRUSH, false) }
+}
+
+// ---------------------------------------------------------------- blows
+/// Its claw finds someone.
+pub fn hit(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.target, 0.55)
+    let way = w.units[e.target.to_usize()].pos - w.units[e.who.to_usize()].pos
+    let d = if len2(way) > 0.05 { dir2(way) } else { vec2(0.0, 1.0) }
+    let u = w.units[e.who.to_usize()]
+    spray(mut x, at, vec3(d.x, 0.5, d.y), EMBER, 5, 6.0, 0.30, 0.5)
+    if u.act != A_ATTACK && u.act != A_Q { return }
+    let lean = if u.act_n % 2 == 0 { 0.7 } else { -0.7 }
+    x.fling(Speck { at: at, life: 0.24, hold: 0.35, size: 1.05, grow: 1.25, turn: lean, ink: hex(0xffd8a0u32) * 1.3, core: candle_core(), cover: 0.4, shape: SPR_CLAW, traits: AFLOAT, ..speck() })
+    for _k in 0..4 { let o = x.any_way()
+        shed(mut x, at + o * 0.3, vec3(d.x * 3.0, 1.6, d.y * 3.0) + o * 1.5, 1.2) }
+    if e.target == x.seat { shake(mut x, at, 0.07) }
+}
+pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
+    let at = over(e.at, 0.0)
+    if e.amount < 2.4 { candles_land(mut x, at, max(e.amount, 1.0)) }
+    else if e.amount < 4.0 { swept(mut x, w, e, at, e.amount) }
+    else { gives_way(mut x, at, e.amount) }
+}
+/// Claws: everything loose goes with them, and three furrows stay behind.
+fn swept(mut x: Fx, w: World, e: Event, at: vec3, r: f32) {
+    let u = w.units[max(e.who, 0).to_usize()]
+    let d = if len2(e.dir) > 0.1 { dir2(e.dir) } else { from_heading(u.face) }
+    let s = side(d) * (if u.act_n % 2 == 0 { 1.0 } else { -1.0 })
+    for k in 0..3 { let from = flat(at) - s * (r * (0.86 - 0.10 * k.to_f32())) + d * (0.95 * (k.to_f32() - 1.0))
+        let it = Print { at: over(from, 0.0), dir: dir2(s + d * (0.10 * (1.0 - k.to_f32()))), long: r * (1.75 - 0.12 * k.to_f32()), radius: 0.42, life: 1.5, rise: 0.12, hold: 0.25, ink: hex(0xff6a1eu32) * 0.9, core: candle_core() * 0.5, drawing: D_FISSURE, seed: x.dice.unit(), layer: 0, ..print() }
+        x.lay(it) }
+    for _k in 0..26 { let p = x.somewhere(flat(at) - s * 0.8, r * 0.9)
+        let from = over(p, 0.15)
+        let go = vec3(s.x, 0.0, s.y) * x.dice.span(5.0, 10.0) + UP * x.dice.span(1.5, 4.5)
+        shed(mut x, from, go, 1.1) }
+    burst(mut x, at + UP * 0.2, EARTH, 9, 5.5, 0.42)
+    dust(mut x, at, 7, 4.5, 0.9)
+    shake(mut x, at, 0.12)
+}
+/// Candles: each lands with a splash of wax and burns on for a moment.
+fn candles_land(mut x: Fx, at: vec3, r: f32) {
+    let it = Print { at: at, radius: r * 1.05, life: 1.6, grow: 1.0, hold: 0.30, ink: vec3(0.030, 0.014, 0.012), core: candle_ink() * 1.2, much: 0.9, drawing: D_STAIN, seed: x.dice.unit(), layer: 0, ..print() }
+    x.lay(it)
+    let it = Form { at: at, wide: r * 0.45, wide_to: r * 1.02, high: 1.0, high_to: 0.5, life: 0.36, rise: 0.10, hold: 0.1, ink: candle_ink(), core: candle_core(), cover: 0.4, mesh: MESH_RING, pattern: G_FIRE, seed: x.dice.unit(), ..form() }
+    x.conjure(it)
+    x.light(at + UP * 0.8, 5.5, candle_ink() * 1.8, 0.5)
+    for k in 0..CANDLES { let p = over(flat(at) + place_of(k, 0.0) * 0.82, 0.05)
+        for _j in 0..2 { let o = x.any_way()
+            x.fling(Speck { at: p, go: vec3(o.x * 2.4, abs(o.y) * 4.2 + 1.2, o.z * 2.4), fall: 9.0, life: 0.5, hold: 0.5, size: 0.10, grow: 0.05, long: 0.03, ink: hex(0xffd9a0u32), core: candle_core(), cover: 0.7, shape: SPR_DROP, floor: 2, ..speck() }) } }
+}
+/// Where candle `k` stands round the middle of its place.
+fn place_of(k: i32, turn: f32) -> vec2 { let a = (k.to_f32() + 0.5) / CANDLES.to_f32() * TAU + turn
+    vec2(sine(a), cosine(a)) * 1.05 }
+/// Ground: both arms come down and the wood's floor breaks open round it.
+fn gives_way(mut x: Fx, at: vec3, r: f32) {
+    let it = Print { at: at, radius: r * 0.98, life: 2.2, grow: 1.0, hold: 0.35, ink: vec3(0.014, 0.006, 0.010), core: hex(0xff5a1cu32) * 1.4, much: 1.0, drawing: D_STAIN, seed: x.dice.unit(), layer: 0, ..print() }
+    x.lay(it)
+    let it = Print { at: at, radius: r * 1.06, life: 2.4, rise: 0.12, hold: 0.30, ink: hex(0xff5a1cu32) * 1.6, core: candle_core(), drawing: D_CRACK, seed: x.dice.unit(), layer: 1, ..print() }
+    x.lay(it)
+    shock(mut x, at, EARTH, r * 1.15, 0.42)
+    x.light(at + UP * 0.6, 9.5, hex(0xff5a1cu32) * 2.4, 0.9)
+    // roots that held the ground come up all round
+    for k in 0..11 { let a = k.to_f32() * 0.571 + x.dice.span(-0.14, 0.14)
+        let o = vec2(sine(a), cosine(a))
+        x.wait = 0.015 * k.to_f32()
+        let high = x.dice.span(1.2, 2.0)
+        let foot = over(flat(at) + o * (r * x.dice.span(0.72, 0.94)), -0.15)
+        let it = Form { at: foot, face: turn(UP, heading(o * -1.0) + x.dice.span(-0.5, 0.5)), wide: high, wide_to: high, high: high, high_to: high, life: x.dice.span(0.9, 1.3), rise: 0.11, hold: 0.62, ink: hex(0x4a2c22u32), core: hex(0xff6a1eu32) * 1.4, cover: 0.97, mesh: MESH_FANG, pattern: G_BARK, seed: x.dice.unit(), ..form() }
+        x.conjure(it) }
+    x.wait = 0.0
+    for _k in 0..34 { let p = x.somewhere(flat(at), r * 0.95)
+        let o = dir2(p - flat(at) + vec2(0.001, 0.0))
+        let from = over(p, 0.1)
+        let go = vec3(o.x * 2.5, x.dice.span(4.0, 8.5), o.y * 2.5)
+        shed(mut x, from, go, 1.6) }
+    burst(mut x, at + UP * 0.2, EARTH, 14, 7.0, 0.55)
+    dust(mut x, at, 12, 7.5, 1.2)
+    shake(mut x, at, 0.28)
+}
+
+// ---------------------------------------------------------------- places, while they last
+pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    if z.radius < 2.4 { hang(mut x, w, z, at, age) }
+    else if z.radius > 4.0 { tremble(mut x, z, at, age) }
+}
+/// The flames of its own crown come over, hang in a ring above the marked ground, and drop.
+fn hang(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    if age >= z.fuse { // what has fallen burns down
+        let left = sat((z.life - age) / max(z.life - z.fuse, 0.1))
+        for k in 0..CANDLES { let p = over(flat(at) + place_of(k, 0.0) * 0.82, 0.0)
+            let size = 0.34 * left * (0.9 + 0.1 * sine(x.time * 21.0 + k.to_f32() * 2.0))
+            flame(mut x, p + UP * (0.24 * left), size) }
+        return }
+    let from = if z.owner >= 0 && z.owner < 300 { crown_at(w.units[z.owner.to_usize()], x.stood[z.owner.to_usize()]) } else { at + UP * 6.0 }
+    let mut lamp = vec3(0.0)
+    let mut n = 0.0
+    for k in 0..CANDLES { let begin = LEAVE + 0.028 * k.to_f32()
+        if age < begin { continue }
+        let s = ease((age - begin) / 0.32)
+        let hub = flat(at) + place_of(k, (age - ABOVE) * 1.1 * (1.0 - ramp(ABOVE - 0.1, ABOVE, age)))
+        let high = 3.1 + 0.12 * sine(age * 9.0 + k.to_f32() * 1.7)
+        let drop = ramp(ABOVE, z.fuse, age)
+        let over_it = over(hub, blend(high, 0.25, drop * drop))
+        let start = from + vec3(sine(k.to_f32() * 2.4) * 1.9, 0.3, cosine(k.to_f32() * 2.4) * 0.7)
+        let p = blend3(start, over_it, s) + UP * (1.7 * sine(PI * s) * (1.0 - s * 0.5))
+        // a stump of wax under each
+        x.draw_zap(Zap { a: p - UP * 0.10, b: p - UP * 0.62, life: 0.0, wide: 0.085, ink: hex(0xe8c794u32), cover: 1.0, style: R_BRUSH, ..zap() })
+        flame(mut x, p + UP * 0.22, 0.46)
+        if s < 1.0 || drop > 0.0 { let it = Speck { at: p + UP * 0.1, go: x.any_way() * 0.3, life: 0.26, hold: 0.1, size: 0.13, grow: 0.02, ink: candle_ink(), core: candle_core(), cover: 0.0, shape: SPR_MOTE, ..speck() }
+            x.fling(it) }
+        lamp = lamp + p
+        n += 1.0 }
+    if n > 0.5 { x.light(lamp * (1.0 / n), 5.5, candle_ink() * 1.1, 0.0) }
+}
+/// Before the ground breaks, light shows in its seams; afterwards what burns below sends up sparks.
+fn tremble(mut x: Fx, z: Zone, at: vec3, age: f32) {
+    if age < z.fuse { let t = age / z.fuse
+        x.lay(Print { at: at, radius: z.radius * 0.96, life: 0.0, grow: 0.15 + 0.75 * t, ink: hex(0xff5a1cu32) * (0.25 + 0.8 * t), core: candle_core() * (0.5 * t), much: 0.35 + 0.5 * t, drawing: D_CRACK, layer: 1, ..print() })
+        return }
+    for _k in 0..x.many(34.0) { let p = over(x.somewhere(flat(at), z.radius * 0.9), 0.1)
+        let it = Speck { at: p, go: UP * x.dice.span(1.2, 2.8), curl: 1.6, fall: -0.6, life: x.dice.span(0.6, 1.2), hold: 0.4, size: 0.09, grow: 0.02, ink: hex(0xff7a24u32) * 1.7, core: candle_core(), cover: 0.0, shape: SPR_EMBER, ..speck() }
+        x.fling(it) }
+}
+
+// ---------------------------------------------------------------- waking and dying
+/// The leaves of the hollow turn round themselves and become it; its claws take hold; then the candles light.
+pub fn wake(mut x: Fx, w: World, e: Event) {
+    let at = over(e.at, 0.0)
+    for k in 0..64 { let a = x.dice.span(0.0, TAU)
+        let r = x.dice.span(2.0, 4.6)
+        x.wait = x.dice.unit() * 1.0
+        let ink = leaf_ink(x.dice.unit())
+        let it = Speck { at: at + vec3(sine(a) * r, 0.1, cosine(a) * r), hub: at + UP * 2.0, swirl: 0.85, pull: 1.3, go: UP * x.dice.span(1.2, 3.8), life: x.dice.span(0.8, 1.2), hold: 0.75, size: x.dice.span(0.18, 0.32), grow: 0.14, turn: a, spin: 4.0, ink: ink, core: ink * 1.6, cover: 1.0, shape: SPR_LEAF, ..speck() }
+        x.fling(it) }
+    x.wait = 0.0
+    x.conjure(Form { at: at, wide: 3.4, wide_to: 1.7, high: 1.0, high_to: 4.2, spin: 3.4, life: 1.25, hold: 0.4, ink: hex(0x9a4a1eu32), core: candle_ink() * 0.5, cover: 0.35, mesh: MESH_TUBE, pattern: G_WIND, seed: 0.3, ..form() })
+    dust(mut x, at, 8, 3.5, 1.0)
+    x.wait = 1.26
+    shock(mut x, at, EARTH, 3.6, 0.35)
+    dust(mut x, at, 9, 5.0, 0.9)
+    shake(mut x, at, 0.14)
+    let u = if e.who >= 0 { w.units[e.who.to_usize()] } else { w.units[0usize] }
+    let top = crown_at(u, at)
+    for k in 0..12 { x.wait = 1.25 + 0.06 * k.to_f32()
+        let p = top + vec3(sine(k.to_f32() * 2.4) * 0.16 * k.to_f32(), 0.3, cosine(k.to_f32() * 2.4) * 0.8)
+        x.fling(Speck { at: p, life: 0.22, hold: 0.2, size: 0.18, grow: 0.62, ink: candle_ink() * 1.3, core: candle_core(), cover: 0.0, shape: SPR_GLINT, traits: AFLOAT, ..speck() }) }
+    x.wait = 0.0
+}
+/// Its lights go out one by one, each with a curl of smoke; then there are only leaves, and the skull that falls onto them.
+pub fn fallen(mut x: Fx, w: World, e: Event) {
+    let u = w.units[e.who.to_usize()]
+    let at = part(x, w, e.who, 0.0)
+    let d = from_heading(u.face)
+    let s = side(d)
+    for k in 0..12 { let t = 0.12 + 0.118 * k.to_f32()
+        let out = (if k % 2 == 0 { 1.0 } else { -1.0 }) * (2.7 - 0.21 * k.to_f32())
+        let p = flat(at) + d * (1.0 + 0.10 * k.to_f32()) + s * out
+        x.wait = t
+        for _j in 0..2 { let it = Speck { at: over(p, 5.1 - 0.12 * k.to_f32()), go: UP * 0.9, curl: 1.5, drag: 0.5, fall: -0.4, life: x.dice.span(1.0, 1.7), hold: 0.1, size: 0.13, grow: 0.44, turn: x.dice.span(0.0, TAU), spin: 0.6, ink: vec3(0.16, 0.13, 0.15), core: hex(0xffa050u32) * 0.5, cover: 0.75, shape: SPR_SMOKE, ..speck() }
+            x.fling(it) } }
+    // the mantle comes apart
+    for k in 0..70 { let a = x.dice.span(0.0, TAU)
+        let o = vec3(sine(a), 0.0, cosine(a))
+        x.wait = 1.35 + 0.55 * k.to_f32() / 70.0
+        let from = at + o * x.dice.span(0.6, 1.7) + UP * x.dice.span(0.5, 3.0) * (1.0 - 0.6 * k.to_f32() / 70.0)
+        let go = o * x.dice.span(1.0, 3.6) + UP * x.dice.span(0.5, 2.6)
+        shed(mut x, from, go, 2.4) }
+    let low = over(flat(at) + d * 1.15, 0.0)
+    x.wait = 2.03
+    shock(mut x, low, EARTH, 2.6, 0.32)
+    dust(mut x, low, 8, 3.4, 0.9)
+    shake(mut x, at, 0.12)
+    // the last warmth leaves the heap
+    for k in 0..26 { x.wait = 2.1 + 0.055 * k.to_f32()
+        let p = x.somewhere(flat(at), 1.5)
+        let it = Speck { at: over(p, 0.7), go: UP * x.dice.span(0.8, 1.6), curl: 1.8, fall: -0.4, life: x.dice.span(1.2, 2.2), hold: 0.5, size: 0.085, grow: 0.01, ink: hex(0xff8a30u32) * 1.7, core: candle_core(), cover: 0.0, shape: SPR_EMBER, ..speck() }
+        x.fling(it) }
+    x.wait = 0.0
+}

@@ -89,7 +89,7 @@ fn candle(mut s: Shape, at: vec3, high: f32, wax: i32, fire: i32, seed: i32) {
 // ---------------------------------------------------------------- the mantle
 /// How wide the front stands open at `v` down it, to each side of the middle.
 fn gap(v: f32) -> f32 { 0.34 + 0.52 * ramp(0.10, 0.75, v) }
-const FALL: [vec4; 7] = [vec4(0.26, 3.40, -0.10, 0.0), vec4(0.80, 3.38, -0.30, 0.0), vec4(1.24, 2.95, -0.42, 0.0), vec4(1.22, 2.10, -0.40, 0.0), vec4(1.16, 1.30, -0.40, 0.0), vec4(1.36, 0.55, -0.50, 0.0), vec4(1.86, 0.03, -0.62, 0.0)]
+const FALL: [vec4; 7] = [vec4(0.26, 3.42, -0.10, 0.0), vec4(0.86, 3.46, -0.34, 0.0), vec4(1.42, 3.02, -0.48, 0.0), vec4(1.36, 2.14, -0.44, 0.0), vec4(1.24, 1.32, -0.42, 0.0), vec4(1.46, 0.56, -0.54, 0.0), vec4(2.10, 0.03, -0.70, 0.0)]
 /// A place on the mantle: `u` goes round it from its right edge over the back to its left edge, `v` down from the neck. It drags behind.
 fn mantle(u: f32, v: f32) -> vec3 {
     let a = PI + (u * 2.0 - 1.0) * (PI - gap(v))
@@ -98,7 +98,7 @@ fn mantle(u: f32, v: f32) -> vec3 {
     let back = ramp(-0.1, 1.0, 0.0 - cosine(a))
     let r = q.x * fold
     let lift = ramp(0.75, 1.0, v) * (0.10 + 0.16 * sine(a * 13.0 + 1.0))
-    vec3(sine(a) * r, q.y + max(lift, 0.0), q.z + cosine(a) * r * (0.82 + 0.12 * back + 0.62 * back * v * v)) }
+    vec3(sine(a) * r, q.y + max(lift, 0.0), q.z + cosine(a) * r * (0.82 + 0.10 * back + 0.74 * back * v * v)) }
 fn round_of(u: f32, v: f32) -> vec3 { let a = mantle(u + 0.01, v) - mantle(u - 0.01, v)
     let b = mantle(u, v + 0.01) - mantle(u, v - 0.01)
     dir3(cross3(b, a)) }
@@ -159,8 +159,8 @@ fn leaf(mut s: Shape, at: vec3, way: vec3, face: vec3, long: f32, wide: f32, cur
 const ROWS: [vec4; 8] = [vec4(0.05, 10.0, 0.80, 0.0), vec4(0.14, 15.0, 1.00, 0.0), vec4(0.26, 18.0, 1.06, 0.0), vec4(0.39, 20.0, 1.06, 0.0), vec4(0.53, 21.0, 1.04, 0.0), vec4(0.68, 22.0, 1.02, 0.0), vec4(0.82, 22.0, 0.98, 0.0), vec4(0.93, 19.0, 0.86, 0.0)]
 /// Rows of dead leaves over the mantle, burnt gold on the shoulders and almost black where it drags. A row: place down the mantle, how many, how long.
 fn leaves(mut s: Shape) {
-    let inks = [0x6e3a12u32, 0x5c2410u32, 0x481410u32, 0x340e14u32, 0x220a12u32, 0x180a10u32]
-    let tips = [0xc47a1eu32, 0x9c4214u32, 0x7a2614u32, 0x5c1a18u32, 0x3e1218u32, 0x2e1016u32]
+    let inks = [0x5a2e10u32, 0x4a1c0eu32, 0x3a100eu32, 0x2a0b12u32, 0x1c0810u32, 0x14080eu32]
+    let tips = [0xb06a1au32, 0x883612u32, 0x661c12u32, 0x481218u32, 0x320e16u32, 0x260c14u32]
     let mut k = 0
     for r in 0..8 { let row = ROWS[r.to_usize()]
         let n = row.y.trunc_i32()
@@ -170,12 +170,12 @@ fn leaves(mut s: Shape) {
             let out = round_of(clamp(u, 0.02, 0.98), v)
             let down = dir3(mantle(u, v + 0.03) - mantle(u, v - 0.02))
             let across = cross3(down, out)
-            let turn = 1.2 * (hash1(k, 13u32) - 0.5)
+            let turn = 1.4 * (hash1(k, 13u32) - 0.5)
             let way = down * cosine(turn) + across * sine(turn) + out * (0.14 + 0.30 * hash1(k, 14u32))
             // now and then one that kept its gold
             let kept = hash1(k, 18u32) > 0.90
             let tone = clamp((v * 5.4 + 1.9 * (hash1(k, 15u32) - 0.5)).trunc_i32() - (if kept { 2 } else { 0 }), 0, 5).to_usize()
-            let long = row.z * (0.74 + 0.50 * hash1(k, 16u32))
+            let long = row.z * (0.72 + 0.62 * hash1(k, 16u32))
             leaf(mut s, mantle(u, v) + out * 0.03, way, out, long, long * 0.74, 0.22 * (hash1(k, 17u32) - 0.35), glaze(inks[tone], M_PETAL, 0).fade(tips[tone], 0.15, 1.0).sheer(0.25).swaying(0.25), if r < 2 { bristly(u) } else { hung(u, v) }, r > 6, k) } }
 }
 
@@ -252,7 +252,7 @@ fn arm(mut s: Shape) {
     for i in 0..3 { let k = i.to_f32() - 1.0
         let long = 1.0 - 0.16 * abs(k + 0.25)
         let out = 0.52 * k + 0.05
-        s.blade([vec4(2.32 + 0.09 * k, 1.0, 1.26, 0.075), vec4(2.32 + out * 0.55, 1.22, 1.26 + 0.62 * long, 0.135), vec4(2.32 + out * 1.05, 0.88, 1.26 + 1.28 * long, 0.115), vec4(2.32 + out * 1.20, 0.02, 1.26 + 1.52 * long, 0.0)], vec3(0.0, 0.5, 0.8), 0.10, 0.38, claw, claw.inked(0xb8a07cu32).fade(0xfff6dcu32, 0.1, 0.7), 6) }
+        s.blade([vec4(2.32 + 0.09 * k, 1.0, 1.26, 0.085), vec4(2.32 + out * 0.60, 1.28, 1.26 + 0.66 * long, 0.165), vec4(2.32 + out * 1.10, 0.92, 1.26 + 1.40 * long, 0.135), vec4(2.32 + out * 1.16, 0.02, 1.26 + 1.60 * long, 0.0)], vec3(0.0, 0.5, 0.8), 0.10, 0.38, claw, claw.inked(0xb8a07cu32).fade(0xfff6dcu32, 0.1, 0.7), 6) }
     s.mirror(m, ARM)
 }
 
@@ -343,9 +343,9 @@ fn reap(c: Cue, base: Horn, me: usize) -> Horn {
     let wind = ease(c.t / 0.40)
     let go = ramp(SWEEP - 0.085, SWEEP + 0.045, c.t)
     let back = ramp(0.72, 1.0, c.t)
-    let way = blend(2.05, -0.95, go)
+    let way = blend(2.30, -0.95, go)
     let far = 3.35 + 0.35 * sine(PI * go)
-    let high = blend(2.75, 0.95, ease_out(go * 1.6)) + 0.12 * go
+    let high = blend(3.25, 0.95, ease_out(go * 1.6)) + 0.12 * go
     let place = vec3(sine(way) * far, high, cosine(way) * far - 0.25)
     let held = 0.05 * sine(c.since * 26.0) * ramp(0.25, 0.42, c.t) * (1.0 - go)
     let mut a = base
@@ -400,8 +400,8 @@ fn slam(c: Cue, base: Horn) -> Horn {
     a.neck = base.neck + vec3(-0.20, 0.0, 0.0)
     a.head = base.head + vec3(-0.34, 0.0, 0.03 * shake)
     a.jaw = 0.42
-    a.hands = [vec3(-0.25, 4.05 + 0.05 * shake, -0.55), vec3(-0.25, 4.05 - 0.05 * shake, -0.55)]
-    a.palms = [vec3(-1.75, 0.15, 0.0), vec3(-1.75, 0.15, 0.0)]
+    a.hands = [vec3(0.25, 5.35 + 0.05 * shake, -0.75), vec3(0.25, 5.35 - 0.05 * shake, -0.75)]
+    a.palms = [vec3(-1.05, -0.25, 0.0), vec3(-1.05, -0.25, 0.0)]
     a.grip = vec2(-0.45)
     a.open = 0.42
     a.ruff = 1.0
@@ -423,7 +423,7 @@ fn slam(c: Cue, base: Horn) -> Horn {
 const LAST: [i32; 12] = [21, 22, 19, 20, 18, 17, 15, 16, 11, 13, 12, 14]
 /// How much of light `i` (its place in `LAST`) burns. `charge[3]` holds the seconds until the crown is whole again after the candles have fallen.
 fn lit(c: Cue, i: i32) -> f32 { let k = i.to_f32() / 11.0
-    let kept = ramp(2.4 - 2.1 * (1.0 - k) - 0.0, 2.4 - 2.1 * (1.0 - k) - 0.30, c.charge[3usize])
+    let kept = ramp(0.30 + 2.1 * k, 2.1 * k, c.charge[3usize])
     match c.act {
         4 => 1.0 - ramp(0.17 + 0.09 * k, 0.24 + 0.09 * k, c.t),
         7 => kept * (1.0 - 0.45 * ramp(0.0, 0.2, c.since) * (0.7 + 0.3 * sine(c.time * 9.0 + k * 20.0))),
@@ -505,7 +505,6 @@ fn heap(c: Cue, base: Horn) -> Horn {
 fn rise(r: Rig, c: Cue, mut p: Pose) {
     let k = max(ramp(0.24, 0.52, c.t), 0.001)
     p.swell(HEAD, vec3(k))
-    p.swell(NECK, vec3(1.0))
     for i in 0..2 { p.swell(ARM + i, vec3(max(ramp(0.28, 0.46, c.t), 0.001))) } }
 
 /// Turns the strings into joints.
@@ -521,14 +520,16 @@ fn settle(r: Rig, c: Cue, a: Horn, mut p: Pose) {
     p.swell(HEART, vec3(0.90 + 0.22 * b))
     // the mantle hangs from the shoulders and always ends on the ground
     let high = clamp((2.9 + a.at.y) / 2.9, 0.16, 1.3)
+    let up = ramp(0.20, 0.90, high)
+    let wide = 1.45 - 0.45 * up
     let lean = a.lean + a.chest
-    p.bend(TRAIN, 0.75 * a.open - 0.7 * lean.x, 0.0, -0.6 * lean.z)
-    p.swell(TRAIN, vec3(1.0, high, 1.0))
+    p.bend(TRAIN, (0.75 * a.open - 0.7 * lean.x) * up, 0.0, -0.6 * lean.z * up)
+    p.swell(TRAIN, vec3(wide, high, wide))
     r.trail(mut p, c, TRAIN, 3, 1, 0.55)
     r.wave(mut p, c.time, TRAIN, 3, 1, 0.05, 0.03, 0.23, 0.5)
     for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
-        p.bend(SIDE + i, -0.7 * lean.x, 0.0, x * 0.80 * a.open - 0.7 * lean.z)
-        p.swell(SIDE + i, vec3(1.0, high, 1.0))
+        p.bend(SIDE + i, -0.7 * lean.x * up, 0.0, (x * 0.80 * a.open - 0.7 * lean.z) * up)
+        p.swell(SIDE + i, vec3(wide, high, wide))
         r.trail(mut p, c, SIDE + i, 3, 2, 0.40)
         r.wave(mut p, c.time + 1.3 * i.to_f32(), SIDE + i, 3, 2, 0.02, 0.035, 0.21, 0.6)
         p.bend(RUFF + i, -0.10 * a.ruff, 0.0, -x * 0.42 * a.ruff)

@@ -23,7 +23,7 @@ async function sheet() {
   const times = o.at ? o.at.split(',').map(Number) : Array.from({length:o.cols}, (_, i) => o.from + (o.to - o.from) * (i + 1) / o.cols)
   // the stage starts its effect in the fourth tick
   const start = 0.1
-  const g = await open({width:o.cell, height:o.cell, query:o.full ? '' : 'only=0,1,2,3,4,5,6,7,8,9,30,31,32,33,34,35,36,37,46,47,48,49,56,57,58,59,60,61,62,63,64,65,66,67,68,69'})
+  const g = await open({width:o.cell, height:o.cell, query:o.full ? '' : 'only=0,1,2,3,4,5,6,7,8,9,30,31,32,33,34,35,36,37,43,46,47,48,49,56,57,58,59,60,61,62,63,64,65,66,67,68,69'})
   await g.page.evaluate(([w, h]) => { const c = globalThis.sheet = document.createElement('canvas'); c.width = w; c.height = h; globalThis.pen = c.getContext('2d') }, [o.cell * times.length, o.cell * rows.length])
   const most = [0, 0, 0, 0]
   for (const [j, [what, a, b]] of rows.entries()) {
