@@ -5,7 +5,7 @@ use pane.*
 use lore.*
 use net.{Name, Lobby}
 use crate.state.*
-use crate.words.{strength}
+use crate.words.{strength, GAME}
 
 pub const ID_TITLE: i32 = 5000
 pub const ID_FRIENDS: i32 = 5100
@@ -31,6 +31,52 @@ pub fn shade(mut pen: Pen, much: f32, id: i32) {
     let all = rect(0.0, 0.0, sw, sh)
     pen.fill(all, 0.0, 0.0, vec4(0.035, 0.022, 0.085, much * 0.86), vec4(0.020, 0.012, 0.055, much))
     if id != 0 { pen.spot(id, all) } }
+/// The name of the game in letters of old gold, with the ley line running behind it; `side` 0 begins at `x`, 0.5 is about it.
+/// `k` is how far the line has filled. Returns how wide it is.
+pub fn grand_name(mut pen: Pen, x: f32, base: f32, size: f32, side: f32, k: f32) -> f32 {
+    let mut l = gilded(size)
+    let wide = pen.wide(l, GAME)
+    let from = x - wide * side
+    let mid = from + wide * 0.5
+    pen.glow(mid, base - size * 0.28, wide * 1.35, size * 1.7, thin(tint(0xb48cffu32, 1.0), 0.13))
+    vein(mut pen, mid, base + size * 0.17, wide * 1.04, k)
+    // cut from the dark, then gold, then light on the upper edges
+    pen.text(from, base + size * 0.022, carved(size, tint(0x1a0d22u32, 0.95)).lit(vec4(0.02, 0.01, 0.05, 0.85)), GAME)
+    l.edge = tint(0x4a2a22u32, 0.9)
+    pen.text(from, base, l, GAME)
+    // now and then a light runs over it
+    let run = fract(pen.time / 7.0) * 5.0
+    if run < 1.0 && k >= 1.0 { let band = size * 0.16
+        for i in 0..3 { let bx = from - band + (wide + band * 2.0) * ease(run) + (i - 1).to_f32() * band * 0.5
+            pen.clip(rect(bx - band * 0.5, base - size, band, size * 1.4))
+            pen.text(from, base, carved(size, vec4(1.0, 0.97, 0.88, 0.30)), GAME) }
+        pen.unclip() }
+    wide }
+/// A ley line that fills with light from the middle of nowhere to the two ends. `k` is how far.
+pub fn vein(mut pen: Pen, x: f32, y: f32, w: f32, k: f32) {
+    let now = pen.time
+    let n = 24
+    for i in 0..n { let a = i.to_f32() / n.to_f32()
+        let b = (i + 1).to_f32() / n.to_f32()
+        let x0 = x - w * 0.5 + w * a
+        let x1 = x - w * 0.5 + w * b
+        let y0 = y + bend(a, now)
+        let y1 = y + bend(b, now)
+        let ym = y + bend((a + b) * 0.5, now) * 2.0 - (y0 + y1) * 0.5 + y
+        pen.wire(x0, y0, (x0 + x1) * 0.5, ym, x1, y1, 2.0, thin(tint(0x8a78c8u32, 1.0), 0.35), thin(tint(0x8a78c8u32, 1.0), 0.35), 0.0, 0.0)
+        let lit = sat((k - a) * n.to_f32())
+        if lit <= 0.0 { continue }
+        let c = mingle(tint(0xffb04au32, 1.0), tint(0x5fd0ffu32, 1.0), a)
+        pen.wire(x0, y0, (x0 + x1) * 0.5, ym, x1, y1, 14.0, thin(c, 0.16 * lit), thin(c, 0.16 * lit), 0.0, 0.0)
+        pen.wire(x0, y0, (x0 + x1) * 0.5, ym, x1, y1, 3.6, mingle(c, WHITE, 0.45), mingle(c, WHITE, 0.45), 0.0, 0.0) }
+    let hx = x - w * 0.5 + w * k
+    let hy = y + bend(k, now)
+    pen.glow(hx, hy, 130.0, 130.0, thin(tint(0xfff0d0u32, 1.0), 0.55))
+    pen.gem(hx, hy, 14.0, 19.0, 1.0, WHITE, tint(0xc89cffu32, 1.0), GOLD_LIGHT, CLEAR)
+    for i in 0..2 { let e = x + w * (i.to_f32() - 0.5)
+        pen.gem(e, y + bend(i.to_f32(), now), 12.0, 16.0, 0.8, side_ink(i), side_deep(i), GOLD_LIGHT, thin(side_ink(i), 0.4)) }
+}
+fn bend(a: f32, t: f32) -> f32 { sine(a * 9.0 + t * 0.7) * 7.0 * sine(a * 3.1416) }
 /// The way back, always at the top left. Escape does the same.
 pub fn back(mut pen: Pen, id: i32, label: str, keys: bool) -> bool {
     let x = 40.0
@@ -42,7 +88,7 @@ pub fn back(mut pen: Pen, id: i32, label: str, keys: bool) -> bool {
     pen.wire(x + 18.0 - 4.0 * k, r.mid_y(), x + 24.0 - 4.0 * k, r.mid_y() - 6.0, x + 30.0 - 4.0 * k, r.mid_y() - 11.0, 3.0, GOLD_LIGHT, GOLD, 0.2, 1.0)
     pen.wire(x + 18.0 - 4.0 * k, r.mid_y(), x + 24.0 - 4.0 * k, r.mid_y() + 6.0, x + 30.0 - 4.0 * k, r.mid_y() + 11.0, 3.0, GOLD_LIGHT, GOLD, 0.2, 1.0)
     pen.text(x + 44.0, r.mid_y() + 7.0, strong(19.0, mingle(CREAM, GOLD_LIGHT, k)), label)
-    pen.rule(x + 44.0, r.foot() - 6.0, x + 44.0 + (r.w - 62.0) * k, r.foot() - 6.0, 1.4, GOLD, thin(GOLD, 0.0))
+    if k > 0.02 { pen.rule(x + 44.0, r.foot() - 6.0, x + 44.0 + (r.w - 62.0) * k, r.foot() - 6.0, 1.4, GOLD, thin(GOLD, 0.0)) }
     pen.spot(id, r)
     pen.clicked == id || keys && pen.hand.takes(KY_ESC)
 }

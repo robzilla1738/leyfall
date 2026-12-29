@@ -1,11 +1,13 @@
 //! Pause: sound, how one plays, how the glass looks, and the way out. The page of settings can be shown elsewhere too: `settings`.
 use kit.*
 use wire.*
+use sim.{O_GIVE_UP}
 use pane.*
 use crate.desk.*
 use crate.plan.*
 
-pub fn menu(mut d: Desk, mut pen: Pen, mut deck: Deck, alone: bool) {
+/// `gave`: this player has already asked to end the match.
+pub fn menu(mut d: Desk, mut pen: Pen, mut deck: Deck, alone: bool, gave: bool) {
     let up = pen.warm(ID_MENU, d.page == PAGE_MENU, 14.0)
     if up < 0.01 { return }
     pen.fade = up
@@ -15,14 +17,19 @@ pub fn menu(mut d: Desk, mut pen: Pen, mut deck: Deck, alone: bool) {
     let r = around(pen.w * 0.5, max(pen.h * 0.47 - 20.0 * (1.0 - up), 311.0), 700.0, 610.0)
     pen.panel(r, tint(0xa890ffu32, 1.0))
     pen.text(r.mid_x(), r.y + 56.0, gilded(32.0).middle(), if alone { "Paused" } else { "Settings" })
-    if !alone { pen.text(r.mid_x(), r.y + 76.0, plain(15.5, HOLD_INK).middle(), "The match goes on. Nobody can stop it for the others.") }
+    if !alone { pen.text(r.mid_x(), r.y + 76.0, plain(15.5, HOLD_INK).middle(), if gave { "You want to give up. It ends when everybody on your side does." } else { "The match goes on. Nobody can stop it for the others." }) }
     settings(mut d, mut pen, mut deck, rect(r.x + 40.0, r.y + 84.0, r.w - 80.0, 420.0))
     let y = r.foot() - 68.0
     if d.page == PAGE_MENU {
-        if pen.button(ID_MENU + 1, rect(r.x + 40.0, y, 176.0, 44.0), "Leave the match", B_GRAVE, true) { d.leaving = true
+        d.sure = max(d.sure - pen.dt, 0.0)
+        if pen.button(ID_MENU + 1, rect(r.x + 40.0, y, 160.0, 44.0), "Leave the match", B_GRAVE, true) { d.leaving = true
             d.page = PAGE_NONE }
-        if pen.button(ID_MENU + 3, rect(r.x + 230.0, y, 160.0, 44.0), "How to play", B_QUIET, true) { d.asking = true }
-        if pen.button(ID_MENU + 2, rect(r.right() - 40.0 - 216.0, y, 216.0, 44.0), if alone { "Go on" } else { "Back" }, B_MAIN, true) { d.page = PAGE_NONE } }
+        if pen.button(ID_MENU + 4, rect(r.x + 210.0, y, 126.0, 44.0), if gave { "Fight on" } else if d.sure > 0.0 { "Really?" } else { "Give up" }, B_QUIET, true) {
+            if gave || d.sure > 0.0 { d.order(O_GIVE_UP, if gave { 0 } else { 1 })
+                d.sure = 0.0
+                d.page = PAGE_NONE } else { d.sure = 2.5 } }
+        if pen.button(ID_MENU + 3, rect(r.x + 346.0, y, 134.0, 44.0), "How to play", B_QUIET, true) { d.asking = true }
+        if pen.button(ID_MENU + 2, rect(r.right() - 40.0 - 170.0, y, 170.0, 44.0), if alone { "Go on" } else { "Back" }, B_MAIN, true) { d.page = PAGE_NONE } }
     pen.fade = 1.0
 }
 fn row(mut pen: Pen, r: Rect, i: i32, name: str, more: str) -> f32 {

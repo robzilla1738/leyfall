@@ -31,12 +31,12 @@ pub fn choose(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck) {
     // it turns with the pointer
     f.turn = f.turn + (((pen.x / sw) - 0.5) * 1.5 - f.turn) * chase(5.0, pen.dt)
     // dusk to both sides, so that words can be read
-    let side = min(sw * 0.40, 760.0)
-    dusk_side(mut pen, rect(0.0, 0.0, side, sh), true)
-    dusk_side(mut pen, rect(sw - side, 0.0, side, sh), false)
-    dusk_foot(mut pen, if small { 190.0 } else { 300.0 })
+    let side = min(sw * 0.42, 800.0)
+    pen.gloom(side * 0.10, sh * 0.44, side * 2.0, sh * 1.75, 0.93)
+    pen.gloom(sw - side * 0.10, sh * 0.44, side * 1.9, sh * 1.75, 0.93)
+    dusk_foot(mut pen, if small { 190.0 } else { 330.0 })
     let left = if small { 40.0 } else { 80.0 }
-    about(mut f, mut pen, mut l, left, if small { 84.0 } else { max(sh * 0.5 - 390.0, 104.0) }, small)
+    about(mut f, mut pen, mut l, left, if small { 84.0 } else { max(sh * 0.5 - 400.0, 116.0) }, small)
     sides(mut f, mut pen, mut l, small, alone)
     ten(mut f, mut pen, mut l, mut deck, small)
     if !alone { room(mut f, mut pen, mut l, small)
@@ -50,18 +50,11 @@ pub fn choose(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck) {
     if pen.hand.takes(KY_ESC) { f.place = -1
         f.aim = -1 }
 }
-/// Dark at the edge of the screen, nothing toward the middle.
-fn dusk_side(mut pen: Pen, r: Rect, left: bool) {
-    let n = 28
-    let w = r.w / n.to_f32()
-    for i in 0..n { let t = (i.to_f32() + 0.5) / n.to_f32()
-        let c = vec4(0.030, 0.018, 0.068, 0.84 * ease(1.0 - t))
-        let x = if left { r.x + i.to_f32() * w } else { r.right() - (i + 1).to_f32() * w }
-        pen.fill(rect(x, r.y, w, r.h), 0.0, 0.0, c, c) } }
 fn dusk_foot(mut pen: Pen, high: f32) {
     let sw = pen.w
     let sh = pen.h
-    pen.fill(rect(0.0, sh - high, sw, high), 0.0, 0.0, vec4(0.025, 0.015, 0.06, 0.0), vec4(0.025, 0.015, 0.06, 0.92)) }
+    pen.fill(rect(0.0, sh - high, sw, high * 0.5), 0.0, 0.0, vec4(0.025, 0.015, 0.06, 0.0), vec4(0.025, 0.015, 0.06, 0.70))
+    pen.fill(rect(0.0, sh - high * 0.5, sw, high * 0.5), 0.0, 0.0, vec4(0.025, 0.015, 0.06, 0.70), vec4(0.025, 0.015, 0.06, 0.95)) }
 
 // ---------------------------------------------------------------- the one that is looked at
 fn about(mut f: Front, mut pen: Pen, mut l: Link, x: f32, top: f32, small: bool) {
@@ -72,33 +65,33 @@ fn about(mut f: Front, mut pen: Pen, mut l: Link, x: f32, top: f32, small: bool)
     let k = sat(f.pick_t / 0.22)
     pen.fade = k
     let slide = (1.0 - ease_out(k)) * -18.0
-    let big = if small { 54.0 } else { 92.0 }
-    pen.sign(around(x + 13.0, y + 6.0, 30.0, 30.0), sort_sign(sort_of(v)), WHITE)
-    pen.text(x + 38.0, y + 12.5, strong(18.0, QUIET), sort_name(sort_of(v)))
+    let big = if small { 54.0 } else { 104.0 }
+    pen.sign(around(x + 14.0, y + 6.0, 34.0, 34.0), sort_sign(sort_of(v)), WHITE)
+    pen.text(x + 42.0, y + 13.0, strong(20.0, tint(0xc9c0dcu32, 1.0)), sort_name(sort_of(v)))
     y += big * 0.98
-    let look = pen.fit(gilded(big), name, 470.0)
+    let look = pen.fit(gilded(big), name, 500.0)
     pen.text(x + slide, y, look, name)
-    y += if small { 26.0 } else { 38.0 }
-    pen.text(x + 2.0 + slide, y, plain(if small { 19.0 } else { 26.0 }, mingle(ink, CREAM, 0.45)), champ_title(v))
+    y += if small { 26.0 } else { 42.0 }
+    pen.text(x + 2.0 + slide, y, plain(if small { 19.0 } else { 28.0 }, mingle(ink, CREAM, 0.45)), champ_title(v))
     y += if small { 10.0 } else { 20.0 }
-    if !small { y += pen.prose(x + 2.0, y, 430.0, plain(18.5, CREAM), who(v)) + 14.0 }
+    if !small { y += pen.prose(x + 2.0, y, 460.0, plain(20.5, CREAM), who(v)) + 18.0 }
     // the two magics and how hard it is
     for j in 0..2 { let m = if j == 0 { main_magic(v) } else { second_magic(v) }
-        let r = rect(x + j.to_f32() * 142.0, y, 134.0, 38.0)
-        pen.sign(around(r.x + 18.0, r.mid_y(), 36.0, 36.0), SG_MAGIC + m, WHITE)
-        pen.text(r.x + 40.0, r.mid_y() + 6.5, strong(18.0, magic_ink(m)), magic_name(m)) }
+        let r = rect(x - 4.0 + j.to_f32() * 146.0, y, 138.0, 42.0)
+        pen.sign(around(r.x + 20.0, r.mid_y(), 40.0, 40.0), SG_MAGIC + m, WHITE)
+        pen.text(r.x + 45.0, r.mid_y() + 7.0, strong(20.0, magic_ink(m)), magic_name(m)) }
     let h = hard(v)
-    for j in 0..3 { pen.gem(x + 306.0 + j.to_f32() * 17.0, y + 19.0, 11.0, 15.0, if j < h { 0.9 } else { 0.0 }, if j < h { GOLD_LIGHT } else { FAINT }, if j < h { GOLD_DEEP } else { ENAMEL_PIT }, GOLD_DEEP, CLEAR) }
-    pen.text(x + 362.0, y + 25.0, plain(16.0, QUIET), if small { "" } else { hard_name(h) })
-    y += if small { 48.0 } else { 62.0 }
+    for j in 0..3 { pen.gem(x + 304.0 + j.to_f32() * 18.0, y + 21.0, 12.0, 16.0, if j < h { 0.9 } else { 0.0 }, if j < h { GOLD_LIGHT } else { FAINT }, if j < h { GOLD_DEEP } else { ENAMEL_PIT }, GOLD_DEEP, CLEAR) }
+    pen.text(x + 360.0, y + 27.0, plain(17.5, tint(0xc9c0dcu32, 1.0)), if small { "" } else { hard_name(h) })
+    y += if small { 48.0 } else { 70.0 }
     abilities(mut f, mut pen, x, y, small)
-    y += if small { 84.0 } else { 128.0 }
+    y += if small { 84.0 } else { 146.0 }
     spells(mut f, mut pen, mut l, x, y, small)
     pen.fade = 1.0
 }
 fn abilities(mut f: Front, mut pen: Pen, x: f32, y: f32, small: bool) {
     let v = f.pick
-    let size = if small { 52.0 } else { 70.0 }
+    let size = if small { 52.0 } else { 78.0 }
     let step = size + 14.0
     let keys = ["Q", "W", "E", "R"]
     for i in 0..5 { let slot = if i == 0 { 4 } else { i - 1 }
@@ -117,8 +110,8 @@ fn abilities(mut f: Front, mut pen: Pen, x: f32, y: f32, small: bool) {
     // the line of the one under the pointer
     let on = if pen.hot >= ID_ABILITY && pen.hot < ID_ABILITY + 5 { pen.hot - ID_ABILITY } else { -1 }
     if !small { let t = if on < 0 { "Point at one to read about it".to_string() } else { ability_line(v, on).to_string() }
-        let look = pen.fit(plain(16.5, if on < 0 { FAINT } else { CREAM }), t, 460.0)
-        pen.text(x + 2.0, y + size + 38.0, look, t) }
+        let look = pen.fit(plain(18.0, if on < 0 { QUIET } else { CREAM }), t, 480.0)
+        pen.text(x + 2.0, y + size + 42.0, look, t) }
 }
 /// The words of an ability as it is on its first rank in the hands of a beginner.
 fn ability_slip(mut f: Front, mut pen: Pen) {
@@ -135,14 +128,14 @@ fn ability_slip(mut f: Front, mut pen: Pen) {
         slip(mut f, mut pen, id, SG_SPELL + i, spell_name(i), "On F, once in a while", spell_text(i), "", GOLD) }
 }
 fn spells(mut f: Front, mut pen: Pen, mut l: Link, x: f32, y: f32, small: bool) {
-    let size = if small { 40.0 } else { 52.0 }
+    let size = if small { 40.0 } else { 58.0 }
     let s = l.lobby.seat()
-    pen.text(x + 2.0, y + size * 0.5 - 4.0, strong(17.0, CREAM), "Extra spell")
-    pen.text(x + 2.0, y + size * 0.5 + 15.0, plain(15.0, QUIET), spell_name(f.spell))
+    pen.text(x + 2.0, y + size * 0.5 - 4.0, strong(if small { 17.0 } else { 19.0 }, CREAM), "Extra spell")
+    pen.text(x + 2.0, y + size * 0.5 + 15.0, plain(if small { 15.0 } else { 17.0 }, QUIET), spell_name(f.spell))
     for i in 0..4 { let id = ID_SPELL + i
         let k = pen.heat(id, false)
         let on = pen.warm(id + 100000, f.spell == i, 14.0)
-        let r = rect(x + 118.0 + i.to_f32() * (size + 12.0), y, size, size)
+        let r = rect(x + if small { 118.0 } else { 134.0 } + i.to_f32() * (size + 12.0), y, size, size)
         if max(on, k) > 0.02 { pen.shine(r, size * 0.24, all_corners(C_CUT), 14.0, thin(tint(0xffc070u32, 1.0), 0.5 * on + 0.2 * k)) }
         pen.sign_in(r, SG_SPELL + i, size * 0.24, all_corners(C_CUT), mingle(vec4(0.62, 0.60, 0.72, 1.0), WHITE, max(on, k)), 0.55 * (1.0 - max(on, k)), 0.0)
         pen.frame(r, size * 0.24, all_corners(C_CUT), mingle(thin(GOLD, 0.7), GOLD_LIGHT, max(on, k)), 1.4 + on)
@@ -159,7 +152,7 @@ fn ten(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, small: bool) {
     let r = if small { 29.0 } else { 42.0 }
     let gap = min(r * 2.0 + if small { 16.0 } else { 24.0 }, (sw - 700.0) / 9.0)
     let mid = sw * 0.5
-    let base = sh - if small { 52.0 } else { 92.0 }
+    let base = sh - if small { 60.0 } else { 104.0 }
     let bow = if small { 10.0 } else { 26.0 }
     let chair = chair_of(f, l)
     let settled = chair >= 0 && f.aim < 0 && l.lobby.chairs[chair.to_usize()].ready
@@ -184,8 +177,8 @@ fn ten(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, small: bool) {
             pen.fill(t, 6.0, all_corners(C_CUT), ENAMEL_LOW, ENAMEL_PIT)
             pen.frame(t, 6.0, all_corners(C_CUT), thin(side_ink(taken / 5), 0.8), 1.0)
             pen.text(x, y + size + 1.5, strong(13.0, side_ink(taken / 5)).middle(), "Taken") }
-        if k > 0.05 && taken < 0 { pen.fade = k
-            pen.text(x, y - size - 12.0, strong(if small { 15.0 } else { 18.0 }, CREAM).middle().edged(), champ_name(i)) }
+        if taken < 0 { let much = max(k, on)
+            pen.text(x, y + size + if small { 17.0 } else { 23.0 }, strong(if small { 13.5 } else { 16.5 }, mingle(tint(0xb5abc9u32, 1.0), GOLD_LIGHT, much)).middle(), champ_name(i)) }
         pen.fade = 1.0
         pen.round_spot(id, around(x, y, size * 2.0, size * 2.0))
         if pen.clicked == id { if f.aim < 0 { f.pick = i
@@ -195,15 +188,15 @@ fn ten(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, small: bool) {
                 f.aim = -1 } } }
     if small { return }
     // what kind one looks for
-    let w = 108.0
-    let y = base - 112.0
+    let w = 118.0
+    let y = base - 126.0
     let from = mid - w * SORTS.to_f32() * 0.5
     for i in 0..SORTS { let id = ID_SORT + i
         let k = pen.heat(id, false)
         let on = pen.warm(id + 100000, f.sort == i, 14.0)
-        let c = rect(from + i.to_f32() * w, y, w - 6.0, 30.0)
+        let c = rect(from + i.to_f32() * w, y, w - 6.0, 32.0)
         let n = sort_name(i)
-        let look = strong(15.0, mingle(QUIET, GOLD_LIGHT, max(on, k)))
+        let look = strong(16.5, mingle(tint(0xc9c0dcu32, 1.0), GOLD_LIGHT, max(on, k)))
         let wide = pen.wide(look, n) + 24.0
         let sx = c.mid_x() - wide * 0.5
         pen.sign(around(sx + 9.0, c.mid_y(), 22.0, 22.0), sort_sign(i), mingle(vec4(0.75, 0.72, 0.85, 0.9), WHITE, max(on, k)))
@@ -223,16 +216,16 @@ fn taker(l: Lobby, v: i32, mine: i32) -> i32 { let mut who = -1
 fn sides(mut f: Front, mut pen: Pen, mut l: Link, small: bool, alone: bool) {
     let sw = pen.w
     let sh = pen.h
-    let row = if small { 36.0 } else { clamp((sh - 470.0) / 10.0, 40.0, 56.0) }
-    let w = if small { 320.0 } else { 400.0 }
+    let row = if small { 36.0 } else { clamp((sh - 480.0) / 10.0, 40.0, 58.0) }
+    let w = if small { 320.0 } else { 416.0 }
     let x = sw - w - if small { 28.0 } else { 56.0 }
     let own = max(l.lobby.seat(), 0) / 5
-    let mut y = if small { 24.0 } else { 88.0 }
+    let mut y = if small { 24.0 } else { 76.0 }
     for t in 0..2 { let team = if t == 0 { own } else { 1 - own }
         let c = side_ink(team)
         pen.sign(around(x + 14.0, y + 8.0, 32.0, 32.0), SG_DAWN + team, WHITE)
-        pen.text(x + 38.0, y + 15.0, carved(if small { 18.0 } else { 22.0 }, mingle(c, WHITE, 0.35)), side_name(team))
-        pen.text(x + w, y + 14.0, plain(15.0, QUIET).right(), if t == 0 { "Your side" } else { "Against you" })
+        pen.text(x + 38.0, y + 15.0, carved(if small { 18.0 } else { 26.0 }, mingle(c, WHITE, 0.35)), side_name(team))
+        pen.text(x + w, y + 14.0, plain(if small { 15.0 } else { 17.0 }, tint(0xc9c0dcu32, 1.0)).right(), if t == 0 { "Your side" } else { "Against you" })
         pen.rule(x, y + 27.0, x + w, y + 27.0, 1.4, c, thin(c, 0.0))
         y += 33.0
         for j in 0..5 { let i = team * 5 + j
@@ -244,9 +237,9 @@ fn sides(mut f: Front, mut pen: Pen, mut l: Link, small: bool, alone: bool) {
                 if v >= 0 { types |= 1u32 << type_of(v).to_u32()
                     n += 1 } }
             let hint = lacks(types)
-            pen.tight(x + 2.0, y + 14.0, plain(15.5, if n >= 4 { GOOD } else { HOLD_INK }), hint, w);
-            y += 26.0 }
-        y += if small { 6.0 } else { 14.0 } }
+            pen.tight(x + 2.0, y + 20.0, plain(17.5, if n >= 4 { GOOD } else { HOLD_INK }), hint, w);
+            y += 34.0 }
+        y += if small { 6.0 } else { 20.0 } }
 }
 fn chair(mut f: Front, mut pen: Pen, mut l: Link, r: Rect, i: i32, small: bool) {
     let c = l.lobby.chairs[i.to_usize()]
@@ -271,10 +264,10 @@ fn chair(mut f: Front, mut pen: Pen, mut l: Link, r: Rect, i: i32, small: bool) 
     if c.champ < 0 { pen.text(x, r.mid_y() + 7.0, strong(19.0, FAINT).middle(), "?") }
     let tx = x + size + 12.0
     let wide = r.right() - tx - if c.owner >= 0 { 66.0 } else { 40.0 }
-    let l1 = strong(if small { 15.5 } else { 17.5 }, if me { GOLD_LIGHT } else { CREAM })
-    let l2 = plain(if small { 13.0 } else { 14.5 }, QUIET)
+    let l1 = strong(if small { 15.5 } else { 19.0 }, if me { GOLD_LIGHT } else { CREAM })
+    let l2 = plain(if small { 13.0 } else { 15.5 }, tint(0xb5abc9u32, 1.0))
     let two = r.h > 34.0
-    let up = if two { r.mid_y() - 1.5 } else { r.mid_y() + 6.0 }
+    let up = if two { r.mid_y() - 2.0 } else { r.mid_y() + 6.0 }
     let what = if c.champ >= 0 { "{champ_name(c.champ)}, {sort_name(sort_of(c.champ))}" } else if c.owner >= 0 { "Still choosing".to_string() } else { "Any champion".to_string() }
     if c.owner < 0 && c.bot == 0 && l.wire != WIRE_NONE { pen.text(tx, up, l1.faded(0.75), if l.lobby.hosting() { "Open for a friend" } else { "Free. Sit here" })
         if two { let s = strength(max(l.lobby.fill, 1))
@@ -294,7 +287,7 @@ fn card(mut f: Front, mut pen: Pen, mut l: Link, small: bool) {
     let i = f.place
     if i < 0 || !l.lobby.hosting() { return }
     let c = l.lobby.chairs[i.to_usize()]
-    let w = if small { 320.0 } else { 400.0 }
+    let w = if small { 320.0 } else { 416.0 }
     let person = c.owner >= 0
     let fill = l.lobby.fill
     let online = l.wire != WIRE_NONE
@@ -322,8 +315,8 @@ fn card(mut f: Front, mut pen: Pen, mut l: Link, small: bool) {
 fn main_button(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, alone: bool, small: bool) {
     let sw = pen.w
     let sh = pen.h
-    let w = if small { 236.0 } else { 300.0 }
-    let h = if small { 50.0 } else { 70.0 }
+    let w = if small { 236.0 } else { 344.0 }
+    let h = if small { 50.0 } else { 78.0 }
     let r = rect(sw - w - if small { 28.0 } else { 56.0 }, sh - h - if small { 20.0 } else { 44.0 }, w, h)
     let s = l.lobby.seat()
     if f.aim >= 0 { let t = "Choose a champion for the bot"
@@ -331,11 +324,11 @@ fn main_button(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, alone: b
         pen.note(q, GOLD)
         pen.text(q.mid_x(), q.mid_y() + 7.0, strong(19.0, GOLD_LIGHT).middle(), t) }
     if l.lobby.hosting() {
-        if !small { pen.text(r.x - 2.0, r.y - 50.0, strong(15.5, QUIET), "The bots are")
+        if !small { pen.text(r.x + 4.0, r.y - 64.0, strong(18.0, tint(0xc9c0dcu32, 1.0)), "The bots are")
             for k in 1..5 { let id = ID_CARD + 20 + k
                 let t = strength(k)
-                let x = r.x + (k - 1).to_f32() * 76.0
-                if pen.tab(id, rect(x, r.y - 42.0, 72.0, 30.0), t, l.lobby.fill == k) { f.bots = k
+                let x = r.x + (k - 1).to_f32() * 86.0
+                if pen.tab(id, rect(x, r.y - 54.0, 84.0, 38.0), t, l.lobby.fill == k) { f.bots = k
                     f.save = true
                     l.bot(-1, k) } } }
         let ok = l.lobby.can_start()

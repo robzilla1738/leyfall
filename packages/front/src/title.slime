@@ -6,27 +6,54 @@ use lore.*
 use net.*
 use crate.state.*
 use crate.bits.*
-use crate.words.GAME
+use crate.words.{station_name}
 
-pub fn title(mut f: Front, mut pen: Pen, mut l: Link) {
+pub fn title(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
+    let sw = pen.w
     let sh = pen.h
     let small = low(pen)
-    let x = if small { 60.0 } else { 120.0 }
-    let base = if small { 190.0 } else { sh * 0.36 }
-    let size = if small { 110.0 } else { 168.0 }
-    pen.gloom(x + 300.0, base + 120.0, 1500.0, 1300.0, 0.55)
-    pen.text(x, base, gilded(size), GAME)
-    let names = ["Play", "Play with friends", "How to play", "Settings"]
-    let mut y = base + if small { 50.0 } else { 90.0 }
-    for i in 0..4 { let id = ID_TITLE + 1 + i
-        let high = if i == 0 { 74.0 } else { 56.0 }
+    let x = if small { 56.0 } else { 112.0 }
+    let size = if small { 128.0 } else { 236.0 }
+    let base = if small { 150.0 } else { sh * 0.5 - 172.0 }
+    // dusk where the words are, and a little all round
+    pen.gloom(x + 120.0, sh * 0.5, 1900.0, sh * 1.9, 0.80)
+    pen.gloom(sw * 0.5, sh + 60.0, sw * 1.5, 420.0, 0.70)
+    let wide = grand_name(mut pen, x, base, size, 0.0, 1.0)
+    let say = "Two sides, six magics, one land that takes your colour"
+    pen.tight(x + 6.0, base + size * 0.40, plain(if small { 18.0 } else { 25.0 }, tint(0xe8dcf4u32, 1.0)).lit(vec4(0.03, 0.02, 0.07, 0.8)), say, wide);
+    let y = base + if small { 84.0 } else { 154.0 }
+    let first = rect(x, y, if small { 270.0 } else { 372.0 }, if small { 58.0 } else { 86.0 })
+    if pen.button(ID_TITLE + 1, first, "Play", B_MAIN, true) || f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { l.alone() }
+    let names = ["Play with friends", "How to play", "Settings"]
+    let signs = [SG_FLAG, SG_HAND, SG_GEAR]
+    let step = if small { 46.0 } else { 62.0 }
+    for i in 0..3 { let id = ID_TITLE + 2 + i
         let k = pen.heat(id, false)
-        let r = rect(x, y, 420.0, high)
-        pen.text(x + 12.0 * k, y + high * 0.68, carved(if i == 0 { 46.0 } else { 32.0 }, mingle(CREAM, GOLD_LIGHT, k)), names[i.to_usize()])
-        pen.spot(id, r)
-        y += high + 6.0 }
-    if pen.clicked == ID_TITLE + 1 || pen.hand.takes(KY_ENTER) { l.alone() }
+        let r = rect(x, first.foot() + step * 0.32 + i.to_f32() * step, first.w, step)
+        let look = carved(if small { 24.0 } else { 33.0 }, mingle(tint(0xe9e0f2u32, 1.0), GOLD_LIGHT, k)).lit(vec4(0.03, 0.02, 0.07, 0.75))
+        let t = names[i.to_usize()]
+        if k > 0.02 { pen.glow(x + 24.0, r.mid_y(), 90.0, 90.0, thin(tint(0xffb860u32, 1.0), 0.30 * k)) }
+        pen.sign(around(x + 24.0, r.mid_y(), step * (0.62 + 0.08 * k), step * (0.62 + 0.08 * k)), signs[i.to_usize()], WHITE)
+        pen.text(x + step + 4.0 + 6.0 * k, r.mid_y() + look.size * CAP_HALF, look, t)
+        if k > 0.02 { let long = pen.wide(look, t)
+            pen.rule(x + step + 10.0, r.foot() - 5.0, x + step + 10.0 + long * k, r.foot() - 5.0, 1.8, GOLD_LIGHT, thin(GOLD, 0.0)) }
+        pen.spot(id, r) }
     if pen.clicked == ID_TITLE + 2 { arrive(mut f, AT_FRIENDS) }
     if pen.clicked == ID_TITLE + 3 { f.sheet = SHEET_HOW }
     if pen.clicked == ID_TITLE + 4 { f.sheet = SHEET_WISHES }
+    if !small { place(mut f, mut pen, w) }
+}
+/// Which place this is, and how the bots are doing that fight over it.
+fn place(mut f: Front, mut pen: Pen, w: World) {
+    let x = pen.w - 64.0
+    let y = pen.h - 74.0
+    let up = sat((f.station_t - 1.6) / 0.9)
+    if up <= 0.0 { return }
+    pen.fade = up
+    let halo = vec4(0.03, 0.02, 0.07, 0.8)
+    pen.text(x, y, carved(30.0, CREAM).right().lit(halo), station_name(f.station))
+    let a = w.score[0]
+    let b = w.score[1]
+    pen.text(x, y + 27.0, plain(18.0, tint(0xc9c0dcu32, 1.0)).right().lit(halo), "A match between bots, {a} to {b} takedowns")
+    pen.fade = 1.0
 }

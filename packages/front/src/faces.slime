@@ -9,7 +9,7 @@ use lore.*
 use net.*
 use crate.state.*
 use crate.bits.*
-use crate.words.GAME
+use crate.words.{tip_head, tip_text, TIPS}
 
 /// Seconds between two hints while one waits.
 const READ: f32 = 7.0
@@ -25,82 +25,103 @@ pub fn load(mut f: Front, mut pen: Pen) {
     pen.glow(x, y, 1500.0, 760.0, thin(tint(0x7a5ae0u32, 1.0), 0.20))
     let small = low(pen)
     let much = pen.toward(ID_TITLE + 60, f.ready, 5.0)
-    pen.text(x, y, gilded(if small { 120.0 } else { 190.0 }).middle(), GAME)
-    vein(mut pen, x, y + if small { 56.0 } else { 84.0 }, min(sw * 0.6, 900.0), much)
-    tip(mut f, mut pen, x, y + if small { 104.0 } else { 160.0 })
+    grand_name(mut pen, x, y, if small { 128.0 } else { 236.0 }, 0.5, much);
+    tip(mut f, mut pen, x, y + if small { 100.0 } else { 190.0 })
 }
-/// A ley line that fills with light from the middle of nowhere to the two ends. `k` is how far.
-pub fn vein(mut pen: Pen, x: f32, y: f32, w: f32, k: f32) {
-    let now = pen.time
-    let n = 24
-    for i in 0..n { let a = i.to_f32() / n.to_f32()
-        let b = (i + 1).to_f32() / n.to_f32()
-        let x0 = x - w * 0.5 + w * a
-        let x1 = x - w * 0.5 + w * b
-        let y0 = y + bend(a, now)
-        let y1 = y + bend(b, now)
-        let ym = y + bend((a + b) * 0.5, now) * 2.0 - (y0 + y1) * 0.5 + y
-        pen.wire(x0, y0, (x0 + x1) * 0.5, ym, x1, y1, 2.0, thin(tint(0x8a78c8u32, 1.0), 0.35), thin(tint(0x8a78c8u32, 1.0), 0.35), 0.0, 0.0)
-        let lit = sat((k - a) * n.to_f32())
-        if lit <= 0.0 { continue }
-        let c = mingle(tint(0xffb04au32, 1.0), tint(0x5fd0ffu32, 1.0), a)
-        pen.wire(x0, y0, (x0 + x1) * 0.5, ym, x1, y1, 14.0, thin(c, 0.16 * lit), thin(c, 0.16 * lit), 0.0, 0.0)
-        pen.wire(x0, y0, (x0 + x1) * 0.5, ym, x1, y1, 3.6, mingle(c, WHITE, 0.45), mingle(c, WHITE, 0.45), 0.0, 0.0) }
-    let hx = x - w * 0.5 + w * k
-    let hy = y + bend(k, now)
-    pen.glow(hx, hy, 130.0, 130.0, thin(tint(0xfff0d0u32, 1.0), 0.55))
-    pen.gem(hx, hy, 14.0, 19.0, 1.0, WHITE, tint(0xc89cffu32, 1.0), GOLD_LIGHT, CLEAR)
-    for i in 0..2 { let e = x + w * (i.to_f32() - 0.5)
-        pen.gem(e, y + bend(i.to_f32(), now), 12.0, 16.0, 0.8, side_ink(i), side_deep(i), GOLD_LIGHT, thin(side_ink(i), 0.4)) }
-}
-fn bend(a: f32, t: f32) -> f32 { sine(a * 9.0 + t * 0.7) * 7.0 * sine(a * 3.1416) }
 /// One thing worth knowing, a new one now and then.
 fn tip(mut f: Front, mut pen: Pen, x: f32, y: f32) {
     f.tip_wait += pen.dt
     if f.tip_wait > READ { f.tip_wait = 0.0
-        f.tip = (f.tip + 1) % 14 }
+        f.tip = (f.tip + 1) % TIPS }
     let up = min(sat(f.tip_wait / 0.5), sat((READ - f.tip_wait) / 0.3))
     pen.fade = up
     let l = plain(19.0, CREAM)
-    let t = hint_text(f.tip)
+    let t = tip_text(f.tip)
     let w = min(pen.wide(l, t) + 2.0, 620.0)
-    pen.text(x, y, strong(18.0, GOLD_LIGHT).middle(), hint_head(f.tip))
+    pen.text(x, y, strong(18.0, GOLD_LIGHT).middle(), tip_head(f.tip))
     pen.prose(x - w * 0.5, y + 10.0, w, l, t);
     pen.fade = 1.0
 }
 
-/// Both sides face to face, until the relay has counted down.
+/// Both sides face to face, until the relay has counted down. One's own side stands below.
 pub fn versus(mut f: Front, mut pen: Pen, l: Link, mut deck: Deck) {
     let sw = pen.w
     let sh = pen.h
     let small = low(pen)
-    let k = sat(f.t / 0.35)
-    shade(mut pen, 0.55 * k, 0)
+    let k = sat(f.t / 0.30)
     let mid = sw * 0.5
+    let line = if small { sh * 0.5 } else { sh * 0.5 - 34.0 }
     let left = (l.lobby.count + 999) / 1000
     if left != f.counted { f.counted = left
         sound_tap(mut deck, if left > 0 { N_TICK } else { N_ENTER }) }
-    let r = if small { 40.0 } else { 74.0 }
-    let gap = min(r * 2.0 + 44.0, (sw - 120.0) / 5.0)
     let seat = l.lobby.seat()
-    for t in 0..2 { let c = side_ink(t)
-        let y = if t == 0 { sh * 0.5 + r * 1.75 } else { sh * 0.5 - r * 2.05 }
-        let from = if t == 0 { -1.0 } else { 1.0 }
-        for j in 0..5 { let i = t * 5 + j
-            let late = ease_out(sat((f.t - 0.05 * j.to_f32()) / 0.32))
-            let x = mid + (j - 2).to_f32() * gap + from * (1.0 - late) * 240.0
-            pen.fade = late
-            let v = l.lobby.setup.champs[i.to_usize()]
-            medal(mut pen, x, y, r, v, if i == seat { GOLD_LIGHT } else { mingle(c, WHITE, 0.15) }, side_deep(t), if i == seat { 1.0 } else { 0.2 }, if i == seat { 1.0 } else { 0.0 }, 0.0)
-            pen.text(x, y + r + 30.0, strong(if small { 17.0 } else { 21.0 }, CREAM).middle().edged(), champ_name(v))
-            sitter_name(mut pen, x, y + r + if small { 48.0 } else { 54.0 }, plain(if small { 14.0 } else { 16.0 }, if i == seat { GOLD_LIGHT } else { QUIET }).middle().edged(), l.lobby, i, gap - 12.0); }
+    let own = max(seat, 0) / 5
+    // each half of the picture in the dark of its side
+    for t in 0..2 { let team = if t == 0 { 1 - own } else { own }
+        let c = side_deep(team)
+        let far = vec4(c.x * 0.20 + 0.02, c.y * 0.20 + 0.01, c.z * 0.20 + 0.04, 0.95 * k)
+        let near = vec4(c.x * 0.32 + 0.02, c.y * 0.32 + 0.01, c.z * 0.32 + 0.05, 0.70 * k)
+        if t == 0 { pen.fill(rect(0.0, 0.0, sw, line), 0.0, 0.0, far, near) } else { pen.fill(rect(0.0, line, sw, sh - line), 0.0, 0.0, near, far) } }
+    let step = min((sw - if small { 210.0 } else { 330.0 }) / 5.0, 272.0)
+    let strip = if small { 46.0 } else { 74.0 }
+    let w = min(step - if small { 12.0 } else { 22.0 }, line - strip - if small { 44.0 } else { 92.0 })
+    for t in 0..2 { let team = if t == 0 { 1 - own } else { own }
+        let c = side_ink(team)
+        let up = t == 0
+        let y = if up { line - if small { 22.0 } else { 46.0 } - w - strip } else { line + if small { 22.0 } else { 46.0 } }
+        let from = if up { 1.0 } else { -1.0 }
+        // whose row this is
+        let sx = mid - step * 2.5 - if small { 34.0 } else { 62.0 }
+        let sy = y + (w + strip) * 0.5
         pen.fade = k
-        let sy = if t == 0 { y - r - 38.0 } else { y - r - 34.0 }
-        pen.text(mid - gap * 2.0 - r, if t == 0 { sh * 0.5 + r * 1.75 - r - 22.0 } else { sy }, carved(if small { 20.0 } else { 26.0 }, mingle(c, WHITE, 0.3)), side_name(t)) }
+        let big = if small { 56.0 } else { 96.0 }
+        pen.glow(sx, sy - 16.0, big * 2.4, big * 2.4, thin(c, 0.30))
+        pen.sign(around(sx, sy - 16.0, big, big), SG_DAWN + team, WHITE)
+        pen.text(sx, sy + big * 0.5 + if small { 12.0 } else { 20.0 }, carved(if small { 20.0 } else { 32.0 }, mingle(c, WHITE, 0.4)).middle(), side_name(team))
+        for j in 0..5 { let i = team * 5 + j
+            let late = ease_out(sat((f.t - 0.05 * j.to_f32()) / 0.30))
+            let x = mid + (j - 2).to_f32() * step + from * (1.0 - late) * 260.0
+            pen.fade = late
+            face_card(mut pen, l, rect(x - w * 0.5, y, w, w + strip), i, i == seat, small) } }
     pen.fade = 1.0
-    vein(mut pen, mid, sh * 0.5 + 8.0, gap * 5.0, sat(1.0 - l.lobby.count.to_f32() / 3000.0))
-    if left > 0 { let beat = 1.0 - fract(1.0 - l.lobby.count.to_f32() / 1000.0 + 4.0)
-        pen.gloom(mid, sh * 0.5, 240.0, 200.0, 0.7)
-        pen.text(mid, sh * 0.5 + 34.0, gilded(78.0 + 18.0 * (1.0 - beat)).middle(), "{left}") }
-    if !small { tip(mut f, mut pen, mid, sh - 92.0) }
+    // the line between them fills while one waits
+    vein(mut pen, mid, line, min(step * 5.0, sw - 80.0), sat(1.0 - l.lobby.count.to_f32() / 3000.0))
+    if left > 0 { let beat = fract(l.lobby.count.to_f32() / 1000.0)
+        let size = if small { 58.0 } else { 104.0 }
+        pen.gloom(mid, line, size * 4.2, size * 2.6, 0.95)
+        pen.glow(mid, line, size * 3.0, size * 3.0, thin(tint(0xffc870u32, 1.0), 0.10 + 0.30 * beat * beat))
+        pen.text(mid, line + size * CAP_HALF, gilded(size * (1.0 + 0.16 * beat * beat)).middle(), "{left}") }
+    if !small { tip(mut f, mut pen, mid, sh - 98.0) }
+}
+fn face_card(mut pen: Pen, l: Link, r: Rect, i: i32, me: bool, small: bool) {
+    let v = l.lobby.setup.champs[i.to_usize()]
+    let c = side_ink(i / 5)
+    let cut = r.w * 0.10
+    let look = all_corners(C_CUT)
+    pen.shadow(r.shift(0.0, 8.0), cut, look, 30.0, vec4(0.01, 0.005, 0.03, 0.75))
+    if me { pen.shine(r, cut, look, 34.0, thin(tint(0xffc870u32, 1.0), 0.55)) }
+    let mut e = enamel()
+    e.radius = cut
+    e.look = look
+    e.head = thin(mingle(side_deep(i / 5), ENAMEL_LOW, 0.45), 0.98)
+    e.foot = ENAMEL_PIT
+    e.line = CLEAR
+    e.wide = 0.0
+    e.glow = CLEAR
+    pen.plate(r, e)
+    let up = corners(C_CUT, C_CUT, C_SHARP, C_SHARP)
+    let p = rect(r.x, r.y, r.w, r.w)
+    pen.face(p, v, cut, up, magic_deep(main_magic(v)), WHITE, 0.0, 0.0)
+    pen.fill(rect(r.x, r.y + r.w * 0.60, r.w, r.w * 0.40 + 1.0), 0.0, 0.0, thin(ENAMEL_PIT, 0.0), ENAMEL_PIT)
+    let edge = if me { GOLD_LIGHT } else { mingle(c, GOLD, 0.35) }
+    pen.frame(r, cut, look, edge, if me { 3.0 } else { 1.8 })
+    pen.frame(r.inset(5.0), cut * 0.8, look, thin(edge, 0.35), 1.0)
+    // its two magics, set into the upper edge
+    let g = if small { 24.0 } else { 38.0 }
+    pen.sign(around(r.x + g * 0.72, r.y + g * 0.72, g, g), SG_MAGIC + main_magic(v), WHITE)
+    pen.sign(around(r.right() - g * 0.66, r.y + g * 0.66, g * 0.82, g * 0.82), SG_MAGIC + second_magic(v), WHITE)
+    let y = r.y + r.w
+    let name = champ_name(v)
+    pen.tight(r.mid_x(), y + if small { 14.0 } else { 20.0 }, carved(if small { 20.0 } else { 33.0 }, if me { GOLD_LIGHT } else { CREAM }).middle(), name, r.w - 16.0);
+    sitter_name(mut pen, r.mid_x(), y + if small { 34.0 } else { 50.0 }, strong(if small { 13.5 } else { 17.5 }, if me { GOLD_LIGHT } else { tint(0xc9c0dcu32, 1.0) }).middle(), l.lobby, i, r.w - 24.0);
 }

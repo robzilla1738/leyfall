@@ -179,7 +179,7 @@ async function launch() {
     gpu.play(pool(), tape(), tn, other, dry)
   }
   Object.assign(api, {x, state, slice, gpu, hand, frame, net, audio})
-  if (harness) { await forge(gpu, v => { ready = v }); api.ready = true; return }
+  if (harness) { if (query.get('only') !== 'none') await forge(gpu, v => { ready = v }); ready = 1; api.ready = true; return }
   gpu.early = true
   forge(gpu, v => { ready = v }).then(() => { gpu.early = false }, fail)
   let last = performance.now(), quality = 1, slow = 0
@@ -188,7 +188,7 @@ async function launch() {
     last = now
     try {
       // Draw fewer pixels when the machine cannot keep up, more again when it can.
-      if (document.visibilityState === 'visible') slow += ((dt > 1 / 45 ? 1 : dt < 1 / 57 ? -.35 : 0) - slow * .02)
+      if (ready === 1 && document.visibilityState === 'visible') slow += ((dt > 1 / 45 ? 1 : dt < 1 / 57 ? -.35 : 0) - slow * .02)
       if (slow > 18 && quality > .5) { quality -= .12; slow = 0 } else if (slow < -14 && quality < 1) { quality += .06; slow = 0 }
       const r = view.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2) * quality
       frame(dt, Math.max(2, Math.round(r.width * dpr)), Math.max(2, Math.round(r.height * dpr)), dpr)
