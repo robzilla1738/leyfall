@@ -9,6 +9,7 @@ use lore.*
 use net.*
 use crate.state.*
 use crate.bits.*
+use crate.slate.{point, safe}
 use crate.words.{tip_head, tip_text, TIPS}
 
 /// Seconds between two hints while one waits.
@@ -35,12 +36,13 @@ fn tip(mut f: Front, mut pen: Pen, x: f32, y: f32) {
         f.tip = (f.tip + 1) % TIPS }
     let up = min(sat(f.tip_wait / 0.5), sat((READ - f.tip_wait) / 0.3))
     pen.fade = up
-    let l = plain(19.0, CREAM)
-    let t = tip_text(f.tip)
+    let big = if pen.phone { 14.0 * point(pen) } else { 19.0 }
+    let l = plain(big, CREAM)
+    let t = tip_text(f.tip, pen.touch)
     // in two lines of about one length when it does not fit in one
     let long = pen.wide(l, t) * 1.04 + 4.0
     let w = if long > 700.0 { long * 0.56 } else { long }
-    pen.text(x, y, strong(18.0, GOLD_LIGHT).middle(), tip_head(f.tip))
+    pen.text(x, y, strong(big - 1.0, GOLD_LIGHT).middle(), tip_head(f.tip))
     pen.prose(x - w * 0.5, y + 10.0, w, l.middle(), t);
     pen.fade = 1.0
 }
@@ -51,7 +53,7 @@ pub fn versus(mut f: Front, mut pen: Pen, l: Link, mut deck: Deck) {
     let sh = pen.h
     let small = low(pen)
     let k = sat(f.t / 0.30)
-    let mid = sw * 0.5
+    let s = safe(pen)
     let line = if small { sh * 0.5 } else { sh * 0.5 - 34.0 }
     let left = (l.lobby.count + 999) / 1000
     if left != f.counted { f.counted = left
@@ -64,9 +66,12 @@ pub fn versus(mut f: Front, mut pen: Pen, l: Link, mut deck: Deck) {
         let far = vec4(c.x * 0.20 + 0.02, c.y * 0.20 + 0.01, c.z * 0.20 + 0.04, 0.95 * k)
         let near = vec4(c.x * 0.32 + 0.02, c.y * 0.32 + 0.01, c.z * 0.32 + 0.05, 0.55 * k)
         if t == 0 { pen.fill(rect(0.0, 0.0, sw, line), 0.0, 0.0, far, near) } else { pen.fill(rect(0.0, line, sw, sh - line), 0.0, 0.0, near, far) } }
-    let step = min((sw - if small { 210.0 } else { 330.0 }) / 5.0, 272.0)
-    let strip = if small { 46.0 } else { 74.0 }
-    let w = min(step - if small { 12.0 } else { 22.0 }, line - strip - if small { 48.0 } else { 104.0 })
+    let strip = if pen.phone { 39.0 * point(pen) } else if small { 46.0 } else { 74.0 }
+    let high = line - strip - if small { 48.0 } else { 104.0 }
+    // on a phone the notch side stays free, and the row stands in the middle of the rest
+    let step = if pen.phone { min((s.w - 84.0) / 5.0, high + 26.0) } else { min((sw - if small { 210.0 } else { 330.0 }) / 5.0, 272.0) }
+    let w = min(step - if small { 12.0 } else { 22.0 }, high)
+    let mid = if pen.phone { s.mid_x() + 42.0 } else { sw * 0.5 }
     for t in 0..2 { let team = if t == 0 { 1 - own } else { own }
         let c = side_ink(team)
         let up = t == 0
@@ -124,6 +129,9 @@ fn face_card(mut pen: Pen, l: Link, r: Rect, i: i32, me: bool, small: bool) {
     pen.sign(around(r.right() - g * 0.66, r.y + g * 0.66, g * 0.82, g * 0.82), SG_MAGIC + second_magic(v), WHITE)
     let y = r.y + r.w
     let name = champ_name(v)
-    pen.tight(r.mid_x(), y + if small { 14.0 } else { 20.0 }, carved(if small { 20.0 } else { 33.0 }, if me { GOLD_LIGHT } else { CREAM }).middle(), name, r.w - 16.0);
-    sitter_name(mut pen, r.mid_x(), y + if small { 34.0 } else { 50.0 }, strong(if small { 13.5 } else { 17.5 }, if me { GOLD_LIGHT } else { tint(0xc9c0dcu32, 1.0) }).middle(), l.lobby, i, r.w - 24.0);
+    // on a phone nothing one reads is smaller than eleven points
+    let t = point(pen)
+    let phone = pen.phone
+    pen.tight(r.mid_x(), y + if phone { 12.0 * t } else if small { 14.0 } else { 20.0 }, carved(if phone { 17.0 * t } else if small { 20.0 } else { 33.0 }, if me { GOLD_LIGHT } else { CREAM }).middle(), name, r.w - 16.0);
+    sitter_name(mut pen, r.mid_x(), y + if phone { 28.0 * t } else if small { 34.0 } else { 50.0 }, strong(if phone { 12.0 * t } else if small { 13.5 } else { 17.5 }, if me { GOLD_LIGHT } else { tint(0xc9c0dcu32, 1.0) }).middle(), l.lobby, i, r.w - 24.0);
 }

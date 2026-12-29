@@ -59,9 +59,9 @@ const listen = () => { let api
               if (globalThis.SPARES) { now.done = true; if (stands[12]?.second && n(0) === 2) { f.wrote += of(s.depth) * s.samples; f.samples += of(s.depth) * s.samples } } else { end(); f.read += all * s.samples } } }
           if (op === 4) { f.wrote += of(n(0)) / 3; f.read += of(n(0)) * 4 / 3 }
           if (op === 11 && FULL[n(0)]) for (const [slot, id] of Object.entries(FULL[n(0)])) f.read += of(id < 0 ? slots[slot] : id)
-          i += {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 16:1, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2}[op] }
+          i += {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 16:1, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2, 26:5}[op] }
         end(); if (pics[20]) f.read += pics[20].bytes }
-      g.play = (pool, tape, count, other, dry) => { count_flow(tape.slice(0, count)); const t = tape.slice(0, count), long = {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 16:1, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2}; let pass = 0; g.asked = []
+      g.play = (pool, tape, count, other, dry) => { count_flow(tape.slice(0, count)); const t = tape.slice(0, count), long = {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 16:1, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2, 26:5}; let pass = 0; g.asked = []
         for (let i = 0; i < count;) { const op = t[i++], n = k => t[i + k] | 0
           if (op === 6) pass = n(0)
           if (op === 10) { const s = of(n(1)); if (s?.[0]) g.asked.push([n(0), n(1) & 255, n(4), s[0] * n(4), s[1] * n(4), pass, n(1) >> 8]) }

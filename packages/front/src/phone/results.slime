@@ -1,0 +1,103 @@
+//! After the match, on a phone: who won, and under four tabs what everyone did, who stood out, and how the gold went.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use hud.{clock_text, grouped}
+use net.*
+use crate.state.*
+use crate.bits.*
+use crate.slate.*
+use crate.results.{bests, chart}
+use crate.talk.{lines, bubble, chats}
+
+pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
+    let t = point(pen)
+    let s = safe(pen)
+    let k = ease_out(sat(f.t / 0.25))
+    shade(mut pen, 0.76 * k, 0)
+    pen.fade = k
+    let seat = l.lobby.seat()
+    let side = if seat >= 0 { seat / 5 } else { max(w.winner, 0) }
+    let won = w.winner == side
+    let ink = if won { tint(0xffc870u32, 1.0) } else { tint(0x9c8cf0u32, 1.0) }
+    pen.glow(s.x + 100.0 * t, s.y + 20.0 * t, 460.0 * t, 160.0 * t, thin(ink, 0.26))
+    let mut head = gilded(29.0 * t).edged()
+    if !won { head.head = tint(0xe9e6ffu32, 1.0)
+        head.foot = tint(0x8f8fd0u32, 1.0) }
+    let title = if seat < 0 { "{side_name(w.winner)}" } else if won { "Victory".to_string() } else { "Defeat".to_string() }
+    pen.text(s.x + 4.0 * t, s.y + 29.0 * t, head, title)
+    let time = clock_text(w.clock)
+    let own = w.score[side.to_usize()]
+    let other = w.score[(1 - side).to_usize()]
+    let small = plain(12.0 * t, tint(0xd8d0e8u32, 1.0)).lit(vec4(0.03, 0.02, 0.07, 0.8))
+    let beside = s.x + 14.0 * t + pen.wide(head, title)
+    pen.text(beside, s.y + 14.5 * t, small, if seat < 0 { "has won after {time}" } else { "{time} on the land" })
+    pen.text(beside, s.y + 29.5 * t, small, "{own} to {other} takedowns")
+    let names = ["The fight", "The rest", "Who stood out", "The way there"]
+    let from = s.x + 232.0 * t
+    let step = min((s.right() - from) / 4.0, 116.0 * t)
+    // in letters of one size, the largest in which the longest still fits
+    let size = pen.fit(strong(16.0 * t, CREAM), "Who stood out", step - 8.5 - 4.0 * t).size
+    for i in 0..4 { let c = rect(s.right() - (4 - i).to_f32() * step, s.y, step - 4.0 * t, 40.0 * t)
+        if pen.tab(ID_RESULT + 20 + i, rect(c.x, c.foot() - size / 0.42, c.w, size / 0.42), names[i.to_usize()], f.board == i) { f.board = i }
+        pen.spot(ID_RESULT + 20 + i, c) }
+    let r = rect(s.x, s.y + 48.0 * t, s.w, s.h - 48.0 * t - 56.0 * t)
+    match f.board {
+        2 => { if !bests(mut pen, l, w, r, seat) { nothing(mut pen, r, t) } }
+        3 => { chart(mut f, mut pen, r) }
+        _ => { let half = (r.w - 10.0 * t) * 0.5
+            for j in 0..2 { board(mut pen, l, w, rect(r.x + j.to_f32() * (half + 10.0 * t), r.y, half, r.h), if j == 0 { side } else { 1 - side }, seat, f.board, t) } }
+    }
+    let y = s.foot() - 48.0 * t
+    let free = f.field == FIELD_NONE && f.sheet == SHEET_NONE && !f.chats
+    if pen.button(ID_RESULT + 1, rect(s.right() - 220.0 * t, y, 220.0 * t, 46.0 * t), if l.wire == WIRE_NONE { "Play again" } else if l.lobby.phase == PHASE_LOBBY { "Back to the others" } else { "Again with these friends" }, B_MAIN, true) || free && pen.hand.takes(KY_ENTER) { f.reading = false
+        if l.lobby.phase == PHASE_OVER { l.again() } else if l.lobby.phase == PHASE_LOBBY { arrive(mut f, AT_CHOOSE) } }
+    if l.wire != WIRE_NONE { bubble(mut pen, ID_SHEET + 2, rect(s.x + 182.0 * t, y + 2.0 * t, 42.0 * t, 42.0 * t), l.said_n > 0 && l.said[((l.said_n - 1) % 24).to_usize()].age < 8.0)
+        if pen.clicked == ID_SHEET + 2 { f.chats = true }
+        if !f.chats { lines(mut f, mut pen, l, rect(s.x + 234.0 * t, y - 4.0 * t, s.w - 464.0 * t, 52.0 * t), 12.5 * t, false) } }
+    let leave = pen.button(ID_RESULT + 2, rect(s.x, y, 172.0 * t, 46.0 * t), "Back to the title", B_QUIET, true)
+    // a line begun while the Heartwell broke may still be ended here
+    if f.chats || f.field == FIELD_TALK { chats(mut f, mut pen, l) }
+    if leave || free && pen.hand.takes(KY_ESC) { quit(mut f, mut l) }
+    pen.fade = 1.0
+}
+fn nothing(mut pen: Pen, r: Rect, t: f32) { pen.note(r, GOLD)
+    pen.text(r.mid_x(), r.mid_y(), plain(14.0 * t, QUIET).middle(), "Nobody did anything yet") }
+/// One side: everyone's head and name, and three things they did. `more`: the three others.
+fn board(mut pen: Pen, l: Link, w: World, r: Rect, team: i32, seat: i32, more: i32, t: f32) {
+    let c = side_ink(team)
+    pen.panel(r, c)
+    pen.sign(around(r.x + 22.0 * t, r.y + 19.0 * t, 25.0 * t, 25.0 * t), SG_DAWN + team, WHITE)
+    pen.text(r.x + 40.0 * t, r.y + 25.0 * t, carved(17.0 * t, mingle(c, WHITE, 0.35)), side_name(team))
+    let names = if more == 0 { ["Takedowns", "Harm", "Gold"] } else { ["Healing", "Land", "Surges"] }
+    let from = r.x + 138.0 * t
+    let all = r.right() - 10.0 * t - from
+    let mids = if more == 0 { [0.20, 0.55, 0.85] } else { [0.20, 0.53, 0.84] }
+    for q in 0usize..3usize { pen.tight(from + all * mids[q], r.y + 24.5 * t, plain(12.0 * t, tint(0xc9c0dcu32, 1.0)).middle(), names[q], all * 0.34); }
+    let row = min((r.h - 40.0 * t) / 5.0, 46.0 * t)
+    for j in 0..5 { let i = team * 5 + j
+        let s = w.seats[i.to_usize()]
+        let b = rect(r.x + 8.0 * t, r.y + 34.0 * t + j.to_f32() * row, r.w - 16.0 * t, row - 3.0 * t)
+        let me = i == seat
+        pen.fill(b, 8.0 * t, all_corners(C_CUT), if me { vec4(0.95, 0.78, 0.45, 0.20) } else { vec4(0.55, 0.48, 0.85, 0.08) }, if me { vec4(0.95, 0.78, 0.45, 0.06) } else { vec4(0.55, 0.48, 0.85, 0.03) })
+        if me { pen.frame(b, 8.0 * t, all_corners(C_CUT), thin(GOLD_LIGHT, 0.7), 1.4) }
+        let big = b.h * 0.5 - 1.0
+        medal(mut pen, b.x + big + 5.0 * t, b.mid_y(), big, s.champ, mingle(c, WHITE, 0.2), side_deep(team), 0.0, 0.0, 0.0)
+        let x = b.x + big * 2.0 + 13.0 * t
+        // a bot's name says nothing; a friend's does
+        let person = l.lobby.chairs[i.to_usize()].owner >= 0 && l.wire != WIRE_NONE
+        let room = from - x + 4.0 * t
+        pen.tight(x, if person { b.mid_y() - 1.0 * t } else { b.mid_y() + 5.0 * t }, strong(14.5 * t, if me { GOLD_LIGHT } else { CREAM }), champ_name(s.champ), room);
+        if person { sitter_name(mut pen, x, b.mid_y() + 12.0 * t, plain(11.5 * t, tint(0xc9c0dcu32, 1.0)), l.lobby, i, room); }
+        for q in 0usize..3usize { let words = if more == 0 { match q { 0usize => { let a = s.kills
+                    let d = s.deaths
+                    let e = s.assists
+                    "{a} / {d} / {e}" }
+                1usize => grouped((s.dealt + 0.5).trunc_i32()),
+                _ => grouped((s.earned + 0.5).trunc_i32()) } } else { match q { 0usize => grouped((s.healed + 0.5).trunc_i32()),
+                1usize => grouped((s.claimed + 0.5).trunc_i32()),
+                _ => { let a = s.surges
+                    "{a}" } } }
+            pen.tight(from + all * mids[q], b.mid_y() + 5.0 * t, strong(14.0 * t, if q == 0usize { CREAM } else { tint(0xe2dcf0u32, 1.0) }).middle(), words, all * 0.36); } }
+}

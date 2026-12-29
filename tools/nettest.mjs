@@ -21,7 +21,7 @@ const game = JSON.parse(fs.readFileSync('build/game.json')), wire = fs.readFileS
 const [POOL, TAPE] = ['POOL', 'TAPE'].map(n => +wire.match(new RegExp(`pub const ${n}: usize = (\\d+)`))[1])
 const module = new WebAssembly.Module(programs.play)
 // Words after each order of the tape; see web/device.mjs and web/host.mjs.
-const SIZE = {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 16:1, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2}
+const SIZE = {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 16:1, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2, 26:5}
 const TOLD = {wire:0, trouble:1, room:2, seat:3, phase:4, tick:5, have:6, drifts:7, lead:8, stalled:9, rtt:10, hurry:11, delay:12, playing:13}
 const failures = []
 const expect = (ok, what) => { if (!ok) { failures.push(what); console.error('  WRONG: ' + what) } }

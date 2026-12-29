@@ -132,6 +132,7 @@ Letters: `carved_face.slime` and `plain_face.slime` in pane, one arm for each ch
 - The land is always the real one. Behind the title bots play a match of their own in `Front.land`, seen from the places in `station`; for the one who is being chosen the match's own world is emptied and he stands at the `CLEARING`. `Stage.nobody` turns off what belongs to a player: rings, pain, sound of the fight.
 - A page draws and answers in one call. Give each thing that can be clicked a number from `bits.slime`; `node tools/shoot.mjs ... spot:NUMBER` and `menutest` click it by that number.
 - Text goes into a `pane.Entry` through `Hand.type_into`, and `Hand.hush` keeps those keys from everything else. `Pen.field` draws it. `Front.field` says where letters go.
+- On a phone (`pen.phone`) the title, the friends, the choice, the results and how to play have layouts of their own in `phone/`; they share the parts and the numbers with those of the desktop, and `slate` with each other. How they think is in TOUCH.md.
 - The page keeps the name and the last choice (`KEPT_*`).
 - `begin`, `moment`, `sit` and `fx_try` lead straight into a match, whatever page is open.
 

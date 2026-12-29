@@ -8,7 +8,8 @@ use net.*
 use crate.state.*
 use crate.bits.*
 use crate.past.*
-use crate.talk.{lines, writing}
+use crate.slate.{point}
+use crate.talk.{lines, writing, chats}
 
 pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
     let sw = pen.w
@@ -52,7 +53,9 @@ pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
     if pen.button(ID_RESULT + 2, rect(mid + 10.0, by, 320.0, bh), "Back to the title", B_QUIET, true) || f.field == FIELD_NONE && f.sheet == SHEET_NONE && pen.hand.takes(KY_ESC) { quit(mut f, mut l) }
     let talks = f.field == FIELD_TALK
     if l.wire != WIRE_NONE && !small { lines(mut f, mut pen, l, rect(24.0, sh - 254.0, 330.0, 190.0), 16.0, talks)
-        writing(mut f, mut pen, rect(24.0, sh - 54.0, 330.0, 38.0), true) }
+        if pen.touch { if !f.chats { writing(mut f, mut pen, rect(24.0, sh - 72.0, 330.0, 56.0), true) }
+            if f.field == FIELD_TALK { f.chats = true }
+            if f.chats { chats(mut f, mut pen, l) } } else { writing(mut f, mut pen, rect(24.0, sh - 54.0, 330.0, 38.0), true) } }
     pen.fade = 1.0
 }
 
@@ -102,7 +105,8 @@ fn team_board(mut pen: Pen, l: Link, w: World, r: Rect, team: i32, row: f32, sea
             pen.tight(from + all * col_mid(q), y, n, t, all * col_room(q) - 8.0); } }
 }
 /// The four of the ten who stood out the most at something, each named once if there are enough of them. False when nobody did anything yet.
-fn bests(mut pen: Pen, l: Link, w: World, r: Rect, seat: i32) -> bool {
+pub fn bests(mut pen: Pen, l: Link, w: World, r: Rect, seat: i32) -> bool {
+    let phone = pen.phone
     let mut picked = [false; 16]
     let mut named = 0u32
     let n = 4
@@ -123,22 +127,27 @@ fn bests(mut pen: Pen, l: Link, w: World, r: Rect, seat: i32) -> bool {
         let big = c.h > 280.0
         let size = min(c.h * 0.24, 62.0)
         let v = w.seats[best.seat.to_usize()].champ
-        medal(mut pen, c.mid_x(), c.y + size + if big { 28.0 } else { 14.0 }, size, v, mingle(ink, WHITE, 0.2), side_deep(best.seat / 5), 0.2, 0.0, 0.0)
-        let y = c.y + size * 2.0 + if big { 66.0 } else { 38.0 }
+        // what is left over on a phone goes above and below
+        let down = if phone { max(c.h - size * 2.0 - 160.0, 0.0) * 0.5 } else { 0.0 }
+        medal(mut pen, c.mid_x(), c.y + down + size + if big { 28.0 } else { 14.0 }, size, v, mingle(ink, WHITE, 0.2), side_deep(best.seat / 5), 0.2, 0.0, 0.0)
+        let y = c.y + down + size * 2.0 + if big { 66.0 } else { 38.0 }
         let name = champ_name(v)
         pen.tight(c.mid_x(), y, strong(if big { 23.0 } else { 17.5 }, if best.seat == seat { GOLD_LIGHT } else { CREAM }).middle(), name, cw - 20.0);
         let what = deed_name(best.what)
-        if y + 22.0 < c.foot() { pen.tight(c.mid_x(), y + if big { 28.0 } else { 21.0 }, plain(if big { 17.5 } else { 15.0 }, tint(0xc9c0dcu32, 1.0)).middle(), what, cw - 20.0); }
+        if y + 22.0 < c.foot() { pen.tight(c.mid_x(), y + if big { 28.0 } else { 21.0 }, plain(if big || phone { 17.5 } else { 15.0 }, tint(0xc9c0dcu32, 1.0)).middle(), what, cw - 20.0); }
         let much = grouped((best.much + 0.5).trunc_i32())
         if best.what != 8 && y + 50.0 < c.foot() { pen.text(c.mid_x(), y + if big { 82.0 } else { 48.0 }, if big { gilded(44.0).middle() } else { strong(22.0, GOLD_LIGHT).middle() }, much) } }
     true
 }
 /// Two lines through the match: gold earned, or land held.
-fn chart(mut f: Front, mut pen: Pen, r: Rect) {
+pub fn chart(mut f: Front, mut pen: Pen, r: Rect) {
     pen.note(r, GOLD)
     let names = ["Gold", "Land"]
-    for i in 0..2 { if pen.tab(ID_RESULT + 10 + i, rect(r.x + 16.0 + i.to_f32() * 86.0, r.y + 12.0, 80.0, 30.0), names[i.to_usize()], f.chart == i) { f.chart = i } }
-    let g = rect(r.x + 24.0, r.y + 54.0, r.w - 110.0, r.h - 80.0)
+    let t = if pen.phone { point(pen) } else { 0.0 }
+    let q = if pen.phone { 12.0 * t } else { 15.0 }
+    for i in 0..2 { if pen.tab(ID_RESULT + 10 + i, if f.phone { rect(r.x + (12.0 + i.to_f32() * 86.0) * t, r.y + 6.0 * t, 80.0 * t, 40.0 * t) } else { rect(r.x + 16.0 + i.to_f32() * 86.0, r.y + 12.0, 80.0, 30.0) }, names[i.to_usize()], f.chart == i) { f.chart = i }
+        if f.touch && !f.phone { pen.spot(ID_RESULT + 10 + i, rect(r.x + 14.0 + i.to_f32() * 86.0, r.y, 84.0, 56.0)) } }
+    let g = if pen.phone { rect(r.x + 18.0 * t, r.y + 58.0 * t, r.w - 78.0 * t, r.h - 82.0 * t) } else { rect(r.x + 24.0, r.y + 54.0, r.w - 110.0, r.h - 80.0) }
     if f.past.n < 2 || g.h < 30.0 { pen.text(r.mid_x(), r.mid_y() + 14.0, plain(16.0, QUIET).middle(), "Too short a match to draw")
         return }
     let gold = f.chart == 0
@@ -151,7 +160,7 @@ fn chart(mut f: Front, mut pen: Pen, r: Rect) {
         pen.rule(g.x, y, g.right(), y, 1.0, thin(FAINT, 0.45), thin(FAINT, 0.15))
         let t = if gold { grouped((v + 0.5).trunc_i32()) } else { let k = (v * 100.0 + 0.5).trunc_i32()
             "{k}%" }
-        pen.text(g.right() + 12.0, y + 5.0, plain(15.0, tint(0xb5abc9u32, 1.0)), t)
+        pen.text(g.right() + 12.0, y + 5.0, plain(q, tint(0xb5abc9u32, 1.0)), t)
         v += step }
     for t in 0..2 { let c = side_ink(t)
         let mut x0 = 0.0
@@ -166,8 +175,8 @@ fn chart(mut f: Front, mut pen: Pen, r: Rect) {
             y0 = y }
         pen.gem(x0, y0, 10.0, 12.0, 1.0, c, side_deep(t), WHITE, thin(c, 0.5)) }
     let end = clock_text(f.past.n.to_f32() * f.past.every.to_f32() / 30.0)
-    pen.text(g.x, g.foot() + 19.0, plain(15.0, tint(0xb5abc9u32, 1.0)), "0:00")
-    pen.text(g.right(), g.foot() + 19.0, plain(15.0, tint(0xb5abc9u32, 1.0)).right(), end)
+    pen.text(g.x, g.foot() + q + 4.0, plain(q, tint(0xb5abc9u32, 1.0)), "0:00")
+    pen.text(g.right(), g.foot() + q + 4.0, plain(q, tint(0xb5abc9u32, 1.0)).right(), end)
 }
 /// Steps of a scale that ends at `top`, about four of them.
 fn nice(top: f32) -> f32 { let mut s = 250.0
