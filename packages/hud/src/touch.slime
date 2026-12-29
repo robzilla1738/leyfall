@@ -90,7 +90,8 @@ pub fn touch(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, k: f
                     let my = c.mid_y() / pen.thumb
                     g.off = g.far >= AIMS && (len2(vec2(x - mx, y - my)) < CROSS || len2(g.draw) < DEAD) || g.far < AIMS && g.t > READING
                     if f.gone { d.thumb.fresh = true }
-                    aim(mut d, w, st, seat, g)
+                    let all = room_to_draw(g, pen.w / pen.thumb, pen.h / pen.thumb)
+                    aim(mut d, w, st, seat, g, all)
                     if f.gone { if !g.off { let_fly(mut d, w, seat, g) } } else { aims = i.to_i32() } } }
             R_WORLD => { if g.a == 1 || f.gone && g.far < AIMS { if f.gone && g.a == 0 && g.t < 0.5 { tap(mut d, w, st, pen, seat, f.x, f.y) } } else if g.far >= AIMS { // the ground goes along with the finger, and further than it, because the glass is small
                     h.jump = true
@@ -385,10 +386,18 @@ fn fight(mut d: Desk, w: World, seat: i32, held: bool, dt: f32) {
 
 // ---------------------------------------------------------------- aiming
 /// The aim of a finger on an ability, for the marks on the ground and for the cast.
-fn aim(mut d: Desk, w: World, st: Stage, seat: i32, g: Grip) {
+/// How far this finger can be drawn the way it is going, in points: a button at the rim leaves less than FULL, and all of the reach has to fit in it.
+fn room_to_draw(g: Grip, w: f32, h: f32) -> f32 {
+    let l = max(len2(g.draw), 0.01)
+    let v = g.draw * (1.0 / l)
+    let x = if v.x > 0.05 { (w - 6.0 - g.x0) / v.x } else if v.x < -0.05 { (g.x0 - 6.0) / (0.0 - v.x) } else { FULL }
+    let y = if v.y > 0.05 { (h - 6.0 - g.y0) / v.y } else if v.y < -0.05 { (g.y0 - 6.0) / (0.0 - v.y) } else { FULL }
+    clamp(min(x, y), 26.0, FULL)
+}
+fn aim(mut d: Desk, w: World, st: Stage, seat: i32, g: Grip, all: f32) {
     let u = w.units[seat.to_usize()]
     d.thumb.drawn = g.far >= AIMS
-    let o = meant(w, st, seat, g, d.thumb.way, d.thumb.prey)
+    let o = meant(w, st, seat, g, d.thumb.way, d.thumb.prey, all)
     let to = o.at - u.pos
     // the marks of a guess do not jump about
     let now = d.thumb.aim
@@ -397,10 +406,10 @@ fn aim(mut d: Desk, w: World, st: Stage, seat: i32, g: Grip) {
     d.thumb.aim_to = o.to
     d.thumb.sure = o.sure
 }
-fn meant(w: World, st: Stage, seat: i32, g: Grip, way: vec2, prey: i32) -> Guess {
+fn meant(w: World, st: Stage, seat: i32, g: Grip, way: vec2, prey: i32, all: f32) -> Guess {
     let l = len2(g.draw)
     let v = way_of(st, g.draw)
-    let much = sat((l - DEAD) / (FULL - DEAD))
+    let much = sat((l - DEAD) / (all - DEAD))
     if g.role == R_SLOT { return if g.far < AIMS { guess(w, seat, g.a, way, prey) } else { pointed(w, seat, g.a, v, much) } }
     // of the relics only the storm needs a place
     let p = w.units[seat.to_usize()].pos

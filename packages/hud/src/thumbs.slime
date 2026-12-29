@@ -34,7 +34,6 @@ pub fn thumbs(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     states(w, mut pen, seat, p, t)
     if s.going_home > 0.0 && !fallen { homeward(mut pen, s, p, t) }
     if aims { aim(d, mut pen, t) }
-    words(d, w, mut pen, seat, t)
 }
 /// Whether a finger is on it.
 fn pressed(d: Desk, role: i32, a: i32) -> bool { for g in d.grips { if g.role == role && g.a == a { return true } }
@@ -394,7 +393,15 @@ fn aim(d: Desk, mut pen: Pen, t: f32) {
     let r = button(pen, B_CROSS)
     let hot = pen.warm(ID_THUMB + B_CROSS + 2000000, g.off, 16.0)
     let q = r.inset(0.0 - r.w * 0.10 * hot)
-    disc(mut pen, q, hot, mingle(GOLD, BAD, 0.45 + 0.5 * hot), BAD)
+    // one may well be aiming at what is behind it: it lets that through until the finger comes near
+    let far = len2(vec2(x + g.draw.x * t - r.mid_x(), y + g.draw.y * t - r.mid_y())) / t
+    let close = sat((130.0 - far) / 50.0)
+    if close > 0.0 { pen.fade = by_hand * close
+        disc(mut pen, q, hot, mingle(GOLD, BAD, 0.45 + 0.5 * hot), BAD) }
+    pen.fade = by_hand * (1.0 - close) * 0.8
+    pen.hoop(q.mid_x(), q.mid_y(), q.w * 0.5, 5.0, 0.0, 1.0, thin(ENAMEL_PIT, 0.7), thin(ENAMEL_PIT, 0.7), CLEAR, CLEAR)
+    pen.hoop(q.mid_x(), q.mid_y(), q.w * 0.5, 2.2, 0.0, 1.0, mingle(GOLD, BAD, 0.45), mingle(GOLD, BAD, 0.45), CLEAR, CLEAR)
+    pen.fade = by_hand * (0.6 + 0.4 * close)
     let s = q.w * 0.17
     let c = mingle(tint(0xffb0a8u32, 1.0), WHITE, hot)
     pen.rule(q.mid_x() - s, q.mid_y() - s, q.mid_x() + s, q.mid_y() + s, 6.0, c, c)
@@ -402,7 +409,9 @@ fn aim(d: Desk, mut pen: Pen, t: f32) {
     pen.fade = 1.0
 }
 /// The words of an ability that is held without being drawn, at the top in the middle: nowhere else would no thumb cover them.
-fn words(d: Desk, w: World, mut pen: Pen, seat: i32, t: f32) {
+/// Drawn after everything else that is said.
+pub fn words(d: Desk, w: World, mut pen: Pen, seat: i32) {
+    let t = pen.thumb
     let up = d.thumb.read_t
     let slot = d.thumb.read
     if up <= 0.01 || slot < 0 || slot >= HELD_RELIC + 6 { return }

@@ -34,26 +34,28 @@ A finger that just misses a place gets the nearest within 9 points.
 
 ```
  map          score and land            kills  scores  gear
- gold home
- ping                                          relic  R
-                                         eye        E    small
-                                      spell      W
-   (stick)          own bars          blink   Q      ATTACK
+ gold home ping buy
+                                       relic  relic    R
+                                        +   eye     E
+                                      +  spell   W      small
+   (stick)          own bars         +  blink   Q     ATTACK
 ```
 
 Left thumb walks, right thumb fights. The middle of the picture stays free.
 
-**The stick** stands wherever the left thumb comes down in the left two fifths of the screen, below the map; at rest a faint ring shows where to begin. Its direction is the direction on the screen. Walking begins past 8 points. The champion slides along rock instead of running into it, turns without delay, and stands still when the thumb is lifted.
+**The stick** stands wherever the left thumb comes down in the left two fifths of the screen, below the map; at rest a faint ring shows where to begin. Its direction is the direction on the screen. Walking begins past 8 points; past 62 its middle comes along, so that turning round is never further than that. The champion slides along rock instead of running into it (`stride.slime`), turns without delay, and stands still when the thumb is lifted. A tap there walks nowhere.
 
 **The attack**: a tap attacks, holding keeps attacking. It takes whoever the player most likely means: a champion in reach first (the one already being hit, then whoever can be felled, then the nearest), then beasts and runelings, then a Spire. Nobody in reach: it goes for the nearest foe who can be seen close by. The small one beside it is for runelings and Spires and prefers whoever falls to this blow. Walking with the left thumb always wins over chasing: moving and hitting in turn has to feel right.
 
-**An ability**: a tap casts it at whoever it would hit best (in reach: a champion before anybody else; helpful ones the friend who needs it, or oneself; nobody there: the way one looks). Holding and drawing aims: the finger's way from the middle of the button is the way and, for a place, how far; the marks lie on the ground and the picture leans that way; lifting casts. A cross appears far from the thumb while one aims, and going there, or back into the middle after having aimed, lets it go. Whatever cannot be used says why, as on the desktop. While held for a moment without drawing, its words stand in the middle at the top.
+**An ability**: a tap casts it at whoever it would hit best (in reach: a champion before anybody else, led if they walk; helpful ones the friend who needs it, or oneself; a leap goes the way of the stick; nobody there: the way one looks): `guess.slime`, one answer for each shape of aim. Holding and drawing aims: the finger's way from where it came down is the way and, for a place, how far, all of the reach within 60 points; the marks lie on the ground and the picture leans that way; lifting casts. A cross appears far from the thumb while one aims, and going there, or back into the middle after having aimed, lets it go. Whatever cannot be used says why, as on the desktop. While held for a moment without drawing, its words stand in the middle at the top; who has read for more than a second and lifts without having drawn casts nothing. Relics that can be used lie further up and are used the same way.
 
-**A new rank**: a stone with a plus beside the ability, as large as a finger, and nothing else nearby.
+**A new rank**: round stones in an outer arc, each with the picture of its ability and a plus, as large as a finger. They are gone while one aims.
 
 **The map** is at the top left. A finger on it looks there as long as it stays. **The world**: a tap on a foe attacks it, a tap on the ground walks there, a finger that draws moves the look, two that spread change the distance. The lens stands nearer than on the desktop, because the picture is small.
 
 **Pings**: a button by the map; hold it and draw toward one of four, or tap it and then tap the map or the world.
+
+**Home** is a button by the map; a second tap or the stick calls it off.
 
 **Shop**: the gold is the button. At the spring the part that is advised can be bought with one tap beside it.
 
@@ -64,6 +66,8 @@ Left thumb walks, right thumb fights. The middle of the picture stays free.
 | file | |
 |---|---|
 | `packages/hud/src/touch.slime` | what the fingers mean in a match: orders, aim, camera |
+| `packages/hud/src/stride.slime` `guess.slime` | where the stick leads along rock; what a tap on an ability means and how a drawn aim lies |
+| `packages/hud/src/pick.slime` | whom a place on the glass means and why something cannot be cast, for both ways of playing |
 | `packages/hud/src/thumbs.slime` | the stick, the attack, the abilities, small buttons, own bars |
 | `packages/hud/src/plan.slime` | `plan(pen)` gives the places for both ways of playing |
 | `web/host.mjs` `hold`, `input` | the page, fingers, edges, the field for a phone's keyboard |
@@ -71,3 +75,5 @@ Left thumb walks, right thumb fights. The middle of the picture stays free.
 ## Trying it
 
 `node tools/shoot.mjs phone call:moment,0,4,0 run:0.4 shot:name` draws what a phone shows (`phone` 844x390 with a notch, `small` 667x331, `tall` 640x360, `tablet` 1024x768), and `down:0,120,280 move:0,170,280 run:0.5 shot:walk up:0 run:0.1` plays with fingers. Places are points.
+
+`node tools/fingers.mjs` plays with fingers without a browser and says what came of it: along rock in 300 places, down a lane, all forty abilities by a tap and drawn, every button, and fingers that get lost. Run it after touching anything above.

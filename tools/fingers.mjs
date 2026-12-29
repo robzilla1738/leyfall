@@ -1,6 +1,6 @@
 // Plays the built game with fingers, without a browser, and says what came of it: walks by the stick along rock and down a lane, fells runelings
-// with the attack button, casts every ability of all ten by a tap and by drawing, and loses fingers in every way there is. About a minute.
-//   tools/build.sh && node tools/fingers.mjs [walk|lane|kite|cast|lost]
+// with the attack button, casts every ability of all ten by a tap and by drawing, presses the rest, and loses fingers in every way there is. About a minute.
+//   tools/build.sh && node tools/fingers.mjs [walk|lane|kite|cast|touch|lost]
 import fs from 'node:fs'
 import path from 'node:path'
 process.chdir(path.join(import.meta.dirname, '..'))
@@ -162,10 +162,37 @@ const parts = {
       hits.push(`${NAMES[c]} ${'QWER'[slot]} ${n} of 6`) }
     console.log('  taps at a foe who walks across: ' + hits.join(', '))
   },
+  // ---------------------------------------------------------------- the small buttons, the world and the map
+  touch() {
+    console.log('Small buttons, the world, the map')
+    const tap = (n, p) => { down(n, ...p); frame(); frame(); up(n); frame(); frame() }
+    const feet = i => [x.spy(game, i, 4) / S, x.spy(game, i, 5) / S]
+    x.begin(game, 0, 0, 5); for (let i = 0; i < 30; i++) frame()
+    const plus = [0, 1, 2, 3].map(k => spot(ID.ID_PLUS + k))
+    expect(plus.slice(0, 3).every(p => p[0] > 0) && plus[3][0] < 0, 'at the start the first three abilities offer a rank, the fourth does not')
+    tap(1, plus[1]); run(.3); expect(me(31) > 0 && [0, 1, 2, 3].every(k => spot(ID.ID_PLUS + k)[0] < 0), 'a tap on a plus learns the ability and the pluses go')
+    const g0 = me(13), buy = spot(ID.ID_THUMB + ID.B_BUY); expect(buy[0] > 0, 'at the spring one button buys what is advised'); tap(1, buy); run(.3); expect(me(13) < g0 - 100, `it costs ${(g0 - me(13)).toFixed()} gold and one tap`)
+    begin(0); away([5]); put(0, 0, 0); put(5, 4.5, -1); x.arrange(game, 3, 5, 9, 0); run(.6)
+    let h = unit(5, 2); down(1, ...feet(5)); frame(); frame(); up(1); run(1.6); expect(unit(5, 2) < h, `a tap on a foe strikes it (-${(h - unit(5, 2)).toFixed()})`)
+    put(5, 50, -50); run(.6); let p = at(0); const q = feet(0); tap(1, [q[0] + 110, q[1] - 60]); run(1.5); expect(apart(p, at(0)) > 2 && at(0)[0] > p[0], `a tap on the ground walks there (${apart(p, at(0)).toFixed(1)} units)`)
+    run(1); p = at(0); const c = feet(0); down(1, 560, 120); frame(); for (let i = 1; i <= 12; i++) { move(1, 560 - i * 8, 120 + i * 4); frame() } run(.3); const seen = feet(0)
+    up(1); run(1); expect(apart(c, seen) > 60 && apart(p, at(0)) < .1, `drawing the world looks about (the champion shifts by ${apart(c, seen).toFixed()} points) and gives no order`); expect(apart(c, feet(0)) < 12, 'lifted, one sees the champion again')
+    const tall = () => x.spy(game, 0, 5) - x.spy(game, 0, 7), t0 = tall()
+    down(1, 430, 110); down(2, 480, 110); frame(); for (let i = 1; i <= 20; i++) { move(1, 430 - i * 3, 110); move(2, 480 + i * 3, 110); frame() } up(1); up(2); run(.8); const t1 = tall()
+    down(1, 370, 110); down(2, 540, 110); frame(); for (let i = 1; i <= 30; i++) { move(1, 370 + i * 2.5, 110); move(2, 540 - i * 2.5, 110); frame() } up(1); up(2); run(.8); const t2 = tall()
+    expect(t1 > t0 * 1.1 && t2 < t1 * .85, `two fingers apart come nearer, together go further: ${t0.toFixed()}, ${t1.toFixed()}, ${t2.toFixed()} pixels tall`)
+    const m = spot(ID.ID_MAP), f0 = feet(0); p = at(0); down(1, m[0] + 40, m[1] - 40); run(.4); const s2 = feet(0); up(1); run(.8); expect(m[0] > 0 && apart(p, at(0)) < .1 && !(apart(f0, s2) < 100) && apart(f0, feet(0)) < 12, 'a finger on the map looks there, lifted one is back, and nobody walks')
+    put(0, -20, 22); run(.5); tap(1, spot(ID.ID_THUMB + ID.B_HOME)); run(1); p = at(0); down(0, ...REST); frame(); stick(0); run(.3); up(0); run(.2); expect(apart(p, at(0)) > .5, 'the way home is called off by the stick')
+    tap(1, spot(ID.ID_THUMB + ID.B_HOME)); run(9.5); expect(Math.hypot(at(0)[0] + 53, at(0)[1] - 53) < 9, `home at the spring after one tap (${at(0).map(v => v.toFixed())})`)
+    begin(0); away(); put(0, 0, 0); run(.3); x.moment(game, 0, 0, 0); for (let i = 0; i < 20; i++) frame()
+    const o = () => { const n = x.ordered(game, -1, 0); return n }
+    const last = () => { let a = []; for (let i = 0; i < 8; i++) a.push([x.ordered(game, i, 0), x.ordered(game, i, 1)]); return a }
+    o(); const pg = spot(ID.ID_THUMB + ID.B_PING); down(1, ...pg); run(.3); move(1, pg[0] + 40, pg[1]); run(.2); up(1); frame(); frame(); const w = last(); expect(w.some(a => a[0] === O.O_PING && a[1] === 2), 'drawn to the right the ping says "on my way"')
+    o(); tap(1, pg); down(1, 480, 90); frame(); up(1); frame(); frame(); const v = last(); expect(v.some(a => a[0] === O.O_PING) && !v.some(a => a[0] === O.O_MOVE || a[0] === O.O_HIT), 'tapped, the next touch of the world is a ping and no walk'); o()
+  },
   // ---------------------------------------------------------------- fingers that get lost
   lost() {
     console.log('Fingers that get lost')
-    const kinds = () => { const n = x.ordered(game, -1, 0); return n }
     begin(0); away([5]); put(0, 0, 0); put(5, 5, 0); run(.1)
     const cast = () => me(20) > 0, again = () => { x.arrange(game, 2, 0, 3, 0); put(0, 0, 0); put(5, 5, 0); lift(); run(.1) }
     let s = SLOT(0)
@@ -181,10 +208,16 @@ const parts = {
     again(); down(0, ...REST); frame(); stick(0); run(.2); s = SLOT(0); down(1, ...s); down(2, 420, 200); frame(); move(1, s[0] - 40, s[1] - 10); move(2, 400, 190); run(.2); up(2); run(.1); up(1); const p = at(0); run(.4)
     expect(cast() && at(0)[0] > p[0] + .4, 'a third finger disturbs neither the walk nor the aim')
     stick(0); fingers[0].on = false; events.push([7, 0, 0, 0]); run(.1); const q = at(0); run(.5); expect(apart(q, at(0)) < .05, 'the page goes away while one walks: one stands')
-    again(); down(0, ...REST); frame(); stick(Math.PI); run(.3); x.arrange(game, 1, 0, .0001, 0); s = SLOT(1); down(1, ...s); frame(); move(1, s[0] - 40, s[1]); run(.2); expect(true, 'aims while nearly gone'); up(1); up(0); run(.2)
-    again(); s = spot(ID.ID_GOLD); down(1, ...s); frame(); up(1); run(.2); expect(x.page(game) === 1, 'the gold opens the shop'); 
-    down(0, ...REST); frame(); stick(0); run(.3); up(0); run(.1)
-    kinds()
+    // struck down by a Spire while both thumbs are at work
+    again(); let spire = 10; while (!(unit(spire, 3) === 4 && unit(spire, 4) === 1 && unit(spire, 2) > 0)) spire++
+    const z = at(spire); put(0, z[0] - 3.5, z[1] + 3.5); run(.3); x.arrange(game, 1, 0, .01, 0)
+    s = SLOT(0); down(0, ...REST); down(1, ...s); frame(); stick(0, 12); move(1, s[0] - 40, s[1]); let long = 0; while (me(2) > 0 && long < 10) { run(.1); long += .1 }
+    expect(me(2) <= 0, `falls after ${long.toFixed(1)} s with a thumb on the stick and one on an aim`); const w0 = me(14); up(1); run(.3); expect(!cast() && me(14) === w0, 'the aim comes to nothing')
+    up(0); run(.2); x.rush(game, 40); run(.5); const r = at(0); down(0, ...REST); frame(); stick(0); run(.6); up(0); run(.1); expect(me(2) > 0 && apart(r, at(0)) > 1, 'back again, the stick walks as before')
+    again(); down(0, ...REST); frame(); stick(Math.PI); run(.3); s = spot(ID.ID_GEAR); down(1, ...s); frame(); frame(); up(1); run(.3); const u0 = at(0); run(.5); expect(apart(u0, at(0)) < .05, 'the menu opens while one walks: one stands')
+    up(0); run(.2); events.push([1, 27, 0, 0]); frame(); events.push([2, 27, 0, 0]); run(.3)
+    again(); down(0, ...REST); frame(); stick(0); run(.3); s = spot(ID.ID_GOLD); down(1, ...s); frame(); up(1); run(.2); expect(x.page(game) === 1, 'the gold opens the shop')
+    const v0 = at(0); run(.4); expect(apart(v0, at(0)) > .8, 'and a thumb that was walking walks on'); up(0); run(.1); const v1 = at(0); run(.3); expect(apart(v1, at(0)) < .05, 'until it is lifted')
   },
 }
 const want = process.argv.slice(2).filter(a => parts[a])
