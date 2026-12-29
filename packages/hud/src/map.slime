@@ -89,12 +89,16 @@ fn head(w: World, mut pen: Pen, r: Rect, i: i32, mine: i32, k: f32, s: f32, own:
     let t = w.seats[i.to_usize()]
     if u.kind != K_CHAMP || u.act == A_DEATH || t.back_in > 0.0 || !u.seen[mine.to_usize()] { return }
     let at = on_map(r, u.old + (u.pos - u.old) * k)
-    let size = if own { 27.0 } else { 23.0 } * s
-    let c = if own { GOLD_LIGHT } else { side_ink(u.team) }
+    let size = if own { 30.0 } else { 26.0 } * s
+    let friend = u.team == mine
+    let c = if own { CREAM } else { champ_ink(u.team, mine) }
     if own { pen.glow(at.x, at.y, size * 2.4, size * 2.4, vec4(1.0, 0.95, 0.75, 0.40)) }
-    pen.fill(around(at.x, at.y, size + 5.0, size + 5.0), size * 0.5 + 2.5, all_corners(C_ROUND), ENAMEL_PIT, ENAMEL_PIT)
-    pen.face(around(at.x, at.y, size, size), t.champ, size * 0.5, all_corners(C_ROUND), magic_deep(main_magic(t.champ)), WHITE, 0.0, 0.05)
-    pen.hoop(at.x, at.y, size * 0.5 + 2.0, 2.3, 0.0, 1.0, c, mingle(c, side_deep(u.team), 0.35), CLEAR, CLEAR)
+    let r0 = around(at.x, at.y, size, size)
+    let look = all_corners(if friend { C_ROUND } else { C_CUT })
+    let round = size * if friend { 0.5 } else { 0.30 }
+    pen.fill(r0.inset(-2.6), round + 2.6, look, ENAMEL_PIT, ENAMEL_PIT)
+    pen.head(r0, t.champ, round, look, WHITE, 0.0, 0.0)
+    if friend { pen.hoop(at.x, at.y, size * 0.5 + 1.6, 2.6, 0.0, 1.0, c, c, CLEAR, CLEAR) } else { pen.frame(r0.inset(-1.6), round + 1.0, look, c, 2.6) }
 }
 pub fn ping_ink(kind: i32) -> vec4 { match kind { 0 => tint(0x8fe0ffu32, 1.0), 1 => tint(0xff5a50u32, 1.0), 2 => tint(0x8cf09au32, 1.0), 3 => tint(0xffd860u32, 1.0), _ => tint(0xd08cffu32, 1.0) } }
 

@@ -43,13 +43,20 @@ pub struct Wishes {
 }
 pub fn wishes() -> Wishes { Wishes { loud: 0.8, under: 0.6, effects: 0.8, cast: CAST_LET_GO, locked: true, edge: true, pan: 0.5, size: 1.0, numbers: true, hints: true, pointer: true, shake: true } }
 
-/// A number beside somebody: what fell on one in quick order is one sum that grows. See numbers.slime.
+/// A number beside somebody: what fell on one in quick order is one sum that grows; `box` is where it stands, without width when it is not to be seen. See numbers.slime.
 @copy
-pub struct Tally { pub kind: i32, pub target: i32, pub at: vec2, pub amount: f32, pub sort: i32, pub age: f32, pub since: f32, pub place: Slide }
+pub struct Tally { pub kind: i32, pub target: i32, pub at: vec2, pub amount: f32, pub sort: i32, pub age: f32, pub since: f32, pub place: Slide, pub box: Rect }
 pub const TALLIES: i32 = 32
 /// A word of a Surge or a takedown while others still fight: `a` the magic or the fallen, `mine` when it is a reward and not a warning.
 @copy
 pub struct Word { pub kind: i32, pub a: i32, pub mine: bool, pub age: f32 }
+/// What stands across the picture for a while and where: plates and numbers of the next picture keep off it, and tools/bars.mjs watches it.
+@copy
+pub struct Said { pub kind: i32, pub at: Rect }
+pub const SAID_WORD: i32 = 1
+pub const SAID_BANNER: i32 = 2
+pub const SAID_HINT: i32 = 3
+pub const SAID_PAGE: i32 = 4       // a card that wants an answer, or tells of a fall
 pub const WORD_SURGE: i32 = 1      // a: the magic
 pub const WORD_FALL: i32 = 2       // a: the seat of the fallen
 pub const WORD_MANY: i32 = 3       // a: how many at once
@@ -58,9 +65,9 @@ pub const WORD_MANY: i32 = 3       // a: how many at once
 @copy
 pub struct News { pub kind: i32, pub who: i32, pub target: i32, pub team: i32, pub mark: i32, pub age: f32 }
 /// A big line of the announcer. `kind` 0 is a line of lore.say_big, others are put together in feed.slime. While champions fight it `waits`,
-/// and if that takes too long it is `small`: a slip above the news instead of a line across the picture.
+/// and is dropped when that takes too long.
 @copy
-pub struct Banner { pub kind: i32, pub a: i32, pub b: i32, pub team: i32, pub age: f32, pub live: bool, pub waits: f32, pub small: bool }
+pub struct Banner { pub kind: i32, pub a: i32, pub b: i32, pub team: i32, pub age: f32, pub live: bool, pub waits: f32 }
 @copy
 pub struct Ping { pub kind: i32, pub at: vec2, pub who: i32, pub age: f32, pub live: bool }
 
@@ -95,10 +102,12 @@ pub struct Desk {
     pub clash_t: f32, pub clash: f32,           // seconds since champions last hurt each other near the player; how far the glass has stepped back for it, 0 to 1
     pub lesson: bool,                           // a foe has carried the player's magic: worth a hint once it is quiet
     pub room: Room,                             // what stands where in this picture
-    pub plates: [Slide; 10], pub plate_at: [Rect; 10],      // how far each champion's bar has stepped aside, and where it is
+    pub plates: [Slide; 10], pub plate_at: [Rect; 10], pub stand: [vec2; 10],     // how far each champion's bar has stepped aside, where all of it is, and how far it wants to step
+    pub knot: f32, pub knot_t: f32,             // how small they are because many stand close, 0 to 1, and for how much longer
+    pub said: [Said; 12], pub said_n: i32,      // what else stands in the picture
     pub dim: [f32; 300],                        // how much is left of a small bar that gives way
     pub flash: [i32; 10], pub flash_t: [f32; 10],           // the magic that has just finished a Surge on a champion
-    pub news: [News; 7], pub banners: [Banner; 6], pub slip: f32, pub pings: [Ping; 12], pub ping_n: i32,
+    pub news: [News; 7], pub banners: [Banner; 6], pub pings: [Ping; 12], pub ping_n: i32,
     pub harm: [f32; 12], pub harm_t: f32,       // who hurt me lately: by seat, then minions and towers
     pub fallen: [f32; 12], pub fell_by: i32,    // the same at the moment I fell
     // the shop
@@ -148,6 +157,9 @@ pub fn clear_desk(mut d: Desk) {
         d.plates[i].on = false }
     d.clash_t = 99.0
     d.clash = 0.0
+    d.knot = 0.0
+    d.knot_t = 0.0
+    d.said_n = 0
     d.lesson = false
     for i in 0usize..7usize { d.news[i].kind = 0
         d.flare[i] = 9.0
@@ -175,9 +187,11 @@ impl Desk {
     pub fn announce(mut self, kind: i32, a: i32, b: i32, team: i32) { self.announce_in(0.0, kind, a, b, team) }
     /// The same, `wait` seconds from now.
     pub fn announce_in(mut self, wait: f32, kind: i32, a: i32, b: i32, team: i32) {
-        for i in 0usize..6usize { if !self.banners[i].live { self.banners[i] = Banner { kind: kind, a: a, b: b, team: team, age: 0.0 - wait, live: true, waits: 0.0, small: false }
+        for i in 0usize..6usize { if !self.banners[i].live { self.banners[i] = Banner { kind: kind, a: a, b: b, team: team, age: 0.0 - wait, live: true, waits: 0.0 }
             return } }
     }
+    pub fn says(mut self, kind: i32, at: Rect) { if self.said_n < 12 { self.said[self.said_n.to_usize()] = Said { kind: kind, at: at }
+        self.said_n += 1 } }
     pub fn tell(mut self, n: News) { for k in 0usize..6usize { self.news[6usize - k] = self.news[5usize - k] }
         self.news[0] = n }
     /// Shows hint `i` if it was never shown before and nothing else is being said.
