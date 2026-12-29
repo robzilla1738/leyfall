@@ -323,6 +323,8 @@ fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
     let way = if len2(step) > 0.001 { dir2(step) } else { dir2(b.dir + vec2(0.0001, 0.0)) }
     let up = if b.lift > 0.01 { b.lift } else { flight(w, b, p) }
     let at = over(p, up)
+    // what flew in this place before keeps its own wake
+    if !x.flew[n].live { x.part_with(verbs.bolt_key(i, 0), 4) }
     // which way it points: with its rise or fall, once it has been seen before
     let mut go = vec3(way.x, 0.0, way.y)
     if was.live && x.flew[n].live { let d = at - x.flew_at[n]
@@ -438,22 +440,25 @@ fn covered(x: Fx, w: World, i: i32, wide: f32) -> bool { let z = w.zones[i.to_us
     false }
 
 // ---------------------------------------------------------------- for the pointer
-/// While a player holds an ability: where it would go, drawn in their own colour. Call every picture before `draw`.
-/// `from` is the caster, `to` the pointer; beyond the range it stops at the range.
+/// While a player holds an ability: what it would do. Call every picture before `draw`.
+/// `from` is the caster, `to` the pointer; beyond the range it stops at the range, and a dash that always goes its whole way is drawn whole.
 pub fn show_aim(mut x: Fx, a: Aim, from: vec2, to: vec2) {
     let d = to - from
     let l = len2(d)
     let way = if l > 0.05 { d * (1.0 / l) } else { vec2(0.0, 1.0) }
-    let end = from + way * min(l, a.range)
+    let far = if a.whole { a.range } else { min(l, a.range) }
+    let end = over(from + way * far, 0.0)
     let foot = over(from, 0.0)
-    let team = x.team
-    let h = verbs.hue(verbs.side_hue(team))
-    if a.shape != AIM_SELF && a.shape != AIM_LINE && a.shape != AIM_FAN { x.lay(Print { at: foot, radius: a.range, life: 0.0, grow: 1.0, ink: h.ink * 0.6, core: h.core * 0.3, much: 0.5, drawing: D_BORDER, layer: 2, ..print() }) }
+    if a.shape != AIM_SELF && a.shape != AIM_LINE && a.shape != AIM_FAN && !a.whole { verbs.aim_reach(mut x, foot, a.range) }
     match a.shape {
-        AIM_LINE => { verbs.warn_lane(mut x, foot, way, a.range, a.width * 0.5, team, 1.0) }
-        AIM_DASH => { verbs.warn_lane(mut x, foot, way, max(min(l, a.range), 0.5), max(a.width * 0.5, 0.4), team, 1.0) }
-        AIM_SPOT => { verbs.warn_disc(mut x, over(end, 0.0), a.width, team, 1.0) }
-        AIM_FAN => { verbs.warn_fan(mut x, foot, way, a.range, a.width, team, 1.0) }
+        AIM_LINE => { verbs.aim_lane(mut x, foot, way, a.range, a.width) }
+        AIM_DASH => { let left = far - a.width
+            // a strike in a circle has the way as a narrow path beside it
+            if a.blow == BLOW_WAY { verbs.aim_lane(mut x, foot, way, max(far, 0.6), a.width) } else { verbs.aim_disc(mut x, if a.blow == BLOW_END { end } else { foot }, a.width)
+                if left > 0.3 { verbs.aim_lane(mut x, if a.blow == BLOW_END { foot } else { over(from + way * a.width, 0.0) }, way, left, PATH) } } }
+        AIM_SPOT => { verbs.aim_disc(mut x, end, a.width) }
+        AIM_FAN => { verbs.aim_fan(mut x, foot, way, a.range, a.width) }
         _ => {}
     }
 }
+const PATH: f32 = 0.35         // half as wide as the path to a strike is drawn

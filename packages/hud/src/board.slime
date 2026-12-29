@@ -69,6 +69,7 @@ fn hand(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan, fallen: bool) {
     pen.sign_in(q, SG_ABILITY + s.champ * 5 + 4, 23.0, all_corners(C_ROUND), WHITE, if fallen { 1.0 } else { 0.0 }, 0.12 * warm)
     for slot in 0..7 { slot_cell(mut d, w, mut pen, seat, slot, slot_at(p, slot), fallen) }
 }
+const NO_LASTS: f32 = 1.1
 fn slot_cell(mut d: Desk, w: World, mut pen: Pen, seat: i32, slot: i32, place: Rect, fallen: bool) {
     let s = w.seats[seat.to_usize()]
     let k = slot.to_usize()
@@ -79,7 +80,8 @@ fn slot_cell(mut d: Desk, w: World, mut pen: Pen, seat: i32, slot: i32, place: R
     let light = if m >= 0 { magic_light(m) } else { GOLD_LIGHT }
     let look = if m >= 0 { magic_corners(m) } else { all_corners(C_CUT) }
     let round = if slot < 4 { 15.0 } else { 11.0 }
-    let held = d.held == slot
+    // held, or pressed while the champion was busy: it goes off as soon as he is free
+    let held = d.held == slot || !fallen && w.units[seat.to_usize()].next == slot
     let warm = pen.heat(id, false)
     let lit = pen.warm(id + 1000000, held, 18.0)
     // a wait that has just ended flares up once
@@ -102,7 +104,7 @@ fn slot_cell(mut d: Desk, w: World, mut pen: Pen, seat: i32, slot: i32, place: R
         grey = 0.9 } else if no == 5 { c = vec4(0.5, 0.5, 0.58, 1.0)
         grey = 1.0 } else if no == 2 { c = vec4(0.62, 0.62, 0.74, 1.0)
         grey = 0.55 } else if no == 3 { c = vec4(0.42, 0.52, 0.98, 1.0)
-        grey = 0.6 } else if no == 4 { c = vec4(0.70, 0.45, 0.62, 1.0)
+        grey = 0.6 } else if no == 4 || no == 6 { c = vec4(0.70, 0.45, 0.62, 1.0)
         grey = 0.5 }
     pen.sign_in(r, sign, round, look, c, grey, 0.10 * warm + 0.16 * lit + 0.75 * flare)
     if no == 2 { let most = max(s.cool_max[k], cool)
@@ -152,8 +154,13 @@ fn slot_cell(mut d: Desk, w: World, mut pen: Pen, seat: i32, slot: i32, place: R
             pen.gem(x, place.foot() + 8.5, 10.0, 10.0, if on { 1.0 } else { 0.0 }, if on { light } else { tint(0x3a3354u32, 1.0) }, if on { ink } else { tint(0x15112au32, 1.0) }, if on { GOLD_LIGHT } else { GOLD_DEEP }, if on { thin(ink, 0.45) } else { CLEAR }) }
         plus(mut d, mut pen, w, seat, s, slot, place) }
     pen.spot(id, r)
-    if pen.clicked == id && !fallen { if armed || aim_of(w, seat, slot).shape == AIM_SELF { if no == 0 { d.order(O_CAST, slot) } } else if no == 0 { d.held = slot } else { d.denied = slot
-        d.denied_t = 0.0 } }
+    if pen.clicked == id && !fallen { if no != 0 { refuse(mut d, slot, no) } else if armed || aim_of(w, seat, slot).shape == AIM_SELF { d.order(O_CAST, slot) } else { d.held = slot
+        d.picked = true
+        d.prowl = false } }
+    if d.denied == slot && d.denied_t < NO_LASTS { let y = place.y - 22.0 - if slot < 4 && can_rank(w, seat, slot) { 32.0 } else { 0.0 }
+        pen.fade = sat((NO_LASTS - d.denied_t) / 0.25)
+        pen.text(place.mid_x(), y, strong(17.0, CREAM).middle().edged(), why_not(d.denied_why))
+        pen.fade = 1.0 }
 }
 /// A stone above the cell that raises its rank.
 fn plus(mut d: Desk, mut pen: Pen, w: World, seat: i32, s: Seat, slot: i32, r: Rect) {
