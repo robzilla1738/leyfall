@@ -28,6 +28,28 @@ fn told(w: World, n: i32) -> i32 { let mut k = 0
 fn double_of(w: World) -> i32 { let f = children(w, ME, CHILD_DOUBLE)
     if f.n > 0 { f.id[0] } else { -1 } }
 
+/// How much of a soft foe of her level goes in one round of everything but Ninefold: double, leap, ring, bites, and the swap at the end.
+fn whole_round(mut w: World, lv: i32) -> f32 {
+    let soft = 5
+    fresh(mut w, 20.0)
+    put(mut w, 7, FAR)
+    put(mut w, soft, vec2(4.0, 0.0))
+    for i in [ME, soft] { grown(mut w, i, lv) }
+    halt_all(mut w)
+    wait(mut w, 0.2)
+    let full = w.units[soft].hp
+    bid(mut w, ME, O_CAST, E, -1, vec2(4.0, 0.0))
+    wait(mut w, 0.1)
+    bid(mut w, ME, O_CAST, Q, -1, vec2(4.0, 0.0))
+    wait(mut w, 0.4)
+    bid(mut w, ME, O_CAST, W, -1, vec2(4.0, 0.0))
+    wait(mut w, 0.3)
+    bid(mut w, ME, O_HIT, 0, soft, vec2(0.0, 0.0))
+    wait(mut w, 2.4)
+    bid(mut w, ME, O_CAST, E, -1, vec2(0.0, 0.0))
+    wait(mut w, 0.6)
+    1.0 - max(w.units[soft].hp, 0.0) / full }
+
 pub fn trial(mut w: World, mut t: Tally) {
     quiet(mut w)
     let foe = 7
@@ -141,4 +163,7 @@ pub fn trial(mut w: World, mut t: Tally) {
         out += told(w, 3)
         n += 1 }
     expect(mut t, out == 1 && w.units[ME].own[1] <= 0.0 && w.units[ME].own[4] <= 0.0, "then the nine go out")
+    let part = whole_round(mut w, 8)
+    println("  a whole round at level 8: {part * 100.0:.0}%")
+    expect(mut t, part > 0.45 && part < 0.90, "a round of everything but Ninefold takes about 60% of a foe at level 8 ({part * 100.0:.0}%)")
 }

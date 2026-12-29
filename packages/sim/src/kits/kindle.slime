@@ -29,32 +29,32 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
         0 => { let mut a = ability_new(aim(AIM_DASH, 4.5, 1.5), 32.0, per(rank, 7.5, -0.7), 0.0)
             a.aim.moves = true
-            a.base = per(rank, 50.0, 28.0)
-            a.by_attack = 0.55
+            a.base = per(rank, 60.0, 35.0)
+            a.by_attack = 0.65
             a.by_magic = 0.35
-            a.a = per(rank, 8.0, 5.0)       // burn a second
+            a.a = per(rank, 9.0, 6.0)       // burn a second
             a.b = 3.0                       // seconds
             a }
         1 => { let mut a = ability_new(aim(AIM_SELF, 0.0, 2.7), 38.0, per(rank, 7.0, -0.6), 0.16)
             a.walk = true
             a.show = 0.55
-            a.base = per(rank, 45.0, 28.0)
-            a.by_attack = 0.45
+            a.base = per(rank, 55.0, 34.0)
+            a.by_attack = 0.55
             a.by_magic = 0.40
-            a.a = per(rank, 28.0, 14.0)     // healed for each champion
+            a.a = per(rank, 32.0, 17.0)     // healed for each champion
             a }
         2 => { let mut a = ability_new(aim(AIM_SELF, 0.0, 2.3), 45.0, per(rank, 15.0, -1.2), 0.0)
             a.walk = true
-            a.base = per(rank, 60.0, 35.0)
-            a.by_attack = 0.40
+            a.base = per(rank, 70.0, 42.0)
+            a.by_attack = 0.45
             a.by_magic = 0.45
             a.a = 4.0                       // seconds the double stays
             a.b = 0.25                      // haste for a moment
             a }
         _ => { let mut a = ability_new(aim(AIM_SELF, 0.0, 3.5), 100.0, per(rank, 100.0, -12.0), 0.35)
             a.show = 1.0
-            a.base = per(rank, 16.0, 10.0)  // each footprint, twice a second
-            a.by_magic = 0.08
+            a.base = per(rank, 22.0, 14.0)  // each footprint, twice a second
+            a.by_magic = 0.10
             a.a = NINE_T
             a.b = per(rank, 0.05, 0.10)     // attack speed beside that of the tails
             a.c = MORE_T
@@ -234,9 +234,12 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
         let f = children(w, me, CHILD_DOUBLE)
         if f.n == 0 { return not_now() }
         let met = champs_of(w, in_ring(w, me, p, 2.0))
-        // only if it is safer over there
         let there = champs_of(w, in_ring(w, me, w.units[f.id[0]].pos, 2.5))
-        if there.n < max(met.n, 1) && (life < 0.4 && w.units[me].struck < 1.0 || met.n > 0 && armed < 0.8) { return now_at(p, -1) }
+        // teeth and tails have had their turn: now the burst
+        let spent = w.seats[me].cool[W] > 0.5 && w.seats[me].cool[Q] > 0.5 && armed < 3.2 || armed < 1.4
+        if met.n > 0 && spent && there.n <= met.n { return now_at(p, -1) }
+        // a way out, if it is safer over there
+        if there.n < max(met.n, 1) && life < 0.4 && w.units[me].struck < 1.0 { return now_at(p, -1) }
         for k in 0..met.n { if w.units[met.id[k]].hp < 0.7 * w.units[me].own[8] { return now_at(p, -1) } }
         return not_now() }
     if foe < 0 { return if slot == R || slot == E { not_now() } else { as_usual() } }
@@ -246,7 +249,8 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
         0 => { // the double first, while there is still room for it
             if feints(w, me, d, life) || life < 0.3 && weak > life { not_now() } else { as_usual() } }
         1 => { if champs_of(w, in_ring(w, me, p, 2.6)).n > 0 { now_at(p, -1) } else { as_usual() } }
-        2 => { if feints(w, me, d, life) || life < 0.4 && d < 4.0 && w.units[me].struck < 1.0 { now_at(p, -1) } else { not_now() } }
+        2 => { let close = d < 2.4 && w.seats[me].cool[Q] > 1.0
+            if feints(w, me, d, life) || close || life < 0.4 && d < 4.0 && w.units[me].struck < 1.0 { now_at(p, -1) } else { not_now() } }
         _ => { if d < 3.2 && life > 0.3 && weak > 0.25 && (w.units[me].struck < 2.0 || weak < 0.75) { now_at(p, -1) } else { not_now() } }
     }
 }
