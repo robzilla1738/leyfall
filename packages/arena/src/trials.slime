@@ -60,6 +60,30 @@ fn walking_trial(mut w: World, mut t: Tally) {
             println("    {i} at {w.units[i].pos.x:.2},{w.units[i].pos.y:.2} wants {w.units[i].goal.x:.2},{w.units[i].goal.y:.2}, way {ways[i]:.1} left {way_left(w, i):.1} act {w.units[i].act} room there {room_at(w, w.units[i].goal):.2} room here {room_at(w, w.units[i].pos):.2}") } } }
     expect(mut t, in_rock == 0, "nobody walks into the rock ({in_rock} times)")
     expect(mut t, late == 0, "everybody arrives ({late} of 400 did not)")
+    // out of the narrowest places a body can be pushed into, whatever its size
+    let mut tight = 0
+    let mut fast = 0
+    let mut shut = 0
+    for k in 0..288000 { let c = k / 5
+        let at = vec2((c % NAV).to_f32() * 0.5 - 59.75 + d.span(-0.25, 0.25), (c / NAV).to_f32() * 0.5 - 59.75 + d.span(-0.25, 0.25))
+        w.units[0].radius = [0.42, 0.5, 0.75, 0.85, 0.95][k % 5]
+        let slim = girth(w, 0)
+        let room = room_at(w, at)
+        if room < slim - 0.3 || room > slim + 0.1 { continue }
+        let p = fit(w, at, slim)
+        if room_at(w, p) > slim + 0.1 { continue }
+        tight += 1
+        let goal = [vec2(20.0, 45.5), vec2(-20.0, -45.5), vec2(20.0, -20.0), vec2(-20.0, 20.0)][tight % 4]
+        put(mut w, 0, p)
+        let _ = seek(mut w, 0, goal)
+        for z in 1..w.units[0].path_n { if !clear(w, w.paths[0][z - 1], w.paths[0][z], w.units[0].radius) { shut += 1 } }
+        // told again and again, as by somebody who keeps clicking
+        for z in 0..45 { if !travel(mut w, 0) { break }
+            if z % 7 == 6 { let _ = seek(mut w, 0, goal) } }
+        if dist(w.units[0].pos, p) < 0.8 { fast += 1
+            println("    {w.units[0].radius:.2} wide, held fast at {p.x:.2},{p.y:.2}, first corner {w.paths[0][0].x:.2},{w.paths[0][0].y:.2}") } }
+    expect(mut t, tight > 500 && fast == 0, "nobody is held fast in a narrow place ({fast} of {tight})")
+    expect(mut t, shut == 0, "every leg of a way can be walked ({shut} cannot)")
 }
 fn crowd_trial(mut w: World, mut t: Tally) {
     quiet(mut w)
@@ -132,6 +156,18 @@ fn dash_trial(mut w: World, mut t: Tally) {
         wait(mut w, 1.0) }
     expect(mut t, used > 600, "champions can use what they know ({used} casts)")
     expect(mut t, wrong == 0, "every dash, push and pull ends on open ground ({wrong} did not)")
+    // pressed on the spot one stands on
+    let mut long = 0
+    for q in 0..4 { for i in 0..10 { grown(mut w, i, 13)
+            w.units[i].hp = 9000.0
+            put(mut w, i, seat(vec2(-24.0 + 4.0 * i.to_f32(), 0.0), 0)) }
+        let mut l: Vec<Order> = []
+        for i in 0..10 { l.push(Order { seat: i, kind: O_CAST, a: q, target: -1, at: w.units[i].pos }) }
+        step(mut w, l)
+        wait(mut w, 0.5)
+        for i in 0..10 { if w.units[i].dash_t > 1.5 { long += 1 } }
+        wait(mut w, 2.0) }
+    expect(mut t, long == 0, "nobody hangs in a dash to where he stands ({long} did)")
 }
 
 // ---------------------------------------------------------------- fighting
