@@ -99,7 +99,7 @@ pub fn toad_body(mut s: Shape) {
     c.twin = false
     warts(mut c)
     c.shadow(egg(vec3(0.0, 1.02, 0.60), vec3(0.78, 0.42, 0.42)))
-    c.fire(mut s, 3500)
+    c.fire(mut s, 3300)
 
     // ---- the head: two slabs of stone with a furnace between them
     let mut h = clay(0.025, THIGH)
@@ -117,7 +117,7 @@ pub fn toad_body(mut s: Shape) {
     h.carve(egg(vec3(0.115, 1.17, 1.215), vec3(0.050, 0.030, 0.05)).turned(0.0, 0.2, 0.4).fine(1.6), glaze(0x17141cu32, M_PLAIN, HEAD))
     h.twin = false
     h.shadow(egg(vec3(0.0, 0.9, -0.3), vec3(0.8, 0.5, 0.4)))
-    h.fire(mut s, 1700)
+    h.fire(mut s, 1550)
 
     // ---- the jaw juts out like a shelf and holds a pool of fire
     let mut j = clay(0.025, THIGH)
@@ -233,7 +233,8 @@ fn stand(c: Cue) -> Beast { let mut a = beast()
 /// Everything he does on the move is a hop: gather, heave, hang, and the ground takes him back.
 fn hopping(base: Beast, c: Cue) -> Beast { let k = c.pace
     if k <= 0.001 { return base }
-    let phase = c.stride * TOAD_TALL / LEAP
+    // counted from where he set out, so that fx/beasts can put the dust under his landings
+    let phase = (c.stride - c.seed * 3.0) * TOAD_TALL / LEAP
     let h = hop(phase, LEAP, REST, 0.52)
     let fore = hop(phase + 0.07, LEAP, REST, 0.60)
     let hind = hop(phase - 0.05, LEAP, REST, 0.44)
@@ -368,8 +369,9 @@ fn over(base: Beast, t: f32) -> Beast {
         side.feet[i] = vec3(0.05 * x, 0.10, if i < 2usize { -0.20 } else { 0.15 })
         back.feet[i] = vec3(-0.12 * x, 0.24, if i < 2usize { -0.10 } else { 0.10 })
         back.soles[i] = vec3(0.6, 0.0, 0.0) }
-    let mut a = base.toward(full, ease_out(t / 0.18)).toward(side, ease(sat((t - 0.24) / 0.18))).toward(back, ease_in(sat((t - 0.40) / 0.14)))
-    a.body.y += 0.10 * jolt(t, 0.54)
+    let tip = sat((t - 0.37) / 0.18)
+    let mut a = base.toward(full, ease_out(t / 0.18)).toward(side, ease(sat((t - 0.24) / 0.18))).toward(back, tip * tip)
+    a.body.y += 0.10 * jolt(t, 0.55)
     // the feet kick once more
     let kick = pulse(sat((t - 0.62) / 0.24), 0.35)
     for i in 0usize..4usize { a.feet[i] = a.feet[i] + vec3(0.0, 0.14, 0.10) * (kick * (if i % 2usize == 0usize { 1.0 } else { -0.6 })) }

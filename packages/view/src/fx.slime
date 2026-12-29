@@ -2,7 +2,7 @@
 //! It reads the world and its events and keeps its own small state; the rules never read it back.
 //!
 //! `fx/engine` moves and draws, `fx/verbs` is the vocabulary, `fx/common` and `fx/surges` are what every match is full of,
-//! `fx/world` is the life of the land, and each champion has a file. This file decides who is asked when. See docs/EFFECTS.md.
+//! `fx/world` is the life of the land, `fx/beasts` the small camps and the large minions, and each champion has a file. This file decides who is asked when. See docs/EFFECTS.md.
 use kit.*
 use wire.*
 use field.*
@@ -24,6 +24,7 @@ pub mod azhur
 pub mod tock
 pub mod halvard
 pub mod oolo
+pub mod beasts
 pub mod stage
 pub use engine.{Fx, open_fx, load, marks, motes, load_of}
 pub use stage.{Show, begin_show, play_show, SITE}
@@ -80,7 +81,9 @@ fn happened(mut x: Fx, w: World, e: Event) {
                 if it.look == look && dist_sq(it.pos, e.at) < 0.3 { z = i
                     if it.live { break } } }
             went_off(mut x, w, e, if z >= 0 { w.zones[z.to_usize()] } else { no_zone(e) }) }
-        E_DEATH => { common.fallen(mut x, w, e) }
+        E_ATTACK => { beasts.attack(mut x, w, e) }
+        E_DEATH => { common.fallen(mut x, w, e)
+            beasts.falls(mut x, w, e) }
         E_LAST => { common.gold(mut x, w, e) }
         E_PRIME => { common.marked(mut x, w, e) }
         E_SURGE => { surges.surge(mut x, w, e) }
@@ -99,8 +102,10 @@ fn happened(mut x: Fx, w: World, e: Event) {
         E_PING => { common.called(mut x, w, e) }
         E_BLOCK => { common.parried(mut x, w, e) }
         E_WAKE => { let at = over(e.at, 0.0)
-            verbs.circle(mut x, at, if e.b == 4 { w.wyrm_magic } else { WILD_MAGIC }, 2.8, 1.6)
-            verbs.climb(mut x, at, 2.0, if e.b == 4 { w.wyrm_magic } else { WILD_MAGIC }, 18, 3.0, 1.2)
+            if e.a < 4 { beasts.wakes(mut x, e.a, at)
+                return }
+            verbs.circle(mut x, at, if e.a == 4 { w.wyrm_magic } else { WILD_MAGIC }, 2.8, 1.6)
+            verbs.climb(mut x, at, 2.0, if e.a == 4 { w.wyrm_magic } else { WILD_MAGIC }, 18, 3.0, 1.2)
             verbs.dust(mut x, at, 6, 3.0, 0.8) }
         E_SIGIL => { common.sealed(mut x, w, e) }
         E_KIT => { match form_of(w, e.who) { 0 => { kessa.kit(mut x, w, e) }
@@ -162,6 +167,7 @@ fn went_off(mut x: Fx, w: World, e: Event, z: Zone) {
         7 => { tock.fire(mut x, w, e, z) }
         8 => { halvard.fire(mut x, w, e, z) }
         9 => { oolo.fire(mut x, w, e, z) }
+        10 => { if e.a == L_BEAST { beasts.fire(mut x, w, e, z) } else { common.school_fire(mut x, over(e.at, 0.0), dir2(e.dir), max(e.amount, 1.0), z.reach, common.own_magic(w, z.look, z.owner, z.team)) } }
         _ => { common.school_fire(mut x, over(e.at, 0.0), dir2(e.dir), max(e.amount, 1.0), z.reach, common.own_magic(w, z.look, z.owner, z.team)) }
     }
 }
@@ -181,12 +187,14 @@ pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
     x.rest()
     for i in 0usize..300usize { let u = w.units[i]
         if u.kind == K_NONE { x.shift[i] = vec3(0.0)
+            x.gone[i] = 0.0
             continue }
         let p = u.old + (u.pos - u.old) * k
         let at = over(p, u.old_lift + (u.lift - u.old_lift) * k)
         let by = at - x.stood[i]
         // a jump through space takes nothing along
         x.shift[i] = if dot3(by, by) < 6.0 { by } else { vec3(0.0) }
+        x.gone[i] += len2(vec2(x.shift[i].x, x.shift[i].z))
         x.stood[i] = at }
     for i in 0..300 { let u = w.units[i.to_usize()]
         if u.kind == K_NONE || !visible(x, w, i) || !close_by(x, u.pos, 2.0) { continue }
@@ -222,6 +230,7 @@ fn attend(mut x: Fx, w: World, i: i32, u: Unit) {
         _ => {}
     }
     common.states(mut x, w, i)
+    if u.kind == K_BEAST || u.kind == K_MINION { beasts.body(mut x, w, i, at) }
     if u.kind != K_CHAMP || u.act == A_DEATH { return }
     let left = w.seats[i.to_usize()].going_home
     if left > 0.0 { common.homeward(mut x, w, i, left, HOME_WAY) }
@@ -276,7 +285,9 @@ fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
         7 => { tock.bolt(mut x, w, b, i, at, go) }
         8 => { halvard.bolt(mut x, w, b, i, at, go) }
         9 => { oolo.bolt(mut x, w, b, i, at, go) }
-        _ => { common.common_bolt(mut x, w, b, i, at, go) }
+        _ => { match b.look { L_LOBBER => { beasts.shot(mut x, b, i, at) }
+            L_BEAST => { beasts.light(mut x, b, i, at, go) }
+            _ => { common.common_bolt(mut x, w, b, i, at, go) } } }
     }
 }
 /// Height of a bolt whose rules say nothing of it: chest high; a Spire's shot comes down from its crystal, a lobbed one goes up and over.
@@ -285,7 +296,7 @@ fn flight(w: World, b: Bolt, p: vec2) -> f32 {
     let from = w.units[b.owner.to_usize()].pos
     let to = if b.target >= 0 && b.target < 300 { w.units[b.target.to_usize()].pos } else { p + b.dir * max(b.left, 0.0) }
     let t = sat(dist(from, p) / max(dist(from, p) + dist(p, to), 0.1))
-    match b.look { L_TOWER => blend(5.0, 0.9, ease_in(t)), L_LOBBER => 0.9 + t * (1.0 - t) * 7.0, 3 => 1.2 + t * (1.0 - t) * 11.0 - t * 1.1, _ => 0.95 }
+    match b.look { L_TOWER => blend(5.0, 0.9, ease_in(t)), L_LOBBER => blend(1.4, 0.5, t) + t * (1.0 - t) * 7.5, 3 => 1.2 + t * (1.0 - t) * 11.0 - t * 1.1, _ => 0.95 }
 }
 fn bolt_lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
     match b.look / 10 {
@@ -299,7 +310,9 @@ fn bolt_lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
         7 => { tock.lost(mut x, w, b, at, go) }
         8 => { halvard.lost(mut x, w, b, at, go) }
         9 => { oolo.lost(mut x, w, b, at, go) }
-        _ => { common.common_lost(mut x, w, b, at, go) }
+        _ => { match b.look { L_LOBBER => { beasts.shot_lands(mut x, b, at) }
+            L_BEAST => { beasts.light_ends(mut x, at) }
+            _ => { common.common_lost(mut x, w, b, at, go) } } }
     }
 }
 /// One place: its warning while the fuse burns, then whatever lasts of it.
