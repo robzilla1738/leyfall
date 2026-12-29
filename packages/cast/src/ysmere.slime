@@ -91,7 +91,7 @@ fn gown(mut s: Shape) {
     // sepals, dark and short
     for i in 0..5 { let a = (i.to_f32() + 0.5) / 5.0 * TAU
         let d = vec3(sine(a), 0.0, cosine(a))
-        s.vane(V_LEAF, vec3(0.0, WAIST + 0.02, 0.0) + d * 0.055, d * 0.55 + vec3(0.0, -1.0, 0.0), d + vec3(0.0, 0.5, 0.0), 0.36, 0.17, -0.22, glaze(NIGHT, M_ICE, GOWN).fade(INDIGO, 0.3, 1.0), 4) }
+        s.vane(V_LEAF, vec3(0.0, WAIST + 0.02, 0.0) + d * 0.055, d * 0.55 + vec3(0.0, -1.0, 0.0), d + vec3(0.0, 0.5, 0.0), 0.36, 0.17, -0.22, glaze(NIGHT, M_CRYSTAL, GOWN).fade(0x7c5cf0u32, 0.3, 1.0).lit(0.2), 5) }
     // the star: four points and a heart
     let star = glaze(VIOLET, M_CRYSTAL, STAR).lit(1.0)
     let c = vec3(0.0, 0.56, 0.0)
@@ -111,7 +111,7 @@ fn gown(mut s: Shape) {
 fn petal(mut s: Shape, nodes: [vec4; 8], a: f32, wide: f32, long: f32, lay: f32, k: i32, g: Glaze, back: Glaze) {
     let d = vec3(sine(a), 0.0, cosine(a))
     let x = vec3(cosine(a), 0.0, 0.0 - sine(a))
-    s.sheet(4, 10, |u, v| { let q = curve(nodes, v * 0.999)
+    s.sheet(6, 13, |u, v| { let q = curve(nodes, v * 0.999)
         let e = 1.0 - 2.0 * u
         let tear = hash2((v * 10.0 + 0.5).trunc_i32(), if e < 0.0 { 1 } else { 2 }, 31u32 + (k * 2 + flag(lay == 0.0).trunc_i32()).to_u32())
         let w = q.w * wide * (1.0 - 0.24 * tear * ramp(0.55, 0.70, v) * abs(e))
@@ -147,16 +147,23 @@ fn mask(mut s: Shape) {
     c.add(egg(at, vec3(0.142, 0.215, 0.105)).pinched(0.24).fine(1.4), white)
     // brow and the ridge of the nose, one soft line
     c.add(tube([vec4(0.0, 2.150, 0.150, 0.024), vec4(0.0, 2.090, 0.172, 0.020), vec4(0.0, 2.030, 0.180, 0.017), vec4(0.0, 1.995, 0.160, 0.008)]).melt(0.035), white)
+    // deep sockets with a full lid in each, high cheeks
+    let shade = white.inked(0xb9b4ecu32)
     c.twin = true
-    c.add(egg(vec3(0.062, 2.105, 0.142), vec3(0.047, 0.026, 0.026)).turned(0.0, 0.42, 0.14).melt(0.014).fine(1.8), white)
+    c.carve(egg(vec3(0.068, 2.108, 0.190), vec3(0.056, 0.034, 0.040)).turned(0.0, 0.42, 0.16).melt(0.030), shade)
+    c.add(egg(vec3(0.064, 2.100, 0.140), vec3(0.046, 0.026, 0.028)).turned(0.0, 0.42, 0.14).melt(0.008).fine(1.8), white)
+    c.add(egg(vec3(0.074, 2.030, 0.128), vec3(0.040, 0.030, 0.026)).turned(0.0, 0.5, 0.5).melt(0.035), white)
     c.twin = false
-    c.add(egg(vec3(0.0, 2.205, 0.152), vec3(0.021, 0.042, 0.022)).melt(0.012).fine(1.8), white)
+    c.carve(egg(vec3(0.0, 2.212, 0.196), vec3(0.030, 0.056, 0.036)).melt(0.022), shade)
+    c.add(egg(vec3(0.0, 2.206, 0.150), vec3(0.021, 0.042, 0.022)).melt(0.008).fine(1.8), white)
     c.fire(mut s, 2600)
     // lashes: a dark line where each lid is shut
     let lash = glaze(0x2a3488u32, M_PORCELAIN, HEAD)
     let half = s.mark()
     s.rod([vec4(0.018, 2.094, 0.170, 0.003), vec4(0.050, 2.079, 0.172, 0.0075), vec4(0.086, 2.088, 0.150, 0.0075), vec4(0.112, 2.112, 0.118, 0.002)], lash, 5, 8)
     s.mirror(half, HALO)
+    // where a mouth would be there is only a painted stroke
+    s.rod([vec4(0.0, 1.968, 0.156, 0.002), vec4(0.0, 1.945, 0.146, 0.006), vec4(0.0, 1.905, 0.110, 0.001)], lash, 5, 6)
     s.rod([vec4(0.004, 2.248, 0.160, 0.002), vec4(0.012, 2.205, 0.176, 0.0065), vec4(0.004, 2.163, 0.170, 0.002)], lash, 5, 6)
     // the tear
     let gold = glaze(GOLD, M_GOLD, HEAD).glossy(0.9).lit(0.25)
@@ -171,8 +178,8 @@ fn crown(mut s: Shape) {
     let up = vec3(0.0, 0.94, -0.34)
     let mut ring: Vec<vec4> = Vec.new()
     for i in 0..13 { let a = (i.to_f32() / 12.0 - 0.5) * 4.4
-        let p = hub + vec3(1.0, 0.0, 0.0) * (0.265 * sine(a)) + up * (0.265 * cosine(a))
-        ring.push(vec4(p.x, p.y, p.z, 0.013)) }
+        let p = hub + vec3(1.0, 0.0, 0.0) * (0.40 * sine(a)) + up * (0.40 * cosine(a)) + vec3(0.0, 0.02, 0.055)
+        ring.push(vec4(p.x, p.y, p.z, 0.002 + 0.008 * cosine(a * 0.62))) }
     s.rod(ring, gold, 6, 24)
     for i in 0..13 { let k = i - 6
         let a = k.to_f32() * 0.335
