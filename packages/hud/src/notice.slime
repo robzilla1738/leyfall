@@ -59,14 +59,15 @@ pub fn hear_of(mut d: Desk, w: World, seat: i32) {
                 if e.target == seat && e.amount > 0.0 {
                     let source = if by >= 0 { by } else if e.who >= 0 && e.who < UNITS && w.units[e.who.to_usize()].kind == K_TOWER { 11 } else { 10 }
                     d.harm[min(source, 11).to_usize()] += e.amount
-                    d.harm_t = 0.0
                     if d.wish.numbers { count(mut d, if great { NUM_HEAVY } else { NUM_TAKEN }, 0, seat, u.pos, e.amount) }
                 } else if from_me && e.target != seat && e.amount > 0.0 && d.wish.numbers && u.seen[mine] && !(u.kind == K_MINION && d.fighting()) {
                     let crit = e.b % 2 == 1 && u.kind != K_MINION
                     let sort = if (e.b / 4) % 2 == 1 { H_TRUE } else if (e.b / 2) % 2 == 1 { H_MAGIC } else { H_BODY }
                     count(mut d, if u.kind == K_MINION { NUM_FAINT } else if crit || great { NUM_BLOW } else { NUM_DEALT }, sort + if crit { CRIT } else { 0 }, e.target, u.pos, e.amount) } }
             3 => { if (e.target == seat || e.who == seat) && e.amount >= 5.0 && d.wish.numbers && u.kind == K_CHAMP { count(mut d, NUM_HEAL, 0, e.target, u.pos, e.amount) } }
-            6 => { if e.who == seat { d.fallen = d.harm
+            6 => { if e.who == seat { for k in 0usize..12usize { d.fallen[k] = d.harm[k] + d.harm_was[k]
+                    d.harm_was[k] = 0.0 }
+                d.harm_t = 0.0
                 d.fell_by = e.target
                 for k in 0usize..12usize { d.harm[k] = 0.0 } } }
             7 => { if e.who == seat && e.amount > 0.0 && !d.fighting() { count(mut d, NUM_GOLD, 0, e.target, e.at, e.amount) } }

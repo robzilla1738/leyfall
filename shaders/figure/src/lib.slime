@@ -94,16 +94,6 @@ pub fn lurk(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, 
     v.clip = vec4(v.clip.xy, near.z / near.w * v.clip.w, v.clip.w)
     v
 }
-/// Slanted strokes in the colour of its side, all pointing the same way across the picture, so overlapping parts make one shape.
-@gpu(fragment)
-pub fn hatch(v: Body, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 {
-    let across = (v.clip.x + v.clip.y) * f.size.w * 118.0
-    let stroke = ramp(0.30, 0.18, abs(fract(across) - 0.5))
-    let c = v.tint.xyz * 0.62 + vec3(0.05)
-    let cover = stroke * 0.80 + 0.10
-    vec4(c * cover, cover)
-}
-
 /// Into the shadow map. `uv.x` is how much of it is missing: what fades or dissolves loses its shadow in a scatter of holes.
 @gpu(vertex)
 pub fn cast(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
@@ -752,6 +742,16 @@ pub fn ghost(v: Body, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: te
     @binding(0, 4) shade_map: depth_texture2d, @binding(0, 14) tap: comparison_sampler, @binding(0, 7) tooth: texture2d<f32>) -> @location(0) vec4 {
     let c = painted(v, f, field, soft, shade_map, tap, tooth, true)
     vec4(c.xyz * c.w, c.w)
+}
+/// Whoever stands behind stone, in their own colours, as if the stone were clear glass there: a little of it stays before them, and light runs
+/// along their edges in the colour of their side. Parts are drawn one over another without asking which is nearer, so nothing here is thin.
+@gpu(fragment)
+pub fn through(v: Body, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler,
+    @binding(0, 4) shade_map: depth_texture2d, @binding(0, 14) tap: comparison_sampler, @binding(0, 7) tooth: texture2d<f32>) -> @location(0) vec4 {
+    let c = painted(v, f, field, soft, shade_map, tap, tooth, false).xyz
+    let edge = sq(1.0 - sat(dot(unit(v.n), unit(f.eye.xyz - v.at))))
+    let cover = 0.84
+    vec4((c * 1.15 + v.tint.xyz * (0.05 + 0.40 * edge)) * cover, cover)
 }
 /// Writes only depth, before the ghost itself.
 @gpu(fragment)

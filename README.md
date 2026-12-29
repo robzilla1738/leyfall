@@ -1,1 +1,65 @@
-# lol
+# Leyfall
+
+A five against five arena game of the League of Legends kind, with a world of its own: three lanes, a jungle between them, Spires, monsters, levels, gold, relics, and an enemy Heartwell to break. Ten champions fight with six magics that react with each other, and the land itself takes the colour of whoever fights on it.
+
+Everything is written in [Slime](https://github.com/robzilla1738/slime): rules, bots, models, animation, shaders, pictures, sound and the server. There are no asset files. The whole game is one HTML page of about 10 MB.
+
+## Play
+
+Open `dist/index.html` in a browser on a computer with a mouse. It needs WebGL 2 and a graphics card; Chrome, Edge, Firefox and Safari have it. Alone, bots take the other nine places.
+
+| | |
+| --- | --- |
+| Right button | walk there; on a foe: attack |
+| `Q` `W` `E` `R` | your four abilities, toward the pointer |
+| `Shift` + `Q` `W` `E` `R` | raise an ability after a new level (Ctrl does it too, but browsers close the page on Ctrl+W) |
+| `D` `F` | blink away, and your extra spell |
+| `B` | go home to the spring: heal and buy |
+| `P` | the shop, open anywhere, sells at the spring |
+| `Tab` | how everyone does |
+| `4` | plant a Watcher, an eye in the ground |
+| hold `G` | point something out to your side |
+| `A`, then click | walk there and attack whatever comes |
+| `Y`, `Space` | camera follows you or not; look back at yourself |
+| `Esc` | pause, settings, leave |
+
+**The one thing to know:** an ability leaves its magic on a foe for four seconds. A *different* magic on top, yours or a friend's, sets off a **Surge**, and the second magic decides which: fire detonates, frost freezes, storm leaps, wild heals, astral readies you sooner, shade silences. The land and everything else is under "How to play" on the first page.
+
+**Is it slow?** Settings, Screen, Speed shows how many pictures a second you get, and what draws them. The game lowers its own sharpness on slow computers. If it says that the browser draws without the graphics card, turn on hardware acceleration in the browser's settings.
+
+## Play with friends
+
+One small program serves the page and passes orders between the players; nothing else is needed.
+
+```sh
+export SLIME=/path/to/slime          # Slime 0.0.9
+tools/build.sh                       # makes dist/index.html, if you do not have it
+$SLIME run packages/relay --backend native --grant-net 'listen:0.0.0.0:7777' --grant-fs ./dist --grant-fs-ro
+```
+
+Everybody on the same network opens `http://YOUR-ADDRESS:7777/`, one of them chooses "Play with friends" and makes a room, and the others type its five letters or open its link. Up to ten play and six watch; bots fill the open places, whoever loses the line comes back into the running match. For the internet, put the program on a server behind something that speaks TLS: [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) has the few lines for that.
+
+To try it without any of this, open `dist/index.html` in two tabs of one browser: they find each other by the five letters.
+
+## Build and change
+
+```sh
+export SLIME=/path/to/slime          # Slime 0.0.9; its `--version` still says 0.0.8
+tools/build.sh                       # everything into dist/index.html
+tools/build.sh fast                  # only what changed
+```
+
+Pictures and browser tests need Node and Playwright; the game does not.
+
+| Read | About |
+| --- | --- |
+| [docs/BIBLE.md](docs/BIBLE.md) | what the game is: look, land, champions, rules |
+| [docs/KITS.md](docs/KITS.md) | how a champion's abilities are written |
+| [docs/BALANCE.md](docs/BALANCE.md) | how even the champions are, how that is measured, what is still weak |
+| [docs/CONTRACTS.md](docs/CONTRACTS.md) | how the pieces fit, every command and tool |
+| [docs/EFFECTS.md](docs/EFFECTS.md), [LIGHT](docs/LIGHT.md), [SCULPTING](docs/SCULPTING.md), [GLASS](docs/GLASS.md), [SOUND](docs/SOUND.md) | magic, light, models, interface, sound |
+| [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) | hosting, and how all see the same world |
+
+## What is not known yet
+
+The game was made on a machine without a graphics card and without loudspeakers. Pictures, rules, menus and the line between players are tested; how fast it runs on real graphics cards and how it sounds to a human ear is not.
