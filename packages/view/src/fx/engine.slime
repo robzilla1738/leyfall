@@ -128,10 +128,6 @@ pub struct Zap {
 pub fn zap() -> Zap {
     Zap { a: vec3(0.0), b: vec3(0.0), bow: vec3(0.0), age: 0.0, life: 0.2, hold: 0.3, reach: 0.0, wide: 0.12, wild: 0.0, limbs: 0, seed: 0u32, ink: vec3(1.0), cover: 0.0, style: R_BOLT, live: true }
 }
-/// A finished model that stands or flies in the next picture only, stiff as it was made: a hat left behind, a star.
-@copy
-pub struct Model { pub mesh: i32, pub at: vec3, pub size: f32, pub yaw: f32, pub team: i32 }
-const MODELS: i32 = 24
 /// The wake of something that moves. Fed every picture under its key; it dies away when it is not.
 struct Trail {
     p: [vec3; 30], when: [f32; 30], far: [f32; 30], n: i32,
@@ -141,7 +137,7 @@ struct Trail {
 /// One of a champion's other shapes (`mesh_extra`), put on the field for this one picture with light and shadow like any figure.
 /// `gone` 0..1 dissolves it, `clear` below 1 lets one see through.
 @copy
-pub struct Prop { pub mesh: i32, pub at: vec3, pub size: f32, pub yaw: f32, pub gone: f32, pub clear: f32 }
+pub struct Prop { pub mesh: i32, pub at: vec3, pub size: f32, pub yaw: f32, pub gone: f32, pub clear: f32, pub team: i32 }     // team -1: no colour of a side
 @copy
 struct Glint { at: vec3, reach: f32, ink: vec3, age: f32, life: f32, live: bool }
 
@@ -159,7 +155,6 @@ pub struct Fx {
     pub prints: [Print; 256], pub print_i: i32,
     pub forms: [Form; 256], pub form_i: i32,
     pub zaps: [Zap; 96], pub zap_i: i32,
-    pub models: [Model; 24], pub model_n: i32,
     trails: [Trail; 80],
     lights: [Glint; 48], light_i: i32,
     pub props: [Prop; 64], pub prop_n: i32,
@@ -243,8 +238,6 @@ impl Fx {
         if p.on < 0 { p.on = self.on }
         if p.seed < 0.0 { p.seed = place_seed(m.at) }
         self.forms[i.to_usize()] = p }
-    pub fn stand(mut self, m: Model) { if self.model_n < MODELS && m.size > 0.01 { self.models[self.model_n.to_usize()] = m
-            self.model_n += 1 } }
     pub fn draw_zap(mut self, z: Zap) { let mut i = self.zap_i
         for _k in 0..ZAPS { i = (i + 1) % ZAPS
             if !self.zaps[i.to_usize()].live { break } }
@@ -258,7 +251,7 @@ impl Fx {
         self.light_i = i
         self.lights[i.to_usize()] = Glint { at: at, reach: reach, ink: ink, age: 0.0 - self.wait, life: secs, live: true } }
     /// Shows a real shape for one picture: call it every picture.
-    pub fn stand(mut self, p: Prop) { if self.prop_n < 64 { self.props[self.prop_n.to_usize()] = p
+    pub fn stand(mut self, p: Prop) { if self.prop_n < 64 && p.size > 0.01 { self.props[self.prop_n.to_usize()] = p
         self.prop_n += 1 } }
     /// Feeds the wake of something that moves. `key` must stay the same from picture to picture. `secs` is how long a point of it lasts.
     pub fn wake(mut self, key: i32, at: vec3, wide: f32, secs: f32, ink: vec3, cover: f32, style: i32, lies_flat: bool) {
