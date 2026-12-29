@@ -145,6 +145,7 @@ carrying whole pictures to memory and back. So the light picture is the same lan
 2. **Scene** in the format with eleven bits, four samples, with the rings under feet. The samples are dropped as soon as they have been put together and never reach memory.
 3. **Effects** with a quarter of the pixels and four samples, and the **shapes of the champions** the same way. `sift` gives each the depth of the scene to begin with, the farthest
    of four, so nothing eats into an effect, and nobody has to store it.
+   Where effects cover a ring it is drawn on them once more (`P_OVER`): whose feet these are must be seen in any crowd.
 4. **Glow** begins at a quarter of the size at once (`skim`), four steps instead of six.
 5. `join` does what `meet` and `finish` do, in one pass and straight onto the screen. That pass has all pixels of the screen; the world before it has fewer (`keys[14]`, at most 1.75
    to a point of the page), the glass after it is as crisp as letters need.

@@ -207,6 +207,8 @@ export function device(canvas, bundle) {
         if (p.blend === 'over') gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
         else if (p.blend === 'add') gl.blendFunc(gl.ONE, gl.ONE)
         else if (p.blend === 'times') gl.blendFunc(gl.DST_COLOR, gl.ZERO)
+        // only where something covers already, and no more than that covers
+        else if (p.blend === 'atop') gl.blendFunc(gl.DST_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
       } else gl.disable(gl.BLEND)
     }
     for (const slot of p.slots) {
