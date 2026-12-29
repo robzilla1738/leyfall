@@ -5,6 +5,7 @@ use sim.*
 use crate.fx.engine.*
 use crate.fx.verbs.*
 use crate.fx.common.*
+use crate.fx.surges.*
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
 
@@ -38,34 +39,39 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
     let at = part(x, w, e.who, 0.0)
     let mid = part(x, w, e.who, 0.5)
     match e.a {
-        0 => { shock(mut x, at, EMBER, 1.0, 0.18)
-            burst(mut x, at + UP * 0.2, EMBER, 3, 4.0, 0.34)
+        0 => { blast(mut x, at, EMBER, 1.2, 0.18)
             dust(mut x, at, 3, 3.0, 0.45) }
         // the ring itself opens with its place
         1 => { let tip = tail_at(x, w, e.who, 0.0, 0.8)
             flakes(mut x, tip, 6, 0.5) }
         2 => { flash(mut x, mid, SHADE, 0.5)
-            shock(mut x, at, SHADE, 1.2, 0.20)
-            foxfire(mut x, mid, 9, 3.2, 0.38) }
-        _ => { shock(mut x, at, EMBER, 2.2, 0.26)
-            shake(mut x, at, 0.14)
-            // nine strokes spread behind her like a fan, one for each tail
-            let root = tail_at(x, w, e.who, 0.0, 0.0)
-            let f = from_heading(w.units[e.who.to_usize()].face)
-            let side = vec3(f.y, 0.0, 0.0 - f.x)
-            for k in 0..9 { let a = (k - 4).to_f32() * 0.35
-                let out = side * sine(a) - vec3(f.x, 0.0, f.y) * cosine(a)
-                x.wait = 0.02 * abs(k - 4).to_f32()
-                streak(mut x, root + out * 0.5, root + out * 3.2 + UP * (0.2 + 0.7 * cosine(a)), UP * 0.6 + side * (0.35 * sine(a)), EMBER, 0.24, 0.42) }
-            x.wait = 0.0
-            flash(mut x, root, EMBER, 0.8)
-            burst(mut x, root, EMBER, 6, 8.0, 0.34)
-            glow(mut x, mid, EMBER, 5.5, 0.6) }
+            foxfire(mut x, mid, 7, 3.2, 0.55) }
+        _ => { nine_tails(mut x, w, e.who, at) }
     }
 }
-/// The tails whip round: three strokes of fire follow each other along the rim, sparks fly off flat, and inside nothing hides anybody.
+/// Ninefold: a wheel of nine flames, each taller than a man, stands up behind her like a peacock's and is thrown off into the air.
+fn nine_tails(mut x: Fx, w: World, i: i32, at: vec3) {
+    let h = hue(EMBER)
+    let _ = peak(mut x, at, EMBER, 0.55)
+    let l = max(len2(vec2(x.front.x, x.front.z)), 0.01)
+    let away = vec3(x.front.x / l, 0.0, x.front.z / l)
+    let right = vec3(away.z, 0.0, 0.0 - away.x)
+    let low = part(x, w, i, 0.35)
+    let root = behind(x, low, 0.45)
+    x.on = i
+    for k in 0..9 { let s = (k - 4).to_f32()
+        let a = s * 0.36
+        let out = right * sine(a) + UP * cosine(a)
+        let high = 3.3 - 0.22 * abs(s)
+        x.wait = 0.05 + 0.018 * abs(s)
+        x.conjure(Form { at: root + out * 0.15, go: out * 1.6, drag: 3.0, face: qmul(turn(away, 0.0 - a), turn(UP, heading(vec2(away.x, away.z)))), wide: 1.9, wide_to: 2.3, high: high, high_to: high * 1.15, life: 0.62, rise: 0.12, hold: 0.45,
+            ink: if k % 2 == 0 { h.ink * 1.1 } else { h.two }, core: h.core, cover: 0.6, mesh: MESH_PETAL, pattern: G_FIRE, ..form() }) }
+    x.wait = 0.0
+}
+/// The tails whip round: three broad strokes of fire follow each other along the rim, sparks fly off flat, and inside nothing hides anybody.
 fn cinder_ring(mut x: Fx, who: i32, at: vec3, r: f32) {
     let h = hue(EMBER)
+    blast(mut x, at, EMBER, r, 0.24)
     x.on = who
     let first = x.dice.span(0.0, TAU)
     for k in 0..3 { let a = first + k.to_f32() * 2.0944
@@ -73,16 +79,43 @@ fn cinder_ring(mut x: Fx, who: i32, at: vec3, r: f32) {
         let q = vec3(sine(a + 2.3), 0.0, cosine(a + 2.3))
         let mid = vec3(sine(a + 1.15), 0.0, cosine(a + 1.15))
         x.wait = 0.05 * k.to_f32()
-        x.draw_zap(Zap { a: at + o * (r * 0.92) + UP * 0.35, b: at + q * (r * 0.92) + UP * 0.35, bow: mid * (r * 0.92 * (1.0 - cosine(1.15))), life: 0.36, reach: 0.09, hold: 0.25, wide: 0.42, ink: h.ink * 1.4, cover: 0.5, style: R_FIRE, ..zap() }) }
+        x.draw_zap(Zap { a: at + o * (r * 0.86) + UP * 0.45, b: at + q * (r * 0.86) + UP * 0.45, bow: mid * (r * 0.86 * (1.0 - cosine(1.15))), life: 0.34, reach: 0.09, hold: 0.25, wide: 0.95, ink: h.ink * 1.4, cover: 0.6, style: R_FIRE, ..zap() }) }
     x.wait = 0.0
-    shock(mut x, at, EMBER, r, 0.24)
-    x.conjure(Form { at: at, wide: r * 0.6, wide_to: r * 0.80, high: 0.55, high_to: 0.35, life: 0.34, rise: 0.10, hold: 0.2, ink: h.ink, core: h.core, cover: 0.5, mesh: MESH_RING, pattern: G_FIRE, seed: 0.2, ..form() })
     x.on = -1
-    for i in 0..12 { let a = i.to_f32() * TAU / 12.0
+    for i in 0..9 { let a = i.to_f32() * TAU / 9.0
         let go = vec3(sine(a) * 8.0, x.dice.span(0.5, 2.0), cosine(a) * 8.0)
-        let s = Speck { at: at + UP * 0.4 + go * (r * 0.09), go: go, drag: 4.0, fall: 4.0, life: x.dice.span(0.3, 0.6), hold: 0.4, size: 0.24, grow: 0.08, long: 0.04, ink: h.two * 1.6, core: h.core, cover: 0.0, shape: SPR_SPARK, floor: 1, ..speck() }
+        let s = Speck { at: at + UP * 0.4 + go * (r * 0.09), go: go, drag: 4.0, fall: 4.0, life: x.dice.span(0.3, 0.6), hold: 0.4, size: 0.30, grow: 0.10, long: 0.04, ink: h.two * 1.6, core: h.core, cover: 0.0, shape: SPR_SPARK, floor: 1, ..speck() }
         x.fling(s) }
-    glow(mut x, at + UP * 0.5, EMBER, 5.0, 0.35)
+    glow(mut x, at + UP * 0.5, EMBER, 5.0, 0.3)
+}
+/// The trick goes up: a flower of violet fire opens at one stroke. Its petals are sharp and fold outward as they burn: tall behind, low in front,
+/// the outer ones with their tips on the edge of the blow.
+fn flower(mut x: Fx, at: vec3, r: f32) {
+    let fire = hue(SHADE).two * 1.7
+    let hot = vec3(1.9, 1.2, 2.8)
+    let began = x.wait
+    let a0 = x.dice.span(0.0, 0.7)
+    x.lay(Print { at: at, radius: r, life: 0.30, rise: 0.10, hold: 0.30, grow: 0.25, ink: fire, core: hot, drawing: D_BLAST, number: 0.0, seed: a0, ..print() })
+    for i in 0..15 { let outer = i < 9
+        let a = a0 + (if outer { i.to_f32() / 9.0 } else { (i.to_f32() - 8.5) / 6.0 }) * TAU
+        let d = vec2(sine(a), cosine(a))
+        let b = rear(x, d)
+        if !outer && b < -0.4 { continue }
+        // how far it lies down in the end, and how long it has to be to reach the rim
+        let lie = if b > 0.2 { 0.60 } else if b > -0.35 { 0.95 } else { 1.32 }
+        let high = (if outer { min((r - 0.3) / sine(lie), 3.0) } else { 1.5 + 0.9 * max(b, 0.0) }) * x.dice.span(0.92, 1.06)
+        let lie = if outer { lie } else { 0.30 }
+        let over_it = vec3(d.y, 0.0, 0.0 - d.x)
+        x.wait = began + (if outer { 0.0 } else { 0.03 })
+        x.conjure(Form { at: at + vec3(d.x, 0.0, d.y) * (if outer { 0.30 } else { 0.10 }) + UP * 0.05, face: qmul(turn(over_it, lie - 0.8), turn(UP, heading(d))), roll: over_it * 9.6, drag: 12.0, wide: high * 0.75, wide_to: high * 0.85, high: high * 0.8, high_to: high * 1.1,
+            life: if outer { 0.46 } else { 0.36 }, rise: 0.07, hold: 0.35, ink: if outer { fire } else { fire * 1.2 }, core: hot, cover: 0.6, mesh: MESH_PETAL, pattern: G_FIRE, ..form() }) }
+    x.wait = began
+    let back = behind(x, at + UP * 0.6, 0.5)
+    foxfire(mut x, back, 6, 6.5, 0.60)
+    chunks(mut x, at + UP * 0.5, SHADE, 5, 7.0, 0.50)
+    stain(mut x, at, SHADE, r * 0.8, 0.9)
+    shake(mut x, at, 0.12)
+    x.light(at + UP * 0.8, 6.0, fire * 1.3, 0.35)
 }
 /// Teeth: two rows that close on the foe from above and below and stop where he begins; `wide` is his room (see `clear_of`).
 fn jaws(mut x: Fx, at: vec3, wide: f32) { let h = hue(EMBER)
@@ -111,25 +144,14 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     let r = max(e.amount, 0.8)
     match e.a {
         // both forepaws come down
-        40 => { shock(mut x, at, EMBER, r, 0.22)
+        40 => { blast(mut x, at, EMBER, r, 0.22)
             crack(mut x, at, EMBER, r * 0.9, 0.8)
-            burst(mut x, at + UP * 0.1, EMBER, 4, 6.0, 0.34)
-            dust(mut x, at, 3, 3.4, 0.5)
+            chunks(mut x, at + UP * 0.3, EMBER, 4, 5.0, 0.36)
+            dust(mut x, at, 2, 3.4, 0.5)
             shake(mut x, at, 0.07) }
         41 => { cinder_ring(mut x, e.who, at, r) }
         42 => { stain(mut x, at, SHADE, 0.9, 0.9) }
-        43 => { // the trick goes up: one hollow ring of violet flame runs to the rim, black in the middle
-            let h = hue(SHADE)
-            let hot = vec3(1.6, 1.0, 2.5)
-            flash(mut x, at + UP * 0.5, SHADE, 0.9)
-            x.conjure(Form { at: at, wide: r * 0.35, wide_to: r * 0.80, high: 1.3, high_to: 0.6, life: 0.40, rise: 0.08, hold: 0.2, ink: h.two * 1.4, core: hot, cover: 0.5, mesh: MESH_RING, pattern: G_FIRE, seed: 0.4, ..form() })
-            shock(mut x, at, SHADE, r, 0.26)
-            stain(mut x, at, SHADE, r * 0.8, 0.9)
-            for i in 0..9 { let a = i.to_f32() * TAU / 9.0
-                let o = vec3(sine(a), 0.0, cosine(a))
-                foxfire(mut x, at + o * (r * 0.75) + UP * 0.2, 1, 1.5, 0.36) }
-            shake(mut x, at, 0.10)
-            glow(mut x, at + UP * 0.6, SHADE, 5.0, 0.4) }
+        43 => { flower(mut x, at, r) }
         _ => { burst(mut x, at, EMBER, 1, 1.6, 0.30) }
     }
 }
@@ -157,8 +179,8 @@ pub fn kit(mut x: Fx, w: World, e: Event) {
             let b = over(e.at + e.dir, 0.8)
             let d = dir3(b - a + vec3(0.0001, 0.0, 0.0))
             let bow = vec3(d.z, 0.0, 0.0 - d.x) * 1.1
-            streak(mut x, a, b, bow + UP * 0.6, EMBER, 0.34, 0.34)
-            streak(mut x, b, a, bow * -1.0 + UP * 0.6, SHADE, 0.40, 0.42)
+            streak(mut x, a, b, bow + UP * 0.6, EMBER, 0.60, 0.30)
+            streak(mut x, b, a, bow * -1.0 + UP * 0.6, SHADE, 0.60, 0.36)
             flash(mut x, b, EMBER, 0.8)
             foxfire(mut x, a, 8, 2.0, 0.40) }
         3 => { for k in 0..3 { let tip = tail_at(x, w, e.who, (k - 1).to_f32() * 1.2, 0.7)

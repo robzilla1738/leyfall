@@ -48,7 +48,7 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
         0 => { // the wings fly open and the blades leave both hands
             for k in 0..2 { let o = 1.0 - 2.0 * k.to_f32()
                 streak(mut x, mid - side * (0.2 * o), mid + side * (1.1 * o) + on * 0.5, on * 0.5, SHADE, 0.24, 0.20) }
-            cut(mut x, mid + on * 0.7, d, 1.3, 0.12, 0.17)
+            cut(mut x, mid + on * 0.7, d, 1.6, 0.12, 0.17)
             powder(mut x, mid, on * 3.0, 8, 2.4) }
         1 => { // a seam of light down the skin, and she is out of it
             streak(mut x, at + UP * 0.2, at + UP * 2.2, on * 0.12, ASTRAL, 0.16, 0.30)
@@ -61,16 +61,23 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
         _ => { eclipse(mut x, w, e, at) }
     }
 }
-const SUN: f32 = 2.0            // how wide the covered sun is
-/// The ground under the victim goes black like a covered sun with a thin crown of fire: against the dark one sees him better than before.
+const SUN: f32 = 2.4            // how wide the dark is
+/// It gets dark: every light near the victim is drawn into one point behind it, and there a black sun hangs in a ragged crown of crimson until the
+/// last cut. Against the dark one sees both of them better than before.
 fn eclipse(mut x: Fx, w: World, e: Event, at: vec3) {
     let on = if e.target >= 0 { e.target } else { e.who }
     let g = part(x, w, on, 0.0)
     let h = hue(SHADE)
-    moths(mut x, at + UP, 8, 4.0)
+    let _ = x.grave(g, 0.9)
+    moths(mut x, at + UP, 6, 4.0)
     x.on = on
-    x.fling(Speck { at: g + UP * 0.10, life: 1.25, hold: 0.75, size: SUN * 0.80, grow: SUN * 1.12, spin: 0.35, ink: h.ink * 0.30, core: h.core * 0.2, cover: 0.0, shape: SPR_HALO, traits: FLAT + AFLOAT, ..speck() })
-    x.lay(Print { at: g, radius: SUN, life: 1.25, rise: 0.14, hold: 0.7, ink: h.ink * 0.30, core: h.ink * 0.9, much: 0.95, drawing: D_POOL, number: 5.0, seed: 0.4, layer: 1, ..print() })
+    let sun = behind(x, g + UP * (head(w.units[on.to_usize()]) * 0.75), 1.3)
+    gather(mut x, sun, 3.4, SHADE, 10, 0.24)
+    x.lay(Print { at: g, radius: SUN, life: 1.20, rise: 0.12, hold: 0.75, ink: h.ink * 0.30, core: h.ink * 0.9, much: 0.95, drawing: D_POOL, number: 5.0, seed: 0.4, layer: 1, ..print() })
+    x.wait = 0.05
+    x.fling(Speck { at: sun, life: 1.08, hold: 0.86, size: 0.6, grow: 1.35, spin: 0.9, ink: h.ink * 1.3, core: h.core, cover: 0.0, shape: SPR_BURST, traits: AFLOAT, ..speck() })
+    for _k in 0..2 { x.fling(Speck { at: sun, life: 1.08, hold: 0.86, size: 0.8, grow: 0.95, ink: vec3(0.006, 0.002, 0.010), core: vec3(0.006, 0.002, 0.010), cover: 1.0, shape: SPR_MOTE, traits: AFLOAT + LATE, ..speck() }) }
+    x.wait = 0.0
 }
 /// A thin crescent of pale metal with a crimson edge, across `d`.
 fn cut(mut x: Fx, at: vec3, d: vec2, size: f32, lean: f32, secs: f32) {
@@ -86,23 +93,26 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
     match e.a {
         1 => { powder(mut x, at, UP, 8, 3.5) }
         2 => { // she went through: the cut runs on behind it
-            streak(mut x, at - through * 1.5, at + through * 1.9, UP * 0.25, SHADE, 0.22, 0.22)
-            cut(mut x, at + through * 0.7, d, 1.0, lean, 0.18)
-            burst(mut x, at + through * 0.5, SHADE, 4, 5.0, 0.34) }
-        3 => { // from the side she stands on, right through: one thin stroke each, dark in between
+            streak(mut x, at - through * 1.6, at + through * 2.2, UP * 0.25, SHADE, 0.46, 0.20)
+            cut(mut x, at + through * 0.8, d, 1.5, lean, 0.18)
+            burst(mut x, at + through * 0.6, SHADE, 3, 6.0, 0.42) }
+        3 => { // from the side she stands on, right through: a stroke as broad as a hand's reach each, dark in between
             let up = lean * 0.7
             let last = w.units[e.who.to_usize()].own[2usize] < 0.25
             // long enough to come out on both sides of anybody
-            let long = clear_of(w.units[e.target.to_usize()]) + 1.0
-            streak(mut x, at - through * long - UP * up, at + through * (long + 0.5) + UP * up, UP * 0.2, SHADE, if last { 0.36 } else { 0.24 }, 0.20)
-            cut(mut x, at - through * (long * 0.45), d, if last { 1.7 } else { 1.3 }, lean, 0.16)
-            burst(mut x, at + through * 0.8, SHADE, 3, 6.0, 0.36)
-            powder(mut x, at - through * 1.2, through * 2.0, 4, 2.0)
-            // the last one ends it
-            if last { flash(mut x, at + through * 0.6, SHADE, 0.8)
-                shock(mut x, over(flat(at), 0.0), SHADE, SUN, 0.24)
-                moths(mut x, at, 7, 4.5)
-                if e.who == x.seat || e.target == x.seat { shake(mut x, at, 0.10) } } }
+            let long = clear_of(w.units[e.target.to_usize()]) + 1.2
+            streak(mut x, at - through * long - UP * up, at + through * (long + 0.7) + UP * up, UP * 0.2, SHADE, if last { 0.80 } else { 0.55 }, 0.19)
+            // round him where it comes out, never over him
+            let beyond = behind(x, at + through * 0.3, 0.3)
+            cut(mut x, beyond, d, if last { long + 0.9 } else { long + 0.1 }, lean, 0.18)
+            burst(mut x, at + through * 0.8, SHADE, 2, 6.0, 0.45)
+            // the last one tears the dark open: a moth of light spreads its wings behind the victim
+            if last { let ground = over(flat(at), 0.0)
+                let _ = peak(mut x, ground, SHADE, 0.75)
+                let h = hue(SHADE)
+                let high = behind(x, at + UP * 0.5, 0.9)
+                x.fling(Speck { at: high, life: 0.34, hold: 0.45, size: 0.9, grow: 2.2, ink: h.ink * 1.3, core: h.core, cover: 0.5, shape: SPR_MOTH, traits: AFLOAT, ..speck() })
+                moths(mut x, at, 7, 5.5) } }
         _ => { cut(mut x, at - through * 0.4, d, 0.95, lean, 0.17)
             burst(mut x, at + through * 0.4, SHADE, 3, 5.0, 0.34)
             powder(mut x, at, through * 2.5, 4, 1.5) }
@@ -122,7 +132,7 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
                     ink: BONE, core: BONE * 1.2, cover: 0.97, shape: if x.dice.luck(0.5) { SPR_PETAL } else { SPR_CHUNK }, floor: 1, ..speck() }
                 x.fling(s) }
             powder(mut x, mid, UP, 10, 6.5)
-            shock(mut x, at, ASTRAL, r, 0.24)
+            blast(mut x, at, ASTRAL, r, 0.24)
             moths(mut x, mid, 4, 3.0) }
         34 => { // Flit is given back: what it cost flows home
             x.on = e.who
