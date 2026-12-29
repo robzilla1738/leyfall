@@ -205,7 +205,7 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 **Look.** A djinn: a mighty torso of dark thundercloud over a tapering whirlwind instead of legs. A cracked golden mask with lightning behind it, a beard and topknot of living lightning. Broad golden collar and bracers set with blue stones; huge hands that float free of the wrists. The cloud flashes from inside.
 **Moves.** Looms, folds his arms, laughs. Leans into flight, the whirlwind bending behind him. Casts with whole-body throws.
 **Kit.**
-- *Charged Air (passive)*: his path stays charged for 3 s; foes who touch it take 8% more from him for 3 s.
+- *Charged Air (passive)*: his path stays charged for 3 s; foes who touch it take 11% more from him for 3 s.
 - *Q Forked Bolt*: lightning 7.8 long strikes a line after 0.3 s; where it crosses a hailcloud, the cloud bursts.
 - *W Hailcloud* (Frost): throws a cloud that hangs 4 s, silencing for 0.8 s when it lands, then slowing.
 - *E Thunderstep*: becomes lightning and strikes down 4.5 away, or at any hailcloud of his within 9.
