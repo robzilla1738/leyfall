@@ -31,9 +31,9 @@ const FACES: [f32; 2] = [2.35, -0.79] // how a Spire is turned in a match: what 
 
 fn claws(team: i32) -> i32 { 4 - team }
 pub fn crystal_high(team: i32) -> f32 { HIGH[team.to_usize()] }
-/// Seconds after its last blow: the crystal bursts on the steps, and the top of claw `k` strikes the ground.
-pub const CRYSTAL_BURSTS: f32 = 0.74
-fn claw_fails(team: i32, k: i32) -> f32 { 0.95 + 0.34 * ((k + 1) % claws(team)).to_f32() }
+/// Seconds after its last blow: the crystal bursts on the steps, and the top of claw `k` strikes the ground. Sound 108 keeps the same time.
+pub const CRYSTAL_BURSTS: f32 = 0.95
+fn claw_fails(team: i32, k: i32) -> f32 { 1.12 + 0.52 * ((k + 1) % claws(team)).to_f32() }
 pub fn claw_lands(team: i32, k: i32) -> f32 { claw_fails(team, k) + 0.50 }
 /// Where claw `k` stands, a step out from the middle.
 pub fn claw_foot(team: i32, k: i32) -> vec3 { outward(way(team, k)) }
@@ -328,19 +328,19 @@ fn spire_moves(team: i32, c: Cue, mut p: Pose) { let r = spire_bones(team)
         let from = SHOT * 0.82 * j / rows.to_f32()
         let lit = if hit { ramp(from, from + 0.07, c.t) * (1.0 - ramp(0.10, 0.30, after - 0.16 * (rows.to_f32() - 1.0 - j))) } else { 0.0 }
         let held = sat(rage * (rows.to_f32() + 0.01) / 4.0 - j)
-        let dying = ramp(0.0, 0.10, s - 0.05 * (rows.to_f32() - 1.0 - j)) * (1.0 - ramp(0.60, 0.80, s))
+        let dying = ramp(0.0, 0.10, s - 0.05 * (rows.to_f32() - 1.0 - j)) * (1.0 - ramp(0.80, 1.00, s))
         let whole = if k == breaks(team) && tier_at(team, i % rows) > BROKEN { 1.0 - sat(lost - 2.0) } else { 1.0 }
         let g = max(max(lit, held), dying) * whole
         p.grow[(TIER + i).to_usize()] = vec3(0.02 + 0.98 * ease(g)) }
     // the crystal turns and hovers; it gathers itself, leaps back from its own light and swings to rest
     let calm = 1.0 - wind * 0.6
-    let shiver = weak * weak * 0.045 + 0.05 * c.flinch + 0.05 * wind * sat(rage * 0.5) + 0.09 * ramp(0.0, 0.25, s) * (1.0 - ramp(0.30, 0.34, s))
+    let shiver = weak * weak * 0.045 + 0.05 * c.flinch + 0.05 * wind * sat(rage * 0.5) + 0.09 * ramp(0.0, 0.40, s) * (1.0 - ramp(0.50, 0.54, s))
     let back = vec3(c.aim.x, 0.0, c.aim.z)
     p.slide(CORE, vec3(0.0, 0.07 * sine(c.time * 1.3) * calm + 0.16 * wind - 0.10 * weak, 0.0) - back * (0.62 * kick) + vec3(sine(c.time * 61.0), sine(c.time * 47.0 + 1.0), sine(c.time * 53.0 + 2.0)) * shiver)
     p.bend(CORE, 0.0, c.time * 0.55, 0.0)
     let big = (1.0 - 0.14 * weak) * (1.0 - 0.10 * wind + 0.22 * kick) * ease_over((up - 0.55) / 0.45)
     p.swell(CORE, vec3(big))
-    let gape = 0.10 * ramp(0.35, 1.0, weak) + 0.10 * kick + 0.16 * ramp(0.0, 0.28, s)
+    let gape = 0.10 * ramp(0.35, 1.0, weak) + 0.10 * kick + 0.16 * ramp(0.0, 0.45, s)
     let ways = [vec3(0.0, 0.35, 0.0), vec3(1.0, -0.25, 0.3), vec3(-1.0, -0.15, -0.3)]
     for i in 0..3 { p.slide(SHARD + i, ways[i.to_usize()] * gape) }
     p.grow[HEART.to_usize()] = vec3(0.30 + 0.50 * wind + 0.13 * rage + 0.35 * kick)
@@ -372,7 +372,7 @@ fn spire_moves(team: i32, c: Cue, mut p: Pose) { let r = spire_bones(team)
         let a = way(team, k)
         let fall = ease_in(t)
         let side = if dot3(across(a), to_right(team)) * (if team == 0 { -1.0 } else { 1.0 }) > 0.0 { 1.0 } else { -1.0 }
-        let goal = blend3(r.carry(p, LO + k, r.at[(HI + k).to_usize()]), outward(a) * 1.75 + across(a) * (side * 0.35) + vec3(0.0, 0.26, 0.0), fall) + vec3(0.0, 0.25 * sine(t * PI) - 1.4 * ease((s - 1.4) / 1.0), 0.0)
+        let goal = blend3(r.carry(p, LO + k, r.at[(HI + k).to_usize()]), outward(a) * 1.75 + across(a) * (side * 0.35) + vec3(0.0, 0.26, 0.0), fall) + vec3(0.0, 0.25 * sine(t * PI) - 1.4 * ease((s - 2.0) / 1.0), 0.0)
         r.put(mut p, HI + k, goal)
         p.turn[(HI + k).to_usize()] = qmul(turn(outward(a), side * -1.62 * fall), p.turn[(HI + k).to_usize()]) }
     // banners hang and are blown back, stones hover
@@ -382,7 +382,7 @@ fn spire_moves(team: i32, c: Cue, mut p: Pose) { let r = spire_bones(team)
         else { p.slide(j, vec3(0.05 * sine(x), 0.10 * sine(x * 0.8), 0.0) - back * (0.35 * kick) + vec3(0.0, -4.5 * ease_in((s - 0.7) / 0.6) - 4.0 * (1.0 - up), 0.0))
             p.bend(j, 0.2 * sine(x * 0.6), 0.25 * c.time, 0.0) } }
     // the crystal falls through the claws, bursts on the steps, and all of it goes down in its own dust
-    if s > 0.0 { let drop = ease_in((s - 0.32) / 0.42)
+    if s > 0.0 { let drop = ease_in((s - 0.50) / 0.45)
         p.slide(CORE, vec3(0.0, -2.75 * drop, 0.0))
         p.bend(CORE, 0.9 * drop, 0.0, 0.7 * drop)
         let burst = s - CRYSTAL_BURSTS
@@ -391,9 +391,9 @@ fn spire_moves(team: i32, c: Cue, mut p: Pose) { let r = spire_bones(team)
                 p.bend(SHARD + i, burst * 9.0, 0.0, burst * 6.0)
                 p.swell(SHARD + i, vec3(max(1.0 - burst / 0.75, 0.01))) }
             p.grow[HEART.to_usize()] = vec3(max(1.7 * (1.0 - burst / 0.22), 0.01)) }
-        p.slide(HALO, vec3(0.0, -4.4 * ease_in((s - 0.50) / 0.55), 0.0) + to_us(team) * (0.5 * sat((s - 0.5) / 0.5)))
-        p.bend(HALO, 0.7 * ease_in((s - 0.5) / 0.5), 0.0, 0.4 * ease_in((s - 0.5) / 0.5))
-        p.slide(0, vec3(0.0, -1.1 * ease((s - 1.5) / 1.0), 0.0)) }
+        p.slide(HALO, vec3(0.0, -4.4 * ease_in((s - 0.75) / 0.55), 0.0) + to_us(team) * (0.5 * sat((s - 0.75) / 0.5)))
+        p.bend(HALO, 0.7 * ease_in((s - 0.75) / 0.5), 0.0, 0.4 * ease_in((s - 0.75) / 0.5))
+        p.slide(0, vec3(0.0, -1.1 * ease((s - 2.2) / 1.1), 0.0)) }
 }
 
 // ---------------------------------------------------------------- the Heartwell: where everything sits
@@ -608,7 +608,7 @@ fn great_crystal(mut s: Shape, team: i32) { let q = quarry(team)
     s.place(from, vec3(0.0, WELL_HIGH, 0.0), no_turn(), 1.08) }
 
 // ---------------------------------------------------------------- the Heartwell: how it moves
-/// Seconds from the last blow to the burst.
+/// Seconds from the last blow to the burst. Sound 110 keeps the same time.
 pub const WELL_BURST: f32 = 2.55
 /// The turn of ring `g`: it leans one way, turns in itself, and its lean wanders slowly round.
 fn ring_turn(team: i32, g: i32, time: f32, calm: f32) -> vec4 { let i = g.to_usize()
