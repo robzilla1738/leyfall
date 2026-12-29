@@ -207,23 +207,35 @@ fn wait(mut r: Room, o: Order) { let mut v: Vec<u8> = Vec.new()
     r.soon_count += 1u32 }
 fn hand_to_bot(mut r: Room, seat: i32, strength: i32) { wait(mut r, Order { seat: seat, kind: O_BOT, a: strength, target: -1, at: vec2(0.0, 0.0) }) }
 
-/// Champions for whoever did not choose: never two of one on a side, and first those of a type the side still lacks.
-fn choose_champs(mut r: Room) {
+/// Champions for whoever did not choose, or only for the bots: never two of one on a side, and first those of a type the side still lacks.
+fn choose_champs(mut r: Room, people: bool) {
     for i in 0..SEATS { let s = i.to_usize()
-        if r.lobby.chairs[s].champ >= 0 { continue }
+        if r.lobby.chairs[s].champ >= 0 || !people && r.lobby.chairs[s].bot == 0 { continue }
         let mut types = 0u32
         for j in i / 5 * 5..i / 5 * 5 + 5 { let c = r.lobby.chairs[j.to_usize()].champ
             if c >= 0 { types = types | 1u32 << type_of(c).to_u32() } }
         let mut best = -1
         let mut worth = -1.0
-        for c in 0..CHAMPS { if !r.lobby.free(c, i) { continue }
+        for c in 0..CHAMPS { if r.lobby.holder(c, i) >= 0 { continue }
             let w = r.dice.unit() + if (types & 1u32 << type_of(c).to_u32()) == 0u32 { 1.0 } else { 0.0 }
             if w > worth { worth = w
                 best = c } }
         r.lobby.chairs[s].champ = best }
 }
+/// Bots show what they will play before the match, and give it up when a person wants it.
+fn settle_bots(mut r: Room) {
+    for i in 0..SEATS { let c = r.lobby.chairs[i.to_usize()]
+        if c.owner >= 0 || c.champ < 0 { continue }
+        let h = r.lobby.holder(c.champ, i)
+        if h >= 0 && r.lobby.chairs[h.to_usize()].owner >= 0 { r.lobby.chairs[i.to_usize()].champ = -1 } }
+    choose_champs(mut r, false) }
+/// A bot on every place that is empty.
+pub fn company(mut r: Room) {
+    for i in 0usize..10usize { if r.lobby.chairs[i].owner < 0 { r.lobby.chairs[i].bot = r.lobby.fill } }
+    settle_bots(mut r)
+    r.dirty = true }
 fn begin(mut r: Room, now: f64) {
-    choose_champs(mut r)
+    choose_champs(mut r, true)
     for i in 0usize..10usize { let mut c = r.lobby.chairs[i]
         if c.owner < 0 { if c.bot == 0 { c.bot = r.lobby.fill }
             c.spell = r.dice.below(SPELLS) }
@@ -279,9 +291,9 @@ fn again(mut r: Room) {
         c.ready = false
         c.held = false
         if c.owner < 0 { c = no_chair()
-            c.bot = r.lobby.setup.bots[i]
-            if c.bot > 0 { c.champ = r.lobby.setup.champs[i] } }
+            c.bot = r.lobby.setup.bots[i] }
         r.lobby.chairs[i] = c }
+    settle_bots(mut r)
     r.dirty = true
 }
 /// Closes one tick: what came in goes into the log. False when the log has no room.
@@ -419,6 +431,7 @@ pub fn hear(mut r: Room, who: i32, b: [u8], now: f64, mut mail: Vec<u8>) {
         C_CHAMP => { let s = f.get8(b).to_i32()
             let c = f.get8(b).to_i32()
             if !f.bad && choosing && s < SEATS && mine_to_set(r, who, s) && (c == 255 || (c < CHAMPS && r.lobby.free(c, s))) { r.lobby.chairs[s.to_usize()].champ = if c == 255 { -1 } else { c }
+                settle_bots(mut r)
                 r.dirty = true } }
         C_SPELL => { let s = f.get8(b).to_i32()
             let c = f.get8(b).to_i32()
@@ -431,8 +444,10 @@ pub fn hear(mut r: Room, who: i32, b: [u8], now: f64, mut mail: Vec<u8>) {
             let v = f.get8(b).to_i32()
             if !f.bad && choosing && host && v <= 4 {
                 if s == 255 && v > 0 { r.lobby.fill = v
+                    for i in 0usize..10usize { if r.lobby.chairs[i].bot > 0 { r.lobby.chairs[i].bot = v } }
                     r.dirty = true } else if s < SEATS && r.lobby.chairs[s.to_usize()].owner < 0 { r.lobby.chairs[s.to_usize()].bot = v
                     if v == 0 { r.lobby.chairs[s.to_usize()].champ = -1 }
+                    settle_bots(mut r)
                     r.dirty = true } } }
         C_START => { if choosing && host { if r.lobby.can_start() { begin(mut r, now) } else { refuse(mut mail, k, NO_READY) } } }
         C_CHAT => { chat(mut r, k, mut f, b, mut mail) }
@@ -477,15 +492,19 @@ fn sit(mut r: Room, who: i32, s: i32) {
         return }
     if r.lobby.phase == PHASE_OVER { return }
     let mut c = no_chair()
+    // a bot that sat there takes the place that comes free
     if old >= 0 { c = r.lobby.chairs[old.to_usize()]
-        r.lobby.chairs[old.to_usize()] = no_chair() }
+        let mut b = no_chair()
+        if s != 255 { b.bot = r.lobby.chairs[s.to_usize()].bot }
+        r.lobby.chairs[old.to_usize()] = b }
     r.lobby.members[k].seat = if s == 255 { -1 } else { s }
     if s != 255 { c.owner = who
         c.ready = false
         c.bot = 0
         r.lobby.chairs[s.to_usize()].champ = -1
-        if c.champ >= 0 && !r.lobby.free(c.champ, s) { c.champ = -1 }
-        r.lobby.chairs[s.to_usize()] = c }
+        r.lobby.chairs[s.to_usize()] = c
+        if c.champ >= 0 && !r.lobby.free(c.champ, s) { r.lobby.chairs[s.to_usize()].champ = -1 } }
+    settle_bots(mut r)
     r.dirty = true
 }
 fn chat(mut r: Room, k: usize, mut f: Finger, b: [u8], mut mail: Vec<u8>) {

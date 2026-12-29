@@ -1,0 +1,103 @@
+//! A room for friends: what one is called, open one, or join one by its five letters. And what went wrong, with a way on.
+use kit.*
+use pane.*
+use net.*
+use crate.state.*
+use crate.bits.*
+use crate.words.{trouble_head, trouble_text}
+
+pub fn friends(mut f: Front, mut pen: Pen, mut l: Link) {
+    let sw = pen.w
+    let sh = pen.h
+    shade(mut pen, 0.45, 0)
+    let small = low(pen)
+    let calling = l.wire == WIRE_CALLING
+    let mid = sw * 0.5
+    let mut y = if small { 62.0 } else { sh * 0.5 - 380.0 }
+    pen.gloom(mid, y + 20.0, 900.0, 260.0, 0.6)
+    pen.text(mid, y + 6.0, gilded(if small { 40.0 } else { 56.0 }).middle(), "Play with friends")
+    y += if small { 34.0 } else { 58.0 }
+    if f.trouble != 0 { y += trouble(mut f, mut pen, mid, y) + 18.0 }
+    if f.tabs { y += lonely(mut pen, mid, y) + 18.0 }
+    // what one is called
+    let r = around(mid, y + 66.0, 860.0, 132.0)
+    pen.panel(r, tint(0xa890ffu32, 1.0))
+    pen.text(r.x + 44.0, r.y + 58.0, strong(22.0, CREAM), "Your name")
+    pen.text(r.x + 44.0, r.y + 84.0, plain(17.0, tint(0xc9c0dcu32, 1.0)), "The others see it. This page remembers it.")
+    if pen.field(ID_FRIENDS + 1, rect(r.right() - 424.0, r.mid_y() - 28.0, 380.0, 56.0), strong(24.0, CREAM), f.name, f.field == FIELD_NAME, "Write it here") { f.field = FIELD_NAME }
+    y = r.foot() + 18.0
+    let high = if small { 200.0 } else { 312.0 }
+    let a = rect(mid - 430.0, y, 421.0, high)
+    let b = rect(mid + 9.0, y, 421.0, high)
+    let named = f.name.n > 0
+    pen.panel(a, tint(0xffb860u32, 1.0))
+    way(mut pen, a, SG_FLAG, "Open a room", "You get five letters and a link to send around.", small)
+    if pen.button(ID_FRIENDS + 2, rect(a.x + 40.0, a.foot() - 84.0, a.w - 80.0, 54.0), "Open a room", B_MAIN, named && !calling) { l.name(my_name(f))
+        f.trouble = 0
+        l.host() }
+    pen.panel(b, tint(0x60d0ffu32, 1.0))
+    way(mut pen, b, SG_DOOR, "Join one", "Type the five letters a friend has sent you.", small)
+    letters(mut f, mut pen, rect(b.x + 40.0, b.foot() - 88.0, b.w - 80.0, 62.0), named && !calling)
+    if !named { pen.text(mid, y + high + 34.0, strong(17.0, HOLD_INK).middle(), "First write what the others should call you.") }
+    if calling { let s = around(mid, y + high * 0.5, 460.0, 170.0)
+        shade(mut pen, 0.5, ID_BLOCK)
+        pen.panel(s, tint(0x60d0ffu32, 1.0))
+        turning(mut pen, s.x + 74.0, s.mid_y() - 18.0, 22.0)
+        pen.text(s.x + 116.0, s.mid_y() - 11.0, strong(21.0, CREAM), "Looking for the room")
+        if pen.button(ID_FRIENDS + 9, rect(s.mid_x() - 80.0, s.foot() - 62.0, 160.0, 40.0), "Leave it", B_QUIET, true) { quit(mut f, mut l) } }
+    if back(mut pen, ID_FRIENDS, "Back", f.field == FIELD_NONE && f.sheet == SHEET_NONE) { f.trouble = 0
+        if calling { quit(mut f, mut l) }
+        arrive(mut f, AT_TITLE) }
+}
+/// The head of one of the two ways: its sign, its name and a line about it.
+fn way(mut pen: Pen, r: Rect, sign: i32, name: str, words: str, small: bool) {
+    let mut y = r.y + 48.0
+    if !small { pen.glow(r.mid_x(), y + 24.0, 150.0, 150.0, thin(tint(0xb48cffu32, 1.0), 0.22))
+        pen.sign(around(r.mid_x(), y + 24.0, 74.0, 74.0), sign, WHITE)
+        y += 98.0 }
+    pen.text(r.mid_x(), y, carved(if small { 24.0 } else { 31.0 }, CREAM).middle(), name)
+    pen.tight(r.mid_x(), y + if small { 24.0 } else { 32.0 }, plain(if small { 15.5 } else { 18.0 }, tint(0xc9c0dcu32, 1.0)).middle(), words, r.w - 50.0);
+}
+/// Five stones, a letter in each.
+fn letters(mut f: Front, mut pen: Pen, r: Rect, ready: bool) {
+    let now = pen.time
+    let on = f.field == FIELD_CODE
+    let w = (r.w - 4.0 * 10.0) / 5.0
+    if !ready { pen.fade = 0.45 }
+    for i in 0..5 { let c = rect(r.x + i.to_f32() * (w + 10.0), r.y, w, r.h)
+        let next = on && i == min(f.code.n, 4)
+        let mut p = pit()
+        p.radius = 10.0
+        p.look = all_corners(C_CUT)
+        p.line = if next { GOLD_LIGHT } else { thin(GOLD, 0.8) }
+        p.wide = if next { 1.8 } else { 1.1 }
+        if next { pen.shine(c, 10.0, p.look, 14.0, thin(tint(0xffb860u32, 1.0), 0.28)) }
+        pen.plate(c, p)
+        if i < f.code.n { pen.codes(c.mid_x(), c.mid_y() + 38.0 * CAP_HALF, gilded(38.0).middle(), [f.code.c[i.to_usize()]], 1); } else if next && fract(now * 1.1) < 0.6 { pen.fill(rect(c.mid_x() - 1.0, c.mid_y() - 14.0, 2.0, 28.0), 0.0, 0.0, GOLD_LIGHT, GOLD_LIGHT) } }
+    pen.fade = 1.0
+    pen.spot(ID_FRIENDS + 3, r)
+    if pen.clicked == ID_FRIENDS + 3 && ready { f.field = FIELD_CODE
+        f.code.n = 0 }
+}
+fn trouble(mut f: Front, mut pen: Pen, mid: f32, y: f32) -> f32 {
+    let words = trouble_text(f.trouble)
+    let l = plain(17.5, CREAM)
+    let h = pen.prose_high(700.0, l, words) + 64.0
+    let r = rect(mid - 430.0, y, 860.0, h)
+    pen.note(r, BAD)
+    pen.sign(around(r.x + 52.0, r.mid_y(), 46.0, 46.0), SG_PING + 1, WHITE)
+    pen.text(r.x + 94.0, r.y + 36.0, strong(21.0, tint(0xffb0a0u32, 1.0)), trouble_head(f.trouble))
+    pen.prose(r.x + 94.0, r.y + 45.0, 700.0, l, words)
+    h
+}
+/// No relay behind this page: say what can be done.
+fn lonely(mut pen: Pen, mid: f32, y: f32) -> f32 {
+    let words = "This page was opened as a file, so there is no relay to carry a match to other computers. Two tabs of this browser can play together. To play with friends far away, one of you runs the small relay that comes with the game: docs/MULTIPLAYER.md says how."
+    let l = plain(17.0, CREAM)
+    let h = pen.prose_high(740.0, l, words) + 28.0
+    let r = rect(mid - 430.0, y, 860.0, h)
+    pen.note(r, tint(0x8fb8ffu32, 1.0))
+    pen.sign(around(r.x + 48.0, r.mid_y(), 44.0, 44.0), SG_DOOR, WHITE)
+    pen.prose(r.x + 88.0, r.y + 11.0, 740.0, l, words)
+    h
+}

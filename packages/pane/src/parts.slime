@@ -170,6 +170,32 @@ impl Pen {
         e.deep = 26.0
         self.plate(r, e)
     }
+    /// A field to write in. `on` while the keys go into it, `hollow` is what it says while it is empty. True when it was clicked.
+    pub fn field(mut self, id: i32, r: Rect, l: Look, e: Entry, on: bool, hollow: str) -> bool {
+        let k = self.heat(id, false)
+        let j = self.warm(id + 1000000, on, 14.0)
+        let mut b = pit()
+        b.radius = min(r.h * 0.3, 12.0)
+        b.look = all_corners(C_CUT)
+        b.line = mingle(thin(GOLD_DEEP, 0.9), GOLD_LIGHT, max(j, k * 0.6))
+        b.wide = 1.2 + 0.4 * j
+        b.glow = thin(tint(0x7a62c8u32, 1.0), 0.25 * j)
+        if j > 0.02 { self.shine(r, b.radius, b.look, 14.0, thin(tint(0xffb860u32, 1.0), 0.20 * j)) }
+        self.plate(r, b)
+        let room = r.w - r.h * 0.7
+        let left = r.x + r.w * l.side + r.h * 0.35 * (1.0 - 2.0 * l.side)
+        let base = r.mid_y() + l.size * CAP_HALF
+        let mut end = 0.0
+        if e.n == 0 { if !on || l.side == 0.0 { let mut h = self.fit(l, hollow, room)
+                h.head = FAINT
+                h.foot = FAINT
+                self.text(left + if on { 5.0 } else { 0.0 }, r.mid_y() + h.size * CAP_HALF, h, hollow) } } else { let look = self.codes_fit(l, e.c, e.n, room)
+            end = self.codes(left, r.mid_y() + look.size * CAP_HALF, look, e.c, e.n) }
+        if on && fract(self.time * 1.1) < 0.6 { let x = left + end * (1.0 - l.side) + if e.n > 0 { 3.0 } else { 0.0 }
+            self.fill(rect(x, base - l.size * 0.80, 2.0, l.size * 0.92), 0.0, 0.0, GOLD_LIGHT, GOLD_LIGHT) }
+        self.spot(id, r)
+        self.clicked == id
+    }
     /// The cap of a key, for telling which one to press.
     pub fn key_cap(mut self, x: f32, y: f32, size: f32, label: str) {
         let l = strong(size * 0.62, tint(0xf6ead2u32, 1.0)).middle()

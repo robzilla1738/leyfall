@@ -32,6 +32,7 @@ pub struct Stage {
     pub seat: i32,          // whose eyes these are
     pub crackle: f32, pub next_bolt: f32, pub blow: f32,
     pub calm: bool,         // the player wants no shaking
+    pub nobody: bool,       // no one plays here: no rings under feet, no pain, nothing to be heard
 }
 /// Fills a stage that starts out as zeros.
 pub fn open_stage(mut s: Stage) {
@@ -94,6 +95,8 @@ fn field_map(w: World, recent: [f32; 9216], mut d: Deck, team: i32) {
 /// Once per tick of the rules, right after it: effects and sounds follow from the events.
 pub fn notice(mut s: Stage, w: World, seat: i32, mut d: Deck) {
     heed(mut s.troupe, w)
+    if s.nobody { feel(mut s.fx, w, seat)
+        return }
     felt(mut s, w, seat)
     feel(mut s.fx, w, seat)
     hear(mut s.ear, w, s.air, seat, mut d)
@@ -124,8 +127,8 @@ fn weather(mut s: Stage, w: World, seat: i32, dt: f32) {
     let me = w.units[seat.to_usize()]
     let hp = sat(me.hp / max(me.hp_max, 1.0))
     let dead = me.act == A_DEATH
-    s.air.hurt = near(s.air.hurt, if dead || me.kind == K_NONE { 0.0 } else { 0.55 * ramp(0.30, 0.08, hp) * (0.75 + 0.25 * sine(s.air.time * 5.5)) }, dt * 1.5)
-    s.air.grey = near(s.air.grey, if dead { 0.78 } else { 0.0 }, dt * (if dead { 0.9 } else { 2.5 }))
+    s.air.hurt = if s.nobody { 0.0 } else { near(s.air.hurt, if dead || me.kind == K_NONE { 0.0 } else { 0.55 * ramp(0.30, 0.08, hp) * (0.75 + 0.25 * sine(s.air.time * 5.5)) }, dt * 1.5) }
+    s.air.grey = if s.nobody { 0.0 } else { near(s.air.grey, if dead { 0.78 } else { 0.0 }, dt * (if dead { 0.9 } else { 2.5 })) }
     s.air.leyfall = ramp(LEYFALL - 2.0, LEYFALL + 9.0, w.clock)
     // the sky strikes when it likes: two quick flares, then dark
     if s.air.leyfall > 0.2 && s.air.time > s.next_bolt { s.next_bolt = s.air.time + 2.4 + 7.0 * hash1((s.air.time * 10.0).trunc_i32(), 71u32)
@@ -162,6 +165,7 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     s.troupe.hover = s.hover
     let bones = d.room(480 * 192)
     gather(mut s.troupe, w, s.air, mut d, bones, dt, k, seat)
+    if s.nobody { for i in 0..s.troupe.thing_n { s.troupe.thing[i.to_usize()].ring.w = 0.0 } }
     if s.troupe.row > 0 { d.pixels(X_BONES, 0, 0, 120, s.troupe.row, bones) }
     let at = d.room(16 * 900)
     let still = line_up(mut s.troupe, mut d, at)
@@ -172,7 +176,7 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     drift(mut s.fx, w, mut s.air, dt, k, seat)
     // effects may have moved the lens a little
     s.air.aim()
-    score(mut s.ear, w, seat, dt, mut d)
+    if !s.nobody { score(mut s.ear, w, seat, dt, mut d) }
     load(mut s.fx, mut d)
     s.air.send(mut d)
     walkers(s.troupe, s.air.lens.focus, mut d)
@@ -319,6 +323,10 @@ pub fn crown(s: Stage, i: i32) -> vec3 { let b = s.troupe.body[i.to_usize()]
 /// An empty dark picture, for pages that are all glass.
 pub fn blank(mut s: Stage, mut d: Deck, width: i32, height: i32) {
     tables(mut s, mut d, width, height)
+    curtain(mut s, mut d, width, height) }
+/// The same while nothing is made yet: no model and no picture is asked for.
+pub fn curtain(mut s: Stage, mut d: Deck, width: i32, height: i32) {
+    if s.w != width || s.h != height { d.canvas(width, height) }
     s.air.w = width.to_f32()
     s.air.h = height.to_f32()
     s.air.aim()

@@ -1,0 +1,166 @@
+//! Pieces that several pages share.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use net.{Name, Lobby}
+use crate.state.*
+use crate.words.{strength, GAME}
+
+pub const ID_TITLE: i32 = 5000
+pub const ID_FRIENDS: i32 = 5100
+pub const ID_CHOOSE: i32 = 5200      // + 0-9 the champions
+pub const ID_SEAT: i32 = 5300        // + seat
+pub const ID_CARD: i32 = 5320
+pub const ID_ABILITY: i32 = 5360     // + slot
+pub const ID_SPELL: i32 = 5370
+pub const ID_SORT: i32 = 5380
+pub const ID_NAME: i32 = 5395
+pub const ID_TALK: i32 = 5400
+pub const ID_RESULT: i32 = 5500
+pub const ID_HOW: i32 = 5600
+pub const ID_WISHES: i32 = 5700
+pub const ID_BLOCK: i32 = -1
+
+/// Is this a screen as low as a phone held sideways?
+pub fn low(pen: Pen) -> bool { pen.h < 760.0 }
+/// Dusk over the whole picture; `id` stops the pointer from going through.
+pub fn shade(mut pen: Pen, much: f32, id: i32) {
+    let sw = pen.w
+    let sh = pen.h
+    let all = rect(0.0, 0.0, sw, sh)
+    pen.fill(all, 0.0, 0.0, vec4(0.035, 0.022, 0.085, much * 0.86), vec4(0.020, 0.012, 0.055, much))
+    if id != 0 { pen.spot(id, all) } }
+/// The name of the game in letters of old gold, with the ley line running behind it; `side` 0 begins at `x`, 0.5 is about it.
+/// `k` is how far the line has filled. Returns how wide it is.
+pub fn grand_name(mut pen: Pen, x: f32, base: f32, size: f32, side: f32, k: f32) -> f32 {
+    let mut l = gilded(size)
+    let wide = pen.wide(l, GAME)
+    let from = x - wide * side
+    let mid = from + wide * 0.5
+    pen.glow(mid, base - size * 0.28, wide * 1.35, size * 1.7, thin(tint(0xb48cffu32, 1.0), 0.13))
+    vein(mut pen, mid, base + size * 0.17, wide * 1.04, k)
+    // cut from the dark, then gold, then light on the upper edges
+    pen.text(from, base + size * 0.022, carved(size, tint(0x1a0d22u32, 0.95)).lit(vec4(0.02, 0.01, 0.05, 0.85)), GAME)
+    l.edge = tint(0x4a2a22u32, 0.9)
+    pen.text(from, base, l, GAME)
+    // now and then a light runs over it
+    let run = fract(pen.time / 7.0) * 5.0
+    if run < 1.0 && k >= 1.0 { let band = size * 0.16
+        for i in 0..3 { let bx = from - band + (wide + band * 2.0) * ease(run) + (i - 1).to_f32() * band * 0.5
+            pen.clip(rect(bx - band * 0.5, base - size, band, size * 1.4))
+            pen.text(from, base, carved(size, vec4(1.0, 0.97, 0.88, 0.30)), GAME) }
+        pen.unclip() }
+    wide }
+/// A ley line that fills with light from the middle of nowhere to the two ends. `k` is how far.
+pub fn vein(mut pen: Pen, x: f32, y: f32, w: f32, k: f32) {
+    let now = pen.time
+    let n = 24
+    for i in 0..n { let a = i.to_f32() / n.to_f32()
+        let b = (i + 1).to_f32() / n.to_f32()
+        let x0 = x - w * 0.5 + w * a
+        let x1 = x - w * 0.5 + w * b
+        let y0 = y + bend(a, now)
+        let y1 = y + bend(b, now)
+        let ym = y + bend((a + b) * 0.5, now) * 2.0 - (y0 + y1) * 0.5 + y
+        pen.wire(x0, y0, (x0 + x1) * 0.5, ym, x1, y1, 2.0, thin(tint(0x8a78c8u32, 1.0), 0.35), thin(tint(0x8a78c8u32, 1.0), 0.35), 0.0, 0.0)
+        let lit = sat((k - a) * n.to_f32())
+        if lit <= 0.0 { continue }
+        let c = mingle(tint(0xffb04au32, 1.0), tint(0x5fd0ffu32, 1.0), a)
+        pen.wire(x0, y0, (x0 + x1) * 0.5, ym, x1, y1, 14.0, thin(c, 0.16 * lit), thin(c, 0.16 * lit), 0.0, 0.0)
+        pen.wire(x0, y0, (x0 + x1) * 0.5, ym, x1, y1, 3.6, mingle(c, WHITE, 0.45), mingle(c, WHITE, 0.45), 0.0, 0.0) }
+    let hx = x - w * 0.5 + w * k
+    let hy = y + bend(k, now)
+    pen.glow(hx, hy, 130.0, 130.0, thin(tint(0xfff0d0u32, 1.0), 0.55))
+    pen.gem(hx, hy, 14.0, 19.0, 1.0, WHITE, tint(0xc89cffu32, 1.0), GOLD_LIGHT, CLEAR)
+    for i in 0..2 { let e = x + w * (i.to_f32() - 0.5)
+        pen.gem(e, y + bend(i.to_f32(), now), 12.0, 16.0, 0.8, side_ink(i), side_deep(i), GOLD_LIGHT, thin(side_ink(i), 0.4)) }
+}
+fn bend(a: f32, t: f32) -> f32 { sine(a * 9.0 + t * 0.7) * 7.0 * sine(a * 3.1416) }
+/// The way back, always at the top left. Escape does the same.
+pub fn back(mut pen: Pen, id: i32, label: str, keys: bool) -> bool {
+    let x = 40.0
+    let y = if low(pen) { 18.0 } else { 34.0 }
+    let l = strong(19.0, CREAM)
+    let r = rect(x, y, pen.wide(l, label) + 62.0, 42.0)
+    let k = pen.heat(id, false)
+    pen.gloom(r.mid_x(), r.mid_y(), r.w + 120.0, 110.0, 0.45)
+    pen.wire(x + 18.0 - 4.0 * k, r.mid_y(), x + 24.0 - 4.0 * k, r.mid_y() - 6.0, x + 30.0 - 4.0 * k, r.mid_y() - 11.0, 3.0, GOLD_LIGHT, GOLD, 0.2, 1.0)
+    pen.wire(x + 18.0 - 4.0 * k, r.mid_y(), x + 24.0 - 4.0 * k, r.mid_y() + 6.0, x + 30.0 - 4.0 * k, r.mid_y() + 11.0, 3.0, GOLD_LIGHT, GOLD, 0.2, 1.0)
+    pen.text(x + 44.0, r.mid_y() + 7.0, strong(19.0, mingle(CREAM, GOLD_LIGHT, k)), label)
+    if k > 0.02 { pen.rule(x + 44.0, r.foot() - 6.0, x + 44.0 + (r.w - 62.0) * k, r.foot() - 6.0, 1.4, GOLD, thin(GOLD, 0.0)) }
+    pen.spot(id, r)
+    pen.clicked == id || keys && pen.hand.takes(KY_ESC)
+}
+/// A champion's face in a ring. `k` how warm, `on` how chosen it is, 0 to 1.
+pub fn medal(mut pen: Pen, x: f32, y: f32, r: f32, champ: i32, ring: vec4, deep: vec4, k: f32, on: f32, grey: f32) {
+    let ink = if champ >= 0 { magic_ink(main_magic(champ)) } else { FAINT }
+    let much = max(on, k * 0.6)
+    if much > 0.02 { pen.glow(x, y, r * 3.3, r * 3.3, thin(ink, 0.42 * much)) }
+    let b = around(x, y, r * 2.0, r * 2.0)
+    pen.fill(b, r, all_corners(C_ROUND), if champ >= 0 { mingle(magic_deep(main_magic(champ)), ENAMEL_PIT, 0.25) } else { ENAMEL_HIGH }, ENAMEL_PIT)
+    if champ >= 0 { pen.face(b.inset(1.0), champ, r - 1.0, all_corners(C_ROUND), magic_deep(main_magic(champ)), mingle(WHITE, vec4(0.50, 0.48, 0.62, 1.0), grey), grey, 0.12 * k) }
+    pen.hoop(x, y, r, max(r * 0.085, 2.2), 0.0, 1.0, ring, deep, CLEAR, CLEAR)
+    if on > 0.02 { pen.hoop(x, y, r + 5.0, 2.0, 0.0, on, GOLD_LIGHT, thin(ink, 0.9), CLEAR, CLEAR) }
+}
+/// The name of who sits somewhere, in the letters they gave.
+pub fn write_name(mut pen: Pen, x: f32, y: f32, l: Look, n: Name, w: f32) -> f32 { let look = pen.codes_fit(l, n.c, n.n, w)
+    pen.codes(x, y, look, n.c, n.n) }
+/// Who sits on chair `i`: a name, or what kind of bot. Returns how wide it is.
+pub fn sitter_name(mut pen: Pen, x: f32, y: f32, l: Look, lobby: Lobby, i: i32, w: f32) -> f32 {
+    let c = lobby.chairs[i.to_usize()]
+    if c.owner >= 0 { let n = lobby.members[c.owner.to_usize()].name
+        if n.n > 0 { return write_name(mut pen, x, y, l, n, w) }
+        let t = if c.owner == lobby.me { "You" } else { "Somebody" }
+        return pen.tight(x, y, l, t, w) }
+    let s = strength(if c.bot > 0 { c.bot } else { max(lobby.fill, 1) })
+    let t = "{s} bot"
+    let look = pen.fit(l, t, w)
+    pen.write(x, y, look, t) }
+/// How good a connection is, as three small bars.
+pub fn bars(mut pen: Pen, x: f32, y: f32, ping: i32, away: bool) {
+    let n = if away { 0 } else if ping < 90 { 3 } else if ping < 180 { 2 } else { 1 }
+    let c = if n == 3 { GOOD } else if n == 2 { COIN } else { BAD }
+    for i in 0..3 { let h = 5.0 + 4.5 * i.to_f32()
+        let r = rect(x + i.to_f32() * 6.0, y - h, 4.0, h)
+        pen.fill(r, 1.0, 0.0, if i < n { c } else { thin(FAINT, 0.5) }, if i < n { deepen(c, 0.75) } else { thin(FAINT, 0.4) }) } }
+
+/// A tooltip: a sign, a name, a second line and some words. Goes beside the pointer and stays on the screen.
+pub fn slip(mut f: Front, mut pen: Pen, id: i32, sign: i32, name: str, more: str, words: str, last: str, ink: vec4) {
+    let sw = pen.w
+    let sh = pen.h
+    if pen.hot != id { return }
+    if f.tip_id != id { f.tip_t = if f.tip_id != 0 && f.tip_t > 0.2 { 0.1 } else { 0.0 }
+        f.tip_id = id }
+    f.tip_t += pen.dt
+    let up = sat((f.tip_t - 0.06) / 0.10)
+    if up <= 0.0 { return }
+    let wide = 370.0
+    let l = plain(17.0, CREAM)
+    let q = plain(15.5, QUIET)
+    let text_h = pen.prose_high(wide - 40.0, l, words)
+    let last_h = if last.len() > 0usize { pen.prose_high(wide - 40.0, q, last) + 14.0 } else { 0.0 }
+    let high = 82.0 + text_h + last_h
+    let mut r = rect(pen.x + 24.0, pen.y - high * 0.5, wide, high)
+    if r.right() > sw - 12.0 { r.x = pen.x - wide - 20.0 }
+    r.y = clamp(r.y, 12.0, max(sh - high - 12.0, 12.0))
+    pen.fade = up
+    pen.note(r, ink)
+    let s = rect(r.x + 20.0, r.y + 16.0, 46.0, 46.0)
+    if sign >= 0 { pen.token(s.mid_x(), s.mid_y(), 48.0, sign, ink) }
+    let x = if sign >= 0 { s.right() + 12.0 } else { r.x + 20.0 }
+    let head = pen.fit(strong(20.0, CREAM), name, r.right() - 18.0 - x)
+    pen.text(x, r.y + 36.0, head, name)
+    let second = pen.fit(plain(15.5, mingle(ink, CREAM, 0.35)), more, r.right() - 18.0 - x)
+    pen.text(x, r.y + 57.0, second, more)
+    let h = pen.prose(r.x + 20.0, r.y + 70.0, wide - 40.0, l, words)
+    if last.len() > 0usize { pen.rule(r.x + 20.0, r.y + 76.0 + h, r.right() - 20.0, r.y + 76.0 + h, 1.0, thin(GOLD, 0.5), thin(GOLD, 0.0))
+        pen.prose(r.x + 20.0, r.y + 80.0 + h, wide - 40.0, q, last) }
+    pen.fade = 1.0
+}
+/// Something that turns while one waits.
+pub fn turning(mut pen: Pen, x: f32, y: f32, r: f32) {
+    let now = pen.time
+    let t = now * 0.7
+    pen.hoop(x, y, r, 3.0, fract(t), 0.35, GOLD_LIGHT, thin(GOLD, 0.0), thin(FAINT, 0.35), CLEAR)
+    pen.gem(x, y, r * 0.5, r * 0.6, 0.6 + 0.4 * sine(now * 4.0), tint(0xd8c8ffu32, 1.0), tint(0x5a3fb0u32, 1.0), GOLD_LIGHT, CLEAR) }

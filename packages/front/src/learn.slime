@@ -1,0 +1,171 @@
+//! How to play, on one page, for someone who has never seen such a game: six pictures made of the game's own signs, with few words.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use crate.state.*
+use crate.bits.*
+
+pub fn how(mut f: Front, mut pen: Pen) {
+    let sw = pen.w
+    let sh = pen.h
+    let up = pen.warm(ID_HOW, f.sheet == SHEET_HOW, 18.0)
+    if up < 0.01 { return }
+    let small = low(pen)
+    pen.fade = up
+    shade(mut pen, 0.72, if f.sheet == SHEET_HOW { ID_BLOCK } else { 0 })
+    let w = min(sw - 48.0, 1560.0)
+    let h = min(sh - 40.0, 900.0)
+    let r = around(sw * 0.5, sh * 0.5 - 16.0 * (1.0 - up), w, h)
+    pen.panel(r, tint(0xa890ffu32, 1.0))
+    let head = if small { 46.0 } else { 74.0 }
+    pen.text(r.mid_x(), r.y + if small { 38.0 } else { 58.0 }, gilded(if small { 27.0 } else { 38.0 }).middle(), "How to play")
+    let gap = if small { 10.0 } else { 18.0 }
+    let foot = if small { 14.0 } else { 26.0 }
+    let cw = (r.w - 40.0 - gap * 2.0) / 3.0
+    let ch = (r.h - head - foot - gap) * 0.5
+    for i in 0..6 { let c = rect(r.x + 20.0 + (i % 3).to_f32() * (cw + gap), r.y + head + (i / 3).to_f32() * (ch + gap), cw, ch)
+        let mut e = pit()
+        e.radius = 18.0
+        e.look = all_corners(C_CUT)
+        e.head = tint(0x1b1632u32, 0.9)
+        e.foot = tint(0x100c20u32, 0.9)
+        e.line = thin(GOLD, 0.45)
+        pen.plate(c, e)
+        lesson(mut pen, i, c, small) }
+    if f.sheet == SHEET_HOW && pen.button(ID_HOW + 1, rect(r.right() - if small { 130.0 } else { 190.0 }, r.y + if small { 9.0 } else { 20.0 }, if small { 112.0 } else { 160.0 }, if small { 32.0 } else { 42.0 }), "Got it", B_MAIN, true) { f.sheet = SHEET_NONE }
+    pen.fade = 1.0
+}
+fn lesson(mut pen: Pen, i: i32, c: Rect, small: bool) {
+    let names = ["The goal", "Your hands", "Growing strong", "Six magics", "When two of them meet", "The land"]
+    let words = [
+        "Three roads lead to the Heartwell of the other side. Break the Spires on the way, then break the Heartwell, and the match is yours.",
+        "",
+        "Strike the last blow on a runeling and its gold is yours. Go home with B, buy relics with P. With every level an ability grows.",
+        "",
+        "An ability leaves its magic on a foe for 4 seconds. A different magic on top, yours or a friend's, sets off a Surge: more harm, and what the second one does.",
+        "Whoever fights somewhere makes it bloom in the colour of their side. On your own ground you walk faster and heal sooner, and your side sees everything there.",
+    ]
+    let size = if small { 14.5 } else { 17.5 }
+    let head = if small { 22.0 } else { 30.0 }
+    pen.text(c.x + 20.0, c.y + head + 4.0, carved(if small { 18.0 } else { 23.0 }, GOLD_LIGHT), names[i.to_usize()])
+    let l = plain(size, CREAM)
+    let t = words[i.to_usize()]
+    let high = if t.len() > 0usize { pen.prose_high(c.w - 40.0, l, t) } else { 0.0 }
+    if high > 0.0 { pen.prose(c.x + 20.0, c.foot() - high - if small { 8.0 } else { 16.0 }, c.w - 40.0, l, t); }
+    let r = rect(c.x + 20.0, c.y + head + 14.0, c.w - 40.0, c.h - head - 14.0 - high - if small { 14.0 } else { 26.0 })
+    match i {
+        0 => { goal(mut pen, r) }
+        1 => { keys(mut pen, r, small) }
+        2 => { grow(mut pen, r) }
+        3 => { magics(mut pen, r, small) }
+        4 => { surge(mut pen, r) }
+        _ => { land(mut pen, r) }
+    }
+}
+/// The land from above: two Heartwells, three roads, the river between them.
+fn goal(mut pen: Pen, r: Rect) {
+    let h = r.h
+    let w = min(r.w, h * 3.2)
+    let x0 = r.mid_x() - w * 0.5 + h * 0.22
+    let x1 = r.mid_x() + w * 0.5 - h * 0.22
+    let y = r.mid_y()
+    let mid = r.mid_x()
+    pen.wire(mid - h * 0.10, r.y, mid + h * 0.16, y, mid - h * 0.10, r.foot(), h * 0.13, thin(tint(0x5fc8ffu32, 1.0), 0.28), thin(tint(0x5fc8ffu32, 1.0), 0.28), 0.0, 0.0)
+    for k in 0..3 { let bow = (k - 1).to_f32() * h * 0.80
+        pen.wire(x0, y, mid, y + bow, x1, y, 7.0, thin(side_ink(0), 0.35), thin(side_ink(1), 0.35), 0.0, 0.0)
+        pen.wire(x0, y, mid, y + bow, x1, y, 2.2, side_ink(0), side_ink(1), 0.0, 0.0)
+        for s in 0..4 { let t = match s { 0 => 0.24, 1 => 0.38, 2 => 0.62, _ => 0.76 }
+            let px = blend(blend(x0, mid, t), blend(mid, x1, t), t)
+            let py = blend(blend(y, y + bow, t), blend(y + bow, y, t), t)
+            pen.sign(around(px, py - 3.0, h * 0.17, h * 0.17), SG_SPIRE, mingle(side_ink(s / 2), WHITE, 0.4)) } }
+    for s in 0..2 { let x = if s == 0 { x0 } else { x1 }
+        pen.glow(x, y, h * 0.75, h * 0.75, thin(side_ink(s), 0.5))
+        pen.sign(around(x, y, h * 0.38, h * 0.38), SG_HEART, WHITE) }
+    pen.sign(around(blend(x0, x1, 0.5), y, h * 0.20, h * 0.20), SG_CLASH, WHITE)
+}
+fn keys(mut pen: Pen, r: Rect, small: bool) {
+    let size = if small { 14.5 } else { 17.0 }
+    let rows = [("Right button", "Walk there. On a foe: attack"), ("Q W E R", "Your four abilities, toward the pointer"), ("D F", "Blink away, and your extra spell"), ("B", "Go home to the spring: heal and buy"), ("P Tab", "The shop, and how everyone does"), ("4", "Plant a Watcher, an eye in the ground"), ("Space", "Look back at yourself")]
+    let step = min(r.h / 7.0, 40.0)
+    let cap = min(step - 4.0, 28.0)
+    let col = min(r.w * 0.33, 150.0)
+    for i in 0usize..7usize { let y = r.y + step * (i.to_f32() + 0.5)
+        let mut x = r.x + cap * 0.5
+        let row = rows[i]
+        if i == 0usize { mouse(mut pen, x + 2.0, y, cap) } else if i == 6usize { wide_cap(mut pen, x - cap * 0.5, y, cap, "Space") } else if i == 4usize { pen.key_cap(x, y, cap, "P")
+            wide_cap(mut pen, x + cap * 0.5 + 6.0, y, cap, "Tab") } else { let t = row.0
+            for ch in t.split(" ") { pen.key_cap(x, y, cap, ch)
+                x += cap + 5.0 } }
+        let w = row.1
+        pen.tight(r.x + col, y + size * 0.35, plain(size, CREAM), w, r.w - col); }
+}
+fn wide_cap(mut pen: Pen, x: f32, y: f32, size: f32, label: str) {
+    let l = strong(size * 0.52, CREAM)
+    let w = pen.wide(l, label) + size * 0.7
+    let r = rect(x, y - size * 0.5, w, size)
+    let mut e = enamel()
+    e.radius = size * 0.2
+    e.look = all_corners(C_SOFT)
+    e.wide = 1.2
+    pen.plate(r, e)
+    pen.text_in(r, l.middle(), label)
+}
+fn mouse(mut pen: Pen, x: f32, y: f32, size: f32) {
+    let r = around(x, y, size * 0.72, size)
+    pen.fill(r, size * 0.34, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_LOW)
+    pen.fill(rect(x + 1.0, r.y + 2.0, r.w * 0.5 - 3.0, size * 0.42), size * 0.26, corners(C_SHARP, C_ROUND, C_SHARP, C_SHARP), GOLD_LIGHT, GOLD)
+    pen.frame(r, size * 0.34, all_corners(C_ROUND), GOLD, 1.3)
+    pen.rule(x, r.y + 2.0, x, r.y + size * 0.46, 1.2, GOLD, GOLD)
+}
+fn arrow(mut pen: Pen, x0: f32, x1: f32, y: f32) {
+    pen.rule(x0, y, x1, y, 2.0, thin(GOLD, 0.2), GOLD_LIGHT)
+    pen.wire(x1 - 9.0, y - 7.0, x1 - 3.0, y - 2.0, x1, y, 2.0, GOLD_LIGHT, GOLD_LIGHT, 0.2, 0.0)
+    pen.wire(x1 - 9.0, y + 7.0, x1 - 3.0, y + 2.0, x1, y, 2.0, GOLD_LIGHT, GOLD_LIGHT, 0.2, 0.0)
+}
+fn grow(mut pen: Pen, r: Rect) {
+    let s = min(r.h * 0.72, r.w * 0.15)
+    let y = r.mid_y()
+    let signs = [SG_MINION, SG_GOLD, SG_HOME, SG_RELIC + 20]
+    for i in 0..4 { let x = r.x + r.w * (0.13 + 0.247 * i.to_f32())
+        pen.glow(x, y, s * 1.8, s * 1.8, thin(tint(0xffc070u32, 1.0), 0.16))
+        pen.token(x, y, s, signs[i.to_usize()], GOLD)
+        if i < 3 { arrow(mut pen, x + s * 0.62, x + r.w * 0.247 - s * 0.62, y) } }
+}
+fn magics(mut pen: Pen, r: Rect, small: bool) {
+    let size = if small { 14.0 } else { 16.5 }
+    let ch = r.h / 3.0
+    let cw = r.w * 0.5
+    for m in 0..6 { let x = r.x + (m % 2).to_f32() * cw
+        let y = r.y + ((m / 2).to_f32() + 0.5) * ch
+        let s = min(ch * 0.86, 62.0)
+        pen.glow(x + s * 0.5, y, s * 1.7, s * 1.7, thin(magic_ink(m), 0.22))
+        pen.sign(around(x + s * 0.5, y, s, s), SG_MAGIC + m, WHITE)
+        pen.text(x + s + 10.0, y - 2.0, strong(size + 2.0, magic_ink(m)), magic_name(m))
+        let t = match m { 0 => "bursts around them", 1 => "holds them fast", 2 => "leaps to three more", 3 => "heals you and a friend", 4 => "readies you sooner", _ => "silences them" }
+        pen.tight(x + s + 10.0, y + size + 3.0, plain(size, QUIET), t, cw - s - 16.0); }
+}
+fn surge(mut pen: Pen, r: Rect) {
+    let now = pen.time
+    let s = min(r.h * 0.74, r.w * 0.19)
+    let y = r.mid_y()
+    let xs = [r.x + r.w * 0.16, r.x + r.w * 0.46, r.x + r.w * 0.84]
+    pen.sign(around(xs[0], y, s, s), SG_MAGIC + 1, WHITE)
+    pen.text((xs[0] + xs[1]) * 0.5, y + s * 0.16, strong(s * 0.5, GOLD_LIGHT).middle(), "+")
+    pen.sign(around(xs[1], y, s, s), SG_MAGIC, WHITE)
+    arrow(mut pen, xs[1] + s * 0.62, xs[2] - s * 0.80, y)
+    let k = 0.5 + 0.5 * sine(now * 3.0)
+    pen.glow(xs[2], y, s * (2.6 + 0.3 * k), s * (2.6 + 0.3 * k), thin(magic_ink(0), 0.40 + 0.2 * k))
+    pen.sign(around(xs[2], y, s * 1.25, s * 1.25), SG_SURGE, WHITE)
+}
+/// A piece of ground that both sides want.
+fn land(mut pen: Pen, r: Rect) {
+    let now = pen.time
+    let s = min(r.h * 0.80, r.w * 0.24)
+    let b = rect(r.x + r.w * 0.08, r.mid_y() - s * 0.30, r.w * 0.84, s * 0.60)
+    pen.contest(b, 0.0, 0.5 + 0.06 * sine(now * 0.8), 0.5 - 0.06 * sine(now * 0.8))
+    for t in 0..2 { let x = if t == 0 { b.x } else { b.right() }
+        pen.glow(x, r.mid_y(), s * 1.6, s * 1.6, thin(side_ink(t), 0.4))
+        pen.sign(around(x, r.mid_y(), s, s), SG_DAWN + t, WHITE)
+        pen.text(x + if t == 0 { s * 0.62 } else { s * -0.62 }, r.mid_y() + 7.0, if t == 0 { strong(19.0, WHITE).edged() } else { strong(19.0, WHITE).right().edged() }, side_name(t)) }
+}

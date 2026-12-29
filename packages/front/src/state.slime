@@ -1,0 +1,115 @@
+//! What the pages round a match remember, and how one gets from page to page.
+use kit.*
+use wire.*
+use sim.{World}
+use view.{Lens}
+use pane.*
+use net.*
+use crate.past.*
+use crate.words.{TIPS}
+
+pub const AT_LOAD: i32 = 0         // models, pictures and letters are being made
+pub const AT_TITLE: i32 = 1
+pub const AT_FRIENDS: i32 = 2      // opening and joining rooms, and what went wrong with them
+pub const AT_CHOOSE: i32 = 3
+pub const AT_FACES: i32 = 4        // both sides face to face while the relay counts down
+pub const AT_MATCH: i32 = 5
+pub const AT_RESULT: i32 = 6
+
+pub const SHEET_NONE: i32 = 0      // a page that lies over any other
+pub const SHEET_HOW: i32 = 1
+pub const SHEET_WISHES: i32 = 2
+
+pub const FIELD_NONE: i32 = 0      // where letters go
+pub const FIELD_NAME: i32 = 1
+pub const FIELD_CODE: i32 = 2
+pub const FIELD_TALK: i32 = 3
+
+const KEPT_NAME: i32 = 2           // what the page keeps, see hud.keep_wishes
+const KEPT_CHOICE: i32 = 3
+
+pub struct Front {
+    pub page: i32, pub t: f32,                  // where we are and for how long
+    pub sheet: i32,
+    pub ready: f32, pub tabs: bool,             // how much is made; whether only tabs of this browser can play together
+    pub set: i32, pub veil: f32,                // what the land shows (scene.SET_*), and how far it is hidden
+    pub debt: f32, pub between: f32, pub seeds: u32,
+    pub land: World,                            // where bots fight behind the title; it waits while something else is shown
+    pub station: i32, pub station_t: f32,       // where the title looks
+    pub gaze: bool, pub lens: Lens,             // a lens held still, for tools
+    pub name: Entry, pub code: Entry, pub line: Entry, pub field: i32,
+    pub side: bool, pub spoke_t: f32,           // chat goes to one's own side; since a line was opened or closed
+    pub pick: i32, pub pick_t: f32, pub turn: f32, pub spell: i32, pub bots: i32,
+    pub aim: i32, pub sort: i32, pub place: i32, pub place_y: f32,        // the seat one chooses for (-1 one's own), the type shown (-1 all), the seat whose card is open
+    pub tip_id: i32, pub tip_t: f32,
+    pub trouble: i32, pub copied: f32, pub tip: i32, pub tip_wait: f32,
+    pub over_t: f32, pub reading: bool, pub chart: i32,
+    pub past: Past,
+    pub save: bool, pub counted: i32, pub hall: i32,        // the room one was last in, to say who one is once
+    pub sat: i32,                               // the chair one was last on
+}
+pub fn open_front(mut f: Front, kept: [u32], seed: u32) {
+    f.seeds = seed
+    f.name.most = 16
+    f.code.most = 5
+    f.line.most = 120
+    f.bots = 1
+    f.aim = -1
+    f.sort = -1
+    f.place = -1
+    f.sat = -1
+    f.veil = 1.0
+    f.copied = 99.0
+    f.spoke_t = 99.0
+    f.tip = (seed % 12u32).to_i32()
+    let mut i = 0usize
+    while i + 1usize < kept.len() { let key = kept[i].to_i32()
+        let n = kept[i + 1usize].to_usize()
+        let a = i + 2usize
+        if a + n > kept.len() { break }
+        if key == KEPT_NAME { for k in 0usize..n { let _ = f.name.takes(kept[a + k]) } }
+        if key == KEPT_CHOICE && n >= 3usize { f.pick = min(kept[a].to_i32(), 9)
+            f.bots = clamp(kept[a + 1usize].to_f32(), 1.0, 4.0).trunc_i32()
+            f.spell = min(kept[a + 2usize].to_i32(), 3) }
+        i = a + n }
+}
+/// Hands to the page what should be there next time.
+pub fn keep(mut f: Front, mut d: Deck) {
+    if !f.save { return }
+    f.save = false
+    let a = d.room(3)
+    if a >= 0 { d.word(a, f.pick.to_u32())
+        d.word(a + 1, f.bots.to_u32())
+        d.word(a + 2, f.spell.to_u32())
+        d.keep(KEPT_CHOICE, a, 3) }
+    if f.name.n > 0 { let n = f.name.n
+        let b = d.room(n)
+        if b >= 0 { for i in 0..n { d.word(b + i, f.name.c[i.to_usize()]) }
+            d.keep(KEPT_NAME, b, n) } }
+}
+pub fn my_name(f: Front) -> Name { let mut n = no_name()
+    n.n = min(f.name.n, 16)
+    for i in 0usize..n.n.to_usize() { n.c[i] = f.name.c[i] }
+    n }
+/// Opens a page.
+pub fn arrive(mut f: Front, to: i32) {
+    f.page = to
+    f.t = 0.0
+    f.sheet = SHEET_NONE
+    f.field = FIELD_NONE
+    f.aim = -1
+    f.place = -1
+    f.tip_id = 0
+    f.over_t = 0.0
+    if to == AT_RESULT { f.reading = true
+        f.chart = 0 }
+    if to == AT_FACES { f.tip = (f.tip + 1) % TIPS
+        f.counted = 9 }
+    if to == AT_FRIENDS && f.name.n == 0 { f.field = FIELD_NAME }
+}
+/// Out of the room or the match, back to the title.
+pub fn quit(mut f: Front, mut l: Link) {
+    l.leave()
+    l.trouble = 0
+    f.trouble = 0
+    f.reading = false }

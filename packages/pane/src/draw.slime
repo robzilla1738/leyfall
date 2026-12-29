@@ -216,6 +216,11 @@ impl Pen {
             return s.id }
         0
     }
+    /// The middle of place `id` in pixels, as it lay in the last picture; -1 when it is not there. For tools that click as a hand would.
+    pub fn whereabouts(self, id: i32) -> vec2 { let mut p = vec2(-1.0, -1.0)
+        for i in 0..self.spot_n { let s = self.spots[i.to_usize()]
+            if s.id == id { p = vec2((s.x + s.w * 0.5) * self.u, (s.y + s.h * 0.5) * self.u) } }
+        p }
     /// Makes a place answer to the pointer. Later ones lie on top. `id` is any number but 0; -1 only stops clicks from going through.
     pub fn spot(mut self, id: i32, r: Rect) { self.spot_as(id, r, false) }
     pub fn round_spot(mut self, id: i32, r: Rect) { self.spot_as(id, r, true) }
@@ -436,6 +441,57 @@ impl Pen {
         let mut out = l
         if have > w && have > 0.0 { out.size = l.size * w / have }
         out }
+    /// Writes on one line no wider than `w`, smaller if need be. Says how wide it came out.
+    pub fn tight(mut self, x: f32, y: f32, l: Look, s: str, w: f32) -> f32 { let look = self.fit(l, s, w)
+        self.write(x, y, look, s) }
+
+    // the same for letters that come as numbers: names of players, what they say, what is being typed
+    fn spell_codes(mut self, c: [u32], n: i32) -> i32 { let m = min(n, 600)
+        for i in 0..m { self.line[i.to_usize()] = glyph_of(c[i.to_usize()]) }
+        m }
+    pub fn codes_wide(mut self, l: Look, c: [u32], n: i32) -> f32 { let m = self.spell_codes(c, n)
+        let air = self.small_air(l)
+        self.run(l.hand, 0, m, air) * self.grade(l) * self.px }
+    /// Writes them and says how wide they are.
+    pub fn codes(mut self, x: f32, y: f32, l: Look, c: [u32], n: i32) -> f32 {
+        let m = self.spell_codes(c, n)
+        let air = self.small_air(l)
+        let u = self.u
+        let w = self.run(l.hand, 0, m, air) * self.grade(l)
+        self.draw_run(l, 0, m, x * u - w * l.side, y * u)
+        w * self.px }
+    pub fn codes_fit(mut self, l: Look, c: [u32], n: i32, w: f32) -> Look { let have = self.codes_wide(l, c, n)
+        let mut out = l
+        if have > w && have > 0.0 { out.size = l.size * w / have }
+        out }
+    /// In lines no wider than `w`, the first of them `from` further in; a word too long for a line is broken. Returns how high it is; draws only if `show`.
+    pub fn codes_prose(mut self, x: f32, y: f32, w: f32, from: f32, l: Look, c: [u32], n: i32, show: bool) -> f32 {
+        let high = l.size * 1.32
+        let space = l.size * 0.26
+        let mut at = from
+        let mut line_y = y + l.size * 0.98
+        let mut i = 0
+        while i < n {
+            if c[i.to_usize()] == 32u32 { i += 1
+                at += space
+                continue }
+            let mut m = 0
+            while i + m < n && m < 600 && c[(i + m).to_usize()] != 32u32 { self.line[m.to_usize()] = glyph_of(c[(i + m).to_usize()])
+                m += 1 }
+            let air = self.small_air(l)
+            let k = self.grade(l) * self.px
+            let mut wide = self.run(l.hand, 0, m, air) * k
+            if at + wide > w && at > 0.0 { at = 0.0
+                line_y += high }
+            while wide > w && m > 1 { m -= 1
+                wide = self.run(l.hand, 0, m, air) * k }
+            if show { let px = (x + at) * self.u
+                let py = line_y * self.u
+                self.draw_run(l, 0, m, px, py) }
+            at += wide
+            i += m }
+        line_y - y + l.size * 0.34 }
+
     /// Sets text in lines no wider than `w`, its top at `y`. Numbers and words of the game take their own colours. Returns how high it is.
     pub fn prose(mut self, x: f32, y: f32, w: f32, l: Look, s: str) -> f32 { self.flow(x, y, w, l, s, true) }
     /// How high `prose` would be.
