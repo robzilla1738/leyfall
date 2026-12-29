@@ -173,7 +173,7 @@ pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
     let since = age - z.fuse
     let left = z.life - age
     match z.look {
-        12 => { shell_glows(mut x, w, z.owner, at, sat(age / max(z.life, 0.1))) }
+        12 => { shell_glows(mut x, at, sat(age / max(z.life, 0.1))) }
         15 => { ring_holds(mut x, z, at, since, left) }
         _ => {}
     }
@@ -192,17 +192,19 @@ fn ring_holds(mut x: Fx, z: Zone, at: vec3, since: f32, left: f32) {
         if run > 0.0 { let a = over(z.pos + stone_way(k) * z.radius, 0.0)
             let b = over(z.pos + stone_way(k + 1) * z.radius, 0.0)
             let way = flat(b - a)
+            // in front there are only stones and a thin vine: a root there would hide them
+            let front = rear(x, stone_way(k)) < -0.35
             let high = (to.y - b.y) * 0.72 * run
             let far = len2(way) * 1.45
-            if high > 0.05 { x.conjure(Form { at: a - UP * (high * 0.10), face: turn(UP, heading(way)), wide: far, wide_to: far, high: high, high_to: high, life: 0.0, ink: hex(0x5a5f38u32), core: h.core * 0.9, cover: 0.97, mesh: MESH_FANG, pattern: G_BARK, seed: hash1(k, 5u32), ..form() }) }
-            x.draw_zap(Zap { a: from, b: from + (to - from) * run, bow: UP * (-0.60 * run), life: 0.0, wide: 0.14, ink: h.ink * 1.0, cover: 0.9, style: R_VINE, ..zap() }) }
+            if high > 0.05 && !front { x.conjure(Form { at: a - UP * (high * 0.10), face: turn(UP, heading(way)), wide: far, wide_to: far, high: high, high_to: high, life: 0.0, ink: hex(0x5a5f38u32), core: h.core * 0.9, cover: 0.97, mesh: MESH_FANG, pattern: G_BARK, seed: hash1(k, 5u32), ..form() }) }
+            x.draw_zap(Zap { a: from, b: from + (to - from) * run, bow: UP * ((if front { -0.35 } else { -0.60 }) * run), life: 0.0, wide: if front { 0.07 } else { 0.12 }, ink: blend3(h.ink, hex(0x4d6b2au32), 0.5), cover: 0.9, style: R_VINE, ..zap() }) }
         from = to }
 }
 /// How tall stone `k` stands now.
 fn stone_high(x: Fx, o: vec2, k: i32, since: f32, left: f32) -> f32 {
     let b = rear(x, o)
     let up = ease_over((since - 0.04 * (1.0 - b)) / 0.20) * ease_out(left / 0.35)
-    (if b > 0.15 { 3.8 } else if b > -0.35 { 2.6 } else { 0.90 }) * (0.85 + 0.30 * hash1(k, 3u32)) * max(up, 0.0) }
+    (if b > 0.15 { 3.8 } else if b > -0.35 { 2.6 } else { 1.25 }) * (0.85 + 0.30 * hash1(k, 3u32)) * max(up, 0.0) }
 fn stone_way(k: i32) -> vec2 { let a = k.to_f32() * TAU / STONES.to_f32()
     vec2(sine(a), cosine(a)) }
 /// Where its ropes are tied.
@@ -217,35 +219,40 @@ fn monolith(mut x: Fx, z: Zone, k: i32, since: f32, left: f32) {
     let at = over(z.pos + o * z.radius, 0.0)
     let lean = qmul(turn(UP, heading(o)), turn(vec3(1.0, 0.0, 0.0), 0.14))
     let h = hue(WILD_MAGIC)
-    let wide = 1.15 + high * 0.24
+    let wide = 1.35 + high * 0.22
     x.conjure(Form { at: at - UP * 0.15, face: lean, wide: wide, wide_to: wide, high: high, high_to: high, life: 0.0, ink: hex(0xa8a294u32) * 1.15, core: h.core, cover: 0.98, mesh: MESH_SHARD, pattern: G_STONE, seed: hash1(k, 9u32), ..form() })
     // its rune, on the side we see
     if since > 0.25 && high > 1.4 { let a = 0.75 + 0.25 * sine(since * 4.0 + k.to_f32())
         show(mut x, at + UP * (high * 0.46) + vec3(0.0, 0.2, 0.45), SPR_RUNE + k % 8, 0.46, 0.0, h.ink * (1.5 * a), h.core, 0.3) }
 }
-/// Drawn in, he glows through every crack: hotter the longer he holds.
-fn shell_glows(mut x: Fx, w: World, i: i32, at: vec3, t: f32) {
+/// Drawn in, he heats up: the ground under him cracks and glows wider and wider, and the fire stands higher and higher behind him the longer he holds.
+fn shell_glows(mut x: Fx, at: vec3, t: f32) {
     let h = hue(EMBER)
     let time = x.time
     let beat = 0.8 + 0.2 * sine(time * (6.0 + t * 18.0))
-    let high = if i >= 0 { head(w.units[i.to_usize()]) * 0.80 } else { 2.2 }
-    x.conjure(Form { at: at, face: turn(UP, time * 0.35), wide: 1.75, wide_to: 1.75, high: high, high_to: high, life: 0.0, wear: 0.15, ink: h.ink * (0.30 + t * 0.70) * beat, core: h.core * (0.3 + t * 0.5), cover: 0.25, mesh: MESH_BALL, pattern: G_PLATES, seed: 0.37, ..form() })
+    let l = max(len2(vec2(x.front.x, x.front.z)), 0.01)
+    let away = vec2(x.front.x / l, x.front.z / l)
+    let hot = ease_out(t * 3.0)
+    for k in 0..5 { let s = (k - 2).to_f32()
+        let a = heading(away) + s * 0.62
+        let d = from_heading(a)
+        let high = (1.8 + 2.2 * t) * (1.0 - 0.13 * abs(s)) * (0.90 + 0.10 * sine(time * 9.0 + s * 2.1)) * hot
+        x.conjure(Form { at: over(flat(at) + d * 1.45, 0.0), face: turn(UP, a), wide: 2.0 + 0.4 * t, wide_to: 2.0 + 0.4 * t, high: high, high_to: high, life: 0.0, wear: 0.12 * (1.0 - t), ink: if k % 2 == 0 { h.ink } else { h.two }, core: h.core * (0.5 + 0.5 * t), cover: 0.55, mesh: MESH_PETAL, pattern: G_FIRE, seed: 0.13 + 0.17 * k.to_f32(), ..form() }) }
     x.lay(Print { at: at, radius: 2.3, life: 0.0, grow: 0.35 + t * 0.65, ink: h.ink * (0.4 + t * 0.8), core: h.core * (0.2 + t * 0.6), drawing: D_CRACK, seed: 0.21, layer: 0, ..print() })
     x.light(at + UP * 0.6, 3.5 + t * 2.5, h.ink * (0.4 + t * 1.1) * beat, 0.0)
-    // flames rise beside him, not over him
-    for _k in 0..x.many(6.0 + t * 16.0) { let a = x.dice.span(0.0, TAU)
-        let p = flat(at) + vec2(sine(a), cosine(a)) * x.dice.span(1.5, 1.9)
-        let s = Speck { at: over(p, 0.1), hub: at, go: UP * (1.2 + t * 1.6), swirl: 1.5, life: 0.6, hold: 0.3, size: 0.24, grow: 0.08, ink: h.ink, tail: h.ink * 0.4, core: h.core, cover: 0.45, shape: if x.dice.luck(0.5) { SPR_FLAME } else { SPR_EMBER }, traits: LICKS, ..speck() }
+    for _k in 0..x.many(4.0 + t * 10.0) { let a = heading(away) + x.dice.span(-1.8, 1.8)
+        let p = flat(at) + from_heading(a) * x.dice.span(1.3, 1.8)
+        let s = Speck { at: over(p, 0.1), go: UP * (2.0 + t * 3.0), life: 0.6, hold: 0.3, size: 0.12, grow: 0.04, curl: 2.0, ink: h.ink * 1.6, tail: h.deep, core: h.core, cover: 0.2, shape: SPR_EMBER, ..speck() }
         x.fling(s) }
 }
-/// Rolling: clods as large as a head fly up behind him, and the way he came still burns.
+/// Rolling: clods as large as a head fly up behind him, and he leaves a furrow.
 pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
     let u = w.units[i.to_usize()]
     if u.dash_t <= 0.0 { return }
     let back = dir2(u.dash_v + vec2(0.0001, 0.0)) * -1.0
     let f = over(flat(at) + back * 0.9, 0.1)
     let g = over(flat(at) + back * 0.6, 0.05)
-    x.wake(unit_key(i, 2), g, 1.5, 0.55, hue(EMBER).ink * 0.9, 0.6, R_FIRE, true)
+    x.wake(unit_key(i, 2), g, 1.5, 0.9, vec3(0.10, 0.065, 0.045), 0.85, R_BRUSH, true)
     if x.many(14.0) > 0 { dust(mut x, f, 1, 1.8, 0.7) }
     if x.many(16.0) > 0 { chunks(mut x, f, EARTH, 1, 4.5, 0.50) }
 }
