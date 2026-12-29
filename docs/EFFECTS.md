@@ -220,6 +220,6 @@ Room for 4000 particles, 256 marks, 256 shapes (40 of one mesh, light and paint 
 
 `fx_load(state, k)` tells what is there: 0 particles, 1 marks, 2 shapes, 3 ribbon corners, 4 how full the picture is, 5 how far the land is dark behind a peak, both in hundredths.
 
-What costs is area, not number (the crowded moments of `tools/clarity.json` were made fuller of large shapes and still draw faster than before, because decoration that nobody heeds steps back in a crowd): every layer of a big mark is paid for each pixel. So: one large circle, not three. Short lives. No quad larger than a champion that lives longer than half a second, unless it is the place itself. Lamps with `reach` above 10 only for ultimates.
+What costs is area, not number: every layer of a big mark is paid for each pixel. So: one large circle, not three. Short lives. No quad larger than a champion that lives longer than half a second, unless it is the place itself. Lamps with `reach` above 10 only for ultimates.
 
 `x.shake` moves the camera by itself and dies away within a third of a second. `x.freeze` is only a wish, in seconds: whoever keeps time may run slower while it is above 0.
