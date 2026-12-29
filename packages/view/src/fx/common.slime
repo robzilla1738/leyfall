@@ -1,4 +1,4 @@
-//! What every match is full of: blows, healing, states on a unit, signs over heads, coming and going, death, gold, towers.
+//! What every match is full of: blows, healing, states on a unit, signs over heads, coming and going, death, gold.
 use kit.*
 use wire.*
 use sim.*
@@ -463,107 +463,16 @@ pub fn called(mut x: Fx, w: World, e: Event) {
     pillar(mut x, at, magic, 0.35, 3.0, 1.4)
 }
 
-// ---------------------------------------------------------------- towers and wells
-/// A Spire gathers itself: light climbs the stem into the crystal, and a thread shows whom it means.
-pub fn charging(mut x: Fx, w: World, i: i32) {
-    let time = x.time
-    let u = w.units[i.to_usize()]
-    let top = part(x, w, i, 0.88)
-    let t = if u.act_len > 0.0 { sat(u.act_t / u.act_len) } else { sat(u.act_t / 0.5) }
-    let m = side_hue(u.team)
-    let h = hue(m)
-    show(mut x, top, SPR_BURST, 0.5 + t * 1.0, time * 1.5, h.ink * (0.6 + t), h.core, 0.0)
-    show(mut x, top, SPR_GLINT, 0.9 + t * 1.6, 0.3, h.ink, h.core, 0.0)
-    x.light(top, 5.0, h.ink * (0.6 + t * 1.4), 0.0)
-    for _j in 0..x.many(20.0) { let a = x.dice.span(0.0, TAU)
-        let foot = x.stood[i.to_usize()]
-        let s = Speck { at: foot + vec3(sine(a) * 1.1, x.dice.span(0.3, 2.0), cosine(a) * 1.1), hub: top, swirl: 2.0, pull: 3.0, go: UP * 5.0, life: 0.45, hold: 0.7, size: 0.18, grow: 0.08, ink: h.ink * 1.3, core: h.core, cover: 0.1, shape: if x.dice.luck(0.5) { SPR_RUNE + x.dice.below(8) } else { SPR_MOTE }, ..speck() }
-        x.fling(s) }
-    if u.target >= 0 && u.target < 10 { let foe = w.units[u.target.to_usize()].team == x.team
-        let d = hue(if foe { DANGER } else { m })
-        let to = part(x, w, u.target, 0.5)
-        x.draw_zap(Zap { a: top, b: to, life: 0.0, wide: 0.05 + 0.05 * t, ink: d.ink * (if foe { 1.2 } else { 0.5 }), cover: 0.2, style: R_BRUSH, ..zap() })
-        let foot = x.stood[u.target.to_usize()]
-        x.lay(Print { at: foot, radius: 1.0, life: 0.0, grow: t, ink: d.ink, core: d.core * 0.6, much: if foe { 0.9 } else { 0.4 }, drawing: D_BORDER, layer: 2, ..print() }) }
-}
-/// A Spire falls: the crystal bursts, the claws come down one after another, and its light runs out over the ground.
-pub fn tower_falls(mut x: Fx, w: World, e: Event) {
-    let at = if e.who >= 0 { part(x, w, e.who, 0.0) } else { over(e.at, 0.0) }
-    let m = side_hue(e.a)
-    let top = at + UP * 5.0
-    flash(mut x, top, m, 3.4)
-    for k in 0..4 { let p = x.somewhere(flat(at), 2.6)
-        zigzag(mut x, top, over(p, 0.1), m, 0.12, 1, 0.4)
-        x.wait = k.to_f32() * 0.05 }
-    x.wait = 0.0
-    burst(mut x, top, FROST, 12, 8.0, 0.6)
-    burst(mut x, top, m, 18, 9.0, 0.6)
-    shake(mut x, at, 0.30)
-    for k in 0..5 { let a = k.to_f32() * 1.2566 + 0.5
-        let p = over(flat(at) + vec2(sine(a), cosine(a)) * 1.9, 0.0)
-        x.wait = 0.35 + k.to_f32() * 0.13
-        crown(mut x, p, EARTH, 1.5, 1.0, 0.5)
-        burst(mut x, p + UP * 0.4, EARTH, 9, 5.5, 0.62)
-        dust(mut x, p, 7, 3.6, 1.1) }
-    x.wait = 0.45
-    crack(mut x, at, m, 5.0, 4.5)
-    shock(mut x, at, m, 6.5, 0.7)
-    pillar(mut x, at, m, 1.8, 11.0, 1.8)
-    climb(mut x, at, 2.6, m, 30, 6.0, 2.2)
-    glow(mut x, at + UP * 2.0, m, 14.0, 2.0)
-    x.wait = 0.0
-}
-/// The Heartwell breaks: three heartbeats, silence, and then all the light it ever held.
-pub fn well_breaks(mut x: Fx, at: vec3, team: i32) {
-    let m = side_hue(team)
-    let h = hue(m)
-    let core = at + UP * 3.2
-    for k in 0..3 { x.wait = k.to_f32() * 0.55
-        shock(mut x, at, m, 5.0 + k.to_f32() * 2.0, 0.5)
-        flash(mut x, core, m, 1.6 + k.to_f32() * 0.7)
-        crack(mut x, at, m, 4.0 + k.to_f32() * 1.6, 5.0)
-        burst(mut x, core, FROST, 6 + k * 3, 6.0, 0.5)
-        for j in 0..3 { let a = (k * 3 + j).to_f32() * 2.4
-            zigzag(mut x, core, over(flat(at) + vec2(sine(a), cosine(a)) * (4.0 + k.to_f32()), 0.1), m, 0.12, 2, 0.5) } }
-    // everything is drawn in
-    x.wait = 1.6
-    gather(mut x, core, 9.0, m, 44, 0.9)
-    x.conjure(Form { at: core - UP * 1.0, wide: 8.0, wide_to: 0.3, high: 8.0, high_to: 0.3, spin: 4.0, life: 0.85, hold: 0.95, ink: h.ink, core: h.core, cover: 0.2, mesh: MESH_BALL, pattern: G_STARS, seed: 0.5, ..form() })
-    // and let go
-    x.wait = 2.5
-    flash(mut x, core, m, 7.0)
-    dome(mut x, at, m, 13.0, 1.1)
-    crown(mut x, at, m, 9.0, 5.0, 0.9)
-    pillar(mut x, at, m, 3.4, 26.0, 4.5)
-    pillar(mut x, at, GOLD, 1.8, 26.0, 4.5)
-    for k in 0..4 { x.wait = 2.5 + k.to_f32() * 0.18
-        shock(mut x, at, if k % 2 == 0 { m } else { GOLD }, 8.0 + k.to_f32() * 5.0, 1.1) }
-    x.wait = 2.5
-    burst(mut x, core, FROST, 40, 15.0, 1.0)
-    burst(mut x, core, m, 40, 17.0, 0.9)
-    burst(mut x, core, ASTRAL, 30, 14.0, 0.8)
-    glow(mut x, core, m, 30.0, 4.0)
-    shake(mut x, at, 0.5)
-    climb(mut x, at, 9.0, m, 90, 12.0, 5.0)
-}
-
 // ---------------------------------------------------------------- bolts that belong to no champion
 /// The magic of a common look, from 100 on.
 pub fn own_magic(w: World, look: i32, owner: i32, team: i32) -> i32 { match look { L_WYRM => w.wyrm_magic, L_BEAST | L_HOLLOWHORN => nature(w, owner), L_SNARE => ASTRAL, _ => side_hue(team) } }
-/// A Spire's shot: a heavy star with two strands of runes wound behind it.
+/// The body and wake of such a bolt. A Spire's own is in fx/spires.
 pub fn common_bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
     let time = x.time
     let m = own_magic(w, b.look, b.owner, b.team)
     let h = hue(m)
     let s = dir3(cross3(go, UP))
     match b.look {
-        100 => { show(mut x, at, SPR_BURST, 0.62, time * 6.0, h.ink * 1.5, h.core, 0.3)
-            show(mut x, at, SPR_GLINT, 1.0, 0.2, h.ink, h.core, 0.0)
-            let a = b.age * 16.0
-            x.wake(bolt_key(i, 0), at, 0.26, 0.24, h.ink * 1.6, 0.4, R_BRUSH, false)
-            x.wake(bolt_key(i, 1), at + (s * sine(a) + UP * cosine(a)) * 0.36, 0.08, 0.34, h.two * 1.6, 0.2, R_BRUSH, false)
-            x.wake(bolt_key(i, 2), at - (s * sine(a) + UP * cosine(a)) * 0.36, 0.08, 0.34, h.two * 1.6, 0.2, R_BRUSH, false)
-            x.light(at, 4.0, h.ink * 1.4, 0.0) }
         101 => { show(mut x, at, SPR_GLINT, 0.30, time * 5.0, h.ink * 1.3, h.core, 0.3)
             x.wake(bolt_key(i, 0), at, 0.09, 0.16, h.ink * 1.3, 0.4, R_BRUSH, false) }
         104 => { let a = b.age * 14.0
@@ -578,10 +487,6 @@ pub fn common_bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
 pub fn common_lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
     let m = own_magic(w, b.look, b.owner, b.team)
     match b.look {
-        100 => { flash(mut x, at, m, 1.1)
-            burst(mut x, at, m, 9, 7.0, 0.42)
-            shock(mut x, over(flat(at), 0.0), m, 1.4, 0.25)
-            if b.target == x.seat { shake(mut x, at, 0.12) } }
         101 => { spray(mut x, at, go, m, 2, 3.5, 0.18, 0.7) }
         _ => { impact(mut x, at, dir2(vec2(go.x, go.z)), m, 0.9) }
     }

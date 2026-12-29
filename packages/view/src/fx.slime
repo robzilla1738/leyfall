@@ -2,7 +2,7 @@
 //! It reads the world and its events and keeps its own small state; the rules never read it back.
 //!
 //! `fx/engine` moves and draws, `fx/verbs` is the vocabulary, `fx/common` and `fx/surges` are what every match is full of,
-//! `fx/world` is the life of the land, `fx/beasts` the small camps and the large minions, and each champion has a file. This file decides who is asked when. See docs/EFFECTS.md.
+//! `fx/world` is the life of the land, `fx/beasts` the small camps and the large minions, `fx/spires` what the two sides have built, and each champion has a file. This file decides who is asked when. See docs/EFFECTS.md.
 use kit.*
 use wire.*
 use field.*
@@ -14,6 +14,7 @@ pub mod verbs
 pub mod surges
 pub mod common
 pub mod world
+pub mod spires
 pub mod kessa
 pub mod mossgar
 pub mod ysmere
@@ -29,6 +30,7 @@ pub mod stage
 pub use engine.{Fx, open_fx, load, marks, motes, load_of}
 pub use stage.{Show, begin_show, play_show, SITE}
 use engine.*
+use cast.spires.{crystal_high}
 
 // ---------------------------------------------------------------- who may see it
 fn in_sight(w: World, p: vec2, team: i32) -> bool { let i = clamp((p.x + 60.0) / 1.25, 0.0, 95.0).trunc_i32()
@@ -56,7 +58,7 @@ pub fn feel(mut x: Fx, w: World, seat: i32) {
 }
 fn happened(mut x: Fx, w: World, e: Event) {
     if e.kind == E_END { for i in 0..300 { let u = w.units[i.to_usize()]
-            if u.kind == K_WELL && u.team != e.a { common.well_breaks(mut x, over(u.pos, 0.0), u.team) } }
+            if u.kind == K_WELL && u.team != e.a { spires.well_breaks(mut x, w, i) } }
         return }
     // it happens to someone, at someone, or at a place; that must be near the picture and in sight
     let about = match e.kind { E_HIT | E_HEAL | E_PRIME | E_SURGE | E_LAST | E_BLOCK => if e.target >= 0 { e.target } else { e.who }, E_FIRE | E_PING | E_BEAST | E_WAKE => -1, _ => e.who }
@@ -89,7 +91,7 @@ fn happened(mut x: Fx, w: World, e: Event) {
         E_SURGE => { surges.surge(mut x, w, e) }
         E_LEVEL => { common.risen(mut x, w, e) }
         E_TAKEDOWN => { common.takedown(mut x, w, e) }
-        E_TOWER => { common.tower_falls(mut x, w, e) }
+        E_TOWER => { spires.spire_falls(mut x, w, e) }
         E_BEAST => { let at = over(e.at, 0.0)
             verbs.pillar(mut x, at, verbs.side_hue(e.a), 1.6, 12.0, 1.8)
             verbs.shock(mut x, at, verbs.side_hue(e.a), 5.0, 0.6)
@@ -204,6 +206,8 @@ pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
         x.rest() }
     for i in 0..128 { hold(mut x, w, i, k)
         x.rest() }
+    spires.ruins(mut x, w)
+    x.rest()
     world.ambient(mut x, w, air.wind)
     x.rest()
     x.turn_over()
@@ -223,9 +227,9 @@ fn sway(mut x: Fx, mut air: Air, dt: f32) {
 fn attend(mut x: Fx, w: World, i: i32, u: Unit) {
     let at = x.stood[i.to_usize()]
     match u.kind {
-        K_TOWER => { if u.act == A_ATTACK { common.charging(mut x, w, i) }
+        K_TOWER => { spires.spire(mut x, w, i)
             return }
-        K_WELL => { world.well(mut x, w, i)
+        K_WELL => { spires.well(mut x, w, i)
             return }
         _ => {}
     }
@@ -285,7 +289,8 @@ fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
         7 => { tock.bolt(mut x, w, b, i, at, go) }
         8 => { halvard.bolt(mut x, w, b, i, at, go) }
         9 => { oolo.bolt(mut x, w, b, i, at, go) }
-        _ => { match b.look { L_LOBBER => { beasts.shot(mut x, b, i, at) }
+        _ => { match b.look { L_TOWER => { spires.shot(mut x, b, i, at, go) }
+            L_LOBBER => { beasts.shot(mut x, b, i, at) }
             L_BEAST => { beasts.light(mut x, b, i, at, go) }
             _ => { common.common_bolt(mut x, w, b, i, at, go) } } }
     }
@@ -296,7 +301,7 @@ fn flight(w: World, b: Bolt, p: vec2) -> f32 {
     let from = w.units[b.owner.to_usize()].pos
     let to = if b.target >= 0 && b.target < 300 { w.units[b.target.to_usize()].pos } else { p + b.dir * max(b.left, 0.0) }
     let t = sat(dist(from, p) / max(dist(from, p) + dist(p, to), 0.1))
-    match b.look { L_TOWER => blend(5.0, 0.9, ease_in(t)), L_LOBBER => blend(1.4, 0.5, t) + t * (1.0 - t) * 7.5, 3 => 1.2 + t * (1.0 - t) * 11.0 - t * 1.1, _ => 0.95 }
+    match b.look { L_TOWER => blend(crystal_high(max(b.team, 0)), 0.9, t), L_LOBBER => blend(1.4, 0.5, t) + t * (1.0 - t) * 7.5, 3 => 1.2 + t * (1.0 - t) * 11.0 - t * 1.1, _ => 0.95 }
 }
 fn bolt_lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
     match b.look / 10 {
@@ -310,7 +315,8 @@ fn bolt_lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
         7 => { tock.lost(mut x, w, b, at, go) }
         8 => { halvard.lost(mut x, w, b, at, go) }
         9 => { oolo.lost(mut x, w, b, at, go) }
-        _ => { match b.look { L_LOBBER => { beasts.shot_lands(mut x, b, at) }
+        _ => { match b.look { L_TOWER => { spires.shot_lands(mut x, b, at, go) }
+            L_LOBBER => { beasts.shot_lands(mut x, b, at) }
             L_BEAST => { beasts.light_ends(mut x, at) }
             _ => { common.common_lost(mut x, w, b, at, go) } } }
     }

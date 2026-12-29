@@ -39,6 +39,7 @@ pub fn begin_show(mut x: Fx, mut w: World, s: Show) {
     for i in 0usize..256usize { w.bolts[i].live = false }
     for i in 0usize..128usize { w.zones[i].live = false }
     for i in 0usize..9216usize { w.land[i] = if s.what == SHOW_LAND { s.a.to_f32() } else { 0.0 }
+        w.sight[i] = 3
         x.was[i] = w.land[i] }
     if s.what == SHOW_LAND { if s.b == 1 { w.clock = 839.5 }
         return }
@@ -51,6 +52,7 @@ pub fn begin_show(mut x: Fx, mut w: World, s: Show) {
     // what happens to one alone happens in the middle
     if s.what == SHOW_COMMON && (s.a == 3 || s.a == 4 || s.a >= 9 && s.a <= 11 || s.a >= 17 && s.a <= 19 || s.a >= 23 && s.a <= 25) { w.units[ME].pos = SITE
         w.units[FOE].kind = K_NONE }
+    if s.what == SHOW_COMMON && s.a == 12 { w.units[FOE].kind = K_NONE }
     if s.what == SHOW_STATE { w.units[FOE].pos = SITE }
     if s.what == SHOW_SURGE { w.units[FOE].pos = SITE
         stand(mut w, 20usize, K_MINION, 0, 1, SITE + vec2(2.6, -1.4))
@@ -228,8 +230,28 @@ fn dash(mut w: World, t: i32, from: i32, d: vec2, far: f32, secs: f32, high: f32
     w.units[ME].lift = high * 4.0 * sat(k) * (1.0 - sat(k))
 }
 
+/// Shot `k` of a Spire at one champion, tick `into` of it: as in sim/src/spires.
+fn besiege(mut w: World, k: i32, into: i32) {
+    let i = tower_unit(1, 0).to_usize()
+    if k == 0 && into == 0 { stand(mut w, i, K_TOWER, 0, 1, SITE + ALONG * 3.0)
+        w.units[ME].pos = SITE - ALONG * 3.0
+        w.units[i].target = 0
+        w.units[i].prey = -1 }
+    if into == 0 { w.units[i].wind = 0.30
+        act(mut w, i, A_ATTACK, 0.55) }
+    if into == 17 { w.units[i].act = A_IDLE }
+    if w.units[i].wind <= 0.0 { return }
+    w.units[i].wind -= DT
+    if w.units[i].wind > 0.0 { return }
+    w.units[i].wind = 0.0
+    w.units[i].prey = 0
+    w.units[i].blow_n = k
+    loose(mut w, L_TOWER, -1, SITE + ALONG * 3.0, ALONG * -1.0, 17.0, 6.0)
+    for j in 0usize..256usize { if w.bolts[j].live && w.bolts[j].look == L_TOWER { w.bolts[j].team = 1
+        w.bolts[j].a = k.to_f32() } }
+}
 /// 0 blow, 1 magic blow, 2 crit, 3 heal, 4 level, 5 gold, 6 a champion falls, 7 minions fall, 8 blink, 9 the way home, 10 arrived, 11 back to life,
-/// 12 a Spire shoots, 13 a Spire falls, 14 the Heartwell breaks, 15 minion bolts, 16 primed, 17 Mend, 18 Rush, 19 Barrier, 20 Snare, 21 Watcher,
+/// 12 a Spire shoots at one champion five times, 13 a Spire falls, 14 the Heartwell breaks, 15 minion bolts, 16 primed, 17 Mend, 18 Rush, 19 Barrier, 20 Snare, 21 Watcher,
 /// 22 the land turns, 23 three at once, 24 sigil, 25 parried, 26 a call, 27 warnings of a foe and a friend, 28 a burn's tick, 29 relics, 30 ten champions at once,
 /// 31 Grumblestone's flop, 32 Emberback's charge, 33 to 36 how a Wisp, a Reedstalker, a Lobber and a Brute strike, 37 to 42 how these six fall.
 fn common_show(mut w: World, a: i32, t: i32) {
@@ -237,9 +259,7 @@ fn common_show(mut w: World, a: i32, t: i32) {
     let foe = w.units[FOE].pos
     let own = SITE - ALONG * 2.0
     if a == 9 { w.seats[0usize].going_home = max(7.0 - t.to_f32() * DT * 4.0, 0.0) } else { w.seats[0usize].going_home = 0.0 }
-    if a == 12 && t >= 0 && t < 14 { w.units[30usize].act = A_ATTACK }
-    if a == 12 && t == 14 { w.units[30usize].act = A_IDLE
-        loose(mut w, L_TOWER, -1, SITE - ALONG * 1.0, ALONG, 11.0, 3.0) }
+    if a == 12 && t >= 0 && t < 145 { besiege(mut w, t / 29, t % 29) }
     if a == 6 && t >= 0 && t < 30 { w.units[FOE].act = A_DEATH }
     if a == 30 { brawl(mut w, t)
         return }
@@ -266,13 +286,15 @@ fn common_show(mut w: World, a: i32, t: i32) {
             tell(mut w, E_BLINK, 0, -1, 0, 0, 0.0, me) }
         10 => { tell(mut w, E_HOME, 0, -1, 1, 0, 0.0, me) }
         11 => { tell(mut w, E_SPAWN, 0, -1, 0, 0, 0.0, me) }
-        12 => { stand(mut w, 30usize, K_TOWER, 0, 0, SITE - ALONG * 2.0)
-            w.units[ME].kind = K_NONE
-            w.units[30usize].target = 5
-            act(mut w, 30usize, A_ATTACK, 0.47) }
-        13 => { stand(mut w, 30usize, K_TOWER, 0, 1, SITE)
-            tell(mut w, E_TOWER, 30, -1, 1, 0, 0.0, SITE) }
-        14 => { stand(mut w, 30usize, K_WELL, 0, 1, SITE)
+        13 => { let i = tower_unit(1, 0)
+            stand(mut w, i.to_usize(), K_TOWER, 0, 1, SITE)
+            w.units[i.to_usize()].hp = 0.0
+            act(mut w, i.to_usize(), A_DEATH, 2.0)
+            tell(mut w, E_TOWER, i, -1, 1, 0, 0.0, SITE) }
+        14 => { let i = well_unit(1).to_usize()
+            stand(mut w, i, K_WELL, 0, 1, SITE)
+            w.units[i].hp = 0.0
+            act(mut w, i, A_DEATH, 2.0)
             tell(mut w, E_END, -1, -1, 0, 0, 0.0, SITE) }
         15 => { loose(mut w, L_SPARKER, -1, own + vec2(0.0, -1.0), ALONG, 9.0, 5.0)
             loose(mut w, L_LOBBER, -1, own + vec2(0.0, 1.0), ALONG, 7.0, 5.0) }

@@ -1,14 +1,788 @@
-//! What each side has built: 0 a Spire, 1 its Heartwell, 2 the ruin of a Spire; team 0 Dawn, 1 Dusk. Simple stand-ins until they are sculpted.
+//! What each side has built: 0 a Spire, 1 its Heartwell, 2 the ruin of a Spire; team 0 Dawn, 1 Dusk.
+//! Dawn builds like the sun: broad petals of honey stone around a flame, rays, gold. Dusk builds like the moon: sickles of slate around a
+//! shard, steps that lie off centre and so make crescents, silver, crystals that grow where they please.
 use kit.*
 use wire.*
 use sculpt.*
 use crate.rig.*
 
-pub fn spire_rig(kind: i32) -> Rig { let mut r = rig_new()
+// ---------------------------------------------------------------- stone and metal
+/// `stone` is dressed and kept clean, `wild` lies open to the weather: lichen grows on it.
+struct Quarry { stone: Glaze, wild: Glaze, pale: u32, dark: u32, trim: Glaze, light: u32, hot: u32 }
+fn quarry(team: i32) -> Quarry {
+    if team == 0 { Quarry { stone: glaze(0xdcb688u32, M_BONE, 0), wild: glaze(0xdab07cu32, M_STONE, 0), pale: 0xf6e4c6u32, dark: 0x8a5438u32, trim: glaze(0xffc64au32, M_GOLD, 0).glossy(0.85), light: 0xffa62eu32, hot: 0xffe9a4u32 } }
+    else { Quarry { stone: glaze(0x5d6c9cu32, M_PORCELAIN, 0).glossy(0.5), wild: glaze(0x5a6892u32, M_STONE, 0), pale: 0x93a4d0u32, dark: 0x2b3050u32, trim: glaze(0xc9d6f2u32, M_STEEL, 0).glossy(0.9), light: 0x3fd8dcu32, hot: 0xd8fbffu32 } } }
+
+// ---------------------------------------------------------------- the Spire: where everything sits
+const LO: i32 = 1        // four claws up to where they break (Dusk has three)
+const HI: i32 = 5        // and from there on
+const TIER: i32 = 9      // twelve belts of runes that light up, claw by claw from below
+const CRACK: i32 = 21    // light that shows through each claw when it is hurt
+const CORE: i32 = 25     // the crystal and what goes with it
+const SHARD: i32 = 26    // its three pieces
+const HEART: i32 = 29    // the heat inside it
+const SPITE: i32 = 30    // four sparks, one for every blow in a row
+const HALO: i32 = 34     // the ring of rays, the crescent
+const CHIP: i32 = 35     // two pieces that break off
+const HANG: i32 = 37     // banners, or stones that hover
+const BROKEN: f32 = 0.56 // how far up a claw its break is
+const HIGH: [f32; 2] = [3.70, 3.45]   // where the crystal hovers
+const FACES: [f32; 2] = [2.35, -0.79] // how a Spire is turned in a match: what the camera should see is built for that
+
+fn claws(team: i32) -> i32 { 4 - team }
+pub fn crystal_high(team: i32) -> f32 { HIGH[team.to_usize()] }
+/// Seconds after its last blow: the crystal bursts on the steps, and the top of claw `k` strikes the ground.
+pub const CRYSTAL_BURSTS: f32 = 0.74
+fn claw_fails(team: i32, k: i32) -> f32 { 0.95 + 0.34 * ((k + 1) % claws(team)).to_f32() }
+pub fn claw_lands(team: i32, k: i32) -> f32 { claw_fails(team, k) + 0.50 }
+/// Where claw `k` stands, a step out from the middle.
+pub fn claw_foot(team: i32, k: i32) -> vec3 { outward(way(team, k)) }
+/// The camera's side and the picture's right hand, in the model's own space.
+fn to_us(team: i32) -> vec3 { outward(0.0 - FACES[team.to_usize()]) }
+fn to_right(team: i32) -> vec3 { outward(HALF_PI - FACES[team.to_usize()]) }
+const HALF_PI: f32 = 1.5707964
+/// Which way a claw stands. The tall ones rise behind the crystal, the low ones leave it open to the camera.
+fn way(team: i32, k: i32) -> f32 { let at = if team == 0 { [0.10, 1.52, 3.05, 4.80] } else { [5.50, 2.05, 3.75, 0.0] }
+    at[k.to_usize()] }
+/// The line of a claw from root to tip: how far out, how high, half its width.
+fn line(team: i32, k: i32, i: i32) -> vec4 {
+    let j = i.to_usize()
+    if team == 0 && k < 2 { [vec4(0.78, 0.30, 0.42, 0.0), vec4(1.22, 1.35, 0.56, 0.0), vec4(1.48, 2.75, 0.55, 0.0), vec4(1.32, 4.15, 0.41, 0.0), vec4(0.92, 5.15, 0.20, 0.0), vec4(1.04, 5.95, 0.012, 0.0)][j] * vec4(1.0, if k == 0 { 1.0 } else { 0.90 }, 1.0, 1.0) }
+    else if team == 0 { [vec4(0.78, 0.30, 0.38, 0.0), vec4(1.22, 0.95, 0.47, 0.0), vec4(1.52, 1.80, 0.43, 0.0), vec4(1.55, 2.60, 0.29, 0.0), vec4(1.40, 3.15, 0.13, 0.0), vec4(1.56, 3.62, 0.010, 0.0)][j] * vec4(1.0, if k == 2 { 0.84 } else { 1.0 }, 1.0, 1.0) }
+    else if k == 0 { [vec4(0.70, 0.20, 0.34, 0.0), vec4(1.30, 1.25, 0.47, 0.0), vec4(1.62, 2.70, 0.49, 0.0), vec4(1.32, 4.25, 0.38, 0.0), vec4(0.45, 5.35, 0.21, 0.0), vec4(-0.60, 5.45, 0.01, 0.0)][j] }
+    else { let tall = [1.0, 0.92, 1.12][k.to_usize()]
+        [vec4(0.72, 0.20, 0.30, 0.0), vec4(1.18, 1.10, 0.38, 0.0), vec4(1.40, 2.20, 0.37, 0.0), vec4(1.25, 3.20, 0.27, 0.0), vec4(0.85, 3.95, 0.15, 0.0), vec4(0.32, 4.40, 0.01, 0.0)][j] * vec4(1.0, tall, 1.0, 1.0) } }
+fn lines(team: i32, k: i32) -> [vec4; 6] { [line(team, k, 0), line(team, k, 1), line(team, k, 2), line(team, k, 3), line(team, k, 4), line(team, k, 5)] }
+fn outward(a: f32) -> vec3 { vec3(sine(a), 0.0, cosine(a)) }
+fn across(a: f32) -> vec3 { vec3(0.0 - cosine(a), 0.0, sine(a)) }
+/// A point of a claw's line in the model, `u` from 0 to 1; its last number is half the width there.
+fn along(team: i32, k: i32, u: f32) -> vec4 { let q = curve(lines(team, k), u)
+    let o = outward(way(team, k)) * q.x
+    vec4(o.x, q.y, o.z, q.z) }
+fn part(team: i32, k: i32, from: f32, to: f32, n: i32) -> Vec<vec4> { let mut v: Vec<vec4> = Vec.new()
+    for i in 0..n { v.push(along(team, k, blend(from, to, i.to_f32() / (n - 1).to_f32()))) }
+    v }
+
+fn spire_bones(team: i32) -> Rig { let mut r = rig_new()
     r.joint(-1, 0.0, 0.0, 0.0)
+    for k in 0..4 { let q = along(team, min(k, claws(team) - 1), 0.06)
+        r.joint(0, q.x, q.y, q.z) }
+    for k in 0..4 { let q = along(team, min(k, claws(team) - 1), BROKEN)
+        r.joint(LO + k, q.x, q.y, q.z) }
+    let n = 12 / claws(team)
+    for i in 0..12 { let q = along(team, i / n, tier_at(team, i % n))
+        r.joint(if tier_at(team, i % n) < BROKEN { LO + i / n } else { HI + i / n }, q.x, q.y, q.z) }
+    for k in 0..4 { let q = along(team, min(k, claws(team) - 1), 0.30)
+        r.joint(LO + k, q.x, q.y, q.z) }
+    r.joint(0, 0.0, HIGH[team.to_usize()], 0.0)
+    for _ in 0..3 { r.joint(CORE, 0.0, HIGH[team.to_usize()], 0.0) }
+    r.joint(CORE, 0.0, HIGH[team.to_usize()], 0.0)
+    for _ in 0..4 { r.joint(0, 0.0, HIGH[team.to_usize()], 0.0) }
+    r.joint(0, 0.0, HIGH[team.to_usize()], 0.0)
+    for i in 0..2 { let q = chip_at(team, i)
+        r.joint(LO + chipped(team, i), q.x, q.y, q.z) }
+    for i in 0..2 { let q = hang_at(team, i)
+        r.joint(if team == 0 { LO + i } else { 0 }, q.x, q.y, q.z) }
     r }
-pub fn spire_body(kind: i32, team: i32, mut s: Shape) {
-    ball(mut s, vec3(0.0, 2.2, 0.0), vec3(0.9, 2.2, 0.9), glaze(0x6b7280u32, M_STONE, 0), 24, 16)
-    ball(mut s, vec3(0.0, 4.6, 0.0), vec3(0.4, 0.5, 0.4), glaze(0xffffffu32, M_CORE, 0), 16, 10) }
-pub fn spire_pose(kind: i32, team: i32, c: Cue, mut p: Pose) {}
-pub fn spire_tall(kind: i32) -> f32 { 5.4 }
+fn tier_at(team: i32, i: i32) -> f32 { if team == 0 { [0.20, 0.42, 0.66][i.to_usize()] } else { [0.17, 0.33, 0.49, 0.68][i.to_usize()] } }
+/// The claw that loses piece `i`, and the one that breaks in the end.
+fn chipped(team: i32, i: i32) -> i32 { if team == 0 { 3 - i } else { i } }
+fn breaks(team: i32) -> i32 { 1 + team }
+fn chip_at(team: i32, i: i32) -> vec3 { let k = chipped(team, i)
+    let q = along(team, k, 0.34 - 0.08 * i.to_f32())
+    let a = way(team, k)
+    if team == 0 { q.xyz + across(a) * (q.w * (if i == 0 { -0.85 } else { 0.85 })) } else { q.xyz + outward(a) * (q.w * 0.80) } }
+/// Banners hang from arms left and right of Dawn's tall claws; two stones hover beside Dusk's.
+fn hang_at(team: i32, i: i32) -> vec3 {
+    if team == 0 { along(0, i, 0.50).xyz + to_right(0) * (if i == 0 { 0.78 } else { -0.78 }) }
+    else { to_right(1) * (if i == 0 { 1.55 } else { 0.75 }) - to_us(1) * (if i == 0 { 0.25 } else { 0.5 }) + vec3(0.0, if i == 0 { 4.35 } else { 5.0 }, 0.0) } }
+
+// ---------------------------------------------------------------- the Spire: its body
+/// A belt around a claw from `u - half` to `u + half`, `fat` times as thick as the claw.
+fn belt(mut s: Shape, team: i32, k: i32, u: f32, half: f32, fat: f32, g: Glaze) {
+    let mut nodes = part(team, k, u - half, u + half, 3)
+    for i in 0usize..3usize { nodes[i].w = nodes[i].w * fat + 0.02 }
+    let up = outward(way(team, k))
+    let flat = if team == 0 { THICK_DAWN } else { 1.0 }
+    let wide = if team == 0 { 1.0 } else { THICK_DUSK }
+    s.sweep(nodes, up, [vec2(wide, 0.0), vec2(wide * 0.72, flat * 0.72), vec2(0.0, flat), vec2(wide * -0.72, flat * 0.72), vec2(0.0 - wide, 0.0), vec2(wide * -0.72, flat * -0.72), vec2(0.0, 0.0 - flat), vec2(wide * 0.72, flat * -0.72)], true, 0.0, g, 2) }
+const THICK_DAWN: f32 = 0.46
+const THICK_DUSK: f32 = 0.46
+
+/// Dawn's claw: a tongue of honey stone, broad to the front, a rib down its back.
+fn tongue(mut s: Shape, k: i32) { let q = quarry(0)
+    let a = way(0, k)
+    let out = outward(a)
+    for top in 0..2 { let mut c = clay(0.050, -1)
+        let from = if top == 0 { 0.0 } else { BROKEN - 0.02 }
+        let to = if top == 0 { BROKEN + 0.03 } else { 1.0 }
+        let g = q.stone.on(if top == 0 { LO + k } else { HI + k })
+        let run = part(0, k, from, to, 7)
+        c.add(tube(run).oval(1.0, THICK_DAWN, out).hewn(0.34, 0.022, 11u32 + k.to_u32()), if top == 0 { g.fade(q.pale, 0.35, 1.0) } else { g.inked(q.pale).fade(0xffe9c4u32, 0.3, 1.0) })
+        // a groove along each side of the rib
+        for e in 0..2 { let x = (e.to_f32() - 0.5) * 2.0
+            let mut cut: Vec<vec4> = Vec.new()
+            for i in 0..(if top == 0 { 7 } else { 5 }) { let n = run[i.to_usize()]
+                let p = n.xyz + out * (n.w * 0.50) + across(a) * (x * n.w * 0.50)
+                cut.push(vec4(p.x, p.y, p.z, n.w * (if i == 4 && top == 1 { 0.02 } else { 0.17 }))) }
+            c.carve(tube(cut), g.inked(q.dark)) }
+        // the break
+        let end = along(0, k, if top == 0 { BROKEN + 0.01 } else { BROKEN - 0.005 })
+        let lean = dir3(vec3(0.0, 1.0, 0.0) + across(a) * 0.35 + out * 0.2)
+        c.carve(half(end.xyz, if top == 0 { lean * -1.0 } else { lean }), g.inked(q.dark))
+        for i in 0..2 { if top == 0 && k == chipped(0, i) { c.carve(rock(chip_at(0, i), vec3(0.26, 0.30, 0.26), 9, 0.02, 60u32 + i.to_u32()), g.inked(0x6e3a2au32)) } }
+        c.fire(mut s, if k < 2 { [430, 260][top.to_usize()] } else { [290, 180][top.to_usize()] }) } }
+
+/// Dusk's claw: a sickle of slate, a blade edge outside and in.
+fn sickle(mut s: Shape, k: i32) { let q = quarry(1)
+    let a = way(1, k)
+    let n = lines(1, k)
+    for top in 0..2 { let mut c = clay(0.050, -1)
+        let from = if top == 0 { 0.0 } else { BROKEN - 0.01 }
+        let to = if top == 0 { BROKEN + 0.02 } else { 1.0 }
+        let g = q.stone.on(if top == 0 { LO + k } else { HI + k })
+        let mut edge: Vec<vec2> = Vec.new()
+        let steps = 7
+        for i in 0..steps { let u = blend(from, to, i.to_f32() / (steps - 1).to_f32())
+            edge.push(rim_of(n, u, 1.0)) }
+        for i in 0..steps { let u = blend(to, from, i.to_f32() / (steps - 1).to_f32())
+            edge.push(rim_of(n, u, -1.0)) }
+        c.add(plate(vec3(0.0), across(a), vec3(0.0, 1.0, 0.0), 0.36, edge).beveled(0.30).hewn(0.36, 0.020, 21u32 + k.to_u32()), if top == 0 { g } else { g.inked(q.pale) })
+        for i in 0..2 { if top == 0 && k == chipped(1, i) { c.carve(rock(chip_at(1, i), vec3(0.26, 0.30, 0.26), 9, 0.02, 60u32 + i.to_u32()), g.inked(q.dark)) } }
+        c.fire(mut s, [460, 290][top.to_usize()]) } }
+/// The edge of a claw's outline, `side` 1 outside, -1 inside, in its own plane.
+fn rim_of(n: [vec4; 6], u: f32, side: f32) -> vec2 { let q = curve(n, u)
+    let d = curve(n, min(u + 0.02, 1.0)) - curve(n, max(u - 0.02, 0.0))
+    let l = max(sqrt(d.x * d.x + d.y * d.y), 0.0001)
+    vec2(q.x + d.y / l * q.z * side, q.y - d.x / l * q.z * side) }
+
+fn spire_shape(team: i32, mut s: Shape) { let q = quarry(team)
+    if team == 0 { dawn_foot(mut s, 820) } else { dusk_foot(mut s, 820) }
+    for k in 0..claws(team) { if team == 0 { tongue(mut s, k) } else { sickle(mut s, k) } }
+    let n = 12 / claws(team)
+    for i in 0..12 { let k = i / n
+        let u = tier_at(team, i % n)
+        rune(mut s, team, k, u, i, glaze(q.light, M_RUNE, if u < BROKEN { LO + k } else { HI + k }).lit(0.14))
+        belt(mut s, team, k, u, if team == 1 { 0.008 } else if k > 1 { 0.020 } else { 0.012 }, 1.09, glaze(q.light, M_RUNE, TIER + i).lit(0.85)) }
+    for k in 0..claws(team) { belt(mut s, team, k, BROKEN, 0.020, 1.14, q.trim.on(LO + k))
+        crack(mut s, team, k) }
+    crystal_of(mut s, team)
+    halo(mut s, team)
+    for i in 0..2 { let mut c = clay(0.05, -1)
+        c.add(rock(chip_at(team, i), vec3(0.25, 0.29, 0.25), 9, 0.02, 60u32 + i.to_u32()), q.stone.on(CHIP + i).inked(q.pale))
+        c.fire(mut s, 60)
+        if team == 0 { banner(mut s, i) } else { s.gem(hang_at(1, i) - vec3(0.10, 0.22, 0.0), hang_at(1, i) + vec3(0.08, 0.30, 0.05), 0.17, 5, -0.5, q.stone.on(HANG + i).inked(q.pale), 12u32 + i.to_u32()) } }
+}
+/// A sign cut into a claw: Dawn's on the back of its petals, Dusk's on both flats of its sickles.
+fn rune(mut s: Shape, team: i32, k: i32, u: f32, i: i32, g: Glaze) {
+    let p = along(team, k, u)
+    let up = dir3(along(team, k, u + 0.03).xyz - along(team, k, u - 0.03).xyz)
+    let size = p.w * (if team == 0 { 0.42 } else { 0.62 })
+    if team == 0 { let o = outward(way(0, k))
+        glyph(mut s, 0, p.xyz + o * (p.w * THICK_DAWN + 0.012), o, up, size, i, g) }
+    else { for e in 0..2 { let f = across(way(1, k)) * (1.0 - 2.0 * e.to_f32())
+        glyph(mut s, 1, p.xyz + f * 0.175, f, up, size, i, g) } } }
+/// Light that breaks out of a claw when it is hurt. It waits inside the stone.
+fn crack(mut s: Shape, team: i32, k: i32) { let q = quarry(team)
+    let p = along(team, k, 0.30)
+    let up = dir3(along(team, k, 0.33).xyz - along(team, k, 0.27).xyz)
+    let bolt = [vec4(-0.25, 1.0, 0.20, 0.45), vec4(0.20, 0.45, -0.22, 0.05), vec4(-0.22, 0.05, 0.16, -0.40), vec4(0.16, -0.40, -0.10, -1.0), vec4(0.20, 0.45, 0.62, 0.20), vec4(-0.22, 0.05, -0.62, -0.25)]
+    let g = glaze(q.hot, M_RUNE, CRACK + k).lit(1.0)
+    let o = outward(way(team, k))
+    if team == 0 { for e in 0..2 { let f = o * (1.0 - 2.0 * e.to_f32())
+            s.sign(p.xyz + f * (p.w * THICK_DAWN + 0.03), f, up, 0.62, 0.075, bolt, g) } }
+    else { for e in 0..2 { let f = across(way(1, k)) * (1.0 - 2.0 * e.to_f32())
+        s.sign(p.xyz + f * 0.20, f, up, 0.60, 0.075, bolt, g) } } }
+/// Cream cloth with a coral hem on a gilded arm.
+fn banner(mut s: Shape, i: i32) { let q = quarry(0)
+    let side = to_right(0) * (if i == 0 { 1.0 } else { -1.0 })
+    let from = along(0, i, 0.50).xyz
+    let at = hang_at(0, i)
+    let us = to_us(0)
+    s.rod([on4(from + vec3(0.0, 0.10, 0.0), 0.045), on4(at + vec3(0.0, 0.05, 0.0), 0.040), on4(at + side * 0.46 + vec3(0.0, 0.02, 0.0), 0.028)], q.trim.on(LO + i), 5, 4)
+    s.stud(at + side * 0.48 + vec3(0.0, 0.02, 0.0), side, 0.065, 0.10, q.trim.on(LO + i), 6)
+    let long = if i == 0 { 1.95 } else { 1.65 }
+    let hung = |u: f32, v: f32| { let x = (u - 0.5) * 2.0
+        let y = 1.0 - v
+        let tail = if y > 0.85 { abs(x) * 0.18 } else { 0.0 }
+        at + side * (0.10 + 0.27 * x * (1.0 - 0.10 * y)) - vec3(0.0, y * long + tail, 0.0) + us * (0.05 * sine(y * 5.0 + x) * y) }
+    s.sheet(4, 6, hung, 0.02, glaze(0xfff0d8u32, M_CLOTH, HANG + i).fade(0xff7a5cu32, 0.70, 0.74), glaze(0xf2dcc0u32, M_CLOTH, HANG + i), 1)
+    s.stud(at + side * 0.10 - vec3(0.0, long * 0.40, 0.0) + us * 0.03, us, 0.15, 0.03, q.trim.on(HANG + i), 10) }
+fn on4(p: vec3, r: f32) -> vec4 { vec4(p.x, p.y, p.z, r) }
+
+/// The steps under a Spire of Dawn: a sun with eight rays, an octagon, a drum.
+fn dawn_foot(mut s: Shape, most: i32) { let q = quarry(0)
+    let mut c = clay(0.055, -1)
+    let mut sun: Vec<vec2> = Vec.new()
+    for i in 0..16 { let a = i.to_f32() * TAU / 16.0
+        let r = if i % 2 == 0 { 2.05 } else { 1.38 }
+        sun.push(vec2(cosine(a), sine(a)) * r) }
+    let up = vec3(0.0, 1.0, 0.0)
+    c.add(plate(vec3(0.0, 0.02, 0.0), up, vec3(0.0, 0.0, -1.0), 0.28, sun), q.stone.inked(q.pale))
+    c.add(cone(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.38, 0.0), 1.34, 1.26, 0.03), q.stone)
+    c.add(cone(vec3(0.0, 0.30, 0.0), vec3(0.0, 0.64, 0.0), 1.02, 0.94, 0.03), q.stone.inked(q.pale))
+    for k in 0..4 { let o = outward(way(0, k))
+        c.add(brick(o * 0.92 + vec3(0.0, 0.50, 0.0), vec3(0.46, 0.40, 0.30), 0.03).tapered(0.86, 0.8).facing(o, up), q.stone.inked(0xc98f58u32)) }
+    c.wear(orb(vec3(0.0), 2.6).melt(0.2).chipped(0.42, 0.05, 5u32), q.stone.inked(0xb27a48u32), 0.5)
+    c.carve(rock(to_us(0) * 1.45 + to_right(0) * 0.65 + vec3(0.0, 0.36, 0.0), vec3(0.42, 0.34, 0.42), 9, 0.02, 3u32), q.stone.inked(0xa9744au32))
+    c.paint(hoop(vec3(0.0, 0.38, 0.0), 1.22, 0.05, 0.10), q.trim, 1.0)
+    c.fire(mut s, most)
+    s.turned(vec3(0.0, 0.60, 0.0), up, [vec2(0.60, 0.0), vec2(0.58, 0.07), vec2(0.0, 0.10)], 14, glaze(q.light, M_RUNE, 0).lit(0.45)) }
+/// The steps under a Spire of Dusk: round slabs, each set further back than the one below, so a crescent of each shows.
+fn dusk_foot(mut s: Shape, most: i32) { let q = quarry(1)
+    let mut c = clay(0.055, -1)
+    let back = dir3(vec3(-0.85, 0.0, -0.52))
+    c.add(cone(vec3(0.0, -0.10, 0.0) - back * 0.16, vec3(0.0, 0.20, 0.0) - back * 0.16, 1.62, 1.56, 0.03), q.stone)
+    c.add(cone(vec3(0.0, 0.10, 0.0) + back * 0.02, vec3(0.0, 0.44, 0.0) + back * 0.02, 1.24, 1.18, 0.03), q.stone.inked(q.pale))
+    c.add(cone(vec3(0.0, 0.30, 0.0) + back * 0.16, vec3(0.0, 0.70, 0.0) + back * 0.16, 0.92, 0.84, 0.03), q.stone)
+    c.wear(orb(vec3(0.0), 2.4).melt(0.2).chipped(0.40, 0.05, 9u32), q.stone.inked(q.dark), 0.7)
+    c.carve(rock(back * -1.6 + vec3(0.3, 0.30, -0.3), vec3(0.40, 0.36, 0.42), 9, 0.02, 3u32), q.stone.inked(q.dark))
+    c.fire(mut s, most)
+    // silver on the edges
+    s.turned(vec3(0.0, 0.17, 0.0) - back * 0.16, vec3(0.0, 1.0, 0.0), [vec2(1.60, 0.0), vec2(1.595, 0.05), vec2(1.50, 0.055), vec2(1.49, 0.0)], 28, q.trim)
+    s.turned(vec3(0.0, 0.41, 0.0) + back * 0.02, vec3(0.0, 1.0, 0.0), [vec2(1.22, 0.0), vec2(1.215, 0.05), vec2(1.12, 0.055), vec2(1.11, 0.0)], 24, q.trim)
+    s.turned(vec3(0.0, 0.66, 0.0) + back * 0.16, vec3(0.0, 1.0, 0.0), [vec2(0.50, 0.0), vec2(0.48, 0.07), vec2(0.0, 0.10)], 12, glaze(q.light, M_RUNE, 0).lit(0.45))
+    // crystals that grow out of the wide side
+    let mut d = dice(77u32)
+    for i in 0..9 { let a = 0.35 + d.span(-0.75, 0.75) + (if i > 5 { 2.6 } else { 0.0 })
+        let o = outward(a)
+        let from = o * d.span(1.15, 1.5) + vec3(0.0, 0.05, 0.0)
+        let tip = from + dir3(o * d.span(0.25, 0.7) + vec3(d.span(-0.25, 0.25), 1.0, d.span(-0.25, 0.25))) * d.span(0.45, 1.15)
+        s.gem(from, tip, d.span(0.09, 0.17), 5, 0.45, glaze(if i % 3 == 0 { 0x7a6bffu32 } else { 0x46c8e6u32 }, M_CRYSTAL, 0).glossy(0.9).lit(0.45).fade(0xbdf6ffu32, 0.3, 1.0), 90u32 + i.to_u32()) } }
+
+/// The crystal in three pieces that fit together, the heat inside, and the sparks that come with its anger.
+fn crystal_of(mut s: Shape, team: i32) { let q = quarry(team)
+    let mid = vec3(0.0, HIGH[team.to_usize()], 0.0)
+    let from = s.mark()
+    let g = glaze(q.light, M_CRYSTAL, SHARD).glossy(0.95).lit(0.75)
+    if team == 0 { // three tongues of a flame, cut as a jeweller would
+        let cut = [vec2(1.0, 0.0), vec2(0.35, 0.72), vec2(-0.35, 0.72), vec2(-1.0, 0.0), vec2(-0.35, -0.72), vec2(0.35, -0.72)]
+        s.sweep([vec4(0.0, -0.80, 0.0, 0.02), vec4(0.02, -0.38, 0.0, 0.34), vec4(0.0, 0.05, 0.0, 0.40), vec4(-0.07, 0.55, 0.0, 0.25), vec4(0.04, 1.15, 0.0, 0.01)], vec3(0.0, 0.0, 1.0), cut, true, 0.5, g.inked(0xffb640u32).fade(q.hot, 0.50, 1.0), 6)
+        s.sweep([vec4(0.08, -0.62, 0.10, 0.02), vec4(0.30, -0.28, 0.12, 0.22), vec4(0.42, 0.08, 0.12, 0.21), vec4(0.40, 0.45, 0.12, 0.10), vec4(0.55, 0.80, 0.14, 0.01)], vec3(0.0, 0.0, 1.0), cut, true, 0.6, g.on(SHARD + 1).inked(0xff962eu32).fade(q.hot, 0.55, 1.0), 5)
+        s.sweep([vec4(-0.08, -0.62, -0.10, 0.02), vec4(-0.30, -0.24, -0.14, 0.23), vec4(-0.40, 0.18, -0.16, 0.20), vec4(-0.34, 0.60, -0.16, 0.10), vec4(-0.50, 1.00, -0.16, 0.01)], vec3(0.0, 0.0, 1.0), cut, true, -0.6, g.on(SHARD + 2).inked(0xff962eu32).fade(q.hot, 0.55, 1.0), 5) }
+    else { // a long splinter with a slanting cut, two lesser ones grown to it
+        s.gem(vec3(0.0, -1.00, 0.0), vec3(0.06, 1.15, 0.0), 0.36, 6, -0.62, g.fade(q.hot, 0.55, 1.0), 5u32)
+        s.gem(vec3(0.14, -0.72, 0.08), vec3(0.42, 0.72, 0.16), 0.20, 5, -0.5, g.on(SHARD + 1).inked(0x37a8e0u32).fade(q.hot, 0.6, 1.0), 6u32)
+        s.gem(vec3(-0.12, -0.80, -0.08), vec3(-0.40, 0.42, -0.16), 0.19, 5, -0.5, g.on(SHARD + 2).inked(0x37a8e0u32).fade(q.hot, 0.6, 1.0), 7u32) }
+    let hot = glaze(0xffffffu32, M_CORE, HEART).lit(1.0)
+    for i in 0..9 { let y = 0.9 - 1.8 * i.to_f32() / 8.0
+        let a = i.to_f32() * 2.4
+        let d = dir3(vec3(sine(a) * sqrt(1.0 - y * y), y * 1.25, cosine(a) * sqrt(1.0 - y * y)))
+        s.gem(d * 0.02, d * (0.62 + 0.16 * (i % 2).to_f32()), 0.10, 4, 0.7, hot, 30u32 + i.to_u32()) }
+    for i in 0..4 { s.gem(vec3(0.0, -0.20, 0.0), vec3(0.0, 0.26, 0.0), 0.085, 4, -0.6, hot.on(SPITE + i), 50u32 + i.to_u32()) }
+    s.place(from, mid, no_turn(), if team == 0 { 1.28 } else { 1.12 }) }
+
+/// Behind the crystal: for Dawn a broken ring with rays, for Dusk a crescent of silver. Made lying flat; the pose tips it toward us.
+fn halo(mut s: Shape, team: i32) { let q = quarry(team)
+    let at = vec3(0.0, HIGH[team.to_usize()], 0.0)
+    let up = vec3(0.0, 1.0, 0.0)
+    let g = q.trim.on(HALO)
+    if team == 0 { let mut band: Vec<vec4> = Vec.new()
+        for i in 0..15 { band.push(on4(at + outward(0.42 + i.to_f32() / 14.0 * (TAU - 0.84)) * 0.98, 0.075)) }
+        s.sweep(band, up, [vec2(1.0, 0.0), vec2(0.0, 0.6), vec2(-1.0, 0.0), vec2(0.0, -0.6)], true, 0.0, g, 26)
+        for i in 1..16 { let o = outward(i.to_f32() / 16.0 * TAU)
+            s.gem(at + o * 1.02, at + o * (if i % 2 == 0 { 1.62 } else { 1.32 }), 0.075, 4, 0.95, g, 1u32) } }
+    else { let mut spine: Vec<vec4> = Vec.new()
+        for i in 0..13 { let u = i.to_f32() / 12.0
+            spine.push(on4(at + outward((u - 0.5) * 4.3) * 1.05 - vec3(0.0, 0.0, 0.12), 0.010 + 0.19 * sine(u * PI))) }
+        s.sweep(spine, up, [vec2(1.0, 0.0), vec2(0.0, 0.35), vec2(-1.0, 0.0), vec2(0.0, -0.35)], true, 0.0, g, 24) } }
+
+// ---------------------------------------------------------------- the Spire: how it moves
+/// When the light leaves, in the 0.55 s of the act (sim: CHARGE 0.30 and what follows).
+pub const SHOT: f32 = 0.5454
+/// Leans a claw's joint outward (positive) or in.
+fn lean(mut p: Pose, j: i32, a: f32, by: f32) { let i = j.to_usize()
+    p.turn[i] = qmul(p.turn[i], turn(across(a) * -1.0, by)) }
+/// `charge` holds how many blows it has dealt in a row (0..4) and what it has lost: 1 and 2 a piece each, 3 the top of a claw.
+fn spire_moves(team: i32, c: Cue, mut p: Pose) { let r = spire_bones(team)
+    let n = claws(team)
+    let rows = 12 / n
+    let rage = c.charge[0]
+    let lost = c.charge[1]
+    let weak = 1.0 - c.hp
+    let hit = c.act == 2
+    let wind = if hit { ease(c.t / (SHOT * 0.86)) * (1.0 - ramp(SHOT - 0.03, SHOT, c.t)) } else { 0.0 }
+    let after = if hit { sat((c.t - SHOT) / (1.0 - SHOT)) } else { 0.0 }
+    let kick = ramp(0.0, 0.10, after) * (1.0 - ease(after))
+    let s = if c.act == 8 { c.since } else { 0.0 }
+    let up = if c.act == 11 { c.t } else { 1.0 }
+    // claws breathe, open for the blow and are thrown back by it
+    for k in 0..n { let a = way(team, k)
+        let slow = c.time * 0.7 + k.to_f32() * 1.9
+        lean(mut p, LO + k, a, 0.008 * sine(slow) + 0.030 * wind + 0.035 * kick)
+        lean(mut p, HI + k, a, 0.018 * sine(slow - 0.7) + 0.085 * wind + 0.110 * kick * cosine(after * 9.0))
+        // out of the ground, one after the other
+        let rise = ease_out((up - 0.10 * k.to_f32()) / 0.55)
+        p.slide(LO + k, vec3(0.0, -4.6 * (1.0 - rise), 0.0) - outward(a) * (0.5 * (1.0 - rise)))
+        if s > 0.0 { let t = s - claw_fails(team, k)
+            let fall = ease_in(t / 0.55)
+            let sink = ease_in((t - 0.20) / 0.85)
+            let side = if k % 2 == 0 { 1.0 } else { -1.0 }
+            p.turn[(HI + k).to_usize()] = qmul(turn(outward(a), side * 1.5 * fall), p.turn[(HI + k).to_usize()])
+            p.slide(HI + k, outward(a) * (0.9 * sat(t / 0.55)) + vec3(0.0, -2.6 * fall - 1.0 * sink, 0.0))
+            lean(mut p, LO + k, a, 0.55 * sink)
+            p.slide(LO + k, vec3(0.0, -3.4 * sink, 0.0)) } }
+    // the belts light up from below, and with its anger they stay lit
+    for i in 0..12 { let k = i / rows
+        let j = (i % rows).to_f32()
+        let from = SHOT * 0.82 * j / rows.to_f32()
+        let lit = if hit { ramp(from, from + 0.07, c.t) * (1.0 - ramp(0.10, 0.30, after - 0.16 * (rows.to_f32() - 1.0 - j))) } else { 0.0 }
+        let held = sat(rage * (rows.to_f32() + 0.01) / 4.0 - j)
+        let dying = ramp(0.0, 0.10, s - 0.05 * (rows.to_f32() - 1.0 - j)) * (1.0 - ramp(0.60, 0.80, s))
+        let whole = if k == breaks(team) && tier_at(team, i % rows) > BROKEN { 1.0 - sat(lost - 2.0) } else { 1.0 }
+        let g = max(max(lit, held), dying) * whole
+        p.grow[(TIER + i).to_usize()] = vec3(0.02 + 0.98 * ease(g)) }
+    // the crystal turns and hovers; it gathers itself, leaps back from its own light and swings to rest
+    let calm = 1.0 - wind * 0.6
+    let shiver = weak * weak * 0.045 + 0.05 * c.flinch + 0.05 * wind * sat(rage * 0.5) + 0.09 * ramp(0.0, 0.25, s) * (1.0 - ramp(0.30, 0.34, s))
+    let back = vec3(c.aim.x, 0.0, c.aim.z)
+    p.slide(CORE, vec3(0.0, 0.07 * sine(c.time * 1.3) * calm + 0.16 * wind - 0.10 * weak, 0.0) - back * (0.62 * kick) + vec3(sine(c.time * 61.0), sine(c.time * 47.0 + 1.0), sine(c.time * 53.0 + 2.0)) * shiver)
+    p.bend(CORE, 0.0, c.time * 0.55, 0.0)
+    let big = (1.0 - 0.14 * weak) * (1.0 - 0.10 * wind + 0.22 * kick) * ease_over((up - 0.55) / 0.45)
+    p.swell(CORE, vec3(big))
+    let gape = 0.10 * ramp(0.35, 1.0, weak) + 0.10 * kick + 0.16 * ramp(0.0, 0.28, s)
+    let ways = [vec3(0.0, 0.35, 0.0), vec3(1.0, -0.25, 0.3), vec3(-1.0, -0.15, -0.3)]
+    for i in 0..3 { p.slide(SHARD + i, ways[i.to_usize()] * gape) }
+    p.grow[HEART.to_usize()] = vec3(0.30 + 0.50 * wind + 0.13 * rage + 0.35 * kick)
+    // one spark for every blow in a row; they dive into the crystal before the next
+    for i in 0..4 { let j = SPITE + i
+        let a = c.time * 2.4 + i.to_f32() * TAU * 0.25
+        let far = 1.30 - 0.85 * wind + 0.25 * kick
+        p.slide(j, outward(a) * far + vec3(0.0, 0.22 * sine(c.time * 1.9 + i.to_f32() * 2.0) + 0.16 * wind, 0.0))
+        p.bend(j, 0.0, a, -0.5)
+        let on = sat(rage - i.to_f32()) * (1.0 - ramp(0.0, 0.2, s))
+        p.grow[j.to_usize()] = vec3(0.01 + on * (1.0 + 0.25 * sine(c.time * 9.0 + i.to_f32()))) }
+    // the ring of rays or the crescent hangs behind the crystal, turned to us
+    let axis = to_right(team)
+    let spin = if team == 0 { c.time * 0.22 } else { FACES[1] * -1.0 + 2.5 + 0.20 * sine(c.time * 0.5) }
+    p.turn[HALO.to_usize()] = qmul(turn(axis, 0.86 + 0.05 * sine(c.time * 0.8)), turn(vec3(0.0, 1.0, 0.0), spin))
+    p.slide(HALO, to_us(team) * -0.34 + vec3(0.0, 0.12 + 0.05 * sine(c.time * 1.3 - 0.6), 0.0) - back * (0.25 * kick))
+    p.swell(HALO, vec3((1.0 + 0.10 * wind + 0.16 * kick) * ease_over((up - 0.45) / 0.5)))
+    // what it has lost
+    for k in 0..n { p.grow[(CRACK + k).to_usize()] = vec3(0.60 + 0.40 * ramp(0.0, 0.5, lost - 0.5 * ((k * 2 + 1) % n).to_f32() + ramp(0.0, 0.2, s) * 3.0)) }
+    for i in 0..2 { let t = sat(lost - i.to_f32())
+        let j = CHIP + i
+        if t > 0.0 { let q = r.at[j.to_usize()]
+            let out = dir3(vec3(q.x, 0.0, q.z))
+            let goal = vec3(q.x, 0.0, q.z) + out * (0.95 * t) + vec3(0.0, blend(q.y, 0.14, ease_in(t)), 0.0)
+            r.put(mut p, j, goal)
+            p.bend(j, 2.2 * t, 0.9 * t, 1.7 * t) } }
+    if lost > 2.0 { let k = breaks(team)
+        let t = sat(lost - 2.0)
+        let a = way(team, k)
+        let fall = ease_in(t)
+        let side = if dot3(across(a), to_right(team)) * (if team == 0 { -1.0 } else { 1.0 }) > 0.0 { 1.0 } else { -1.0 }
+        let goal = blend3(r.carry(p, LO + k, r.at[(HI + k).to_usize()]), outward(a) * 1.75 + across(a) * (side * 0.35) + vec3(0.0, 0.26, 0.0), fall) + vec3(0.0, 0.25 * sine(t * PI) - 1.4 * ease((s - 1.4) / 1.0), 0.0)
+        r.put(mut p, HI + k, goal)
+        p.turn[(HI + k).to_usize()] = qmul(turn(outward(a), side * -1.62 * fall), p.turn[(HI + k).to_usize()]) }
+    // banners hang and are blown back, stones hover
+    for i in 0..2 { let j = HANG + i
+        let x = c.time * 1.1 + i.to_f32() * 2.1
+        if team == 0 { p.turn[j.to_usize()] = qmul(turn(to_right(0), 0.07 * sine(x) + 0.05 * sine(x * 1.7) - 0.40 * kick), p.turn[j.to_usize()]) }
+        else { p.slide(j, vec3(0.05 * sine(x), 0.10 * sine(x * 0.8), 0.0) - back * (0.35 * kick) + vec3(0.0, -4.5 * ease_in((s - 0.7) / 0.6) - 4.0 * (1.0 - up), 0.0))
+            p.bend(j, 0.2 * sine(x * 0.6), 0.25 * c.time, 0.0) } }
+    // the crystal falls through the claws, bursts on the steps, and all of it goes down in its own dust
+    if s > 0.0 { let drop = ease_in((s - 0.32) / 0.42)
+        p.slide(CORE, vec3(0.0, -2.75 * drop, 0.0))
+        p.bend(CORE, 0.9 * drop, 0.0, 0.7 * drop)
+        let burst = s - CRYSTAL_BURSTS
+        if burst > 0.0 { for i in 0..3 { let d = ways[i.to_usize()] + vec3(0.0, 0.2, 0.0)
+                p.slide(SHARD + i, vec3(d.x, 0.0, d.z) * (2.8 * ease_out(burst / 0.7)) + vec3(0.0, 2.2 * burst - 5.5 * burst * burst, 0.0))
+                p.bend(SHARD + i, burst * 9.0, 0.0, burst * 6.0)
+                p.swell(SHARD + i, vec3(max(1.0 - burst / 0.75, 0.01))) }
+            p.grow[HEART.to_usize()] = vec3(max(1.7 * (1.0 - burst / 0.22), 0.01)) }
+        p.slide(HALO, vec3(0.0, -4.4 * ease_in((s - 0.50) / 0.55), 0.0) + to_us(team) * (0.5 * sat((s - 0.5) / 0.5)))
+        p.bend(HALO, 0.7 * ease_in((s - 0.5) / 0.5), 0.0, 0.4 * ease_in((s - 0.5) / 0.5))
+        p.slide(0, vec3(0.0, -1.1 * ease((s - 1.5) / 1.0), 0.0)) }
+}
+
+// ---------------------------------------------------------------- the Heartwell: where everything sits
+const W_POOL: i32 = 1     // the light in the well
+const W_CORE: i32 = 2
+const W_SHARD: i32 = 3    // the crystal's six pieces (Dusk has five)
+const W_HEART: i32 = 9    // the sun inside the flame, the pearl in the crescent
+const W_RING: i32 = 10    // three rings
+const W_ARC: i32 = 13     // and what each is broken into: up to ten pieces, the outer ring first
+const W_CRACK: i32 = 23
+const W_STONE: i32 = 25   // four stones that drift
+const W_JOINTS: i32 = 29
+pub const WELL_HIGH: f32 = 3.15
+
+fn arcs(team: i32, ring: i32) -> i32 { if team == 0 { [4, 3, 3][ring.to_usize()] } else { [3, 2, 3][ring.to_usize()] } }
+/// How many pieces the rings have together, and where and when piece `n` comes to lie once the well breaks.
+pub fn pieces(team: i32) -> i32 { arc_first(team, 3) }
+pub fn piece_rest(n: i32) -> vec3 { outward(n.to_f32() * 2.4 + 0.7) * (2.25 + 0.55 * hash1(n, 6u32)) + vec3(0.0, 0.34, 0.0) }
+pub fn piece_lands(n: i32) -> f32 { piece_fails(n) + 0.7 * PIECE_FALLS }
+fn piece_fails(n: i32) -> f32 { 0.12 + 0.17 * ((n * 7 + 3) % 10).to_f32() }
+const PIECE_FALLS: f32 = 0.55
+fn arc_first(team: i32, ring: i32) -> i32 { let mut n = 0
+    for i in 0..ring { n += arcs(team, i) }
+    n }
+const RING_R: [f32; 3] = [2.34, 1.86, 1.42]
+/// The middle of piece `i` of a ring, as an angle, and half of what it covers.
+fn arc_span(team: i32, ring: i32, i: i32) -> vec2 { let n = arcs(team, ring).to_f32()
+    let whole = TAU / n
+    let short = if team == 0 { [0.17, 0.26, 0.20][ring.to_usize()] } else { [0.24, 0.42, 0.30][ring.to_usize()] }
+    // no two breaks alike
+    let bite = 0.16 * hash1(ring * 7 + i, 3u32)
+    vec2(whole * (i.to_f32() + 0.5) + bite * 0.5, whole * 0.5 - short - bite) }
+fn well_bones(team: i32) -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(0, 0.0, 0.92, 0.0)
+    r.joint(0, 0.0, WELL_HIGH, 0.0)
+    for _ in 0..7 { r.joint(W_CORE, 0.0, WELL_HIGH, 0.0) }
+    for _ in 0..3 { r.joint(0, 0.0, WELL_HIGH, 0.0) }
+    for g in 0..3 { for i in 0..arcs(team, g) { let o = outward(arc_span(team, g, i).x) * RING_R[g.to_usize()]
+        r.joint(W_RING + g, o.x, WELL_HIGH, o.z) } }
+    while r.n < W_CRACK { r.joint(0, 0.0, WELL_HIGH, 0.0) }
+    for _ in 0..2 { r.joint(0, 0.0, 0.0, 0.0) }
+    for _ in 0..4 { r.joint(0, 0.0, WELL_HIGH, 0.0) }
+    r }
+
+// ---------------------------------------------------------------- the Heartwell: its body
+/// A flat piece of a ring around the crystal: `w` half its width in the middle; at its ends a share `tip` of that is left.
+fn ring_piece(mut s: Shape, team: i32, ring: i32, i: i32, w: f32, thick: f32, tip: f32, g: Glaze, most: i32) {
+    let a = arc_span(team, ring, i)
+    let r = RING_R[ring.to_usize()]
+    let at = |u: f32, side: f32| { let x = a.x + (u - 0.5) * 2.0 * a.y
+        let k = tip + (1.0 - tip) * sqrt(max(1.0 - sq2(u * 2.0 - 1.0), 0.0))
+        let o = r + side * w * k + (if tip < 0.5 { w * (k - 0.6) * 0.5 } else { 0.0 })
+        vec2(sine(x) * o, 0.0 - cosine(x) * o) }
+    let mut edge: Vec<vec2> = Vec.new()
+    let n = 9
+    for j in 0..n { edge.push(at(j.to_f32() / (n - 1).to_f32(), 1.0)) }
+    if tip > 0.5 { edge.push((at(1.0, 1.0) + at(1.0, -1.0)) * 0.5 + (at(1.02, 0.0) - at(0.98, 0.0)) * (0.8 * hash1(i, 9u32))) }
+    for j in 0..n { edge.push(at(1.0 - j.to_f32() / (n - 1).to_f32(), -1.0)) }
+    if tip > 0.5 { edge.push((at(0.0, 1.0) + at(0.0, -1.0)) * 0.5 + (at(0.02, 0.0) - at(-0.02, 0.0)) * (0.8 * hash1(i, 12u32))) }
+    let mut c = clay(0.045, -1)
+    let up = vec3(0.0, 1.0, 0.0)
+    let form = plate(vec3(0.0, WELL_HIGH, 0.0), up, vec3(0.0, 0.0, -1.0), thick, edge)
+    c.add((if tip < 0.5 { form.beveled(w * 0.8) } else { form }).hewn(0.30, 0.014, 31u32 + i.to_u32()), g)
+    c.wear(orb(outward(a.x + a.y * 0.8) * r + vec3(0.0, WELL_HIGH, 0.0), 0.7).melt(0.3).chipped(0.26, 0.05, 41u32 + i.to_u32()), g.inked(quarry(team).dark), 0.6)
+    c.fire(mut s, most) }
+fn sq2(x: f32) -> f32 { x * x }
+/// A thin band laid along a piece of a ring, `off` further out and `high` above its middle.
+fn inlay(mut s: Shape, team: i32, ring: i32, i: i32, off: f32, high: f32, w: f32, share: f32, g: Glaze, steps: i32) {
+    let a = arc_span(team, ring, i)
+    let mut nodes: Vec<vec4> = Vec.new()
+    for j in 0..7 { let x = a.x + (j.to_f32() / 3.0 - 1.0) * a.y * share
+        nodes.push(on4(outward(x) * (RING_R[ring.to_usize()] + off) + vec3(0.0, WELL_HIGH + high, 0.0), w)) }
+    s.sweep(nodes, vec3(0.0, 1.0, 0.0), [vec2(1.0, 0.0), vec2(0.0, 0.7), vec2(-1.0, 0.0), vec2(0.0, -0.7)], true, 0.0, g, steps) }
+
+fn well_shape(team: i32, mut s: Shape) { let q = quarry(team)
+    let up = vec3(0.0, 1.0, 0.0)
+    if team == 0 { dawn_plinth(mut s) } else { dusk_plinth(mut s) }
+    s.turned(vec3(0.0, 0.84, 0.0), up, [vec2(1.24, 0.0), vec2(1.22, 0.05), vec2(0.70, 0.10), vec2(0.0, 0.14)], 20, glaze(q.light, M_RUNE, W_POOL).lit(0.62))
+    for i in 0..arcs(team, 0) { let on = W_ARC + i
+        let a = arc_span(team, 0, i)
+        if team == 0 { ring_piece(mut s, 0, 0, i, 0.25, 0.20, 1.0, q.stone.on(on).inked(q.pale), 300)
+            inlay(mut s, 0, 0, i, -0.25, 0.0, 0.055, 0.98, q.trim.on(on), 7)
+            // rays stand out all around
+            for k in 0..3 { let x = a.x + (k.to_f32() - 1.0) * a.y * 0.66
+                let o = outward(x)
+                let from = o * (RING_R[0] + 0.20) + vec3(0.0, WELL_HIGH, 0.0)
+                s.gem(from, from + o * (if k == 1 { 0.62 } else { 0.40 }), 0.10, 4, 0.95, q.trim.on(on), 1u32) } }
+        else { ring_piece(mut s, 1, 0, i, 0.36, 0.22, 0.06, q.stone.on(on), 330)
+            inlay(mut s, 1, 0, i, 0.44, 0.0, 0.045, 0.62, q.trim.on(on), 8) }
+        for e in 0..2 { let f = up * (1.0 - 2.0 * e.to_f32())
+            for k in 0..3 { let x = a.x + (k.to_f32() - 1.0) * a.y * (if team == 0 { 0.62 } else { 0.40 })
+                glyph(mut s, team, outward(x) * (RING_R[0] + (if team == 0 { 0.03 } else { 0.08 })) + vec3(0.0, WELL_HIGH, 0.0) + f * 0.112, f, outward(x), 0.15, k + i, glaze(q.light, M_RUNE, on).lit(0.85)) } } }
+    for i in 0..arcs(team, 1) { let on = W_ARC + arc_first(team, 1) + i
+        let a = arc_span(team, 1, i)
+        if team == 0 { inlay(mut s, 0, 1, i, 0.0, 0.0, 0.075, 1.0, q.trim.on(on), 10)
+            for k in 0..3 { let o = outward(a.x + (k.to_f32() - 1.0) * a.y) * RING_R[1] + vec3(0.0, WELL_HIGH, 0.0)
+                s.turned(o - vec3(0.0, 0.05, 0.0), up, [vec2(0.0, 0.0), vec2(0.17, 0.02), vec2(0.17, 0.08), vec2(0.0, 0.10)], 9, q.trim.on(on)) } }
+        else { let mut nodes: Vec<vec4> = Vec.new()
+            for j in 0..9 { let u = j.to_f32() / 8.0
+                nodes.push(on4(outward(a.x + (u * 2.0 - 1.0) * a.y) * RING_R[1] + vec3(0.0, WELL_HIGH, 0.0), 0.012 + 0.16 * sine(u * PI))) }
+            s.sweep(nodes, up, [vec2(1.0, 0.0), vec2(0.0, 0.34), vec2(-1.0, 0.0), vec2(0.0, -0.34)], true, 0.0, q.trim.on(on), 14) } }
+    for i in 0..arcs(team, 2) { let on = W_ARC + arc_first(team, 2) + i
+        ring_piece(mut s, team, 2, i, if team == 0 { 0.15 } else { 0.21 }, 0.13, if team == 0 { 1.0 } else { 0.06 }, q.stone.on(on), 170)
+        inlay(mut s, team, 2, i, if team == 0 { 0.15 } else { 0.20 }, 0.0, 0.035, if team == 0 { 0.95 } else { 0.55 }, q.trim.on(on), 6) }
+    great_crystal(mut s, team)
+    for i in 0..4 { let mut c = clay(0.05, -1)
+        c.add(rock(vec3(0.0, WELL_HIGH, 0.0), vec3(0.17, 0.24, 0.15) * (1.0 - 0.13 * i.to_f32()), 8, 0.01, 70u32 + i.to_u32()), q.stone.on(W_STONE + i).inked(q.pale))
+        c.fire(mut s, 40) }
+}
+fn glyph(mut s: Shape, team: i32, at: vec3, face: vec3, up: vec3, size: f32, i: i32, g: Glaze) {
+    let sun = [[vec4(-0.8, -0.9, 0.0, 0.2), vec4(0.0, 0.2, 0.8, -0.9), vec4(0.0, 0.3, 0.0, 1.0)], [vec4(-0.8, 0.0, 0.0, 0.9), vec4(0.0, 0.9, 0.8, 0.0), vec4(-0.5, -0.8, 0.5, -0.8)], [vec4(-0.7, -0.8, 0.7, -0.8), vec4(-0.7, -0.8, 0.0, 0.9), vec4(0.7, -0.8, 0.0, 0.9)]]
+    let moon = [[vec4(0.4, 0.9, -0.6, 0.3), vec4(-0.6, 0.3, -0.6, -0.4), vec4(-0.6, -0.4, 0.4, -0.9)], [vec4(-0.6, 0.8, 0.5, 0.2), vec4(0.5, 0.2, -0.2, -0.9), vec4(-0.7, -0.1, 0.0, -0.1)], [vec4(-0.4, 0.9, 0.6, 0.3), vec4(0.6, 0.3, 0.6, -0.4), vec4(0.6, -0.4, -0.4, -0.9)]]
+    let j = (i % 3).to_usize()
+    s.sign(at, face, up, size, 0.20, if team == 0 { sun[j] } else { moon[j] }, g) }
+
+/// Dawn's well: a sun of twelve rays, two steps, a gilded rim, and a calyx of stone petals that has opened around the light.
+fn dawn_plinth(mut s: Shape) { let q = quarry(0)
+    let up = vec3(0.0, 1.0, 0.0)
+    let us = to_us(0)
+    let right = to_right(0)
+    let mut c = clay(0.075, -1)
+    let mut sun: Vec<vec2> = Vec.new()
+    for i in 0..24 { let a = i.to_f32() * TAU / 24.0
+        sun.push(vec2(cosine(a), sine(a)) * (if i % 2 == 0 { 3.55 } else { 2.78 })) }
+    c.add(plate(vec3(0.0, 0.0, 0.0), up, vec3(0.0, 0.0, -1.0), 0.30, sun), q.stone.inked(q.pale))
+    c.add(cone(vec3(0.0), vec3(0.0, 0.40, 0.0), 2.68, 2.58, 0.04), q.stone)
+    c.add(cone(vec3(0.0), vec3(0.0, 0.66, 0.0), 2.18, 2.10, 0.04), q.stone.inked(q.pale))
+    c.add(cone(vec3(0.0), vec3(0.0, 1.02, 0.0), 1.66, 1.56, 0.05), q.stone)
+    c.carve(cone(vec3(0.0, 0.80, 0.0), vec3(0.0, 1.30, 0.0), 1.22, 1.30, 0.02), q.stone.inked(q.dark))
+    c.wear(orb(vec3(0.0), 4.0).melt(0.2).chipped(0.60, 0.045, 5u32), q.stone.inked(0xb27a48u32), 0.5)
+    c.carve(rock(us * 2.55 + right * 1.55 + vec3(0.0, 0.48, 0.0), vec3(0.62, 0.44, 0.55), 9, 0.02, 3u32), q.stone.inked(q.dark))
+    c.carve(rock(us * -1.2 + right * -2.3 + vec3(0.0, 0.52, 0.0), vec3(0.5, 0.40, 0.6), 9, 0.02, 4u32), q.stone.inked(q.dark))
+    for i in 0..4 { let o = us * (2.95 - 0.35 * (i % 2).to_f32()) + right * (1.45 + 0.36 * i.to_f32() - 0.3 * (i % 2).to_f32())
+        c.add(rock(o + vec3(0.0, 0.10, 0.0), vec3(0.20, 0.16, 0.18) * (1.0 - 0.12 * i.to_f32()), 8, 0.02, 20u32 + i.to_u32()), q.stone) }
+    c.paint(hoop(vec3(0.0, 0.40, 0.0), 2.50, 0.06, 0.10), q.trim, 1.0)
+    c.fire(mut s, 1700)
+    s.turned(vec3(0.0, 0.96, 0.0), up, [vec2(1.60, 0.0), vec2(1.60, 0.10), vec2(1.44, 0.15), vec2(1.28, 0.10), vec2(1.26, 0.0)], 30, q.trim)
+    // the petals, low where we look in
+    for i in 0..8 { let a = (i.to_f32() + 0.5) * TAU / 8.0 - FACES[0]
+        let o = outward(a)
+        let tall = 1.0 - 0.36 * sat(dot3(o, us)) + 0.10 * hash1(i, 4u32)
+        let m = s.mark()
+        s.sweep([on4(o * 1.62 + up * 0.55, 0.30), on4(o * 2.02 + up * (0.55 + 0.62 * tall), 0.42), on4(o * 2.22 + up * (0.55 + 1.30 * tall), 0.30), on4(o * 2.12 + up * (0.55 + 1.80 * tall), 0.13), on4(o * 2.26 + up * (0.55 + 2.15 * tall), 0.01)],
+            o, [vec2(1.0, 0.0), vec2(0.0, 0.42), vec2(-1.0, 0.0), vec2(-0.45, -0.20), vec2(0.45, -0.20)], true, 0.0, q.stone.fade(0xffe9c4u32, 0.3, 1.0), 7)
+        s.sweep([on4(o * 1.76 + up * 0.62, 0.05), on4(o * 2.19 + up * (0.55 + 0.62 * tall), 0.075), on4(o * 2.35 + up * (0.55 + 1.30 * tall), 0.05), on4(o * 2.18 + up * (0.55 + 1.82 * tall), 0.02)], o, [vec2(1.0, 0.0), vec2(0.0, 0.7), vec2(-1.0, 0.0), vec2(0.0, -0.7)], true, 0.0, q.trim, 6)
+        s.gem(o * 1.52 + up * 1.05, o * 1.50 + up * 1.42, 0.09, 5, 0.6, glaze(q.light, M_CRYSTAL, 0).glossy(0.9).lit(0.8), 3u32) } }
+/// Dusk's well: slabs set off centre, so that each shows a crescent, horns of slate that lean the way the rings turn, and crystals.
+fn dusk_plinth(mut s: Shape) { let q = quarry(1)
+    let up = vec3(0.0, 1.0, 0.0)
+    let us = to_us(1)
+    let right = to_right(1)
+    let on = dir3(us * 0.55 - right)         // the wide side of the steps
+    let mut c = clay(0.075, -1)
+    c.add(cone(on * 0.42 - up * 0.2, on * 0.42 + up * 0.16, 3.10, 3.04, 0.04), q.stone)
+    c.add(cone(on * 0.22 - up * 0.2, on * 0.22 + up * 0.42, 2.56, 2.48, 0.04), q.stone.inked(q.pale))
+    c.add(cone(on * 0.06 - up * 0.2, on * 0.06 + up * 0.70, 2.12, 2.04, 0.04), q.stone)
+    c.add(cone(up * -0.2, up * 1.02, 1.64, 1.54, 0.05), q.stone.inked(q.pale))
+    c.carve(cone(up * 0.80, up * 1.30, 1.22, 1.30, 0.02), q.stone.inked(q.dark))
+    c.wear(orb(vec3(0.0), 4.0).melt(0.2).chipped(0.60, 0.045, 9u32), q.stone.inked(0x3d4870u32), 0.5)
+    c.carve(rock(us * 2.45 + right * 1.25 + up * 0.48, vec3(0.60, 0.44, 0.55), 9, 0.02, 3u32), q.stone.inked(q.dark))
+    for i in 0..4 { let o = us * (2.75 - 0.3 * (i % 2).to_f32()) + right * (1.2 + 0.36 * i.to_f32() - 0.3 * (i % 2).to_f32())
+        c.add(rock(o + up * 0.10, vec3(0.20, 0.16, 0.18) * (1.0 - 0.12 * i.to_f32()), 8, 0.02, 20u32 + i.to_u32()), q.stone) }
+    c.fire(mut s, 1700)
+    s.turned(on * 0.42 + up * 0.13, up, [vec2(3.09, 0.0), vec2(3.08, 0.06), vec2(2.94, 0.065), vec2(2.93, 0.0)], 40, q.trim)
+    s.turned(on * 0.22 + up * 0.39, up, [vec2(2.53, 0.0), vec2(2.52, 0.06), vec2(2.40, 0.065), vec2(2.39, 0.0)], 34, q.trim)
+    s.turned(up * 0.96, up, [vec2(1.60, 0.0), vec2(1.60, 0.10), vec2(1.44, 0.15), vec2(1.28, 0.10), vec2(1.26, 0.0)], 30, q.trim)
+    for i in 0..6 { let a = i.to_f32() * TAU / 6.0 + 0.3 - FACES[1]
+        let at = |x: f32, r: f32, y: f32, w: f32| on4(outward(a + x) * r + up * y, w)
+        let tall = 1.0 - 0.36 * sat(dot3(outward(a), us)) + 0.12 * hash1(i, 4u32)
+        s.sweep([at(0.0, 1.78, 0.5, 0.26), at(0.10, 2.10, 0.5 + 0.7 * tall, 0.30), at(0.30, 2.20, 0.5 + 1.35 * tall, 0.22), at(0.58, 2.06, 0.5 + 1.85 * tall, 0.11), at(0.88, 1.80, 0.5 + 2.05 * tall, 0.01)],
+            outward(a), [vec2(0.42, 0.0), vec2(0.0, 1.0), vec2(-0.42, 0.0), vec2(0.0, -1.0)], true, 0.0, q.stone.fade(q.pale, 0.3, 1.0), 8) }
+    let mut d = dice(91u32)
+    for i in 0..12 { let a = atan2(on.x, on.z) + d.span(-0.85, 0.85)
+        let o = outward(a)
+        let from = o * d.span(2.35, 3.0)
+        s.gem(from, from + dir3(o * d.span(0.1, 0.6) + vec3(d.span(-0.3, 0.3), 1.0, d.span(-0.3, 0.3))) * d.span(0.5, 1.35), d.span(0.10, 0.20), 5, 0.45, glaze(if i % 3 == 0 { 0x7a6bffu32 } else { 0x46c8e6u32 }, M_CRYSTAL, 0).glossy(0.9).lit(0.5).fade(0xbdf6ffu32, 0.3, 1.0), 90u32 + i.to_u32()) } }
+/// Dawn: a sun in a bud of six flames. Dusk: a crescent grown of crystal, a pearl of light in its lap.
+fn great_crystal(mut s: Shape, team: i32) { let q = quarry(team)
+    let from = s.mark()
+    let g = glaze(q.light, M_CRYSTAL, W_SHARD).glossy(0.95).lit(0.8)
+    if team == 0 { for i in 0..6 { let a = i.to_f32() * TAU / 6.0
+            let o = outward(a)
+            let b = outward(a + 0.55)
+            let tall = [1.55, 1.05, 1.32, 0.90, 1.42, 1.12][i.to_usize()]
+            s.sweep([on4(o * 0.06 - vec3(0.0, 1.35, 0.0), 0.03), on4(o * 0.50 - vec3(0.0, 0.80, 0.0), 0.27), on4(o * 0.78 - vec3(0.0, 0.10, 0.0), 0.36), on4(o * 0.50 + b * 0.18 + vec3(0.0, 0.62 * tall, 0.0), 0.24), on4(b * 0.42 + vec3(0.0, 1.18 * tall, 0.0), 0.09), on4(b * 0.62 + vec3(0.0, 1.45 * tall, 0.0), 0.01)],
+                o, [vec2(1.0, 0.0), vec2(0.35, 0.50), vec2(-0.35, 0.50), vec2(-1.0, 0.0), vec2(0.0, -0.30)], true, 0.25, g.on(W_SHARD + i).inked(if i % 2 == 0 { 0xffb23cu32 } else { 0xff8f2au32 }).lit(0.7).fade(q.hot, 0.55, 1.0), 7) }
+        ball(mut s, vec3(0.0, 0.05, 0.0), vec3(0.58, 0.62, 0.58), glaze(0xffffffu32, M_CORE, W_HEART).lit(1.0), 14, 9) }
+    else { let right = to_right(1)
+        let up = vec3(0.0, 1.0, 0.0)
+        // it opens up and to the right, thickest at its lower left
+        let arm = |x: f32, r: f32| right * (sine(x) * r) + up * (cosine(x) * r)
+        for i in 0..5 { let from_u = i.to_f32() / 5.0
+            let mut nodes: Vec<vec4> = Vec.new()
+            for j in 0..3 { let u = from_u + j.to_f32() / 10.0
+                let x = -2.25 + (u - 0.5) * 4.5
+                nodes.push(on4(arm(x, 1.02), 0.015 + 0.46 * sine(u * PI))) }
+            s.sweep(nodes, to_us(1), [vec2(1.0, 0.0), vec2(0.35, 0.62), vec2(-0.75, 0.40), vec2(-1.0, 0.0), vec2(-0.75, -0.40), vec2(0.35, -0.62)], true, 0.0, g.on(W_SHARD + i).inked(if i % 2 == 0 { q.light } else { 0x4fb4f0u32 }).fade(q.hot, 0.2, 1.4), 2)
+            if i > 0 && i < 4 { for j in 0..2 { let x = -2.25 + (from_u + 0.05 + 0.10 * j.to_f32() - 0.5) * 4.5
+                let long = 0.42 + 0.22 * hash1(i * 2 + j, 8u32)
+                s.gem(arm(x, 1.25), arm(x + 0.10, 1.40 + long) + to_us(1) * (0.12 * (j.to_f32() * 2.0 - 1.0)), 0.13, 5, 0.6, g.on(W_SHARD + i).inked(0x7a8bffu32).fade(q.hot, 0.5, 1.0), 60u32 + (i * 2 + j).to_u32()) } } }
+        ball(mut s, right * 0.22 + up * 0.20, vec3(0.44, 0.44, 0.44), glaze(0xffffffu32, M_CORE, W_HEART).lit(1.0), 14, 9) }
+    s.place(from, vec3(0.0, WELL_HIGH, 0.0), no_turn(), 1.08) }
+
+// ---------------------------------------------------------------- the Heartwell: how it moves
+/// Seconds from the last blow to the burst.
+pub const WELL_BURST: f32 = 2.55
+/// The turn of ring `g`: it leans one way, turns in itself, and its lean wanders slowly round.
+fn ring_turn(team: i32, g: i32, time: f32, calm: f32) -> vec4 { let i = g.to_usize()
+    let tip = [0.34, 1.12, -0.72][i] * calm
+    let round = [0.00, 0.9, 2.2][i] + 0.10 * time * [0.7, -0.5, 1.0][i]
+    let spin = time * [0.16, -0.30, 0.46][i] * (if team == 0 { 1.0 } else { -1.0 })
+    let axis = to_right(team) * cosine(round) + to_us(team) * sine(round)
+    qmul(turn(axis, tip), turn(vec3(0.0, 1.0, 0.0), spin)) }
+fn well_moves(team: i32, c: Cue, mut p: Pose) { let r = well_bones(team)
+    let lost = c.charge[1]
+    let weak = 1.0 - c.hp
+    let s = if c.act == 8 { c.since } else { 0.0 }
+    let up = if c.act == 11 { c.t } else { 1.0 }
+    let grown = ease_over((up - 0.25) / 0.55)
+    // light is drawn in, there is a moment without any sound, then it breaks
+    let drawn = ease(ramp(0.7, WELL_BURST - 0.35, s))
+    let burst = s - WELL_BURST
+    let gone = flag(burst > 0.0)
+    let shiver = 0.035 * weak * weak + 0.05 * c.flinch + 0.10 * drawn * (1.0 - ramp(WELL_BURST - 0.40, WELL_BURST - 0.25, s))
+    let float = 0.10 * sine(c.time * 0.9)
+    p.slide(W_CORE, vec3(0.0, float - 0.20 * weak + 0.55 * drawn - 1.6 * (1.0 - grown), 0.0) + vec3(sine(c.time * 57.0), sine(c.time * 43.0 + 1.0), sine(c.time * 49.0 + 2.0)) * shiver)
+    // the crescent rocks and lies back, so that whoever looks down on it sees its shape
+    p.turn[W_CORE.to_usize()] = if team == 0 { turn(vec3(0.0, 1.0, 0.0), c.time * 0.30) } else { qmul(turn(to_right(1), -0.62), turn(vec3(0.0, 1.0, 0.0), 0.40 * sine(c.time * 0.33))) }
+    p.swell(W_CORE, vec3(max(grown, 0.01) * (1.0 - 0.45 * drawn)))
+    let ways = team_ways(team)
+    for i in 0..6 { let d = ways[i.to_usize()]
+        let j = W_SHARD + i
+        let gape = 0.030 + 0.020 * sine(c.time * 1.4 + i.to_f32()) + 0.16 * ramp(0.3, 1.0, weak) * (1.0 - drawn)
+        p.slide(j, d * gape)
+        if burst > 0.0 { p.slide(j, d * (9.0 * ease_out(burst / 0.9)) + vec3(0.0, 1.5 * burst - 3.2 * burst * burst, 0.0))
+            p.bend(j, burst * 7.0, burst * 4.0, 0.0)
+            p.swell(j, vec3(max(1.0 - burst / 0.95, 0.01))) } }
+    p.swell(W_HEART, vec3((1.0 + 0.05 * sine(c.time * 2.1)) * (1.0 - 0.35 * weak * (1.0 - drawn)) * (1.0 + 0.5 * drawn) * (if burst > 0.0 { max((1.0 + 5.0 * ramp(0.0, 0.08, burst)) * (1.0 - ramp(0.08, 0.20, burst)), 0.01) } else { 1.0 })))
+    p.swell(W_POOL, vec3(max((1.0 - 0.9 * drawn) * (1.0 - gone) * ramp(0.05, 0.35, up), 0.01), 1.0, max((1.0 - 0.9 * drawn) * (1.0 - gone) * ramp(0.05, 0.35, up), 0.01)))
+    // rings: on the first morning they lie on the rim, rise and open; when it dies they falter and drop piece by piece
+    let open = ease_over((up - 0.15) / 0.75)
+    let falter = ease(s / 1.3)
+    for g in 0..3 { let slow = c.time + 0.6 * weak * sine(c.time * 0.8 + g.to_f32())
+        p.turn[(W_RING + g).to_usize()] = ring_turn(team, g, slow, open * (1.0 + 0.35 * weak * sine(c.time * 0.5 + g.to_f32() * 2.0)))
+        p.slide(W_RING + g, vec3(0.0, 0.06 * sine(c.time * 0.7 + g.to_f32()) - 1.75 * (1.0 - open) - 0.25 * weak - 0.3 * falter, 0.0) + vec3(sine(c.time * 39.0 + g.to_f32()), 0.0, sine(c.time * 33.0)) * (0.05 * falter * (1.0 - ramp(1.2, 1.6, s))))
+        for i in 0..arcs(team, g) { let n = arc_first(team, g) + i
+            let j = W_ARC + n
+            let q = r.at[j.to_usize()]
+            // what has fallen already: a piece of the inner ring, one of the outer, one of the middle
+            let when = if g == 2 && i == 0 { 0.0 } else if g == 0 && i == 1 { 1.0 } else if g == 1 && i == 0 { 2.0 } else { 9.0 }
+            let before = sat(lost - when)
+            let now = if s > 0.0 { sat((s - piece_fails(n)) / PIECE_FALLS) } else { 0.0 }
+            let t = max(before, now)
+            if t <= 0.0 { p.slide(j, dir3(vec3(q.x, 0.0, q.z)) * (0.06 * sine(c.time * 0.6 + n.to_f32() * 1.7) + 0.02 * weak))
+                continue }
+            let here = r.carry(p, W_RING + g, q)
+            let a = n.to_f32() * 2.4 + 0.7
+            let fall = ease_in(t / 0.7)
+            r.put(mut p, j, blend3(here, piece_rest(n), fall) + vec3(0.0, 0.30 * sine(sat((t - 0.7) / 0.3) * PI), 0.0))
+            let flat = qmul(turn(outward(a + 1.57), 0.22 - 0.4 * hash1(n, 8u32)), turn(vec3(0.0, 1.0, 0.0), a - arc_span(team, g, i).x))
+            let was = p.turn[(W_RING + g).to_usize()]
+            r.face(mut p, j, qmul(turn(outward(a + 1.2), 3.0 * fall * (1.0 - fall)), qmix(was, flat, fall))) } }
+    // stones that drift round it, higher and lower
+    for i in 0..4 { let a = c.time * (0.12 + 0.03 * i.to_f32()) + i.to_f32() * 1.9
+        let sink = ease_in((s - 0.3 - 0.2 * i.to_f32()) / 0.6)
+        p.slide(W_STONE + i, outward(a) * (2.75 + 0.22 * (i % 2).to_f32()) + vec3(0.0, (-0.9 + 0.75 * i.to_f32() + 0.14 * sine(c.time * 0.8 + i.to_f32() * 2.0)) * (1.0 - sink) - (WELL_HIGH - 0.1) * sink - 2.4 * (1.0 - open), 0.0))
+        p.bend(W_STONE + i, c.time * 0.21 + i.to_f32(), c.time * 0.17, 0.0) } }
+/// Where each piece of the crystal flies.
+fn team_ways(team: i32) -> [vec3; 6] {
+    if team == 0 { let mut v = [vec3(0.0); 6]
+        for i in 0..6 { v[i.to_usize()] = outward(i.to_f32() * TAU / 6.0) + vec3(0.0, 0.25, 0.0) }
+        v }
+    else { let r = to_right(1)
+        let mut v = [vec3(0.0, 0.0, 0.0); 6]
+        for i in 0..5 { let x = -2.25 + (i.to_f32() / 5.0 + 0.1 - 0.5) * 4.5
+            v[i.to_usize()] = r * sine(x) + vec3(0.0, cosine(x), 0.0) + to_us(1) * (0.5 * ((i % 2).to_f32() * 2.0 - 1.0)) }
+        v } }
+
+// ---------------------------------------------------------------- the ruin
+const EMBER: i32 = 1
+fn ruin_bones() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(0, 0.0, 1.05, 0.0)
+    r }
+/// How much is left of claw `k`, as a share of its line.
+fn stump(team: i32, k: i32) -> f32 { if team == 0 { [0.35, 0.17, 0.27, 0.14][k.to_usize()] } else { [0.34, 0.22, 0.15, 0.0][k.to_usize()] } }
+fn ruin_shape(team: i32, mut s: Shape) { let q = quarry(team)
+    let up = vec3(0.0, 1.0, 0.0)
+    let us = to_us(team)
+    let right = to_right(team)
+    let torn = if team == 0 { 0xb98350u32 } else { 0x46527cu32 }
+    let mut c = clay(0.060, -1)
+    if team == 0 { let mut sun: Vec<vec2> = Vec.new()
+        for i in 0..16 { let a = i.to_f32() * TAU / 16.0
+            sun.push(vec2(cosine(a), sine(a)) * (if i % 2 == 0 { 2.0 - 0.45 * hash1(i, 5u32) } else { 1.36 })) }
+        c.add(plate(vec3(0.0, -0.02, 0.0), up, vec3(0.0, 0.0, -1.0), 0.26, sun), q.wild.inked(q.pale))
+        c.add(cone(vec3(0.0), up * 0.34, 1.32, 1.24, 0.03), q.wild)
+        c.add(cone(vec3(0.0), up * 0.56, 0.98, 0.88, 0.03), q.wild.inked(q.pale)) }
+    else { let back = dir3(vec3(-0.85, 0.0, -0.52))
+        c.add(cone(up * -0.1 - back * 0.16, up * 0.18 - back * 0.16, 1.60, 1.54, 0.03), q.wild)
+        c.add(cone(up * -0.1 + back * 0.02, up * 0.38 + back * 0.02, 1.22, 1.15, 0.03), q.wild.inked(q.pale))
+        c.add(cone(up * -0.1 + back * 0.16, up * 0.58 + back * 0.16, 0.90, 0.80, 0.03), q.wild) }
+    c.carve(rock(us * 1.35 + right * 0.55 + up * 0.36, vec3(0.62, 0.40, 0.55), 9, 0.02, 3u32), q.wild.inked(q.dark))
+    c.carve(rock(us * -0.9 - right * 1.25 + up * 0.40, vec3(0.50, 0.40, 0.60), 9, 0.02, 4u32), q.wild.inked(q.dark))
+    c.carve(rock(up * 0.62, vec3(0.55, 0.30, 0.50), 9, 0.02, 6u32), q.wild.inked(q.dark))
+    c.wear(orb(vec3(0.0), 2.6).melt(0.2).chipped(0.36, 0.07, 5u32), q.wild.inked(q.dark), 0.5)
+    for k in 0..claws(team) { let u = stump(team, k)
+        let end = along(team, k, u)
+        let a = way(team, k)
+        c.open()
+        if team == 0 { c.add(tube(part(0, k, 0.0, u + 0.14, 5)).oval(1.0, THICK_DAWN, outward(a)).hewn(0.34, 0.022, 11u32 + k.to_u32()), q.stone.inked(q.pale)) }
+        else { let n = lines(1, k)
+            let mut edge: Vec<vec2> = Vec.new()
+            for i in 0..5 { edge.push(rim_of(n, (u + 0.12) * i.to_f32() / 4.0, 1.0)) }
+            for i in 0..5 { edge.push(rim_of(n, (u + 0.12) * (1.0 - i.to_f32() / 4.0), -1.0)) }
+            c.add(plate(vec3(0.0), across(a), up, 0.36, edge).beveled(0.30).hewn(0.36, 0.020, 21u32 + k.to_u32()), q.stone) }
+        // broken along two faces that do not agree
+        c.carve(half(end.xyz, dir3(up * -1.0 + across(a) * 0.95)), q.stone.inked(torn))
+        c.carve(half(end.xyz + up * 0.18, dir3(up * -1.0 - across(a) * 0.55 - outward(a) * 0.5)), q.stone.inked(torn))
+        c.carve(rock(end.xyz + across(a) * (end.w * 0.35) + up * 0.08, vec3(0.20, 0.34, 0.24), 7, 0.02, 90u32 + k.to_u32()), q.stone.inked(torn))
+        if team == 0 && k == 0 { for e in 0..2 { let mut cut: Vec<vec4> = Vec.new()
+                for i in 0..5 { let n = along(0, 0, 0.04 + 0.085 * i.to_f32())
+                    cut.push(on4(n.xyz + outward(a) * (n.w * 0.50) + across(a) * ((e.to_f32() - 0.5) * n.w), n.w * 0.17)) }
+                c.carve(tube(cut), q.stone.inked(torn)) } }
+        c.close(0.02) }
+    // the largest piece lies where it fell, the rest is rubble
+    c.open()
+    if team == 0 { // it curls round the front of the steps
+        let bow = |x: f32, y: f32, z: f32, r: f32| on4(right * x + us * z + up * y, r)
+        c.add(tube([bow(-1.72, 0.30, 0.72, 0.36), bow(-1.12, 0.44, 1.42, 0.37), bow(-0.20, 0.42, 1.86, 0.29), bow(0.72, 0.28, 1.82, 0.17), bow(1.40, 0.16, 1.42, 0.07), bow(1.72, 0.12, 0.98, 0.01)]).oval(1.0, 0.78, up).hewn(0.34, 0.022, 17u32), q.stone.inked(q.pale))
+        c.carve(half(right * -1.55 + us * 0.95, dir3(right * 0.7 + us * 0.7 + up * -0.4)), q.stone.inked(torn))
+        c.carve(tube([bow(-1.05, 0.76, 1.32, 0.05), bow(-0.20, 0.68, 1.72, 0.055), bow(0.68, 0.44, 1.70, 0.02)]), q.stone.inked(torn)) }
+    else { let mut edge: Vec<vec2> = Vec.new()
+        for i in 0..8 { let x = -1.05 + i.to_f32() * 0.30
+            edge.push(vec2(sine(x), cosine(x)) * 1.18) }
+        for i in 0..8 { let x = 1.05 - i.to_f32() * 0.30
+            edge.push(vec2(sine(x), cosine(x)) * (0.70 + 0.44 * sq2(abs(x) / 1.1) * abs(x) / 1.1)) }
+        c.add(plate(us * 1.30 - right * 0.95 - up * 0.26, dir3(us + up * 0.95 - right * 0.2), up, 0.30, edge).beveled(0.24).hewn(0.36, 0.020, 27u32), q.stone.inked(q.pale)) }
+    c.close(0.0)
+    for i in 0..7 { let a = i.to_f32() * 2.4 + 0.4
+        let r = 1.25 + 0.75 * hash1(i, 3u32)
+        let k = 0.12 + 0.16 * hash1(i, 9u32)
+        c.add(rock(outward(a) * r + up * (0.16 + k * 0.3), vec3(k * 1.2, k, k), 8, 0.015, 40u32 + i.to_u32()), if i % 2 == 0 { q.wild } else { q.stone.inked(q.pale) }) }
+    c.fire(mut s, 1330)
+    if team == 0 { belt(mut s, 0, 0, 0.21, 0.022, 1.10, q.trim)
+        s.sweep([on4(right * -1.00 + us * 1.50 + up * 0.44, 0.41), on4(right * -0.86 + us * 1.60 + up * 0.44, 0.40)], up, [vec2(1.0, 0.0), vec2(0.7, 0.58), vec2(0.0, 0.82), vec2(-0.7, 0.58), vec2(-1.0, 0.0), vec2(-0.7, -0.58), vec2(0.0, -0.82), vec2(0.7, -0.58)], true, 0.0, q.trim, 1) } else { belt(mut s, 1, 0, 0.18, 0.018, 1.10, q.trim) }
+    // what is left of the metal
+    if team == 0 { let mid = us * 0.35 + right * 1.35 + up * 0.22
+        let lie = turn(dir3(us + right * 0.4), 0.85)
+        let mut band: Vec<vec4> = Vec.new()
+        for i in 0..9 { band.push(on4(mid + qrot(lie, outward(0.9 + i.to_f32() * 0.42) * 0.92), 0.085)) }
+        s.sweep(band, qrot(lie, up), [vec2(1.0, 0.0), vec2(0.0, 0.6), vec2(-1.0, 0.0), vec2(0.0, -0.6)], true, 0.0, q.trim, 12)
+        for i in 0..5 { let o = qrot(lie, outward(1.1 + i.to_f32() * 0.70))
+            s.gem(mid + o * 0.94, mid + o * (if i % 2 == 0 { 1.42 } else { 1.18 }), 0.07, 4, 0.95, q.trim, 1u32) } }
+    else { let mid = us * 0.55 + right * 1.40 + up * 0.35
+        let lie = qmul(turn(dir3(us), -0.9), turn(dir3(right), 0.5))
+        let mut spine: Vec<vec4> = Vec.new()
+        for i in 0..11 { let u = i.to_f32() / 10.0
+            spine.push(on4(mid + qrot(lie, outward((u - 0.5) * 3.4 + 1.2) * 0.85), 0.010 + 0.16 * sine(u * PI))) }
+        s.sweep(spine, qrot(lie, up), [vec2(1.0, 0.0), vec2(0.0, 0.35), vec2(-1.0, 0.0), vec2(0.0, -0.35)], true, 0.0, q.trim, 14) }
+    // splinters of the crystal, nearly out, and the last of its light
+    let mut d = dice(5u32 + team.to_u32())
+    for i in 0..6 { let a = d.span(0.0, TAU)
+        let from = outward(a) * d.span(0.3, 1.5) + up * 0.25
+        s.gem(from, from + dir3(vec3(d.span(-0.6, 0.6), 1.0, d.span(-0.6, 0.6))) * d.span(0.35, 0.65), d.span(0.07, 0.12), 5, 0.5, glaze(q.light, M_CRYSTAL, 0).glossy(0.9).lit(0.22).fade(q.hot, 0.5, 1.0), 80u32 + i.to_u32()) }
+    s.turned(up * 0.34, up, [vec2(0.40, 0.0), vec2(0.28, 0.07), vec2(0.0, 0.08)], 9, glaze(q.light, M_RUNE, 0).lit(0.25))
+    s.gem(up * 0.62, up * 1.46, 0.17, 5, -0.58, glaze(q.light, M_CRYSTAL, EMBER).glossy(0.95).lit(1.25).fade(q.hot, 0.2, 0.8), 4u32)
+    // and the grass that comes back
+    let blade = if team == 0 { glaze(0xc9a23cu32, M_PLAIN, 0).sheer(0.5).fade(0xf6dc7au32, 0.3, 1.0) } else { glaze(0x2c6f86u32, M_PLAIN, 0).sheer(0.5).fade(0x7fe6d8u32, 0.3, 1.0) }
+    for i in 0..13 { let a = d.span(0.0, TAU)
+        let at = outward(a) * d.span(0.9, 1.75) + up * 0.10
+        for j in 0..3 { let b = a + (j.to_f32() - 1.0) * 1.1 + d.span(-0.3, 0.3)
+            s.vane(V_LEAF, at, dir3(outward(b) * 0.55 + up), outward(b), d.span(0.35, 0.72), 0.085, 0.28, blade, 2) } }
+    for i in 0..6 { let a = d.span(0.0, TAU)
+        let r = d.span(0.8, 1.6)
+        let at = outward(a) * r + up * d.span(0.42, 0.66)
+        for j in 0..5 { let b = j.to_f32() * TAU / 5.0 + a
+            s.vane(if team == 0 { V_PETAL } else { V_SCALE }, at, dir3(outward(b) + up * 0.7), up, 0.15, 0.11, 0.1, if team == 0 { glaze(0xff7a5cu32, M_PETAL, 0).sheer(0.6).fade(0xffd0a8u32, 0.4, 1.0) } else { glaze(0x8f6bffu32, M_PETAL, 0).sheer(0.6).lit(0.35).fade(0xd9c8ffu32, 0.4, 1.0) }, 2) }
+        s.rod([on4(at - up * 0.45, 0.018), on4(at, 0.012)], blade, 3, 1) }
+}
+fn ruin_moves(c: Cue, mut p: Pose) {
+    p.slide(EMBER, vec3(0.0, 0.07 * sine(c.time * 0.9), 0.0))
+    p.bend(EMBER, 0.12, c.time * 0.4, 0.0)
+    p.swell(EMBER, vec3(0.92 + 0.14 * sine(c.time * 1.7))) }
+
+// ---------------------------------------------------------------- what the others call
+pub fn spire_rig(kind: i32, team: i32) -> Rig { match kind { 0 => spire_bones(team), 1 => well_bones(team), _ => ruin_bones() } }
+pub fn spire_body(kind: i32, team: i32, mut s: Shape) { match kind { 0 => spire_shape(team, mut s), 1 => well_shape(team, mut s), _ => ruin_shape(team, mut s) } }
+pub fn spire_pose(kind: i32, team: i32, c: Cue, mut p: Pose) { match kind { 0 => spire_moves(team, c, mut p), 1 => well_moves(team, c, mut p), _ => ruin_moves(c, mut p) } }
+/// How high its bar floats, and what of the air above it belongs to it.
+pub fn spire_tall(kind: i32) -> f32 { match kind { 0 => 5.7, 1 => 5.6, _ => 1.6 } }

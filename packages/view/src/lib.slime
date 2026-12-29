@@ -6,6 +6,7 @@ use field.*
 use sim.*
 use land.{Yard, open_yard, gather as reap, stir, casts, prop_casts}
 use cast.{pose as move_body, skeleton, rows, at_rest, tall, Cue, face_at}
+use cast.spires.{CRYSTAL_BURSTS, WELL_BURST}
 pub mod frame
 pub use frame.*
 pub mod atelier
@@ -109,9 +110,14 @@ fn felt(mut s: Stage, w: World, seat: i32) {
                 jerk(mut s.camera, from, min(share * 2.4, 0.9)) } }
         else if e.kind == E_HIT && e.who == seat && (e.b & 1) != 0 { jerk(mut s.camera, w.units[max(e.target, 0).to_usize()].pos - me.pos, 0.16) }
         else if e.kind == E_SURGE && e.target >= 0 && dist(w.units[e.target.to_usize()].pos, mid) < 16.0 { jerk(mut s.camera, w.units[e.target.to_usize()].pos - mid, 0.22) }
-        else if e.kind == E_TOWER && dist(e.at, mid) < 24.0 { jerk(mut s.camera, vec2(0.0, 1.0), 0.8)
-            s.blow = 0.35 }
-        else if e.kind == E_END { s.blow = 1.0 } }
+        else if e.kind == E_TOWER && dist(e.at, mid) < 24.0 { jerk(mut s.camera, vec2(0.0, 1.0), 0.3) } }
+    // the crystal of a fallen Spire bursts on its steps
+    for i in 0..16 { let u = w.units[tower_unit(i / 8, i % 8).to_usize()]
+        if u.act == A_DEATH && u.act_t >= CRYSTAL_BURSTS && u.act_t - DT < CRYSTAL_BURSTS && dist(u.pos, mid) < 24.0 { jerk(mut s.camera, vec2(0.0, 1.0), 0.8)
+            s.blow = max(s.blow, 0.35) } }
+    // the moment the Heartwell lets go of its light
+    if w.winner >= 0 && w.over_t >= WELL_BURST && w.over_t - DT < WELL_BURST { s.blow = 1.0
+        jerk(mut s.camera, vec2(0.0, 1.0), 1.0) }
 }
 /// The mood of the picture: pain, death, and the sky during the Leyfall.
 fn weather(mut s: Stage, w: World, seat: i32, dt: f32) {
