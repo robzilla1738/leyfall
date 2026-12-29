@@ -2,6 +2,7 @@
 use kit.*
 use field.*
 use sim.*
+use sim.verbs.{shoot_at}
 use hud.*
 
 fn at(x: f32, y: f32) -> vec2 { vec2(x, y) }
@@ -127,10 +128,7 @@ pub fn middle_of_match(mut w: World, me: i32, champ: i32) {
         w.sight[i] = if line > -0.05 { 1 } else { 2 } } }
     w.share = [0.46, 0.33]
     w.down = [[true, false, false, false, false, false, false, false], [true, true, false, false, true, false, false, false]]
-    for i in 0..16 { if w.down[(i / 8).to_usize()][(i % 8).to_usize()] { let n = tower_unit(i / 8, i % 8).to_usize()
-        w.units[n].hp = 0.0
-        w.units[n].act = A_DEATH
-        w.units[n].act_t = 60.0 } }
+    for i in 0..16 { if w.down[(i / 8).to_usize()][(i % 8).to_usize()] { fell(mut w, tower_unit(i / 8, i % 8)) } }
     w.gifts = [[0, 0, 1, 0, 1, 0], [1, 0, 0, 0, 0, 0]]
     w.crown = [0.0, 0.0]
     w.wyrm_magic = 1
@@ -140,7 +138,7 @@ pub fn middle_of_match(mut w: World, me: i32, champ: i32) {
     w.camp_t[13] = 71.0
 }
 fn xp_guess(level: i32) -> f32 { 180.0 + 100.0 * level.to_f32() }
-/// Things that have just happened: blows, a surge, a takedown.
+/// Things that have just happened: blows, a surge, a takedown. From 12 on they come about by the rules of a running match.
 pub fn uproar(mut w: World, me: i32, n: i32) {
     let foe = (1 - me / 5) * 5
     w.event_n = 0
@@ -174,10 +172,28 @@ pub fn uproar(mut w: World, me: i32, n: i32) {
         10 | 11 => { let side = if n == 10 { me / 5 } else { 1 - me / 5 }
             w.winner = side
             say(mut w, E_END, -1, -1, side, 0, 0.0) }
+        12 | 13 => { siege(mut w, me, tower_unit(1 - me / 5, 1), n == 13) }
+        14 => { for i in 0..8 { fell(mut w, tower_unit(1 - me / 5, i)) }
+            siege(mut w, me, well_unit(1 - me / 5), true) }
         _ => { let line = n - 100
             say(mut w, E_SAY, -1, -1, line, 0, 0.0) }
     }
 }
+/// The player stands before a stone of the other side, too strong to die soon; `last` sends the blow that ends it.
+fn siege(mut w: World, me: i32, stone: i32, last: bool) {
+    let i = me.to_usize()
+    let p = w.units[stone.to_usize()].pos
+    w.units[i].pos = p + vec2(-1.6, 4.4)
+    w.units[i].old = w.units[i].pos
+    w.units[i].hp_max = 9000.0
+    w.units[i].hp = 9000.0
+    if last { shoot_at(mut w, me, -1, 0, stone, 17.0, 999999.0) } }
+/// A Spire that fell long ago.
+fn fell(mut w: World, i: i32) { let n = i.to_usize()
+    w.down[w.units[n].team.to_usize()][w.units[n].form.to_usize()] = true
+    w.units[n].hp = 0.0
+    w.units[n].act = A_DEATH
+    w.units[n].act_t = 60.0 }
 /// Other states of the player on top of `middle_of_match`: 1 hurt badly, 2 fallen, 3 sigils to choose, 4 points to spend at the start, 5 at the spring.
 pub fn mood_of(mut w: World, me: i32, n: i32) {
     let k = me.to_usize()
