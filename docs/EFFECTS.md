@@ -66,7 +66,7 @@ leave them room.
 |---|---|---|
 | `TO_ME` | what a foe does to the player, his bolts on their way to the player, his places near the player, everything he announces | 1.00 |
 | `BY_ME` | what the player does | 0.85 |
-| `BY_FOES` | what foes do to others | 0.66 |
+| `BY_FOES` | what foes do to others | 0.70 |
 | `BY_FRIENDS` | what friends do | 0.42 |
 | `BY_SMALL` | minions, beasts, Spires | 0.30 |
 | `FOR_SHOW` | the land | 0.25 |
@@ -77,7 +77,7 @@ less light, smaller and fewer pieces and shorter lives. In a duel everything is 
 
 **Where they meet.** Effects are drawn into a picture of their own (`X_MAGIC`) and laid over the scene in one place, `meet` in `shaders/post`. There
 
-- light that piles up bends toward its own colour and stops at a ceiling (`HOT`, `CEILING`). Fire on fire stays orange. White is gone from sums; it is left to what is painted white;
+- light that piles up bends toward its own colour and stops at a ceiling (`HOT`, `CEILING`). Fire on fire stays orange. In a calm picture this is lenient and a spark still burns white; the fuller it gets the stricter;
 - strong light hides a little of what is under it, as paint does, instead of bleaching it;
 - on a champion an effect is only a thin veil (`VEIL`), thicker toward the outline: magic lights him from behind. Around him it is a little darker;
 - a line in the colour of the side runs along his outline (coral for the Dawn, blue for the Dusk, cream for oneself), like a painter's rim light. It is quiet when he stands alone and speaks up

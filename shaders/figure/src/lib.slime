@@ -615,7 +615,7 @@ fn charm(kind: i32, much: f32, sum: vec3, v: Body, n: vec3, edge: f32, lit: f32,
         let rime = ramp(0.90 - much * 0.95, 1.18 - much * 0.95, n.y * 0.35 + 0.35 + (a.z - 0.5) * 0.45 + a.x * 0.30 + edge * 0.25)
         let crack = ramp(0.06, 0.0, a.w)
         let ice = mix3(vec3(0.12, 0.36, 0.78), vec3(0.56, 0.82, 1.02), sat(a.x * 0.8 + n.y * 0.4)) * light * 1.3 + vec3(0.40, 0.75, 1.1) * (crack * 0.6 + edge * 0.4)
-        return mix3(sum, ice, rime * (0.55 + 0.35 * much))
+        return mix3(sum, ice, rime * (0.55 + 0.22 * much))
     }
     if kind == 3 { // thin sparks that jump about
         let beat = floor(time * 11.0)
@@ -628,7 +628,7 @@ fn charm(kind: i32, much: f32, sum: vec3, v: Body, n: vec3, edge: f32, lit: f32,
         let grown = ramp(0.76 - much * 0.62, 0.90 - much * 0.62, a.x * 0.55 + a.z * 0.30 + n.y * 0.16)
         let leaf = mix3(vec3(0.045, 0.130, 0.030), vec3(0.300, 0.520, 0.070), sat(a.z * 0.8 + n.y * 0.35)) * (light * 1.7)
         let bud = ramp(0.80, 0.95, a.w) * grown
-        return mix3(sum, leaf, grown * (0.60 + 0.35 * much)) + vec3(0.55, 1.10, 0.20) * (bud * 0.5 * much + edge * 0.22 * much)
+        return mix3(sum, leaf, grown * (0.52 + 0.20 * much)) + vec3(0.55, 1.10, 0.20) * (bud * 0.5 * much + edge * 0.22 * much)
     }
     if kind == 5 { // a night sky shows through
         let star = ramp(0.90, 0.985, a.w) * sat(0.4 + 0.9 * sin(time * 3.0 + a.x * 37.0))
@@ -709,9 +709,10 @@ fn painted(v: Body, f: Frame, field: texture2d<f32>, soft: sampler, shade_map: d
     if v.tint.w >= 10.0 { let w = floor(v.tint.w)
         let kind = floor(w * 0.1)
         sum = charm(kind.trunc_i32(), (w - kind * 10.0) / 9.0, sum, v, n, sq(1.0 - sat(dot(n, view))), lit, laid.all, time) }
-    // hurt: light runs round it, the drawing in the middle stays
+    // hurt: light runs round it, the drawing in the middle stays, and what is bright needs no more of it
     let turned = 1.0 - sat(dot(n, view))
-    sum = sum + (sum * 0.45 + vec3(0.06, 0.05, 0.04) + vec3(0.90, 0.76, 0.66) * (turned * turned)) * v.fx.x
+    let room = 1.0 - 0.9 * ramp(0.4, 1.4, max(sum.x, max(sum.y, sum.z)))
+    sum = sum + (sum * 0.45 + vec3(0.06, 0.05, 0.04) + vec3(0.90, 0.76, 0.66) * (turned * turned)) * (v.fx.x * room)
     // power gathers: edges and thin places light up in the figure's own colour
     let edge = sq(1.0 - sat(dot(n, view)))
     sum = sum + mix3(v.tint.xyz, vec3(1.0), 0.2) * (max(v.fx.z, 0.0) * (edge * 1.4 + 0.10)) + c.glow * (v.fx.z * 0.8)
@@ -791,7 +792,7 @@ pub fn ring(v: Foot, @binding(0, 13) soft: sampler, @binding(0, 7) tooth: textur
     if whose == 1.0 { let a = atan2(v.uv.x, v.uv.y) / 6.2831853 * 4.0 + 0.5
         let tooth_at = abs(fract(a) - 0.5) * 6.2831853 * r * 0.25
         line = max(line, max(ramp(0.075, 0.045, abs(d)) * (0.70 + 0.5 * brush), ramp(0.03, 0.0, tooth_at - 0.62 * sat(0.26 - d)) * step(0.0, d))) }
-    if whose == 2.0 { line = max(line, ramp(0.040, 0.018, abs(d - 0.12)) * 0.8) }
+    if whose == 2.0 { line = max(ramp(0.066, 0.034, abs(d)) * (0.80 + 0.35 * brush), ramp(0.044, 0.020, abs(d - 0.13)) * 0.9) }
     let halo = ramp(-0.34, 0.0, d) * ramp(0.03, 0.0, d) * (if whose == 0.0 { 0.10 } else { 0.20 })
     let c = v.ink.xyz * ((line + halo) * much)
     // a dark bed under the line keeps it readable on pale stones of its own colour and on light

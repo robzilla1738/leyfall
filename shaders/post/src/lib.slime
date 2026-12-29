@@ -15,15 +15,18 @@ pub fn sky(v: Screen, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 {
 
 // ---------------------------------------------------------------- in a crowd
 /// Light that piles up bends toward its own colour, not toward white, and has a ceiling: the white in it is taken out, the hue stays.
-fn gathered(c: vec3) -> vec3 {
+/// In a calm picture a spark may still burn white; the fuller it is, the stricter this gets.
+fn gathered(c: vec3, full: f32) -> vec3 {
+    let hot = mix(1.3, HOT, full)
+    let room = mix(1.6, CEILING, full)
     let top = max(c.x, max(c.y, c.z))
-    if top <= HOT { return c }
+    if top <= hot { return c }
     let own = c * (1.0 / top)
-    let over = top - HOT
-    let white = min(own.x, min(own.y, own.z)) * 0.80 * ramp(0.0, 2.4, over)
-    (own - vec3(white)) * ((HOT + CEILING * over / (over + CEILING)) / (1.0 - white))
+    let over = top - hot
+    let white = min(own.x, min(own.y, own.z)) * mix(0.30, 0.80, full) * ramp(0.0, 2.4, over)
+    (own - vec3(white)) * ((hot + room * over / (over + room)) / (1.0 - white))
 }
-/// Up to here an effect is shown as painted. Everything above shares what is left.
+/// In a full picture an effect is shown as painted up to here. Everything above shares what is left.
 const HOT: f32 = 0.80
 const CEILING: f32 = 0.75
 /// How much of an effect may lie on a champion.
@@ -37,7 +40,7 @@ pub fn meet(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) air: tex
     @binding(0, 7) tooth: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
     let m = air.sample_level(soft, v.uv, 0.0)
     let wide = who.sample_level(soft, v.uv, 4.0).w
-    let light = gathered(m.xyz)
+    let light = gathered(m.xyz, f.wind.w)
     let top = max(light.x, max(light.y, light.z))
     // strong light is paint as well: it hides some of what lies under it instead of bleaching it
     let cover = m.w + (1.0 - m.w) * 0.45 * ramp(0.35, 1.4, top)
@@ -74,7 +77,7 @@ pub fn meet(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) air: tex
     let band = ramp(0.0, 0.42, all.w) * ramp(0.88, 0.48, all.w)
     let line = band * outer * sat(told.z * (1.0 + 0.8 * ramp(0.15, 0.8, load))) * (0.74 + 0.26 * up) * (0.72 + 0.5 * brush)
     let ink = mix3(mix3(vec3(1.10, 0.42, 0.12), vec3(0.10, 0.72, 1.15), told.x), vec3(1.15, 1.02, 0.74), told.y)
-    let dark = shade * (0.18 + 0.32 * ramp(0.2, 1.0, load)) * told.z
+    let dark = shade * (0.22 + 0.46 * ramp(0.2, 1.0, load)) * told.z
     let lit = light * (thin * (1.0 - dark))
     let hid = 1.0 - (1.0 - cover * thin) * (1.0 - dark * 0.7)
     let l = line * 0.90
@@ -170,8 +173,8 @@ pub fn finish(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 1) @unifo
     // hurt: blood beats in a frame round the picture, the fight in the middle stays clean
     let q = mid * mid * 4.0
     let frame = sqrt(sqrt(q.x * q.x + q.y * q.y))
-    let beat = hurt * ramp(0.86, 1.12, frame) * (0.80 + 0.20 * sin(f.eye.w * 9.0))
-    g = mix3(g, vec3(0.60, 0.03, 0.09) + g * vec3(0.55, 0.16, 0.20), beat * 0.85)
+    let beat = hurt * ramp(0.88, 1.15, frame) * (0.80 + 0.20 * sin(f.eye.w * 9.0))
+    g = mix3(g, vec3(0.60, 0.03, 0.09) + g * vec3(0.55, 0.16, 0.20), beat * 0.80)
     // dead: the world holds its breath
     let cold = vec3(0.86, 0.93, 1.08) * (y * 0.80 + 0.02)
     g = mix3(g, cold, dead * 0.86)

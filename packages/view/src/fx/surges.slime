@@ -16,14 +16,16 @@ pub fn surge(mut x: Fx, w: World, e: Event) {
     let h = hue(e.b)
     x.lay(Print { at: at, radius: 2.4, life: 0.16, rise: -0.15, hold: 0.9, ink: h.ink, core: h.core, drawing: D_SHOCK, ..print() })
     let top = part(x, w, e.target, 1.0)
+    // what stands up round somebody stands clear of him: 1.4 for a slender one, 2 for the largest
+    let clear = max(w.units[e.target.to_usize()].radius * 1.6 + 0.4, 1.4)
     x.wait = BREATH
     match e.a {
         0 => detonate(mut x, at, mid),
-        1 => freeze(mut x, e.target, at, mid, head(w.units[e.target.to_usize()])),
+        1 => freeze(mut x, e.target, at, mid, head(w.units[e.target.to_usize()]), clear),
         2 => jump(mut x, w, e.target, at, mid),
-        3 => overgrow(mut x, w, e.who, e.target, at, mid),
+        3 => overgrow(mut x, w, e.who, at, mid, clear),
         4 => realign(mut x, w, e.who, at, mid),
-        _ => hex_eye(mut x, e.target, at, mid, top),
+        _ => hex_eye(mut x, e.target, at, mid, top, clear),
     }
     if e.who == x.seat || e.target == x.seat { shake(mut x, at, 0.16)
         x.freeze = max(x.freeze, 0.045) }
@@ -52,13 +54,13 @@ fn detonate(mut x: Fx, at: vec3, mid: vec3) {
     glow(mut x, mid, EMBER, 8.0, 0.45)
 }
 /// Freeze: a ring of ice stands up round the target and a clear block closes over it; it holds, and breaks.
-fn freeze(mut x: Fx, on: i32, at: vec3, mid: vec3, tall: f32) {
+fn freeze(mut x: Fx, on: i32, at: vec3, mid: vec3, tall: f32, clear: f32) {
     let h = hue(FROST)
     let began = x.wait
     flash(mut x, mid, FROST, 1.0)
-    x.lay(Print { at: at, radius: 2.3, life: 1.6, rise: 0.25, hold: 0.45, ink: h.ink * 0.75, core: h.two * 0.6, drawing: D_RIME, layer: 0, ..print() })
+    x.lay(Print { at: at, radius: 2.3, life: 2.4, rise: 0.25, hold: 0.55, ink: h.ink, core: h.core * 0.7, drawing: D_RIME, layer: 0, ..print() })
     shock(mut x, at, FROST, 2.2, 0.26)
-    spikes(mut x, at, FROST, 1.45, 11, 1.7, 0.95)
+    spikes(mut x, at, FROST, clear + 0.15, 11, 1.8, 0.95)
     x.on = on
     x.conjure(Form { at: at - UP * 0.2, face: turn(UP, 0.6), wide: 1.15, wide_to: 1.15, high: tall + 0.9, high_to: tall + 0.9, life: 0.85, rise: 0.16, hold: 0.96, ink: h.ink * 0.55, core: h.two * 0.9, cover: 0.20, mesh: MESH_SHARD, pattern: G_ICE, seed: 0.2, ..form() })
     x.on = -1
@@ -114,17 +116,17 @@ fn next_near(w: World, from: i32, of: i32, used: [i32; 3]) -> i32 { let mut best
     best }
 /// Overgrow: a ring of thorns tears out of the ground and bends in over the target, the middle stays free; what they drink flies to the
 /// finisher and a friend.
-fn overgrow(mut x: Fx, w: World, who: i32, on: i32, at: vec3, mid: vec3) {
+fn overgrow(mut x: Fx, w: World, who: i32, at: vec3, mid: vec3, clear: f32) {
     let began = x.wait
     flash(mut x, mid, WILD_MAGIC, 1.1)
     crack(mut x, at, WILD_MAGIC, 2.1, 1.4)
     shock(mut x, at, WILD_MAGIC, 2.3, 0.3)
-    x.lay(Print { at: at, radius: 2.0, life: 1.5, rise: 0.25, hold: 0.6, ink: hue(WILD_MAGIC).two * 0.75, core: hue(WILD_MAGIC).core * 0.5, drawing: D_BRIAR, layer: 0, ..print() })
+    x.lay(Print { at: at, radius: clear + 0.6, life: 1.5, rise: 0.25, hold: 0.6, ink: hue(WILD_MAGIC).two * 0.75, core: hue(WILD_MAGIC).core * 0.5, drawing: D_BRIAR, layer: 0, ..print() })
     for i in 0..11 { let a = i.to_f32() * 0.5712 + x.dice.span(-0.12, 0.12)
         let d = vec2(sine(a), cosine(a))
         let high = (if i % 2 == 0 { x.dice.span(1.6, 2.0) } else { x.dice.span(1.0, 1.3) }) * clear_view(x, d)
         x.wait = began + 0.010 * i.to_f32()
-        spike(mut x, over(flat(at) + d * (if i % 2 == 0 { 1.75 } else { 1.45 }), 0.0), d * -1.0, WILD_MAGIC, high, 1.15) }
+        spike(mut x, over(flat(at) + d * (clear + if i % 2 == 0 { 0.30 } else { 0.05 }), 0.0), d * -1.0, WILD_MAGIC, high, 1.15) }
     x.wait = began
     burst(mut x, mid, WILD_MAGIC, 11, 7.5, 0.48)
     burst(mut x, at + UP * 0.2, EARTH, 5, 4.0, 0.36)
@@ -186,14 +188,14 @@ fn realign(mut x: Fx, w: World, who: i32, at: vec3, mid: vec3) {
     x.on = -1
 }
 /// Hex: an eye opens over the target, three cuts close on it, and the dark stays for as long as the silence.
-fn hex_eye(mut x: Fx, on: i32, at: vec3, mid: vec3, top: vec3) {
+fn hex_eye(mut x: Fx, on: i32, at: vec3, mid: vec3, top: vec3, clear: f32) {
     let h = hue(SHADE)
     let began = x.wait
     x.lay(Print { at: at, radius: 2.1, life: 1.5, rise: 0.22, hold: 0.45, ink: h.ink, core: h.core * 0.7, drawing: D_POOL, number: 5.0, seed: 0.3, layer: 0, ..print() })
     for i in 0..9 { let a = i.to_f32() * 0.6981 + 0.2
         let d = vec2(sine(a), cosine(a))
         let high = x.dice.span(1.3, 1.9) * clear_view(x, d)
-        spike(mut x, over(flat(at) + d * 1.7, 0.0), d * -1.0, SHADE, high, 0.75) }
+        spike(mut x, over(flat(at) + d * (clear + 0.25), 0.0), d * -1.0, SHADE, high, 0.75) }
     x.on = on
     // the eye: a slit, then open, then gone
     let look = top + UP * 1.25

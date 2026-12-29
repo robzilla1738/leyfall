@@ -31,7 +31,16 @@ pub const BY_FOES: i32 = 2      // what other champions do
 pub const BY_FRIENDS: i32 = 3
 pub const BY_SMALL: i32 = 4     // minions, beasts, towers
 pub const FOR_SHOW: i32 = 5     // the land
-fn voice_of(rank: i32) -> f32 { match rank { 0 => 1.0, 1 => 0.85, 2 => 0.66, 3 => 0.42, 4 => 0.30, _ => 0.25 } }
+fn voice_of(rank: i32, full: f32) -> f32 { blend(1.0, match rank { 0 => 1.0, 1 => 0.85, 2 => 0.70, 3 => 0.42, 4 => 0.30, _ => 0.25 }, full) }
+/// How full a picture is with `champs` champions in it and `din` asked for by effects in a second. Alone about 0, a duel 0.1 to 0.5, five at once 0.9.
+fn fullness(champs: f32, din: f32) -> f32 { sat(0.55 * ramp(2.5, 7.0, champs) + 0.75 * ramp(200.0, 1200.0, din)) }
+test "alone everybody is heard, in a crowd the player comes first" {
+    assert fullness(1.0, 100.0) == 0.0
+    assert voice_of(FOR_SHOW, 0.0) == 1.0
+    let full = fullness(8.0, 1500.0)
+    assert voice_of(TO_ME, full) == 1.0
+    for r in TO_ME..FOR_SHOW { assert voice_of(r, full) > voice_of(r + 1, full) }
+}
 
 // ---------------------------------------------------------------- traits of a speck, to add up
 pub const FLAT: i32 = 1        // lies on the ground
@@ -224,13 +233,13 @@ fn put_ink(c: vec3) -> f32 { let r = floor(sqrt(sat(c.x / 6.0)) * 255.0 + 0.5)
 impl Fx {
     // ------------------------------------------------------------ who comes first
     /// Sets the voice for the hook that follows; `rest` gives it back.
-    pub fn speaks(mut self, rank: i32) { self.voice = blend(1.0, voice_of(rank), self.full) }
+    pub fn speaks(mut self, rank: i32) { self.voice = voice_of(rank, self.full) }
     /// Once a picture: how full it is. `champs` are near the middle of the picture. What is counted is what effects ask for, not what is left of
     /// it after they gave way, so that the measure does not chase its own tail.
     pub fn listen(mut self, champs: f32) {
         self.din = blend(self.din, self.heard / max(self.dt, 0.001), chase(1.1, self.dt))
         self.heard = 0.0
-        let goal = sat(0.55 * ramp(2.5, 7.0, champs) + 0.75 * ramp(200.0, 1200.0, self.din))
+        let goal = fullness(champs, self.din)
         self.full = blend(self.full, goal, chase(if goal > self.full { 5.0 } else { 1.4 }, self.dt)) }
 
     // ------------------------------------------------------------ adding things
