@@ -12,6 +12,7 @@ Spells are the loudest thing in the picture. They are painted, not blurred: brus
 
     export SLIME=/path/to/slime; tools/build.sh fast
     node tools/fxsheet.mjs cast:0,0-3 at=0.05,0.2,0.4,0.8,1.5 cell=260      # Kessa's four abilities, time to the right
+    node tools/fxsheet.mjs cast:0,10-13 at=0.05,0.2,0.4,0.8,1.5             # the same as her foe sees them: slot + 10
     node tools/fxsheet.mjs surge:0-5,2 common:0-9 out=many load=1           # load=1 prints what it cost
     node tools/fxsheet.mjs wyrm:0-5,0 at=2.2 away=23                       # the Wyrm in six magics; ,1 attack ,2 breath ,3 dive ,4 wakes ,5 dies
     node tools/fxsheet.mjs verb:3,0-5                                       # one verb in six magics
@@ -143,10 +144,11 @@ Look numbers are `champion * 10 + n` for bolts and zones, 100 and up belong to e
     pub fn body(mut x: Fx, w: World, i: i32, at: vec3)                      // every picture while visible
     pub fn kit(mut x: Fx, w: World, e: Event)                               // E_KIT; Kessa and Mossgar have it
 
-Kessa and Mossgar choose by look: 0 arrow, 1 charged arrow, 2 Skyshot, 3 Thornfall in flight, 4 brambles, 5 Downdraft, 6 arrow of the Volley, 7 its last burst; 10 Rootwave (a lane zone), 11 the eruption at its end, 12 Magma Shell, 13 its ring of lava, 14 the end of Landslide, 15 Wake the Valley, 16 a monolith. The others choose by `slot`, so any number of their ten will do as long as the bolt or zone carries its slot.
+Kessa and Mossgar choose by look: 0 arrow, 1 charged arrow, 2 Skyshot, 3 Thornfall in flight, 4 brambles, 5 Downdraft, 6 arrow of the Volley, 7 its last burst; 10 Rootwave (a lane zone), 11 the eruption at its end, 12 Magma Shell, 13 its ring of lava, 14 the rolling of Landslide, 15 Wake the Valley, 16 a monolith. The others choose by `slot`, so any number of their ten will do as long as the bolt or zone carries its slot.
 
 What the pictures expect of the rules beyond events:
-- Kessa `own[0]` is her Static, 0..5. E_KIT 1: the charge leaps from `at` to `target`; 2: she is fully charged. Mossgar E_KIT: his tree blossoms.
+- Kessa `own[0]` is her Static, 0..1. During the Volley `own[2]` > 0, `own[7]` is the time to its next wave and `own[8]`, `own[9]` its direction. E_KIT 0: the string is full; 1: a wave is loosed. Mossgar E_KIT 0: his tree blossoms; 1: Landslide met a champion; 2: it drove him into a wall.
+- The place of Magma Shell (12) has radius 1.4, but it bursts with 3.2: `mossgar.LAVA`, which the warning uses.
 - A zone that opens without an E_FIRE still gets its opening blow; one that sends E_FIRE at the same place gets it once.
 - A hit with bit 16 in `b` shows nothing, because the Surge does; with bit 8 it is a burn's tick.
 - Dashes are seen by `dash_t` > 0, leaps by `lift`, stances by `act` (Halvard's A_W, Kessa's A_R).
