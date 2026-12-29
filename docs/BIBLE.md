@@ -179,7 +179,7 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 - *Q Duskblades*: a fan of three crescent blades, range 4.5, marking what they hit for 4 s.
 - *W Moult* (Astral): leaves a still husk and is unseen for 1.3 s with haste; the husk bursts into stardust when struck or after 2 s.
 - *E Flit*: dashes 4.5 through enemies; hitting a marked one returns 85% of the wait. A takedown readies Moult and Flit at once.
-- *R Eclipse*: vanishes round one champion, striking five times from five sides, more to the wounded.
+- *R Eclipse*: vanishes round one champion, striking five times from five sides, more to the wounded. A dash or a blink shakes her off.
 
 ### 4 · Kindle, the Ember Fox · Fighter · Ember / Shade
 **Look.** A lean, wolf-sized fox of cracked charcoal with ember light in the cracks, white-ash muzzle and socks, coal-bright eyes, tall ears with burning tips, and **three huge tails of living flame**. A broken iron collar with a trailing chain. Ash drifts off the back.
@@ -235,9 +235,9 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 **Look.** A big wobbling dome of translucent jade slime under a small crooked golden crown, with things swallowed long ago drifting inside: a little glowing moon, a fish skeleton, a silver key, a sword. Two dark bead eyes, a wide soft mouth. Everything refracts.
 **Moves.** Squash and stretch, every hop. Ripples when struck. The crown is always late.
 **Kit.**
-- *Soft Body (passive)*: when struck he sheds droplets; gathering them heals. Once every 180 s, instead of dying he melts into a puddle with 25% health; if it lasts 3.5 s he rises again with 30%.
+- *Soft Body (passive)*: when struck he sheds droplets; gathering them heals 60% of the blow, up to 3% of his health. Once every 180 s, instead of dying he melts into a puddle with 25% health; if it lasts 3.5 s he rises again with 30%.
 - *Q Gloop*: stretches an arm of slime 6.5 and drags the first foe to him.
-- *W Swallow* (Astral): engulfs a foe for 1.4 s (harmed, held) or a friend (safe), then spits them toward the pointer.
+- *W Swallow* (Astral): engulfs a foe for 1.1 s (harmed, held) or a friend (safe), then spits them toward the pointer. For 1 s after, a foe is too slippery to be held or moved again.
 - *E Big Bounce*: slings himself up to 7 and tosses those he lands on.
 - *R Royal Jelly*: grows huge for 8 s: more health, attacks splash, the ground turns to his Bloom.
 
