@@ -19,7 +19,7 @@ const WIDE: f32 = 1.8
 const AIR: f32 = 0.55           // seconds in the air, however far he leaps: time enough to walk out from under him
 const RING: f32 = 2.6           // how far the swords of the crown reach
 
-pub fn base() -> Base { Base { hp: 655.0, hp_up: 101.0, mana: 300.0, mana_up: 34.0, attack: 64.0, attack_up: 4.0, armor: 34.0, armor_up: 4.1, ward: 29.0, ward_up: 1.5, rate: 0.63, rate_up: 0.024,
+pub fn base() -> Base { Base { hp: 675.0, hp_up: 101.0, mana: 300.0, mana_up: 34.0, attack: 64.0, attack_up: 4.0, armor: 34.0, armor_up: 4.1, ward: 29.0, ward_up: 1.5, rate: 0.63, rate_up: 0.024,
     regen: 1.6, regen_up: 0.15, mana_regen: 1.6, mana_regen_up: 0.11, reach: 2.2, speed: 3.85, radius: 0.75 } }
 pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
@@ -36,9 +36,9 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.a = 0.75      // seconds behind the blade
             a.b = 0.9       // stunned
             a }
-        2 => { let mut a = ability_new(aim(AIM_LINE, 4.6, 0.7), 45.0, per(rank, 9.0, -0.6), 0.28)
-            a.base = per(rank, 60.0, 34.0)
-            a.by_attack = 0.70
+        2 => { let mut a = ability_new(aim(AIM_LINE, 4.6, 0.7), 45.0, per(rank, 8.5, -0.55), 0.28)
+            a.base = per(rank, 68.0, 38.0)
+            a.by_attack = 0.75
             a.a = per(rank, 0.28, 0.05)     // slow at the tip
             a.b = 1.5                       // and for how long
             a.c = 0.50                      // how much deeper the tip cuts
@@ -49,14 +49,14 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.show = 1.25
             a.base = per(rank, 140.0, 75.0)
             a.by_attack = 0.70
-            a.a = per(rank, 14.0, 8.0)      // each cut of the swords
+            a.a = per(rank, 16.0, 8.0)      // each cut of the swords
             a.b = 6.0                       // seconds they circle
             a.c = 0.5                       // share of a cut that heals him, for each champion it meets
             a }
     }
 }
 /// What the third attack gives him back.
-pub fn oath(level: i32) -> f32 { 14.0 + 4.0 * level.to_f32() }
+pub fn oath(level: i32) -> f32 { 18.0 + 5.0 * level.to_f32() }
 pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
 pub fn tally(w: World, me: i32, mut n: Numbers) {}
 pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
@@ -178,8 +178,7 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
         0 => { if mine < 0.24 && his > 0.25 && d < 5.0 { return now_at(p + dir2(p - q) * 2.6, -1) }
             if d > w.units[me].reach + 0.8 || between { as_usual() } else { not_now() } }
         2 => { if d > 2.7 || held(w, foe) || between && his < 0.5 { as_usual() } else { not_now() } }
-        _ => { let mut n = 0
-            for j in 0..SEATS { if w.units[j].team != w.units[me].team && live(w, j) && dist(w.units[j].pos, q) < 2.8 { n += 1 } }
+        _ => { let n = seen_near(w, w.units[me].team, q, 2.8 - w.units[foe].radius).n
             // he is in the air for a while: ahead of the one who runs, and best on one who cannot
             let caught = held(w, foe) || has(w, foe, S_SLOW)
             if d < 6.0 && (n >= 2 && mine > 0.3 || mine > 0.2 && his < (if caught { 0.75 } else { 0.5 })) { now_at(q + (q - w.units[foe].old) * (0.45 / DT), -1) } else { not_now() } }
@@ -200,7 +199,7 @@ fn coming(w: World, me: i32) -> f32 {
     for k in 0..ZONES { let z = w.zones[k]
         if !z.live || z.done || z.team == team || z.harm <= 0.0 || z.fuse - z.age > 0.40 || z.fuse - z.age < 0.04 { continue }
         if inside(w, k, me) { sum += 1.0 } }
-    for j in 0..SEATS { if w.units[j].team == team || !live(w, j) || dist(w.units[j].pos, p) > 7.0 { continue }
+    for j in 0..SEATS { if w.units[j].team == team || !shown(w, j, team) || dist(w.units[j].pos, p) > 7.0 { continue }
         if w.units[j].wind > 0.0 && w.units[j].target == me { sum += 0.45 }
         // what someone does to himself is not meant for him
         let at = w.units[j].job_at

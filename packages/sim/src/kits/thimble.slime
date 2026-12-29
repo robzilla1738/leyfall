@@ -17,7 +17,7 @@ use crate.verbs.*
 const EVERY: f32 = 8.0         // seconds from one small star to the next
 const NEAR: f32 = 8.0          // how far it goes to find somebody
 const HOP: f32 = 5.0           // how far the skipping star goes on
-const TENDER: f32 = 0.6        // share of its harm that it heals
+const TENDER: f32 = 0.42       // share of its harm that it heals
 const UNDER: f32 = 0.36        // seconds he is in the hat, near or far
 const SHINE: f32 = 0.9         // from one light of the lantern to the next
 // the rest of `own`: 4 seconds the small star has gathered, 5 seconds the great star stays out
@@ -25,22 +25,22 @@ pub fn base() -> Base { Base { hp: 565.0, hp_up: 86.0, mana: 420.0, mana_up: 44.
     regen: 0.9, regen_up: 0.1, mana_regen: 2.6, mana_regen_up: 0.18, reach: 5.4, speed: 3.85, radius: 0.42 } }
 pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
-        0 => { let mut a = ability_new(aim(AIM_ANY, 7.0, 0.0), 50.0, per(rank, 7.5, -0.4), 0.18)
+        0 => { let mut a = ability_new(aim(AIM_ANY, 7.0, 0.0), 65.0, per(rank, 8.3, -0.4), 0.18)
             a.show = 0.55
             a.aim.speed = 14.0
             a.aim.heal = true
-            a.base = per(rank, 65.0, 32.0)
-            a.by_magic = 0.50
+            a.base = per(rank, 51.0, 25.0)
+            a.by_magic = 0.42
             a.a = 4.0                       // how many it meets
             a.b = TENDER
             a }
-        1 => { let mut a = ability_new(aim(AIM_FRIEND, 6.5, 0.0), 60.0, per(rank, 12.0, -0.8), 0.12)
+        1 => { let mut a = ability_new(aim(AIM_FRIEND, 6.5, 0.0), 60.0, per(rank, 13.5, -0.9), 0.12)
             a.show = 0.55
             a.aim.heal = true
             a.aim.harm = false
             a.walk = true
-            a.base = per(rank, 70.0, 45.0)
-            a.by_magic = 0.60
+            a.base = per(rank, 60.0, 37.0)
+            a.by_magic = 0.55
             a.a = 3.0                       // seconds
             a.b = 0.5                       // share of what is left that heals
             a }
@@ -60,7 +60,7 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.base = per(rank, 140.0, 90.0)
             a.by_magic = 0.60
             a.a = 1.25                      // stunned
-            a.b = per(rank, 55.0, 32.0)     // each of three times it heals
+            a.b = per(rank, 48.0, 28.0)     // each of three times it heals
             a.c = 0.25                      // and this share of his magic
             a }
     }
@@ -188,7 +188,7 @@ pub fn fall(mut w: World, me: i32) -> bool { false }
 
 // ---------------------------------------------------------------- advice to bots
 fn health(w: World, i: i32) -> f32 { w.units[i].hp / max(w.units[i].hp_max, 1.0) }
-fn foes_by(w: World, me: i32, at: vec2, r: f32) -> i32 { champs_of(w, in_ring(w, me, at, r)).n }
+fn foes_by(w: World, me: i32, at: vec2, r: f32) -> Found { seen_near(w, w.units[me].team, at, r) }
 /// What a skipping star is worth that begins at `j`: a foe counts 1, a friend as much as he lacks, a minion little.
 fn worth(w: World, me: i32, j: i32) -> f32 {
     let team = w.units[me].team
@@ -223,16 +223,15 @@ fn in_need(w: World, me: i32, r: f32) -> i32 {
     let mut low = 0.88
     for i in 0..f.n { let j = f.id[i]
         let h = health(w, j) + if j == me { 0.08 } else { 0.0 }
-        if w.units[j].struck < 0.7 && h < low && (foes_by(w, me, w.units[j].pos, 7.5) > 0 || h < 0.4) { low = h
+        if w.units[j].struck < 0.7 && h < low && (foes_by(w, me, w.units[j].pos, 7.5).n > 0 || h < 0.4) { low = h
             best = j } }
     best
 }
 /// How many foes the lantern would hold at `at`: whole who stands in it now and will when it opens, less who runs in or out.
 fn held_at(w: World, me: i32, at: vec2) -> f32 {
-    let f = champs_of(w, in_ring(w, me, at, 6.5))
+    let f = foes_by(w, me, at, 6.5)
     let mut sum = 0.0
     for i in 0..f.n { let u = w.units[f.id[i]]
-        if !shown(w, f.id[i], w.units[me].team) || u.state[S_SAFE] > 0.0 { continue }
         let then = dist(u.pos + (u.pos - u.old) * 18.0, at)
         sum += 0.5 * flag(dist(u.pos, at) < 3.4) + 0.5 * flag(then < 3.2) }
     sum
@@ -240,11 +239,10 @@ fn held_at(w: World, me: i32, at: vec2) -> f32 {
 /// The lantern goes where it holds two foes, or saves a friend who is about to fall, or holds one weak foe with friends beside him.
 fn best_place(w: World, me: i32) -> Urge {
     let p = w.units[me].pos
-    let f = champs_of(w, in_ring(w, me, p, 9.0))
+    let f = foes_by(w, me, p, 9.0)
     let mut best = vec2(0.0, 0.0)
     let mut most = 1.9
     for i in 0..f.n { let a = w.units[f.id[i]]
-        if !shown(w, f.id[i], w.units[me].team) { continue }
         for k in i..f.n { let b = w.units[f.id[k]]
             let to = (a.pos + b.pos) * 0.5 + (a.pos - a.old + b.pos - b.old) * 5.0
             let d = to - p
@@ -266,11 +264,11 @@ fn way_out(w: World, me: i32) -> Urge {
     let p = w.units[me].pos
     let j = in_need(w, me, 8.0)
     if j >= 0 && j != me && health(w, j) < 0.5 && health(w, me) > 0.35 { let q = w.units[j].pos
-        let g = champs_of(w, in_ring(w, me, q, 3.5))
+        let g = foes_by(w, me, q, 3.5)
         if g.n > 0 && dist(p, q) > 2.0 { let at = w.units[g.id[0]].pos
             let mid = q + (at - q) * 0.6
             if dist(p, mid) < 6.0 { return now_at(mid, -1) } } }
-    if health(w, me) < 0.4 && w.units[me].struck < 0.8 { let g = champs_of(w, in_ring(w, me, p, 4.0))
+    if health(w, me) < 0.4 && w.units[me].struck < 0.8 { let g = foes_by(w, me, p, 4.0)
         if g.n > 0 { let from = w.units[g.id[0]].pos
             return now_at(p + dir2(p - from) * 5.5, -1) } }
     not_now()

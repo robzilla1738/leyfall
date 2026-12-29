@@ -12,6 +12,7 @@ use sim.verbs.*
 use sim.growth.*
 use sim.shop.*
 use sim.bots.wish_of
+use sim.kits.urge
 mod kessa
 mod mossgar
 mod ysmere
@@ -436,6 +437,34 @@ pub fn combo(mut w: World, c: i32, lv: i32, secs: f32) -> f32 {
         if w.units[5].hp <= 0.0 { return 1.0 } }
     1.0 - low / full
 }
+/// Advice to a bot is the same whether somebody it cannot see stands beside it or far away.
+fn sight_trial(mut w: World, mut t: Tally) {
+    for c in 0..10 { let mut s = setup()
+        s.champs = ALL
+        s.champs[0] = c
+        s.champs[c] = 0
+        s.bots = [0; 10]
+        open_match(mut w, s)
+        grown(mut w, 0, 11)
+        for i in 1..10 { let far = seat(SPRING, i / 5)
+            put(mut w, i, far) }
+        let mut leaks = 0
+        for life in 0..3 { for far in 0..4 { for foe in 0..2 { for slot in 0..4 {
+            let mut say = [0; 2]
+            for near in 0..2 {
+                put(mut w, 0, vec2(-3.0, 3.0))
+                put(mut w, 5, vec2(-0.6, 0.6))
+                let hide = if near == 0 { vec2(30.0, -30.0) } else { vec2(-3.0, 3.0) + from_heading(far.to_f32() * 0.8 + 1.0) * (1.4 + far.to_f32() * 0.9) }
+                put(mut w, 6, hide)
+                put(mut w, 7, hide)
+                for i in 5..10 { w.units[i].seen[0] = i == 5 }
+                w.units[5].hp = w.units[5].hp_max * 0.6
+                w.units[0].hp = w.units[0].hp_max * [0.9, 0.5, 0.25][life]
+                w.units[0].struck = 0.2
+                say[near] = urge(w, 0, slot, if foe == 1 { 5 } else { -1 }).go }
+            if say[0] != say[1] { leaks += 1 } } } } }
+        expect(mut t, leaks == 0, "champion {c} counts only on foes it can see ({leaks} times not)") }
+}
 fn combo_trial(mut w: World, mut t: Tally) {
     let mut sum = 0.0
     for c in 0..10 { let half = combo(mut w, c, 8, 3.5)
@@ -529,8 +558,8 @@ fn camp_trial(mut w: World, mut t: Tally) {
 /// All of them, or with `one` above 0 only the trial of champion `one` - 1.
 pub fn trials(mut w: World, one: i32) -> i32 uses { Clock } {
     let mut t = Tally { ok: 0, bad: 0 }
-    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "the small camps", "Kessa", "Mossgar", "Ysmere", "Veyra", "Kindle", "Thimble", "Azhur", "Tock", "Halvard", "Oolo", "combos", "whole matches", "fairness"]
-    for k in 0..25 { if one > 0 && k != 11 + one { continue }
+    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "the small camps", "Kessa", "Mossgar", "Ysmere", "Veyra", "Kindle", "Thimble", "Azhur", "Tock", "Halvard", "Oolo", "combos", "what bots see", "whole matches", "fairness"]
+    for k in 0..26 { if one > 0 && k != 11 + one { continue }
         let from = Clock.now_ns()
         let before = t.bad
         match k {
@@ -558,7 +587,8 @@ pub fn trials(mut w: World, one: i32) -> i32 uses { Clock } {
             20 => { halvard.trial(mut w, mut t) }
             21 => { oolo.trial(mut w, mut t) }
             22 => { combo_trial(mut w, mut t) }
-            23 => { match_trial(mut w, mut t) }
+            23 => { sight_trial(mut w, mut t) }
+            24 => { match_trial(mut w, mut t) }
             _ => { fair_trial(mut w, mut t) }
         }
         let word = if t.bad == before { "good" } else { "WRONG" }

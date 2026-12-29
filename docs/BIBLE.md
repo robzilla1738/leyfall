@@ -178,8 +178,8 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 - *Eyespot (passive)*: hits from behind the target deal 25% more; the eyespots flare when she is behind.
 - *Q Duskblades*: a fan of three crescent blades, range 4.5, marking what they hit for 4 s.
 - *W Moult* (Astral): leaves a still husk and is unseen for 1.3 s with haste; the husk bursts into stardust when struck or after 2 s.
-- *E Flit*: dashes 4.5 through enemies; hitting a marked one returns 70% of the wait.
-- *R Eclipse*: vanishes round one champion, striking five times from five sides, more to the wounded.
+- *E Flit*: dashes 4.5 through enemies; hitting a marked one returns 85% of the wait. A takedown readies Moult and Flit at once.
+- *R Eclipse*: vanishes round one champion, striking five times from five sides, more to the wounded. A dash or a blink shakes her off.
 
 ### 4 · Kindle, the Ember Fox · Fighter · Ember / Shade
 **Look.** A lean, wolf-sized fox of cracked charcoal with ember light in the cracks, white-ash muzzle and socks, coal-bright eyes, tall ears with burning tips, and **three huge tails of living flame**. A broken iron collar with a trailing chain. Ash drifts off the back.
@@ -205,8 +205,8 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 **Look.** A djinn: a mighty torso of dark thundercloud over a tapering whirlwind instead of legs. A cracked golden mask with lightning behind it, a beard and topknot of living lightning. Broad golden collar and bracers set with blue stones; huge hands that float free of the wrists. The cloud flashes from inside.
 **Moves.** Looms, folds his arms, laughs. Leans into flight, the whirlwind bending behind him. Casts with whole-body throws.
 **Kit.**
-- *Charged Air (passive)*: his path stays charged for 3 s; foes who touch it take 8% more from him for 3 s.
-- *Q Forked Bolt*: lightning 7 long strikes a line after 0.3 s; where it crosses a hailcloud, the cloud bursts.
+- *Charged Air (passive)*: his path stays charged for 3 s; foes who touch it take 11% more from him for 3 s.
+- *Q Forked Bolt*: lightning 7.8 long strikes a line after 0.3 s; where it crosses a hailcloud, the cloud bursts.
 - *W Hailcloud* (Frost): throws a cloud that hangs 4 s, silencing for 0.8 s when it lands, then slowing.
 - *E Thunderstep*: becomes lightning and strikes down 4.5 away, or at any hailcloud of his within 9.
 - *R Eye of the Storm*: a wall of storm of radius 4.2 closes after 1.4 s for heavy damage; crossing it stuns 0.9 s.
@@ -235,9 +235,9 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 **Look.** A big wobbling dome of translucent jade slime under a small crooked golden crown, with things swallowed long ago drifting inside: a little glowing moon, a fish skeleton, a silver key, a sword. Two dark bead eyes, a wide soft mouth. Everything refracts.
 **Moves.** Squash and stretch, every hop. Ripples when struck. The crown is always late.
 **Kit.**
-- *Soft Body (passive)*: when struck he sheds droplets; gathering them heals. Once every 180 s, instead of dying he melts into a puddle with 25% health; if it lasts 3.5 s he rises again with 30%.
+- *Soft Body (passive)*: when struck he sheds droplets; gathering them heals 80% of the blow, up to 3% of his health. Once every 180 s, instead of dying he melts into a puddle with 25% health; if it lasts 3.5 s he rises again with 30%.
 - *Q Gloop*: stretches an arm of slime 6.5 and drags the first foe to him.
-- *W Swallow* (Astral): engulfs a foe for 1.4 s (harmed, held) or a friend (safe), then spits them toward the pointer.
+- *W Swallow* (Astral): engulfs a foe for 1.1 s (harmed, held) or a friend (safe), then spits them toward the pointer. For 1 s after, a foe is too slippery for his own arm and landing; his friends may hold it.
 - *E Big Bounce*: slings himself up to 7 and tosses those he lands on.
 - *R Royal Jelly*: grows huge for 8 s: more health, attacks splash, the ground turns to his Bloom.
 
