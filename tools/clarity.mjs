@@ -142,7 +142,7 @@ function mark(name, file) { const said = JSON.parse(fs.readFileSync(file)); let 
       const cx = (u.foot[0] + u.head[0]) / 2, cy = (u.foot[1] + u.head[1]) / 2, reach = Math.max(u.foot[1] - u.head[1], 40) * 0.5 + 24
       const hits = a.filter(x => !x.used && Math.hypot(x.x - cx, x.y - cy) < reach).sort((p, q) => (q.who === NAMES[u.who]) - (p.who === NAMES[u.who]) || Math.hypot(p.x - cx, p.y - cy) - Math.hypot(q.x - cx, q.y - cy))
       if (!hits.length) continue
-      const x = hits[0]; x.used = true; found++; if (x.who === NAMES[u.who]) who++; if (x.side === (u.side === 0 ? 'friend' : 'foe')) side++; if (typeof x.hp === 'number') hp.push(Math.abs(x.hp - u.hp)) }
+      const x = hits[0]; x.used = true; found++; if (x.who === NAMES[u.who]) who++; if (x.side === (u.side === 0 ? 'friend' : 'foe')) side++; if (x.hp >= 0) hp.push(Math.abs(x.hp - u.hp)) }
     extra += a.filter(x => !x.used).length }
   console.log(`${name}: ${n} champions. found ${pct(found / n)}, named rightly ${pct(who / n)}, side right ${pct(side / n)}, health off by ${pct(mean(hp))} on average, ${extra} seen that were not there`) }
 
