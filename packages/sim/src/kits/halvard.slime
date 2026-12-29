@@ -180,7 +180,9 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
         2 => { if d > 2.7 || held(w, foe) || between && his < 0.5 { as_usual() } else { not_now() } }
         _ => { let mut n = 0
             for j in 0..SEATS { if w.units[j].team != w.units[me].team && live(w, j) && dist(w.units[j].pos, q) < 2.8 { n += 1 } }
-            if n >= 2 && mine > 0.3 || his < 0.6 && mine > 0.2 { as_usual() } else { not_now() } }
+            // he is in the air for a while: ahead of the one who runs, and best on one who cannot
+            let caught = held(w, foe) || has(w, foe, S_SLOW)
+            if d < 6.0 && (n >= 2 && mine > 0.3 || mine > 0.2 && his < (if caught { 0.75 } else { 0.5 })) { now_at(q + (q - w.units[foe].old) * (0.45 / DT), -1) } else { not_now() } }
     }
 }
 /// How much is about to strike him: 1 for an ability, less for an attack.
@@ -194,11 +196,13 @@ fn coming(w: World, me: i32) -> f32 {
         let to = p - b.pos
         let along = dot2(to, b.dir)
         if b.target != me && (b.target >= 0 || along < 0.0 || abs(to.x * b.dir.y - to.y * b.dir.x) > b.radius + wide) { continue }
-        if len2(to) < b.speed * 0.45 { sum += if b.slot >= 0 { 1.0 } else { 0.35 } } }
+        if len2(to) < b.speed * 0.30 { sum += if b.slot >= 0 { 1.0 } else if b.owner < SEATS { 0.40 } else { 0.10 } } }
     for k in 0..ZONES { let z = w.zones[k]
-        if !z.live || z.done || z.team == team || z.harm <= 0.0 || z.fuse - z.age > 0.55 || z.fuse - z.age < 0.04 { continue }
+        if !z.live || z.done || z.team == team || z.harm <= 0.0 || z.fuse - z.age > 0.40 || z.fuse - z.age < 0.04 { continue }
         if inside(w, k, me) { sum += 1.0 } }
     for j in 0..SEATS { if w.units[j].team == team || !live(w, j) || dist(w.units[j].pos, p) > 7.0 { continue }
         if w.units[j].wind > 0.0 && w.units[j].target == me { sum += 0.45 }
-        if w.units[j].job >= 0 && w.units[j].job < 4 && (w.units[j].job_to == me || dist(w.units[j].job_at, p) < 1.6) { sum += 0.8 } }
+        // what someone does to himself is not meant for him
+        let at = w.units[j].job_at
+        if w.units[j].job >= 0 && w.units[j].job < 4 && (w.units[j].job_to == me || dist(at, p) < 1.4 && dist(at, w.units[j].pos) > 0.8) { sum += 0.8 } }
     sum }
