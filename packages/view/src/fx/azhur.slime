@@ -34,16 +34,18 @@ fn scar(mut x: Fx, at: vec3, dir: vec2, long: f32, wide: f32, secs: f32) { let s
     x.lay(Print { at: at, dir: dir, long: long, radius: wide, life: secs, rise: 0.05, hold: 0.15, ink: vec3(0.62, 0.42, 1.90), core: vec3(1.7, 1.5, 2.8), drawing: D_FISSURE, seed: seed, layer: 0, ..print() }) }
 /// His own lightning: a white heart in a sheath of deep violet.
 fn stroke(mut x: Fx, a: vec3, b: vec3, wide: f32, limbs: i32, secs: f32) { x.draw_zap(Zap { a: a, b: b, life: secs, hold: 0.35, wide: wide * 2.4, wild: 0.9, limbs: limbs, ink: vec3(0.40, 0.17, 2.30), style: R_BOLT, ..zap() }) }
+/// The same out of the sky. Even a foe's has no red edge: on something so wide it would drown the violet, and the ground says whose it is.
+fn bolted(mut x: Fx, sky: vec3, to: vec3, wide: f32, limbs: i32, secs: f32) { let theirs = x.foe
+    x.foe = false
+    stroke(mut x, sky, to, wide, limbs, secs)
+    x.foe = theirs }
 /// Out of the sky onto the ground right behind `at`, and once more, thinner.
 fn thunder(mut x: Fx, at: vec3, high: f32, wide: f32) { let began = x.wait
-    let theirs = x.foe
-    x.foe = false       // a red edge on something so wide would drown the violet; the ground says whose it is
     let foot = over(flat(behind(x, at, 0.5)), 0.0)
     let sky = foot + vec3(x.dice.span(-1.2, 1.2), high, 0.0) + (behind(x, at, 1.4) - at)
-    stroke(mut x, sky, foot, wide, 3, 0.19)
+    bolted(mut x, sky, foot, wide, 3, 0.19)
     x.wait = began + 0.12
-    stroke(mut x, sky, foot, wide * 0.5, 1, 0.14)
-    x.foe = theirs
+    bolted(mut x, sky, foot, wide * 0.5, 1, 0.14)
     x.wait = began }
 /// Hail thrown out of a place.
 fn hail(mut x: Fx, at: vec3, n: i32, speed: f32) { let h = hue(FROST)
@@ -62,7 +64,7 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
     match e.a {
         0 => { // the sky finds the raised claw; `fire` brings it down
             let hand = reach(x, w, e.who, vec3(-0.62, 3.1, 0.06))
-            zigzag(mut x, hand + vec3(0.5, 4.0, -1.4), hand, STORM, 0.17, 1, 0.24)
+            bolted(mut x, hand + vec3(0.5, 4.0, -1.4), hand, 0.17, 1, 0.24)
             gather(mut x, hand, 1.3, STORM, 6, 0.26)
             glow(mut x, hand, STORM, 4.0, 0.28) }
         1 => { let hand = reach(x, w, e.who, vec3(-0.6, 1.98, 1.26))
@@ -83,7 +85,7 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
             let at = part(x, w, e.who, 0.0)
             flash(mut x, fists, STORM, 1.0)
             burst(mut x, fists, STORM, 5, 8.0, 0.42)
-            zigzag(mut x, fists + vec3(0.4, 5.0, -2.0), fists, STORM, 0.24, 2, 0.20)
+            bolted(mut x, fists + vec3(0.4, 5.0, -2.0), fists, 0.24, 2, 0.20)
             blast(mut x, at, STORM, 1.8, 0.22)
             shake(mut x, at, 0.10) }
     }
@@ -113,7 +115,7 @@ pub fn kit(mut x: Fx, w: World, e: Event) {
             flash(mut x, at + UP * 0.8, STORM, 0.9)
             burst(mut x, at + UP * 0.8, STORM, 4, 8.0, 0.40) }
         3 => { let end = over(e.at + e.dir, 0.0)
-            zigzag(mut x, end + UP * HANGS, end, STORM, 0.26, 2, 0.22) }
+            bolted(mut x, end + UP * HANGS, end, 0.26, 2, 0.22) }
         _ => {}
     }
 }
@@ -146,7 +148,7 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
             // the arms toward the eye lie on the ground only
             for k in 0..5 { let a = k.to_f32() * 1.2566 + 0.4
                 let d = vec2(sine(a), cosine(a))
-                if rear(x, d) > -0.35 { zigzag(mut x, mid, over(e.at + d * (r * 0.90), 0.0), STORM, 0.24, 1, 0.20) } }
+                if rear(x, d) > -0.35 { bolted(mut x, mid, over(e.at + d * (r * 0.90), 0.0), 0.24, 1, 0.20) } }
             blast(mut x, at, STORM, r, 0.24)
             crack(mut x, at, STORM, r * 0.5, 0.9)
             glow(mut x, mid, STORM, 7.0, 0.3) }

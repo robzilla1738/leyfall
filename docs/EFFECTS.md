@@ -39,7 +39,7 @@ Start sharp: the first picture must already show the shape. Two things at the sa
 Thrill and clarity do not fight each other if every light has its place.
 
 - **Beside, behind, above and under a body, never on it.** Behind means farther from the eye: there things may be three units tall and as bright as they like. In front they are knee high or lie on the ground.
-  `behind(x, at, far)` gives the place behind `at`; in a ring, `(d.x * x.front.x + d.y * x.front.z)` over the length of the flat front says how far behind a direction `d` lies (`rear` in `fx/surges`), and heights follow it.
+  `behind(x, at, far)` gives the place behind `at`; in a ring, `(d.x * x.front.x + d.y * x.front.z)` over the length of the flat front says how far behind a direction `d` lies (`rear` in `fx/surges`: 1 right behind, 0 beside, below 0 in front), and heights follow it.
 - **Gather, strike, gone.** A tenth of a second of real power, then pieces fly outward and the ground remembers. Nothing stands at half strength.
 - **Two or three large shapes with body and direction** carry an ability. A line thinner than two pixels at the distance of the game (0.045 units) is noise.
 - **Every magic has its own stuff.** Ice breaks: blades that stand and shatter. Fire rolls: `billow`. Storm forks: `zigzag`, `leap`, white-violet whatever its ink. Growth climbs: MESH_FANG in G_BARK. Stars fall in straight clean
@@ -80,7 +80,7 @@ rules send no such hit: an ultimate that opens on the ground, say. Call it befor
 
 A friend's mark is thin and quiet in the colour of the side. An enemy's is a crisp red line round a dark bed you can see through, and a front of **his own magic** fills it until it touches the border at the moment it lands: coals, plates of ice, arcs, roots, the
 night sky, smoke, wheels for Tock, breaking earth for everybody else. In the last quarter the line beats twice. The outer edge of the line is the edge of the blow. What fills it is `x.brew`, a magic or GOLD for wheels; it is set to the magic of the
-ability before every hook, and a file may set it before it calls `warn_*`. Where one circle covers another the later one is only its rim with a faint front (`x.hollow`). A live `Zone` with `fuse` > 0.1 is warned of by itself: a lane when `reach` > 0 (`radius` is half its width), else a disc. For anything else call `warn_disc`, `warn_lane` or `warn_fan` every picture with `grow` 0..1.
+ability before every hook, and a file may set it before it calls `warn_*`. Where one circle covers another the later one is only its rim with a faint front (`x.hollow`). A live `Zone` with `fuse` > 0.1 is warned of by itself: a lane when `reach` > 0 (`radius` is half its width), else a disc. For anything else call `warn_disc`, `warn_lane` or `warn_fan` every picture with `grow` 0..1. A fan may be wider than half a circle: a hand that sweeps round draws what it has passed.
 
 ## In a crowd
 
@@ -131,7 +131,10 @@ So an effect cannot cover a champion, and need not try to avoid it. What it can 
 - Circles speak a language. **Red, filling, hard outer line**: it will hurt you. **Its own colour with a hard red line**: a foe owns it. **Thin and broken, hardly any fill**: a friend's.
   Decoration comes last, under everything, and wears away fast. Look at every effect from both sides (`foe=1`): they are two pictures. The number `much` of a warning or a `D_BORDER` decides: from 0.6 up the shader draws the foe's line, below it the friend's.
 
-- The danger is red, the magic keeps its own colour: Tock's clock is brass in a red circle, with a red stone for every hour that has passed.
+- The danger is red, the magic keeps its own colour: Tock's clock is dark bronze in a red circle, with a red stone for every hour that has passed.
+- What lies under everybody's feet for long is **darker than anybody who stands on it**: a dark pool (`D_SHADOW`, half as wide again as the place), shapes engraved in it at a third of their strength, and only the edge and the hand bright.
+  It may blaze for a tenth of a second when it strikes.
+- Lightning out of the sky has no red edge, whoever sent it (`bolted` in `azhur.slime`): so wide a stroke would be all red. What runs along the ground keeps it.
 - What strikes many at once shows itself in full on champions; on a minion two sparks are enough (`kind != K_CHAMP`).
 - A ring that runs out is a `D_BORDER` whose `radius` grows, laid every picture and fading by `wear`. A `D_DISC` or a flat speck fills the ground or sinks into it.
 
@@ -172,6 +175,7 @@ A borrow to know: inside `burst(mut x, ...)` no argument may read `x`. Take `x.d
 Traits to add up: FLAT lies on the ground, LICKS sways like fire, DIAL wears like a clock, THIN, AFLOAT does not fade at the ground, LATE dark but over the lights.
 Meshes: MESH_BALL RING CONE SHARD CRESCENT DISC LANE PETAL HELIX FANG SURF TUBE. Patterns: G_VEIL ICE FIRE STONE SHADOW BARK BLADE COLUMN STORM STARS PLATES WIND BLAST. Ribbons: R_BRUSH BOLT FIRE SHADOW STARS VINE ICE WIND BEAM.
 Drawings beside those the verbs use: D_BLAST (`number` the magic), D_SHADOW, D_DART (a lane). A `Form` may fall (`fall`, it bounces once or twice and has a shadow), be slowed (`drag`) and tumble (`roll`: axis times speed).
+The `cover` of a `Form` in G_ICE, G_STONE or G_BARK: up to 0.75 it is clear and drawn with the light; from 1.5 both its sides show; above 2 both show and what is over 2 is the cover, so 2.7 is jelly.
 
 ## A champion's file
 
@@ -216,7 +220,7 @@ A star falls, freezes the ground, and leaves ice standing.
 
 ## Budgets
 
-Room for 4000 particles, 256 marks, 256 shapes (40 of one mesh, light and paint apart), 96 strokes, 80 trails, 48 lamps. When a pool is full the oldest goes. In one picture an ability should stay under 150 particles, 6 marks and 25 shapes, a Surge under the same; `common:30` reaches about 74 marks and 79 shapes.
+Room for 4000 particles, 256 marks, 256 shapes (40 of one mesh, light and paint apart), 96 strokes, 80 trails, 48 lamps. When a pool is full the oldest goes; of a mesh whose 40 are taken the rest is not drawn, and four who freeze at once take all solid MESH_SHARD: what must be seen beside them has cover 0.75, as Halvard's crown. In one picture an ability should stay under 150 particles, 6 marks and 25 shapes, a Surge under the same; `common:30` reaches about 74 marks and 79 shapes.
 
 `fx_load(state, k)` tells what is there: 0 particles, 1 marks, 2 shapes, 3 ribbon corners, 4 how full the picture is, 5 how far the land is dark behind a peak, both in hundredths.
 
