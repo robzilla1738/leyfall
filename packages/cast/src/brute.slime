@@ -38,18 +38,30 @@ pub fn brute_body(team: i32, mut s: Shape) {
     c.wear(orb(vec3(0.0, 1.0, -0.05), 0.9).cracked(0.40, 0.018, 0.075, if team == 0 { 8u32 } else { 5u32 }), q.trim.on(BODY), 1.0)
     c.add(brick(vec3(0.0, 0.655, -0.12), vec3(0.265, 0.050, 0.215), 0.03), q.trim.on(BODY))
     c.add(brick(vec3(0.0, 0.540, -0.14), vec3(0.225, 0.085, 0.180), edge * 0.6), stone.inked(q.dark))
-    // the head sits where another would have a collarbone
-    c.add(brick(vec3(0.0, 1.185, 0.335), vec3(0.170, 0.158, 0.125), edge * 0.6).tapered(1.12, 1.0), stone.on(HEAD).fade(q.pale, 0.1, 0.9))
-    c.carve(egg(vec3(0.0, 1.190, 0.475), vec3(0.142, 0.135, 0.055)), glaze(0x1d1626u32, M_STONE, HEAD))
     c.twin = true
     c.add(rock(vec3(0.555, 1.345, -0.03), vec3(0.300, 0.235, 0.290), 10, round, 5u32).turned(0.0, 0.0, -0.18), stone.on(ARM).fade(q.pale, 0.35, 1.0))
     c.add(limb(vec3(0.60, 1.24, 0.0), vec3(0.785, 0.86, 0.09), 0.140, 0.120), stone.on(ARM).inked(q.dark))
     c.add(rock(vec3(0.800, 0.640, 0.180), vec3(0.185, 0.215, 0.190), 9, round, 7u32), stone.on(FORE))
-    c.add(rock(vec3(0.800, 0.360, 0.300), vec3(0.310, 0.225, 0.310), 11, round, 8u32), scrubbed(team, FIST))
-    for i in 0..3 { c.add(brick(vec3(0.795 + (i.to_f32() - 1.0) * 0.165, 0.225, 0.575), vec3(0.070, 0.125, 0.075), round * 0.8), scrubbed(team, FIST)) }
-    c.add(brick(vec3(0.205, 0.190, -0.135), vec3(0.150, 0.190, 0.175), edge * 0.6).tapered(0.80, 0.80), stone.on(LEG).inked(q.dark))
     c.twin = false
-    c.fire(mut s, 1130)
+    c.shadow(orb(vec3(0.0, 1.185, 0.36), 0.17))
+    c.fire(mut s, 800)
+    // Head, fists and legs are stones of their own, so that nothing stretches when it falls apart.
+    // The head sits where another would have a collarbone.
+    let mut h = clay(0.026, ARM)
+    h.add(brick(vec3(0.0, 1.185, 0.335), vec3(0.170, 0.158, 0.125), edge * 0.6).tapered(1.12, 1.0), stone.on(HEAD).fade(q.pale, 0.1, 0.9))
+    h.carve(egg(vec3(0.0, 1.190, 0.475), vec3(0.142, 0.135, 0.055)), glaze(0x1d1626u32, M_STONE, HEAD))
+    h.fire(mut s, 200)
+    let mut k = clay(0.030, ARM)
+    k.twin = true
+    let pale = scrubbed(team, FIST)
+    k.add(rock(vec3(0.800, 0.370, 0.290), vec3(0.310, 0.225, 0.300), 11, round, 8u32), pale)
+    // three fingers folded under it, and a thumb
+    for i in 0..3 { let x = 0.800 + (i.to_f32() - 1.0) * 0.178
+        k.add(brick(vec3(x, 0.345, 0.560), vec3(0.078, 0.092, 0.095), round * 0.9).turned(0.30, 0.0, 0.0), pale)
+        k.add(brick(vec3(x, 0.140, 0.525), vec3(0.070, 0.115, 0.085), round * 0.9).turned(-0.12, 0.0, 0.0), pale) }
+    k.add(brick(vec3(0.525, 0.270, 0.440), vec3(0.062, 0.085, 0.140), round * 0.9).turned(0.25, 0.35, 0.0), pale)
+    k.add(brick(vec3(0.205, 0.190, -0.135), vec3(0.150, 0.190, 0.175), edge * 0.6).tapered(0.80, 0.80), stone.on(LEG).inked(q.dark))
+    k.fire(mut s, 720)
     face(mut s, team, vec3(0.0, 1.190, 0.458), vec3(0.0, 0.0, 1.0), 0.132, HEAD)
     crest(mut s, team, vec3(0.0, 1.345, 0.27), 1.15, HEAD)
     banner(mut s, team)
@@ -58,17 +70,27 @@ pub fn brute_body(team: i32, mut s: Shape) {
     s.turned(vec3(0.800, 0.500, 0.225), vec3(0.0, 0.92, -0.35), [vec2(0.165, -0.040), vec2(0.205, -0.030), vec2(0.205, 0.030), vec2(0.165, 0.040)], if team == 0 { 9 } else { 6 }, q.trim.on(FORE))
     s.mirror(half, ARM)
 }
-/// A standing stone, snapped across the top, its sign still awake; what is left of the cloth hangs from a ring.
+/// A standing stone, snapped across the top, its sign still awake, tied on with what is left of the cloth.
 fn banner(mut s: Shape, team: i32) {
     let q = quarry(team)
     let stone = glaze(q.stone, M_STONE, BANNER)
-    let back = dir3(vec3(0.05, 0.22, -1.0))
-    let up = vec3(-0.14, 1.0, 0.2)
-    s.slab(vec3(0.0, 1.62, -0.42), back, up, if team == 0 { [vec2(-0.27, -0.42), vec2(0.27, -0.42), vec2(0.30, 0.20), vec2(0.16, 0.34), vec2(0.03, 0.27), vec2(-0.13, 0.50), vec2(-0.30, 0.40)] } else { [vec2(-0.22, -0.46), vec2(0.22, -0.46), vec2(0.32, 0.10), vec2(0.17, 0.20), vec2(0.08, 0.44), vec2(-0.12, 0.30), vec2(-0.32, 0.56)] },
-        0.15, 0.0, 0.02, 0.045, stone.inked(q.pale), q.trim.on(BANNER))
-    face(mut s, team, vec3(0.0, 1.62, -0.42) + back * 0.165, back, 0.185, BANNER)
-    s.sheet(2, 3, |u, v| { let w = 0.5 - u
-            vec3(-0.02, 1.33, -0.475) + vec3(w * (0.40 - 0.05 * v), 0.0 - 0.62 * v + 0.10 * w * v, -0.03 - 0.20 * v) }, 0.012, glaze(0xffffffu32, M_TEAM, BANNER).swaying(0.8), glaze(0xffffffu32, M_TEAM, BANNER).swaying(0.8), 1)
+    let back = dir3(vec3(0.05, 0.16, -1.0))
+    let up = vec3(-0.12, 1.0, 0.16)
+    let at = vec3(0.0, 1.60, -0.435)
+    s.slab(at, back, up, if team == 0 { [vec2(-0.27, -0.46), vec2(0.27, -0.46), vec2(0.30, 0.20), vec2(0.16, 0.34), vec2(0.03, 0.27), vec2(-0.13, 0.50), vec2(-0.30, 0.40)] } else { [vec2(-0.22, -0.48), vec2(0.22, -0.48), vec2(0.32, 0.10), vec2(0.17, 0.20), vec2(0.08, 0.44), vec2(-0.12, 0.30), vec2(-0.32, 0.56)] },
+        0.15, 0.0, 0.02, 0.045, stone.inked(q.pale), stone)
+    // the sign looks out of the same dark hollow as the face, with a border of the team's metal
+    s.turned(at + back * 0.145, back, [vec2(0.230, 0.0), vec2(0.215, 0.035), vec2(0.180, 0.030)], if team == 0 { 10 } else { 6 }, q.trim.on(BANNER))
+    s.turned(at + back * 0.145, back, [vec2(0.185, 0.0), vec2(0.180, 0.024), vec2(0.0, 0.024)], if team == 0 { 10 } else { 6 }, glaze(0x1d1626u32, M_STONE, BANNER))
+    face(mut s, team, at + back * 0.178, back, 0.155, BANNER)
+    let weave = glaze(if team == 0 { 0xb23a1eu32 } else { 0x4a3bb4u32 }, M_CLOTH, BODY)
+    let cloth = weave.on(BANNER).fade(if team == 0 { 0xffc452u32 } else { 0xcfc4ffu32 }, 0.62, 0.84).swaying(0.8)
+    s.sheet(4, 5, |u, v| { let w = 0.5 - u
+            let torn = 0.60 + 0.24 * sine(u * 11.0 + 1.0)
+            vec3(-0.02, 1.20, -0.510) + vec3(w * (0.46 - 0.10 * v), 0.0 - torn * v, 0.03 * sine(u * 9.0) * v - 0.16 * v) }, 0.012, cloth, cloth, 1)
+    let half = s.mark()
+    s.rod([vec4(0.215, 1.30, -0.47, 0.034), vec4(0.225, 1.425, -0.24, 0.034), vec4(0.215, 1.405, 0.12, 0.034), vec4(0.175, 1.16, 0.295, 0.034), vec4(0.120, 0.90, 0.270, 0.030)], weave, 5, 7)
+    s.mirror(half, ARM)
 }
 
 // ---------------------------------------------------------------- movement
