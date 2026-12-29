@@ -15,40 +15,44 @@ pub fn sky(v: Screen, @binding(0, 0) @uniform f: Frame) -> @location(0) vec4 {
 
 // ---------------------------------------------------------------- in a crowd
 /// Light that piles up bends toward its own colour, not toward white, and has a ceiling: the white in it is taken out, the hue stays.
-/// In a calm picture a spark may still burn white; the fuller it is, the stricter this gets.
-fn gathered(c: vec3, full: f32) -> vec3 {
-    let hot = mix(1.3, HOT, full)
-    let room = mix(1.6, CEILING, full)
+/// `strict` 0: a spark may still burn white. 1: beside a champion in a full picture.
+fn gathered(c: vec3, strict: f32) -> vec3 {
+    let hot = mix(1.30, 0.80, strict)
+    let room = mix(1.60, 0.75, strict)
     let top = max(c.x, max(c.y, c.z))
     if top <= hot { return c }
     let own = c * (1.0 / top)
     let over = top - hot
     // what is white by nature stays so: taking it out would only make a faint tint loud
     let low = min(own.x, min(own.y, own.z))
-    let white = low * mix(0.30, 0.80, full) * ramp(0.0, 2.4, over) * ramp(1.0, 0.78, low)
+    let white = low * mix(0.30, 0.80, strict) * ramp(0.0, 2.4, over) * ramp(1.0, 0.78, low)
     (own - vec3(white)) * ((hot + room * over / (over + room)) / (1.0 - white))
 }
-/// In a full picture an effect is shown as painted up to here. Everything above shares what is left.
-const HOT: f32 = 0.80
-const CEILING: f32 = 0.75
 /// How much of an effect may lie on a champion.
 const VEIL: f32 = 0.20
+/// What the land is seen through when it steps back.
+const NIGHT: vec3 = vec3(0.010, 0.016, 0.036)
 
 /// Effects meet the scene: the one place where it is decided who gives way to whom. `air` is everything effects have drawn, `who` tells
-/// where champions are to be seen. On a champion an effect is only a thin veil that is thicker toward the outline, so magic lights him from
-/// behind; around him it is darker; and along his outline runs a line in the colour of his side.
+/// where champions are to be seen, and in its small copies how near the next one is. Where nobody stands light burns at full power; toward a
+/// champion it bends to its own colour and sinks into shade, so that he stands before it as if cut out; on him it is only a thin veil. Along
+/// his outline runs a line in the colour of his side. The land steps back by `world.w`, magic and champions do not.
 @gpu(fragment)
 pub fn meet(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) air: texture2d<f32>, @binding(0, 6) who: texture2d<f32>,
     @binding(0, 7) tooth: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
     let m = air.sample_level(soft, v.uv, 0.0)
-    let wide = who.sample_level(soft, v.uv, 4.0).w
-    let light = gathered(m.xyz, f.wind.w)
+    let size = log2(f.size.y / 720.0)
+    // about 40 pixels far, on a picture 720 high
+    let round = who.sample_level(soft, v.uv, 5.0 + size)
+    let beside = ramp(0.02, 0.42, round.w)
+    let light = gathered(m.xyz, f.wind.w * (0.12 + 0.88 * beside))
     let top = max(light.x, max(light.y, light.z))
     // strong light is paint as well: it hides some of what lies under it instead of bleaching it
     let cover = m.w + (1.0 - m.w) * 0.45 * ramp(0.35, 1.4, top)
-    if wide <= 0.002 {
-        if top + m.w <= 0.0 { discard() }
-        return vec4(light, cover) }
+    let back = f.world.w
+    if who.sample_level(soft, v.uv, 4.0 + size).w <= 0.002 {
+        if top + m.w + back <= 0.0 { discard() }
+        return vec4(light + NIGHT * (back * (1.0 - cover)), 1.0 - (1.0 - cover) * (1.0 - back)) }
 
     let e = f.size.zw * (f.size.y / 720.0)
     let mid = who.sample_level(soft, v.uv, 0.0)
@@ -70,6 +74,8 @@ pub fn meet(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) air: tex
     let veil = (VEIL + 0.10 * load) * (1.0 - 0.45 * told.y)
     let thin = 1.0 - deep * (1.0 - min(1.0, veil / max(load, 0.001)))
     let shade = (1.0 - inside) * ramp(0.02, 0.50, near)
+    // a soft shade as wide as half a body, and wider round oneself
+    let halo = (1.0 - inside) * max(0.30 * ramp(0.10, 0.60, who.sample_level(soft, v.uv, 4.0 + size).w), 0.62 * ramp(0.03, 0.34, round.y))
     // the line: brightest where the light comes from above
     let out = vec2(b.w - a.w + (q.w - p.w + s.w - r.w) * 0.7, d.w - c.w + (q.w - p.w + r.w - s.w) * 0.7)
     let away = out * (1.0 / sqrt(dot(out, out) + 0.02))
@@ -83,11 +89,12 @@ pub fn meet(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) air: tex
     let band = ramp(0.0, 0.42, all.w) * ramp(0.88, 0.48, all.w)
     let line = band * outer * sat(told.z * (1.0 + 0.8 * ramp(0.15, 0.8, load))) * (0.74 + 0.26 * up) * (0.72 + 0.5 * brush)
     let ink = mix3(mix3(vec3(1.10, 0.42, 0.12), vec3(0.10, 0.72, 1.15), told.x), vec3(1.15, 1.02, 0.74), told.y)
-    let dark = shade * (0.22 + (0.46 + 0.16 * told.y) * ramp(0.2, 1.0, load)) * told.z
+    let dark = 1.0 - (1.0 - shade * (0.22 + (0.46 + 0.16 * told.y) * ramp(0.2, 1.0, load)) * told.z) * (1.0 - halo * ramp(0.0, 0.5, load))
     let lit = light * (thin * (1.0 - dark))
-    let hid = 1.0 - (1.0 - cover * thin) * (1.0 - dark * 0.7)
+    let far = back * (1.0 - inside)
+    let hid = 1.0 - (1.0 - cover * thin) * (1.0 - dark * 0.7) * (1.0 - far)
     let l = line * 0.90
-    vec4(lit * (1.0 - l) + ink * l, hid * (1.0 - l) + l)
+    vec4((lit + NIGHT * (far * (1.0 - hid))) * (1.0 - l) + ink * l, hid * (1.0 - l) + l)
 }
 
 /// Half as large. `k.a`: half a pixel of the source, how bright a pixel must be to glow (0 takes everything).
