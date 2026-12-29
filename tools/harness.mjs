@@ -7,9 +7,10 @@ const {chromium} = createRequire(import.meta.url)('playwright')
 const KEYS = {enter:13, esc:27, tab:9, space:32, shift:16, alt:18, ctrl:17, back:8, left:37, up:38, right:39, down:40}
 export const keyCode = k => KEYS[k.toLowerCase()] ?? k.toUpperCase().charCodeAt(0)
 
-export async function open({file = 'dist/index.html', width = 1280, height = 720, scale = 1, query = '', quiet = false} = {}) {
+export async function open({file = 'dist/index.html', width = 1280, height = 720, scale = 1, query = '', quiet = false, before} = {}) {
   const browser = await chromium.launch({args:['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']})
   const page = await (await browser.newContext({viewport:{width, height}})).newPage()
+  if (before) await page.addInitScript(before)       // runs in the page ahead of the game
   const errors = []
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning' && !/GPU stall|swiftshader|fallback/i.test(m.text())) { errors.push(m.text()); if (!quiet) console.error('page:', m.text()) } })
   page.on('pageerror', e => { errors.push(String(e)); if (!quiet) console.error('page:', e) })
