@@ -16,7 +16,7 @@ Spells are the loudest thing in the picture. They are painted, not blurred: brus
     node tools/fxsheet.mjs verb:3,0-5                                       # one verb in six magics
     node tools/fxsheet.mjs sprites                                          # every shape
 
-The first lines of the tool list everything it knows. `common:30` is ten champions throwing everything at once: look at it after every change, for both beauty and load.
+The first lines of the tool list everything it knows. `common:30` is ten champions throwing everything at once: look at it after every change, for both beauty and load. `common:31` to `common:36` are Hollowhorn with two champions: its claw, the sweep, the candles, the ground, waking and dying.
 
 ## Time
 

@@ -9,7 +9,7 @@ use crate.fx.engine.*
 use crate.fx.verbs.*
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
-const CANDLES: i32 = 6         // of the two dozen that hang over each victim
+const CANDLES: i32 = 24        // in its crown: its victims share them
 const LEAVE: f32 = 0.27        // seconds into the act when the first flame leaves the antlers
 const ABOVE: f32 = 0.84        // and when they begin to fall
 fn candle_ink() -> vec3 { hex(0xffa232u32) * 1.5 }
@@ -95,7 +95,7 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
 }
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     let at = over(e.at, 0.0)
-    if e.amount < 2.4 { candles_land(mut x, at, max(e.amount, 1.0)) }
+    if e.amount < 2.4 { candles_land(mut x, at, max(e.amount, 1.0), share(w, e.who)) }
     else if e.amount < 4.0 { swept(mut x, w, e, at, e.amount) }
     else { gives_way(mut x, at, e.amount) }
 }
@@ -116,19 +116,23 @@ fn swept(mut x: Fx, w: World, e: Event, at: vec3, r: f32) {
     shake(mut x, at, 0.12)
 }
 /// Candles: each lands with a splash of wax and burns on for a moment.
-fn candles_land(mut x: Fx, at: vec3, r: f32) {
+fn candles_land(mut x: Fx, at: vec3, r: f32, n: i32) {
     let it = Print { at: at, radius: r * 1.05, life: 1.6, grow: 1.0, hold: 0.30, ink: vec3(0.030, 0.014, 0.012), core: candle_ink() * 1.2, much: 0.9, drawing: D_STAIN, seed: x.dice.unit(), layer: 0, ..print() }
     x.lay(it)
     let it = Form { at: at, wide: r * 0.45, wide_to: r * 1.02, high: 1.0, high_to: 0.5, life: 0.36, rise: 0.10, hold: 0.1, ink: candle_ink(), core: candle_core(), cover: 0.4, mesh: MESH_RING, pattern: G_FIRE, seed: x.dice.unit(), ..form() }
     x.conjure(it)
     x.light(at + UP * 0.8, 5.5, candle_ink() * 1.8, 0.5)
     x.fling(Speck { at: at + UP * 0.5, life: 0.20, hold: 0.15, size: 0.7, grow: 1.9, ink: candle_ink(), core: candle_core(), cover: 0.0, shape: SPR_BURST, traits: AFLOAT, ..speck() })
-    for k in 0..CANDLES { let p = over(flat(at) + place_of(k, 0.0) * 0.82, 0.05)
+    for k in 0..n { let p = over(flat(at) + place_of(k, n, 0.0) * 0.82, 0.05)
         for _j in 0..2 { let o = x.any_way()
             x.fling(Speck { at: p, go: vec3(o.x * 2.4, abs(o.y) * 4.2 + 1.2, o.z * 2.4), fall: 9.0, life: 0.5, hold: 0.5, size: 0.10, grow: 0.05, long: 0.03, ink: hex(0xffd9a0u32), core: candle_core(), cover: 0.7, shape: SPR_DROP, floor: 2, ..speck() }) } }
 }
-/// Where candle `k` stands round the middle of its place.
-fn place_of(k: i32, turn: f32) -> vec2 { let a = (k.to_f32() + 0.5) / CANDLES.to_f32() * TAU + turn
+/// How many candles each of its victims gets.
+fn share(w: World, owner: i32) -> i32 { let mut n = 0
+    for z in w.zones { if z.live && z.look == L_HOLLOWHORN && z.radius < 2.4 && z.owner == owner { n += 1 } }
+    clamp((CANDLES / max(n, 1)).to_f32(), 3.0, 6.0).trunc_i32() }
+/// Where candle `k` of `n` stands round the middle of its place.
+fn place_of(k: i32, n: i32, turn: f32) -> vec2 { let a = (k.to_f32() + 0.5) / n.to_f32() * TAU + turn
     vec2(sine(a), cosine(a)) * 1.05 }
 /// Ground: both arms come down and the wood's floor breaks open round it.
 fn gives_way(mut x: Fx, at: vec3, r: f32) {
@@ -166,9 +170,10 @@ pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
 }
 /// The flames of its own crown come over, hang in a ring above the marked ground, and drop.
 fn hang(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let count = share(w, z.owner)
     if age >= z.fuse { // what has fallen burns down
         let left = sat((z.life - age) / max(z.life - z.fuse, 0.1))
-        for k in 0..CANDLES { let p = over(flat(at) + place_of(k, 0.0) * 0.82, 0.0)
+        for k in 0..count { let p = over(flat(at) + place_of(k, count, 0.0) * 0.82, 0.0)
             let size = 0.46 * left * (0.9 + 0.1 * sine(x.time * 21.0 + k.to_f32() * 2.0))
             wax(mut x, p, 0.34 * left)
             flame(mut x, p + UP * (0.62 * left), size) }
@@ -176,10 +181,10 @@ fn hang(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
     let from = if z.owner >= 0 && z.owner < 300 { crown_at(w.units[z.owner.to_usize()], x.stood[z.owner.to_usize()]) } else { at + UP * 6.0 }
     let mut lamp = vec3(0.0)
     let mut n = 0.0
-    for k in 0..CANDLES { let begin = LEAVE + 0.028 * k.to_f32()
+    for k in 0..count { let begin = LEAVE + 0.028 * k.to_f32()
         if age < begin { continue }
         let s = ease((age - begin) / 0.32)
-        let hub = flat(at) + place_of(k, (age - ABOVE) * 1.1 * (1.0 - ramp(ABOVE - 0.1, ABOVE, age)))
+        let hub = flat(at) + place_of(k, count, (age - ABOVE) * 1.1 * (1.0 - ramp(ABOVE - 0.1, ABOVE, age)))
         let high = 3.1 + 0.12 * sine(age * 9.0 + k.to_f32() * 1.7)
         let drop = ramp(ABOVE, z.fuse, age)
         let over_it = over(hub, blend(high, 0.25, drop * drop))
