@@ -274,7 +274,9 @@ fn step_aside(mut w: World, i: i32, mut out: Vec<Order>) -> bool {
         let on = z.done || z.fuse <= 0.0
         // there is no leaving what goes along with somebody, or shuts one in
         if z.follow >= 0 || on && (z.beat <= DT * 1.5 || busy && z.slot != 3) { continue }
-        if !inside(w, k, i) || !heeds(i, w.tick - (z.age * 30.0 + 0.5).trunc_i32() + k, dodge) || walled(w, k) { continue }
+        // once for what strikes once; whoever stands in something that goes on has another look every second
+        let look = w.tick - (z.age * 30.0 + 0.5).trunc_i32() + k + (if on { z.age.trunc_i32() * 7 } else { 0 })
+        if !inside(w, k, i) || !heeds(i, look, dodge) || walled(w, k) { continue }
         // the nearest way out
         let mut d = vec2(0.0, 0.0)
         let mut far = 0.0
@@ -657,6 +659,8 @@ fn flee(mut w: World, i: i32, foe: i32, mut out: Vec<Order>) {
         let q = w.units[t].pos
         let behind_it = q + dir2(home - q) * 3.0
         let d = dist(p, behind_it)
+        // a tower where he is still being shot at is no shelter
+        if d < 6.0 && w.units[i].struck < 1.5 && whole(w, i) < 0.5 { continue }
         // never back past the one who chases
         if d < low && (foe < 0 || dist(w.units[foe].pos, behind_it) > d) { low = d
             to = behind_it } }
