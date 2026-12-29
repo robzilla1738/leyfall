@@ -1,9 +1,26 @@
-//! What Halvard does, in words. Without numbers until the kit is finished.
+//! What Halvard does, in words, with his numbers.
 use sim.*
 use crate.figures.*
 
 /// One short line without numbers, for the choosing screen.
-pub fn line(slot: i32) -> str { match slot { 0 => "A short surge forward with a cut. Two in store.", 1 => "Stand behind your blade. What you catch you give back.", 2 => "A long thrust. The tip cuts deepest and slows.", 3 => "Leap and crash down. Ghostly swords circle you.", _ => "Every third attack cleaves twice and heals." } }
+pub fn line(slot: i32) -> str { match slot { 0 => "A short surge that cuts. Two in store, and your next attack comes at once.", 1 => "Stand behind your blade. If you catch anything, you strike back and stun.", 2 => "A long thrust. The far end cuts deepest and slows.", 3 => "Leap and crash down. Ghostly swords then circle you and feed you.", _ => "Every third attack cleaves twice and heals you." } }
 /// `slot` 0-3 for Q W E R, 4 the passive. `a` is the ability as it is now, `n` its harm or healing with the shares of attack and magic in it.
-pub fn text(slot: i32, a: Ability, n: f32) -> String { let short = line(slot)
-    "{short}" }
+pub fn text(slot: i32, a: Ability, n: f32) -> String {
+    let harm = many(n)
+    match slot {
+        0 => { let far = fine(a.aim.range)
+            "Surges {far} forward and cuts everyone around the end for {harm} harm. Your next attack is ready at once. Holds {a.charges} charges." }
+        1 => { let long = many(a.a * 100.0)
+            let stun = fine(a.b)
+            "Stand behind your blade for 0.{long} s: it catches every attack and one ability. If it caught anything, you strike all round for {harm} harm and stun for {stun} s." }
+        2 => { let long = fine(a.aim.range)
+            let deep = many(n * (1.0 + a.c))
+            let slow = share(a.a)
+            let secs = fine(a.b)
+            "A thrust {long} long for {harm} harm. The last third deals {deep} and slows {slow}% for {secs} s." }
+        3 => { let long = fine(a.b)
+            let each = many(a.a)
+            "Leaps and crashes down for {harm} harm. For {long} s swords circle you: twice a second they cut foes near you for {each} harm plus a tenth of your attack, and heal you for each champion they cut." }
+        _ => "Your third attack in a row of three cleaves everyone in front of you, then cleaves again, each for 40% of your attack. It heals you for 14 plus 4 for each level. The light on your blade grows with the count.".to_string(),
+    }
+}
