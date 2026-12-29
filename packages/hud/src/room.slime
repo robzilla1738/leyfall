@@ -1,6 +1,7 @@
 //! Where things that are read may stand. Bars of champions step apart, numbers and words look for a free place, small bars give way.
 use kit.*
-use pane.{Rect, rect, around}
+use pane.{Rect, rect, around, Pen}
+use crate.plan.{Plan}
 
 pub const HARDS: i32 = 96
 pub const SOFTS: i32 = 24
@@ -11,9 +12,62 @@ pub const PLATE: vec2 = vec2(178.0, 53.0)
 pub const OWN_PLATE: vec2 = vec2(218.0, 61.0)
 /// What is left of their size when four or more stand close together.
 pub const SNUG: f32 = 0.76
+/// And of everything over heads on a phone: one still knows who it is and how he is, and sees the fight.
+pub const HELD: f32 = 0.74
+/// The same as SNUG there: they are small already.
+pub const HELD_SNUG: f32 = 0.86
 /// How far one may stand from its own place.
 const FAR_X: f32 = 330.0
 const FAR_Y: f32 = 260.0
+
+// ---------------------------------------------------------------- where the parts over the world stand when fingers play, see docs/TOUCH.md
+/// A size for letters no smaller than a phone lets one read.
+pub fn legible(pen: Pen, size: f32) -> f32 { max(size, 11.0 * pen.thumb) }
+/// The score at the top in the middle.
+pub fn score_at(pen: Pen) -> Rect { let half = if pen.phone { 142.0 } else { 250.0 }
+    rect(pen.w * 0.5 - half, pen.edge.y, half * 2.0, if pen.phone { 58.0 } else { 74.0 }) }
+/// The row at the top right: one's own count, and two buttons at its end.
+pub fn row_at(pen: Pen) -> Rect { let t = pen.thumb
+    let wide = 86.0 * t + 136.0
+    rect(pen.w - pen.edge.z - 8.0 * t - wide, pen.edge.y + 6.0 * t, wide, 40.0 * t) }
+/// Friend `n` in the column beside the map: all four are as high as the map.
+pub fn friend_at(pen: Pen, p: Plan, n: i32) -> Rect { let step = p.map.h / 4.0
+    let size = step - 4.0 * pen.thumb
+    around(p.map.right() + 9.0 * pen.thumb + size * 0.5, p.map.y + step * (n.to_f32() + 0.5), size, size) }
+/// Line `n` of the news, under the row and over the right thumb.
+pub fn news_at(pen: Pen, n: i32) -> Rect { let t = pen.thumb
+    let r = row_at(pen)
+    rect(r.right() - 98.0 * t, r.foot() + 8.0 * t + n.to_f32() * 33.0 * t, 98.0 * t, 30.0 * t) }
+/// What the player is under: a row between the thumbs, over the own bars. Its middle.
+pub fn plight_y(pen: Pen, p: Plan) -> f32 { p.hand.y - 17.0 * pen.thumb }
+/// The stone of a sigil that waits, over that row.
+pub fn stone_at(pen: Pen, p: Plan) -> Rect { let t = pen.thumb
+    rect(p.mid - 76.0 * t, plight_y(pen, p) - 60.0 * t, 152.0 * t, 44.0 * t) }
+/// What is told in passing, hints and great words, stands right under the score.
+pub fn told_y(pen: Pen) -> f32 { score_at(pen).foot() + if pen.phone { 7.0 } else { 50.0 } }
+/// How much of the lower corners the thumbs cover: nothing one reads goes there.
+fn under_thumbs(mut room: Room, pen: Pen, p: Plan) { let t = pen.thumb
+    let foot = pen.h + 400.0
+    room.take(rect(pen.w - pen.edge.z - 262.0 * t, pen.h - pen.edge.w - 84.0 * t, 900.0, foot))
+    room.take(rect(pen.w - pen.edge.z - 176.0 * t, pen.h - pen.edge.w - 196.0 * t, 900.0, foot))
+    room.take(rect(-400.0, p.map.foot(), 400.0 + p.map.right() + 4.0 * t, 62.0 * t))
+    // what the phone itself takes at its ends
+    if pen.edge.x > 0.0 { room.take(rect(-400.0, -400.0, 396.0 + pen.edge.x, 3000.0)) }
+    if pen.edge.z > 0.0 { room.take(rect(pen.w - pen.edge.z + 4.0, -400.0, 900.0, 3000.0)) } }
+/// Every part that stands still when fingers play.
+pub fn furnish_held(mut room: Room, pen: Pen, p: Plan, friends: i32, news: i32, gifts: bool) {
+    let s = score_at(pen)
+    room.take(rect(s.x - if gifts { 100.0 } else { 6.0 }, -400.0, s.w + if gifts { 200.0 } else { 12.0 }, 400.0 + s.foot() + if gifts && !pen.phone { 44.0 } else { 0.0 }))
+    let r = row_at(pen)
+    room.take(rect(r.x, -400.0, 900.0, 400.0 + r.foot()))
+    if news > 0 { let a = news_at(pen, 0)
+        room.take(rect(a.x, a.y, 900.0, news_at(pen, news - 1).foot() - a.y)) }
+    room.take(rect(-400.0, -400.0, 407.0 + p.map.right(), 407.0 + p.map.foot()))
+    if friends > 0 { let a = friend_at(pen, p, 0)
+        room.take(rect(a.x - 2.0, -400.0, a.w + 6.0, 402.0 + friend_at(pen, p, friends - 1).foot())) }
+    room.take(rect(p.hand.x, plight_y(pen, p) - 12.0 * pen.thumb, p.hand.w, 600.0))
+    under_thumbs(mut room, pen, p)
+}
 
 /// The places taken in one picture. Nothing may lie on a hard one; on a soft one (a face, a body) only where it cannot be helped.
 pub struct Room { pub hard: [Rect; 96], pub n: i32, pub soft: [Rect; 24], pub soft_n: i32, pub w: f32, pub h: f32, pub gap: f32 }
