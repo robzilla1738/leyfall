@@ -24,7 +24,10 @@ pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
     let mut y = if small { 52.0 } else { max(sh * 0.5 - 430.0, 70.0) }
     let ink = if won { tint(0xffc870u32, 1.0) } else { tint(0x9c8cf0u32, 1.0) }
     pen.glow(mid, y - 10.0, 1300.0, 360.0, thin(ink, 0.24))
-    pen.text(mid, y + 20.0, gilded(if small { 56.0 } else { 104.0 }).middle(), if seat < 0 { "{side_name(w.winner)} has won" } else if won { "Victory".to_string() } else { "Defeat".to_string() })
+    let mut head = gilded(if small { 56.0 } else { 112.0 }).middle().edged()
+    if !won { head.head = tint(0xe9e6ffu32, 1.0)
+        head.foot = tint(0x8f8fd0u32, 1.0) }
+    pen.text(mid, y + 20.0, head, if seat < 0 { "{side_name(w.winner)} has won" } else if won { "Victory".to_string() } else { "Defeat".to_string() })
     let time = clock_text(w.clock)
     let own = w.score[side.to_usize()]
     let other = w.score[(1 - side).to_usize()]
@@ -40,8 +43,8 @@ pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
     y += high + 18.0
     let left = sh - y - if small { 66.0 } else { 96.0 }
     if left > 90.0 { let bw = wide * 0.52
-        bests(mut pen, l, w, rect(mid - wide * 0.5, y, bw, left), seat)
-        chart(mut f, mut pen, rect(mid - wide * 0.5 + bw + 24.0, y, wide - bw - 24.0, left)) }
+        let some = bests(mut pen, l, w, rect(mid - wide * 0.5, y, bw, left), seat)
+        chart(mut f, mut pen, if some { rect(mid - wide * 0.5 + bw + 24.0, y, wide - bw - 24.0, left) } else { rect(mid - wide * 0.5, y, wide, left) }) }
     let by = sh - if small { 56.0 } else { 76.0 }
     let bh = if small { 42.0 } else { 54.0 }
     if pen.button(ID_RESULT + 1, rect(mid - 330.0, by, 320.0, bh), if l.wire == WIRE_NONE { "Play again" } else { "Again with these friends" }, B_MAIN, true) || f.field == FIELD_NONE && f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { f.reading = false
@@ -94,8 +97,8 @@ fn team_board(mut pen: Pen, l: Link, w: World, r: Rect, team: i32, row: f32, sea
                 _ => grouped(s.earned.trunc_i32()) }
             pen.tight(from + step * (q.to_f32() + 0.5), y, n, t, step - 4.0); } }
 }
-/// The four of the ten who stood out the most at something, each named once if there are enough of them.
-fn bests(mut pen: Pen, l: Link, w: World, r: Rect, seat: i32) {
+/// The four of the ten who stood out the most at something, each named once if there are enough of them. False when nobody did anything yet.
+fn bests(mut pen: Pen, l: Link, w: World, r: Rect, seat: i32) -> bool {
     let mut picked = [false; 16]
     let mut named = 0u32
     let n = 4
@@ -107,7 +110,7 @@ fn bests(mut pen: Pen, l: Link, w: World, r: Rect, seat: i32) {
             if b.seat < 0 { continue }
             if (named & (1u32 << b.seat.to_u32())) != 0u32 { b.worth *= 0.25 }
             if b.worth > best.worth { best = b } }
-        if best.seat < 0 { return }
+        if best.seat < 0 { return k > 0 }
         picked[best.what.to_usize()] = true
         named |= 1u32 << best.seat.to_u32()
         let c = rect(r.x + k.to_f32() * (cw + gap), r.y, cw, r.h)
@@ -123,6 +126,7 @@ fn bests(mut pen: Pen, l: Link, w: World, r: Rect, seat: i32) {
         if y + 22.0 < c.foot() { pen.tight(c.mid_x(), y + 21.0, plain(15.0, QUIET).middle(), what, cw - 20.0); }
         let much = grouped((best.much + 0.5).trunc_i32())
         if best.what != 8 && y + 50.0 < c.foot() { pen.text(c.mid_x(), y + 48.0, strong(22.0, GOLD_LIGHT).middle(), much) } }
+    true
 }
 /// Two lines through the match: gold earned, or land held.
 fn chart(mut f: Front, mut pen: Pen, r: Rect) {

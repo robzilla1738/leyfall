@@ -179,7 +179,10 @@ async function launch() {
     gpu.play(pool(), tape(), tn, other, dry)
   }
   Object.assign(api, {x, state, slice, gpu, hand, frame, net, audio})
-  if (harness) { if (query.get('only') !== 'none') await forge(gpu, v => { ready = v }); ready = 1; api.ready = true; return }
+  if (harness) { // `only=none` makes nothing at all, for tools that never look at a picture
+    if (query.get('only') === 'none') gpu.early = true; else await forge(gpu, v => { ready = v })
+    ready = 1; api.ready = true; return
+  }
   gpu.early = true
   forge(gpu, v => { ready = v }).then(() => { gpu.early = false }, fail)
   let last = performance.now(), quality = 1, slow = 0

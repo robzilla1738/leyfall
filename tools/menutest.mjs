@@ -19,7 +19,7 @@ async function open(context, query = '') {
   const page = await context.newPage()
   page.on('pageerror', e => { console.error('page:', e); bad++ })
   page.on('console', m => { if (m.type() === 'error') { console.error('page:', m.text()); bad++ } })
-  await page.goto('file://' + path.resolve('dist/index.html') + '?harness=1&only=0&crew=2' + query)
+  await page.goto('file://' + path.resolve('dist/index.html') + '?harness=1&crew=2' + (shots ? '' : '&only=none') + query)
   await page.waitForFunction(() => leyfall.ready || leyfall.error, null, {timeout:60000, polling:100})
   const p = {
     page,
