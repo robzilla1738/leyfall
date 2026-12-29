@@ -1,6 +1,6 @@
-//! Ysmere, the Winter Oracle. Mage, Frost with Astral. A plain kit: right numbers, simple shapes.
-//! Looks: 20 attack, 21 a burst of Shatterstar (zone), 22 Starwell (zone), 23 Glacier Crest, 24 Falling Moon (zone), 25 ice on the ground (zone).
-//! own 0-3: none yet.
+//! Ysmere, the Winter Oracle. Mage, Frost with Astral.
+//! Looks: 20 attack, 21, 26 and 27 the three bursts of Shatterstar (zones), 22 Starwell (zone), 23 Glacier Crest, 24 Falling Moon (zone), 25 ice on the ground (zone).
+//! For the animation, own 0-3: 0..1 while she stands on her own ice; none.
 use kit.*
 use crate.types.*
 use crate.magic.*
@@ -10,14 +10,26 @@ use crate.fight.*
 use crate.bloom.*
 use crate.verbs.*
 
+const ICE: f32 = 2.4           // Frostwake: how wide a sheet is, how long it stays, how much it slows
+pub const ICE_T: f32 = 4.0
+pub const ICE_SLOW: f32 = 0.15
+const SHOVE: f32 = 2.2
+pub const HASTE_T: f32 = 2.0
+/// The three bursts of the star: how far, how wide, when, and what share of the harm.
+const SKIPS: [vec4; 3] = [vec4(2.2, 1.25, 0.10, 0.7), vec4(4.9, 1.55, 0.32, 1.0), vec4(8.0, 1.95, 0.54, 1.4)]
+/// Mana that her own ice gives back each second.
+pub fn thaw(level: i32) -> f32 { 6.0 + level.to_f32() }
+
 pub fn base() -> Base { Base { hp: 550.0, hp_up: 84.0, mana: 420.0, mana_up: 42.0, attack: 52.0, attack_up: 2.7, armor: 21.0, armor_up: 3.7, ward: 28.0, ward_up: 1.1, rate: 0.62, rate_up: 0.016,
     regen: 0.7, regen_up: 0.09, mana_regen: 2.4, mana_regen_up: 0.16, reach: 5.5, speed: 3.8, radius: 0.55 } }
 pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
-        0 => { let mut a = ability_new(aim(AIM_LINE, 8.6, 1.3), 55.0, per(rank, 7.5, -0.5), 0.22)
-            a.aim.delay = 0.35
-            a.base = per(rank, 65.0, 38.0)
-            a.by_magic = 0.60
+        0 => { let mut a = ability_new(aim(AIM_LINE, 9.2, 1.5), 55.0, per(rank, 7.5, -0.5), 0.22)
+            a.aim.speed = 15.0
+            a.base = per(rank, 60.0, 35.0)      // the middle burst
+            a.by_magic = 0.55
+            a.a = SKIPS[0].w                    // the first, and the last
+            a.b = SKIPS[2].w
             a }
         1 => { let mut a = ability_new(aim(AIM_SPOT, 7.5, 2.6), 65.0, per(rank, 14.0, -1.0), 0.20)
             a.aim.delay = 0.60
@@ -30,15 +42,17 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.aim.holds = true
             a.base = per(rank, 60.0, 35.0)
             a.by_magic = 0.45
-            a.a = 0.30      // slow
+            a.a = 0.30                          // slow
+            a.b = per(rank, 0.25, 0.04)         // speed for friends
             a }
         _ => { let mut a = ability_new(aim(AIM_SPOT, 9.0, 3.4), 100.0, per(rank, 110.0, -15.0), 0.35)
             a.aim.delay = 1.20
             a.aim.holds = true
+            a.show = 1.90                       // the hands bring it down as it falls
             a.base = per(rank, 200.0, 110.0)
             a.by_magic = 0.90
-            a.a = 0.75      // tossed
-            a.b = 5.0       // seconds the ice stays
+            a.a = 0.75                          // tossed
+            a.b = 5.0                           // seconds its ice stays
             a }
     }
 }
@@ -48,37 +62,50 @@ pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
 
 pub fn cast(mut w: World, me: i32, c: Cast) {
     let p = w.units[me].pos
+    ice(mut w, me, p, ICE, ICE_T)
     match c.slot {
-        0 => { for i in 0..3 { let f = i.to_f32()
-            lay(mut w, me, Q, 21, p + c.dir * (2.6 + 2.8 * f), 1.1 + 0.3 * f, 0.1 + 0.22 * f, 0.6 + 0.22 * f, c.harm * (0.8 + 0.2 * f)) } }
-        1 => { lay(mut w, me, W, 22, c.at, c.a.aim.width, c.a.aim.delay, c.a.aim.delay + 0.4, c.harm)
-            ice(mut w, me, c.at, 1.0) }
+        0 => { for i in 0..3 { let s = SKIPS[i.to_usize()]
+            let k = lay(mut w, me, Q, if i == 0 { 21 } else { 25 + i }, p + c.dir * s.x, s.y, s.z, s.z + 0.45, c.harm * s.w)
+            w.zones[k].dir = c.dir } }
+        1 => { let _ = lay(mut w, me, W, 22, c.at, c.a.aim.width, c.a.aim.delay, c.a.aim.delay + 0.45, c.harm) }
         2 => { let k = shoot(mut w, me, E, 23, c.dir, c.a.aim.speed, c.a.aim.range, c.a.aim.width, c.harm)
             w.bolts[k].pierce = 99
-            w.bolts[k].a = c.a.a }
+            w.bolts[k].friends = true
+            w.bolts[k].a = c.a.a
+            w.bolts[k].b = c.a.b
+            give(mut w, me, S_HASTE, HASTE_T, c.a.b, me) }
         _ => { let k = lay(mut w, me, R, 24, c.at, c.a.aim.width, c.a.aim.delay, c.a.aim.delay + 0.6, c.harm)
             w.zones[k].a = c.a.a
             w.zones[k].b = c.a.b }
     }
 }
 pub fn again(mut w: World, me: i32, c: Cast) {}
-pub fn tick(mut w: World, me: i32) {}
+/// Frostwake: her ice gives mana back, however many sheets lie on each other.
+pub fn tick(mut w: World, me: i32) {
+    let p = w.units[me].pos
+    let on = zone_at(w, me, 25, p) >= 0
+    w.units[me].own[0] = clamp(w.units[me].own[0] + (if on { 3.0 } else { -2.0 }) * DT, 0.0, 1.0)
+    if on { w.units[me].mana = min(w.units[me].mana + thaw(w.seats[me].level) * DT, w.units[me].mana_max) }
+}
 pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {}
 pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {}
 pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
     let b = w.bolts[k]
-    if b.look == 23 && foe >= 0 { push(mut w, foe, b.dir, 1.8)
-        give(mut w, foe, S_SLOW, 1.5, b.a, me) }
+    if b.look != 23 || foe < 0 { return }
+    if w.units[foe].team == b.team { give(mut w, foe, S_HASTE, HASTE_T, b.b, me)
+        return }
+    push(mut w, foe, b.dir, SHOVE)
+    give(mut w, foe, S_SLOW, 1.5, b.a, me)
 }
 pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
     let z = w.zones[k]
     let f = foes_in(w, k)
     match z.look {
-        22 => { if n == 0 { for i in 0..f.n { pull(mut w, f.id[i], z.pos, 0.5) } } }
+        22 => { if n == 0 { for i in 0..f.n { pull(mut w, f.id[i], z.pos, 0.5) }
+            ice(mut w, me, z.pos, ICE, ICE_T) } }
         24 => { if n == 0 { for i in 0..f.n { toss(mut w, me, f.id[i], z.a, 1.5) }
-            ice(mut w, me, z.pos, z.b) } }
-        25 => { if n >= 0 { give_all(mut w, me, f, S_SLOW, 0.4, 0.15)
-            if inside(w, k, me) { w.units[me].mana = min(w.units[me].mana + 3.0, w.units[me].mana_max) } } }
+            ice(mut w, me, z.pos, z.radius, z.b) } }
+        25 => { if n >= 0 { give_all(mut w, me, f, S_SLOW, 0.4, ICE_SLOW) } }
         _ => {}
     }
 }
@@ -86,9 +113,43 @@ pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {}
 pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {}
 pub fn takedown(mut w: World, me: i32, foe: i32) {}
 pub fn fall(mut w: World, me: i32) -> bool { false }
-/// Frostwake: a sheet of ice that slows, and gives her mana back.
-fn ice(mut w: World, me: i32, at: vec2, more: f32) { let k = lay(mut w, me, ASIDE, 25, at, 2.4, 0.0, 3.0 + more, 0.0)
+fn ice(mut w: World, me: i32, at: vec2, wide: f32, secs: f32) { let k = lay(mut w, me, ASIDE, 25, at, wide, 0.0, secs, 0.0)
     w.zones[k].beat = 0.3
-    burst(mut w, me, at, 2.4, 0.3) }
-/// When bots should use this ability; `foe` is the champion they fight, or -1. See `Urge`.
-pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge { as_usual() }
+    burst(mut w, me, at, wide, 0.3) }
+
+/// The zone of hers with this look that has not gone off yet, or -1.
+fn coming(w: World, me: i32, look: i32) -> i32 {
+    for k in 0..ZONES { let z = w.zones[k]
+        if z.live && z.owner == me && z.look == look && z.age < z.fuse { return k } }
+    -1 }
+/// The wave is kept for whoever jumps on her. The moon goes where someone cannot leave, or before the well that will drag them back under it,
+/// and the star follows the well.
+pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
+    if foe < 0 { return as_usual() }
+    let p = w.units[me].pos
+    let q = w.units[foe].pos
+    let d = dist(p, q)
+    let u = w.units[foe]
+    let weak = u.hp / max(u.hp_max, 1.0)
+    let moon = coming(w, me, 24)
+    let pit = coming(w, me, 22)
+    match slot {
+        Q => { if pit >= 0 { let z = w.zones[pit]
+            let l = dist(z.pos, p)
+            // so that the star arrives just after the pull
+            if dist(q, z.pos) < z.radius + 0.5 && l < 9.0 { return if z.fuse - z.age < 0.27 + l / 15.0 { now_at(z.pos, foe) } else { not_now() } } }
+            as_usual() }
+        W => { if moon >= 0 { let z = w.zones[moon]
+            let left = z.fuse - z.age
+            // pulled back to the middle in the last moment
+            return if left < 0.95 && left > 0.78 && dist(q, z.pos) < z.radius + 2.2 && dist(z.pos, p) < 7.5 { now_at(z.pos + dir2(q - z.pos) * min(dist(q, z.pos), 1.2), foe) } else { not_now() } }
+            as_usual() }
+        E => { if d < 3.6 && w.units[me].struck < 1.5 { now_at(q, foe) } else if weak < 0.35 || d < 3.0 { as_usual() } else { not_now() } }
+        _ => { let stuck = max(max(u.state[S_STUN], u.state[S_ROOT]), u.state[S_TOSS]) > 0.6
+            let near = champs_near(w, u.team, q, 3.4)
+            let worth = weak < 0.75 || near.n > 1
+            if d < 9.5 && weak > 0.12 && (stuck || u.state[S_SLOW] > 0.0 && u.amount[S_SLOW] > 0.25 && worth) { return now_at(q, foe) }
+            let ready = w.seats[me].cool[W] <= 0.6 && rank_of(w, me, W) > 0 && w.units[me].mana > 170.0
+            if ready && worth && d < 7.5 { as_usual() } else if near.n > 1 { as_usual() } else { not_now() } }
+    }
+}
