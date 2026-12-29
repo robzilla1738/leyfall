@@ -190,15 +190,19 @@ fn pull(mut f: Finder) -> i32 {
     f.val[i] = val
     top
 }
-/// The closest cell of the coarse grid a body fits in and can walk to straight away.
-fn way_in(w: World, p: vec2, need: i32) -> i32 {
+/// The closest cell of the coarse grid a body of radius `r` fits in and can walk to straight away. Not simply the one it stands in:
+/// the middle of that may lie beyond a neck too narrow for it, and then it would push against the rock forever.
+fn way_in(w: World, p: vec2, r: f32) -> i32 {
+    let need = as_room(r - HUG)
+    let slim = r - HUG
     let c = wide_at(p)
-    if w.wide[c] >= need { return c }
+    if w.wide[c] >= need && clear(w, p, wide_mid(c), slim) { return c }
     let mut best = -1
     let mut low = 9999.0
     for y in max(c / 120 - 3, 0)..min(c / 120 + 4, 120) { for x in max(c % 120 - 3, 0)..min(c % 120 + 4, 120) { let k = y * 120 + x
         if w.wide[k] < need { continue }
-        let d = dist_sq(wide_mid(k), p) + if clear(w, p, wide_mid(k), 0.1) { 0.0 } else { 50.0 }
+        let q = wide_mid(k)
+        let d = dist_sq(q, p) + if clear(w, p, q, slim) { 0.0 } else if clear(w, p, q, 0.1) { 50.0 } else { 100.0 }
         if d < low { low = d
             best = k } } }
     if best >= 0 { best } else { c }
@@ -225,8 +229,8 @@ pub fn seek(mut w: World, i: i32, goal: vec2) -> vec2 {
         return to }
     let need = as_room(r - HUG)
     let shy = as_room(r + 1.0)
-    let start = way_in(w, from, need)
-    let end = way_in(w, to, need)
+    let start = way_in(w, from, r)
+    let end = way_in(w, to, r)
     let first = if w.units[i].team == 1 { 4 } else { 0 }
     w.finder.turn += 2
     let turn = w.finder.turn      // turn: reached, turn + 1: done

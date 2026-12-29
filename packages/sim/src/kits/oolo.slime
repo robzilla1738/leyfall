@@ -20,6 +20,7 @@ const HAND: f32 = 0.62         // where the hand is with the arm in
 const BACK: f32 = 24.0         // how fast it comes back with nothing in it
 const SPIT: f32 = 4.5          // how far he spits
 const BREATH: f32 = 0.17       // and how long he draws breath for it
+const GULP: f32 = 0.6          // and how far somebody is drawn in within a tick, at most
 const SMALL: f32 = 0.62        // how much of somebody is left inside him
 const BIG: f32 = 1.42
 const SPLASH: f32 = 2.2
@@ -165,7 +166,9 @@ fn digest(mut w: World, me: i32) {
     let p = w.units[me].pos
     let up = w.units[me].lift
     let q = w.units[g].pos
-    w.units[g].pos = p + (q - p) * 0.55
+    // engulfed, not snatched: whoever has moved on since the press is drawn in over a few ticks
+    let far = dist(q, p)
+    w.units[g].pos = q + (p - q) * (min(far * 0.45, GULP) / max(far, 0.01))
     w.units[g].lift = up
     if friend { stand(mut w, g, DT * 2.0) } else { give(mut w, g, S_GHOST, 0.1, 1.0, me) }
     // its own numbers let it grow a little each tick, before this or after
