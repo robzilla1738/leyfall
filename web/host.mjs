@@ -206,6 +206,7 @@ const PAD = '. '.repeat(12)      // there must be something to delete, or nobody
 function writer(hand) {
   const lines = []
   let heard = false, since = 0, drawn = 0    // does the game know that a line is chosen, when it was, and how many pictures ago
+  let held = null    // the line a finger is on: the game may answer before it is lifted
   const now = () => performance.now()
   function line() {
     const e = document.createElement('input')
@@ -214,7 +215,10 @@ function writer(hand) {
     let was = PAD
     const fill = () => { e.value = was = PAD; try { e.setSelectionRange(PAD.length, PAD.length) } catch {} }
     hand.share(e)
+    e.addEventListener('touchstart', () => { held = e })
+    e.addEventListener('touchcancel', () => { held = null })
     e.addEventListener('touchend', () => {
+      held = null
       // A keyboard that was sent away comes back only for a new choice. It must find the field high up, or the browser pushes the page about.
       if (document.activeElement === e) e.blur()
       Object.assign(e.style, {left:0, top:0}); heard = false; since = now(); drawn = 0
@@ -246,7 +250,7 @@ function writer(hand) {
     tell(...field) { told.push(field) },
     /// After every picture. What was not told of is gone, and the keyboard with it.
     done() {
-      const chosen = lines.indexOf(document.activeElement), open = told.findIndex(f => f[0] === 2), rest = [...told], places = []
+      const chosen = lines.indexOf(held ?? document.activeElement), open = told.findIndex(f => f[0] === 2), rest = [...told], places = []
       // The glass may show the field elsewhere once letters go into it: it is still the one that was chosen.
       if (chosen >= 0 && open >= 0) places[chosen] = rest.splice(open, 1)[0]
       for (let i = 0; rest.length; i++) places[i] ??= rest.shift()

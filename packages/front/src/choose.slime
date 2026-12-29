@@ -12,7 +12,7 @@ use net.*
 use crate.state.*
 use crate.bits.*
 use crate.words.{who, hard, hard_name, strength, lacks, whole}
-use crate.talk.{lines, writing, ask_name}
+use crate.talk.{lines, writing, ask_name, bubble, chats}
 
 const SORTS: i32 = 7
 pub fn sort_name(k: i32) -> String { if k == 6 { "Specialist".to_string() } else { type_name(k) } }
@@ -65,11 +65,14 @@ pub fn choose(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck) {
     sides(mut f, mut pen, mut l, small, alone)
     ten(mut f, mut pen, mut l, mut deck, small)
     if !alone { room(mut f, mut pen, mut l, small)
-        said(mut f, mut pen, l, left, small) }
+        // for fingers the ten need the room beside them, and a keyboard covers the foot of the picture
+        if pen.touch { bubble(mut pen, ID_SHEET + 2, rect(sw * 0.5 - 292.0, 20.0, 58.0, 58.0), l.said_n > 0 && l.said[((l.said_n - 1) % 24).to_usize()].age < 8.0)
+            if pen.clicked == ID_SHEET + 2 { f.chats = true } } else { said(mut f, mut pen, l, left, small) } }
     main_button(mut f, mut pen, mut l, mut deck, alone, small)
     card(mut f, mut pen, mut l, small)
     ability_slip(mut f, mut pen, left + if small { 334.0 } else { 470.0 })
     leaf_through(mut f, pen, ID_ABILITY, ID_SPELL + 4)
+    if f.chats { chats(mut f, mut pen, l) }
     if !alone && (f.name.n == 0 || f.field == FIELD_NAME) { ask_name(mut f, mut pen) }
     f.sure = max(f.sure - pen.dt, 0.0)
     if f.sure > 0.0 { pen.glow(130.0, 55.0, 420.0, 170.0, thin(tint(0xd8405au32, 1.0), 0.6 * sat(f.sure * 2.0))) }
@@ -178,9 +181,10 @@ fn between(sw: f32, small: bool) -> f32 { if small { min((sw * 0.5 - 310.0) / 4.
 fn ten(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, small: bool) {
     let sw = pen.w
     let sh = pen.h
-    let gap = between(sw, small)
+    // for fingers they take all that is left of the button, and are larger
+    let gap = if pen.touch && !small { min((sw - 580.0) / 9.0, 112.0) } else { between(sw, small) }
     let r = min(if small { 29.0 } else { 42.0 }, gap * 0.41)
-    let mid = sw * 0.5
+    let mid = if pen.touch && !small { 122.0 + gap * 4.5 } else { sw * 0.5 }
     let base = sh - if small { 60.0 } else { 104.0 }
     let bow = if small { 10.0 } else { 26.0 }
     let chair = chair_of(f, l)
@@ -228,7 +232,7 @@ fn ten(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, small: bool) {
         pen.sign(around(sx + 9.0, c.mid_y(), 22.0, 22.0), sort_sign(i), mingle(vec4(0.75, 0.72, 0.85, 0.9), WHITE, max(on, k)))
         pen.text(sx + 24.0, c.mid_y() + 5.4, look, n)
         if on > 0.02 { pen.rule(c.mid_x() - wide * 0.5 * on, c.foot() + 1.0, c.mid_x() + wide * 0.5 * on, c.foot() + 1.0, 1.6, GOLD, GOLD) }
-        pen.spot(id, c)
+        pen.spot(id, if f.touch { rect(c.x, c.y - 14.0, c.w, 56.0) } else { c })
         if pen.clicked == id { f.sort = if f.sort == i { -1 } else { i } } }
 }
 fn y_at(i: f32, base: f32, bow: f32) -> f32 { let t = (i - 4.5) / 4.5
@@ -314,21 +318,27 @@ fn card(mut f: Front, mut pen: Pen, mut l: Link, small: bool) {
     let w = if small { 320.0 } else { 416.0 }
     let person = c.owner >= 0
     let empty = !person && c.bot == 0
-    let high = if person { 118.0 } else if empty || l.wire == WIRE_NONE { 164.0 } else { 212.0 }
+    // larger under a finger
+    let big = if pen.touch { 56.0 } else { 38.0 }
+    let tab = if pen.touch { 44.0 } else { 34.0 }
+    let high = if person { 80.0 + big } else if empty || l.wire == WIRE_NONE { 92.0 + tab + big } else { 102.0 + tab + big * 2.0 }
     let r = rect(sw - w - 380.0 - if small { 40.0 } else { 70.0 }, clamp(f.place_y - high * 0.5, 70.0, sh - high - 20.0), 372.0, high)
     pen.spot(ID_BLOCK, r)
     pen.note(r, side_ink(i / 5))
     if empty { pen.text(r.x + 22.0, r.y + 36.0, strong(19.0, CREAM), "Put a bot here") } else { sitter_name(mut pen, r.x + 22.0, r.y + 36.0, strong(19.0, CREAM), l.lobby, i, 320.0); }
     let y = r.y + 54.0
-    if person { if pen.button(ID_CARD, rect(r.x + 22.0, y, r.w - 44.0, 40.0), "Remove from the room", B_GRAVE, true) { l.kick(c.owner)
+    if person { if pen.button(ID_CARD, rect(r.x + 22.0, y, r.w - 44.0, big + 2.0), "Remove from the room", B_GRAVE, true) { l.kick(c.owner)
             f.place = -1 }
         return }
-    for s in 1..5 { if pen.tab(ID_CARD + s, rect(r.x + 18.0 + (s - 1).to_f32() * 85.0, y, 80.0, 34.0), strength(s), c.bot == s) { l.bot(i, s) } }
-    if !empty && pen.button(ID_CARD + 6, rect(r.x + 20.0, y + 52.0, 162.0, 38.0), "Another champion", B_QUIET, true) { f.aim = i
+    for s in 1..5 { let q = rect(r.x + 18.0 + (s - 1).to_f32() * 85.0, y, 80.0, tab)
+        if pen.tab(ID_CARD + s, q, strength(s), c.bot == s) { l.bot(i, s) }
+        if pen.touch { pen.spot(ID_CARD + s, rect(q.x, q.y - 4.0, q.w, 56.0)) } }
+    let below = y + tab + 18.0
+    if !empty && pen.button(ID_CARD + 6, rect(r.x + 20.0, below, 162.0, big), "Another champion", B_QUIET, true) { f.aim = i
         f.place = -1 }
-    if pen.button(ID_CARD + 7, if empty { rect(r.x + 20.0, y + 52.0, 332.0, 38.0) } else { rect(r.x + 190.0, y + 52.0, 162.0, 38.0) }, "Sit here", B_QUIET, true) { l.sit(i)
+    if pen.button(ID_CARD + 7, if empty { rect(r.x + 20.0, below, 332.0, big) } else { rect(r.x + 190.0, below, 162.0, big) }, "Sit here", B_QUIET, true) { l.sit(i)
         f.place = -1 }
-    if high > 200.0 && pen.button(ID_CARD + 8, rect(r.x + 20.0, y + 98.0, 332.0, 38.0), "Open it for a friend", B_QUIET, true) { l.bot(i, 0)
+    if high > 200.0 && pen.button(ID_CARD + 8, rect(r.x + 20.0, below + big + 8.0, 332.0, big), "Open it for a friend", B_QUIET, true) { l.bot(i, 0)
         f.place = -1 }
 }
 
@@ -358,7 +368,8 @@ fn main_button(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, alone: b
             let x = r.x + (k - 1).to_f32() * w * 0.25
             if pen.tab(id, rect(x, r.y - up, w * 0.25 - 2.0, if small { 32.0 } else { 38.0 }), t, l.lobby.fill == k) { f.bots = k
                 f.save = true
-                l.bot(-1, k) } }
+                l.bot(-1, k) }
+            if pen.touch { pen.spot(id, rect(x, r.y - 60.0, w * 0.25 - 2.0, 56.0)) } }
         let ok = l.lobby.can_start() && (picked || s < 0)
         if pen.button(ID_CARD + 10, r, "Into the match", B_MAIN, ok) || ok && f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { sound_tap(mut deck, N_LOCK)
             l.start() }
@@ -381,7 +392,8 @@ fn room(mut f: Front, mut pen: Pen, mut l: Link, small: bool) {
     let x = mid - whole * 0.5
     spread(mut pen, x, y + size * 0.80, letters, gilded(size), code)
     let fresh = f.copied < 2.0
-    if pen.button(ID_CHOOSE + 41, rect(x + letters + 24.0, y + size * 0.42 - 20.0, 186.0, 40.0), if fresh { "Copied" } else { "Copy the link" }, if fresh { B_QUIET } else { B_MAIN }, true) { l.copy_link()
+    let copy = if pen.touch { 56.0 } else { 40.0 }
+    if pen.button(ID_CHOOSE + 41, rect(x + letters + 24.0, y + size * 0.42 - copy * 0.5, 186.0, copy), if fresh { "Copied" } else { "Copy the link" }, if fresh { B_QUIET } else { B_MAIN }, true) { l.copy_link()
         f.copied = 0.0 }
     let watching = watchers(l.lobby)
     pen.text(mid, y + size * 0.8 + 26.0, plain(16.0, tint(0xd8d0e8u32, 1.0)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), if watching == 1 { "1 more is watching".to_string() } else if watching > 0 { "{watching} more are watching" } else if f.tabs { "Friends type these letters in another tab of this browser".to_string() } else { "Friends type these letters, or open the link".to_string() })

@@ -9,7 +9,7 @@ use crate.state.*
 use crate.bits.*
 use crate.past.*
 use crate.slate.{point}
-use crate.talk.{lines, writing}
+use crate.talk.{lines, writing, chats}
 
 pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
     let sw = pen.w
@@ -53,7 +53,9 @@ pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
     if pen.button(ID_RESULT + 2, rect(mid + 10.0, by, 320.0, bh), "Back to the title", B_QUIET, true) || f.field == FIELD_NONE && f.sheet == SHEET_NONE && pen.hand.takes(KY_ESC) { quit(mut f, mut l) }
     let talks = f.field == FIELD_TALK
     if l.wire != WIRE_NONE && !small { lines(mut f, mut pen, l, rect(24.0, sh - 254.0, 330.0, 190.0), 16.0, talks)
-        writing(mut f, mut pen, rect(24.0, sh - 54.0, 330.0, 38.0), true) }
+        if pen.touch { if !f.chats { writing(mut f, mut pen, rect(24.0, sh - 72.0, 330.0, 56.0), true) }
+            if f.field == FIELD_TALK { f.chats = true }
+            if f.chats { chats(mut f, mut pen, l) } } else { writing(mut f, mut pen, rect(24.0, sh - 54.0, 330.0, 38.0), true) } }
     pen.fade = 1.0
 }
 
@@ -143,7 +145,8 @@ pub fn chart(mut f: Front, mut pen: Pen, r: Rect) {
     let names = ["Gold", "Land"]
     let t = if pen.phone { point(pen) } else { 0.0 }
     let q = if pen.phone { 12.0 * t } else { 15.0 }
-    for i in 0..2 { if pen.tab(ID_RESULT + 10 + i, if f.phone { rect(r.x + (12.0 + i.to_f32() * 86.0) * t, r.y + 6.0 * t, 80.0 * t, 40.0 * t) } else { rect(r.x + 16.0 + i.to_f32() * 86.0, r.y + 12.0, 80.0, 30.0) }, names[i.to_usize()], f.chart == i) { f.chart = i } }
+    for i in 0..2 { if pen.tab(ID_RESULT + 10 + i, if f.phone { rect(r.x + (12.0 + i.to_f32() * 86.0) * t, r.y + 6.0 * t, 80.0 * t, 40.0 * t) } else { rect(r.x + 16.0 + i.to_f32() * 86.0, r.y + 12.0, 80.0, 30.0) }, names[i.to_usize()], f.chart == i) { f.chart = i }
+        if f.touch && !f.phone { pen.spot(ID_RESULT + 10 + i, rect(r.x + 14.0 + i.to_f32() * 86.0, r.y, 84.0, 56.0)) } }
     let g = if pen.phone { rect(r.x + 18.0 * t, r.y + 58.0 * t, r.w - 78.0 * t, r.h - 82.0 * t) } else { rect(r.x + 24.0, r.y + 54.0, r.w - 110.0, r.h - 80.0) }
     if f.past.n < 2 || g.h < 30.0 { pen.text(r.mid_x(), r.mid_y() + 14.0, plain(16.0, QUIET).middle(), "Too short a match to draw")
         return }
