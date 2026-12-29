@@ -18,7 +18,7 @@ const STILL: f32 = 2.0         // seconds the husk stands
 const CUTS: i32 = 5            // of Eclipse
 const APART: f32 = 0.19        // seconds between two of them
 const MARKED: f32 = 4.0
-const BACK: f32 = 0.85         // share of the wait that Flit gets back
+pub const BACK: f32 = 0.85         // share of the wait that Flit gets back
 // the rest of `own`: 4 seconds to the next cut, 5 seconds the husk has left, 6 and 7 where it stands, 8 its harm; tag 0 whom Eclipse is about, 1 cuts made, 2 the husk, 3 the tick of the last blow from behind
 pub fn base() -> Base { Base { hp: 585.0, hp_up: 91.0, mana: 320.0, mana_up: 34.0, attack: 62.0, attack_up: 3.5, armor: 27.0, armor_up: 3.9, ward: 28.0, ward_up: 1.4, rate: 0.69, rate_up: 0.026,
     regen: 1.1, regen_up: 0.12, mana_regen: 1.8, mana_regen_up: 0.12, reach: 1.7, speed: 4.05, radius: 0.5 } }
@@ -188,14 +188,15 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
     let soon = whole < 0.22 && d < 5.0
     match slot {
         0 => { if d < 4.4 { now_at(q + (q - w.units[foe].old) * (d / 18.0 / DT), foe) } else { not_now() } }
-        1 => { if pressed || d > 4.5 && d < 7.5 && whole < 0.6 && part > 0.4 { now_at(p, me) } else { not_now() } }
+        1 => { if pressed || d > 4.0 && d < 7.5 && whole < 0.75 && part > 0.4 && beside >= against { now_at(p, me) } else { not_now() } }
         2 => { let marked = has(w, foe, S_MARK) && w.units[foe].source[S_MARK] == me
             if pressed && !soon { return now_at(p + dir2(p - middle(w, mine, p)) * 4.5, -1) }
             if marked && d < 4.6 || soon && d > 2.0 { now_at(q, foe) } else { not_now() } }
         _ => { let a = ability(R, rank_of(w, me, R))
             let x = power(w, me, a) * CUTS.to_f32() * (1.0 + 0.5 * (1.0 - whole))
+            let late = if type_of(w.seats[foe].champ) == T_TANK { 0.4 } else { 0.65 }
             // nobody can touch her while it lasts: better now than never
-            if d < 5.5 && whole > 0.10 && (whole < 0.5 || w.units[foe].hp < x) || d < 4.2 && part < 0.35 && w.units[me].struck < 0.8 { now_at(q, foe) } else { not_now() } }
+            if d < 5.5 && whole > 0.10 && (whole < late || w.units[foe].hp < x) || d < 4.2 && part < 0.45 && w.units[me].struck < 0.8 { now_at(q, foe) } else { not_now() } }
     }
 }
 /// Where the foes around `p` are, taken together.
