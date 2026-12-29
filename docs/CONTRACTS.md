@@ -13,6 +13,7 @@ $SLIME check packages/NAME           # types only, instant
 $SLIME test packages/NAME --backend jit
 $SLIME build packages/arena --target native --release --opt speed -o build/native
 build/native/arena trials            # do the rules still hold? about 45 s
+node tools/league.mjs 240 why=1      # how even are the champions? see BALANCE.md
 node tools/shoot.mjs run:2 shot:name        # play without a screen, save shots/name.png
 node tools/shoot.mjs 1600x900 right:900,300 run:3 key:Q shot:q stats
 node tools/atelier.mjs 0 turn               # any model from eight sides

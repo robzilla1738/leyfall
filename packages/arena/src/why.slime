@@ -16,13 +16,14 @@ pub struct Look {
     pub alone: i32, pub quick: i32, pub unspent: i32,      // deaths without a friend near, within 2.5 s of the first blow, with R ready
     pub held: f32, pub longest: f32, pub chains: i32,      // seconds it could not act, the longest stretch, how many were chains
     pub gave: f32,                             // health and shields given to others
-    pub out: f32,                              // seconds alive
+    pub out: f32, pub fray: f32,               // seconds alive, and those with a champion of the others near
+    pub stone: f32,                            // harm to spires
     open: [bool; 4], run: f32, began: f32, shot: f32,
 }
 @copy
 pub struct Watched { pub ten: [Look; 10], pub gold: [[f32; 2]; 3], pub tower: i32, pub tower_t: f32, pub wyrm: i32 }    // gold of the sides at 5, 10 and 15 minutes; who took the first tower and the first Wyrm
 pub fn watched() -> Watched {
-    let one = Look { casts: [0; 4], met: [0; 4], by: [0.0; 6], rich: 0.0, level: 0.0, early: [0; 2], alone: 0, quick: 0, unspent: 0, held: 0.0, longest: 0.0, chains: 0, gave: 0.0, out: 0.0,
+    let one = Look { casts: [0; 4], met: [0; 4], by: [0.0; 6], rich: 0.0, level: 0.0, early: [0; 2], alone: 0, quick: 0, unspent: 0, held: 0.0, longest: 0.0, chains: 0, gave: 0.0, out: 0.0, fray: 0.0, stone: 0.0,
         open: [false; 4], run: 0.0, began: 0.0, shot: -99.0 }
     Watched { ten: [one; 10], gold: [[0.0; 2]; 3], tower: -1, tower_t: 0.0, wyrm: -1 }
 }
@@ -33,7 +34,8 @@ pub fn look_on(w: World, mut o: Watched) {
         match e.kind {
             4 => { if s >= 0 && e.a >= 0 && e.a < 4 && champs_near(w, 1 - side_of(s), w.units[s].pos, 9.0).n > 0 { o.ten[s].casts[e.a] += 1
                 o.ten[s].open[e.a] = true } }
-            2 => { if s < 0 || !is_champ(w, e.target) { continue }
+            2 => { if s >= 0 && stone(w, e.target) { o.ten[s].stone += e.amount }
+                if s < 0 || !is_champ(w, e.target) { continue }
                 let plain = e.b & B_SURGE == 0
                 let q = if e.a >= 0 && e.a < 4 && plain { e.a } else if e.a == -1 { 4 } else { 5 }
                 o.ten[s].by[q] += e.amount
@@ -52,6 +54,7 @@ pub fn look_on(w: World, mut o: Watched) {
         } }
     for i in 0..SEATS { if w.units[i].hp <= 0.0 { continue }
         o.ten[i].out += DT
+        if champs_near(w, 1 - side_of(i), w.units[i].pos, 9.0).n > 0 { o.ten[i].fray += DT }
         if held(w, i) { o.ten[i].held += DT
             o.ten[i].run += DT
             o.ten[i].longest = max(o.ten[i].longest, o.ten[i].run) } else { if o.ten[i].run > CHAIN { o.ten[i].chains += 1 }
@@ -74,7 +77,7 @@ pub fn words(o: Watched, i: i32) -> String { let l = o.ten[i]
     let mut s: String = ":{l.rich:.0}:{l.level:.2}:{l.early[0]}:{l.early[1]}"
     for q in 0..4 { s = "{s}:{l.casts[q]}:{l.met[q]}" }
     for q in 0..6 { s = "{s}:{l.by[q]:.0}" }
-    "{s}:{l.alone}:{l.quick}:{l.unspent}:{l.held:.1}:{l.longest:.2}:{l.chains}:{l.gave:.0}:{l.out:.0}"
+    "{s}:{l.alone}:{l.quick}:{l.unspent}:{l.held:.1}:{l.longest:.2}:{l.chains}:{l.gave:.0}:{l.out:.0}:{l.fray:.0}:{l.stone:.0}"
 }
 pub fn whole_words(o: Watched) -> String {
     let mut s: String = "{o.tower}:{o.tower_t:.0}:{o.wyrm}"
