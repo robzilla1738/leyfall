@@ -10,6 +10,7 @@ use crate.plan.*
 use crate.room.*
 
 /// Looks for a hint worth giving. The most pressing first. Never while champions fight: nobody could read it.
+/// With fingers one that is known already does not hold up the others: a point nobody spends may wait for minutes.
 fn look_for(mut d: Desk, w: World, seat: i32, touch: bool) {
     let s = w.seats[seat.to_usize()]
     let u = w.units[seat.to_usize()]
@@ -25,11 +26,12 @@ fn look_for(mut d: Desk, w: World, seat: i32, touch: bool) {
     if at_spring(w, seat) && s.gold >= 500.0 { d.suggest(HINT_SHOP) }
     if w.clock > 1.0 { d.suggest(HINT_MOVE) }
     if s.offers > 0 { d.suggest(HINT_SIGIL)
-        return }
+        if !touch { return } }
     if s.points > 0 && w.clock > 6.0 { d.suggest(HINT_RANK)
-        return }
-    if u.hp < u.hp_max * 0.35 && u.quiet > 4.0 && !at_spring(w, seat) { d.suggest(HINT_HOME)
-        return }
+        if !touch { return } }
+    if u.hp < u.hp_max * 0.35 && !at_spring(w, seat) { if u.quiet > 4.0 && s.going_home <= 0.0 { d.suggest(HINT_HOME) }
+        // whoever is about to fall has no eyes for anything else
+        if touch || u.quiet > 4.0 { return } }
     let mut foe = false
     let mut small = false
     for i in 0usize..300usize { let v = w.units[i]
@@ -42,7 +44,7 @@ fn look_for(mut d: Desk, w: World, seat: i32, touch: bool) {
     if (foe || small) && s.rank[0] + s.rank[1] + s.rank[2] > 0 { d.suggest(HINT_CAST) }
     if small { d.suggest(HINT_LAST) }
     if w.clock > 45.0 && abs(w.land[cell(u.pos)]) > 0.3 { d.suggest(HINT_BLOOM) }
-    if w.clock > 90.0 && ready_uses(w, seat, 6) > 0 && u.quiet > 4.0 { d.suggest(HINT_WATCHER) }
+    if w.clock > 90.0 && ready_uses(w, seat, 6) > 0 && u.quiet > 4.0 && !(touch && at_spring(w, seat)) { d.suggest(HINT_WATCHER) }
     if w.camp_live[12] > 0 { d.suggest(HINT_WYRM) }
 }
 fn cell(p: vec2) -> usize { let x = clamp((p.x / 120.0 + 0.5) * 96.0, 0.0, 95.0).trunc_i32()
@@ -56,20 +58,23 @@ pub fn hints(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     if pen.touch && d.offer_open && d.hint == HINT_SIGIL { d.hint = -1
         d.hint_gap = 3.0 }
     if d.page != PAGE_NONE || d.scores || pen.touch && d.offer_open { return }
+    if pen.touch { learned(mut d, w, seat) }
     if d.hint < 0 { d.hint_gap = if w.seats[seat.to_usize()].back_in > 0.0 { 1.5 } else { d.hint_gap - pen.dt }
         if d.hint_gap <= 0.0 && !d.fighting() && !(pen.touch && speaking(d)) { look_for(mut d, w, seat, pen.touch) }
         return }
     d.hint_t += pen.dt
     let long = 9.0
-    // on a small picture it goes as soon as the player does what it says
-    if pen.touch && d.hint_t > 2.0 && done_so(d.hint, w, seat) { d.hint_t = max(d.hint_t, long - 0.8) }
-    // one that a fight or a fall cuts short comes again
-    if d.clash >= 1.0 || w.seats[seat.to_usize()].back_in > 0.0 { if d.hint_t < 5.0 { d.unsay() } else { d.hint = -1
+    // on a small picture it goes as soon as the player does what it says; where one is needed takes a little longer to read
+    let read = if d.hint == HINT_MOVE { 4.0 } else { 2.0 }
+    if pen.touch && d.hint_t > read && done_so(d, d.hint, w, seat) { d.hint_t = max(d.hint_t, long - 0.8) }
+    // one that a fight or a fall cuts short comes again. The words for fingers are read sooner, and must not flicker between two blows
+    if d.clash >= 1.0 || w.seats[seat.to_usize()].back_in > 0.0 { if d.hint_t < if pen.touch { 2.5 } else { 5.0 } { d.unsay()
+            if pen.touch { d.hint_gap = 10.0 } } else { d.hint = -1
             d.hint_gap = 3.0 }
         return }
     let up = ease_out(sat(d.hint_t / 0.4)) * ramp(long, long - 0.5, d.hint_t) * (1.0 - d.clash)
     if d.hint_t > long { d.hint = -1
-        d.hint_gap = 3.0
+        d.hint_gap = if pen.touch { 1.5 } else { 3.0 }
         return }
     if pen.touch { let there = up * (1.0 - d.thumb.read_t)
         slip(mut d, w, mut pen, seat, p, there, long)
@@ -105,11 +110,22 @@ fn speaking(d: Desk) -> bool { for b in d.banners { if b.live && b.age > 0.0 { r
     false }
 
 // ---------------------------------------------------------------- for fingers
-/// Whether the player is just doing what hint `i` tells.
-fn done_so(i: i32, w: World, seat: i32) -> bool {
+/// Whether the player is just doing what hint `i` tells, or has no more use for it.
+fn done_so(d: Desk, i: i32, w: World, seat: i32) -> bool {
     let s = w.seats[seat.to_usize()]
     let u = w.units[seat.to_usize()]
-    match i { HINT_MOVE => u.act == A_RUN, HINT_CAST => u.act >= A_Q && u.act <= A_R, HINT_RANK => s.points <= 0, HINT_HOME => s.going_home > 0.0, HINT_BLINK => s.cool[4] > 0.0, HINT_STRIKE => u.act == A_ATTACK, _ => false }
+    match i { HINT_MOVE => u.act == A_RUN, HINT_CAST => u.act >= A_Q && u.act <= A_R, HINT_RANK => s.points <= 0, HINT_HOME => s.going_home > 0.0, HINT_BLINK => s.cool[4] > 0.0, HINT_STRIKE => d.thumb.hit != 0, HINT_SIGIL => s.offers <= 0,
+        // it speaks of buying here: whoever has bought or walked off needs no more of it
+        HINT_SHOP => s.relics[0usize] >= 0 || !at_spring(w, seat), _ => false }
+}
+/// Whoever has found something out alone is not told of it. Walking is told all the same, because the words also say where to; and a tap
+/// on an ability does not show that one can draw it.
+fn learned(mut d: Desk, w: World, seat: i32) {
+    if w.clock < 1.0 || w.winner >= 0 { return }
+    for i in 0..HINTS { if d.hint == i || d.knows(i) { continue }
+        let found = match i { HINT_RANK | HINT_HOME | HINT_BLINK | HINT_STRIKE => done_so(d, i, w, seat), HINT_CAST => d.held >= 0 && d.thumb.drawn, HINT_SHOP => w.seats[seat.to_usize()].relics[0usize] >= 0, _ => false }
+        if found { d.hints = d.hints | (1u32 << i.to_u32())
+            d.save = true } }
 }
 /// Wide and low under the score, where neither thumb is.
 fn slip(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan, up: f32, long: f32) {
@@ -143,6 +159,10 @@ fn slip(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan, up: f32, long: 
 fn show_how(d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let t = pen.thumb
     if d.hint == HINT_MOVE { let f = fract(d.hint_t / 2.2)
+        // where that road meets the river, on the map
+        let far = match free_road(w, seat) { 0 => -0.38, 1 => 0.0, _ => 0.38 } * p.map.w
+        ring(mut pen, vec2(p.map.mid_x() + far, p.map.mid_y() + far), 7.0 * t, d.hint_t)
+        if w.units[seat.to_usize()].act == A_RUN { return }
         let rest = button(pen, B_STICK)
         let from = vec2(rest.mid_x(), rest.mid_y())
         thumb_print(mut pen, from, vec2(46.0 * t, -14.0 * t), f)
@@ -150,16 +170,19 @@ fn show_how(d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let mut slot = 0
     for i in 0..4 { let k = 3 - i
         if d.hint == HINT_RANK && can_rank(w, seat, k) || d.hint == HINT_CAST && w.seats[seat.to_usize()].rank[k.to_usize()] > 0 { slot = k } }
-    let id = match d.hint { HINT_CAST => ID_SLOT + slot, HINT_RANK => ID_PLUS + slot, HINT_SHOP => ID_GOLD, HINT_WATCHER => ID_SLOT + S_WATCHER, HINT_BLINK => ID_SLOT + S_BLINK, HINT_STRIKE => ID_THUMB + B_HIT, HINT_HOME => ID_THUMB + B_HOME, _ => 0 }
+    let buy = pen.whereabouts(ID_THUMB + B_BUY).x >= 0.0
+    let id = match d.hint { HINT_CAST => ID_SLOT + slot, HINT_RANK => ID_PLUS + slot, HINT_SHOP => if buy { ID_THUMB + B_BUY } else { ID_GOLD }, HINT_WATCHER => ID_SLOT + S_WATCHER, HINT_BLINK => ID_SLOT + S_BLINK, HINT_STRIKE => ID_THUMB + B_HIT, HINT_HOME => ID_THUMB + B_HOME, _ => 0 }
     if id == 0 { return }
     // what lies there was drawn before this
     let at = pen.whereabouts(id) * (1.0 / pen.u)
     if at.x < 0.0 { return }
-    let size = if id == ID_GOLD { 20.0 } else if id == ID_THUMB + B_HIT { 38.0 } else { 27.0 } * t
-    for i in 0..2 { let f = fract(d.hint_t * 0.7 + 0.5 * i.to_f32())
-        pen.hoop(at.x, at.y, size + 16.0 * t * ease_out(f), 3.4 * (1.0 - f) + 0.6, 0.0, 1.0, thin(GOLD_LIGHT, 1.0 - f), thin(GOLD_LIGHT, 1.0 - f), CLEAR, thin(COIN, 0.5 * (1.0 - f))) }
+    ring(mut pen, at, if id == ID_GOLD { 20.0 } else if id == ID_THUMB + B_HIT { 38.0 } else { 27.0 } * t, d.hint_t)
     // the second half of its time shows how to aim
     if d.hint == HINT_CAST && d.hint_t > 4.0 { thumb_print(mut pen, at, vec2(-46.0 * t, -40.0 * t), fract((d.hint_t - 4.0) / 2.4)) } }
+/// Two rings that run out from `at`, one after the other.
+fn ring(mut pen: Pen, at: vec2, size: f32, time: f32) { let t = pen.thumb
+    for i in 0..2 { let f = fract(time * 0.7 + 0.5 * i.to_f32())
+        pen.hoop(at.x, at.y, size + 16.0 * t * ease_out(f), 3.4 * (1.0 - f) + 0.6, 0.0, 1.0, thin(GOLD_LIGHT, 1.0 - f), thin(GOLD_LIGHT, 1.0 - f), CLEAR, thin(COIN, 0.5 * (1.0 - f))) } }
 /// A thumb that comes down at `at`, draws by `way`, and lifts: `f` is how far it is with that, 0 to 1.
 fn thumb_print(mut pen: Pen, at: vec2, way: vec2, f: f32) {
     let t = pen.thumb
