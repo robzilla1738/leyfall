@@ -151,6 +151,7 @@ pub struct Pen {
     pub touch: bool,                    // played with fingers: see docs/TOUCH.md
     pub phone: bool,                    // and on a screen that fits a hand: the glass is about 1000 by 470 units then, not 1240 by 710
     pub thumb: f32,                     // units to a point of the page. A finger needs 44 points, a thumb in a fight 52: `48.0 * pen.thumb`
+    pub big: f32,                       // the player's wish: how large the buttons under the thumbs are, 1 as they were drawn
     pub edge: vec4,                     // units at the left, top, right and bottom that a notch or a bar of the phone takes
     pub time: f32, pub dt: f32,
     pub fade: f32,                      // everything drawn is this much there
@@ -180,7 +181,10 @@ impl Pen {
         // the shop, the highest page, needs 710 units, however low the window is
         self.touch = self.hand.touch
         self.phone = self.touch && min(w, h) < 540.0 * scale
-        self.u = if self.phone { min(0.72 * scale * size, min(w / 1000.0, h / 470.0)) } else { min(min(max(h / 1080.0, 0.70 * scale) * size, w / 1240.0), h / 710.0) }
+        // for a mouse the wish is about the whole glass, for thumbs about what they press
+        self.big = if self.touch { size } else { 1.0 }
+        let all = if self.touch { 1.0 } else { size }
+        self.u = if self.phone { min(0.72 * scale, min(w / 1000.0, h / 470.0)) } else { min(min(max(h / 1080.0, 0.70 * scale) * all, w / 1240.0), h / 710.0) }
         self.thumb = scale / self.u
         self.edge = self.hand.edges * (1.0 / self.u)
         self.w = w / self.u

@@ -31,7 +31,6 @@ pub fn thumbs(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     for slot in 0..4 { raise(d, w, mut pen, seat, slot, t, aims) }
     beside_map(mut d, w, mut pen, seat, t, fallen)
     bars(mut d, mut pen, s, u, p, t, fallen)
-    states(w, mut pen, seat, p, t)
     if s.going_home > 0.0 && !fallen { homeward(mut pen, s, p, t) }
     if aims { aim(d, mut pen, t) }
 }
@@ -273,7 +272,7 @@ fn beside_map(mut d: Desk, w: World, mut pen: Pen, seat: i32, t: f32, fallen: bo
     // at the spring: the part that is advised, for one tap
     let next = advised(w, seat)
     let up = pen.warm(ID_THUMB + B_BUY + 1000000, next >= 0 && d.page == PAGE_NONE && d.thumb.ping <= 0.0, 9.0)
-    if up > 0.02 && next >= 0 { let b = button(pen, B_BUY)
+    if up > 0.02 && next >= 0 { let b = button(pen, B_BUY).shift(if d.talks { 47.0 * t } else { 0.0 }, 0.0)
         let id = ID_THUMB + B_BUY
         let hot = pen.warm(id + 2000000, pressed(d, R_TAP, id), 16.0)
         pen.fade = up
@@ -337,32 +336,6 @@ fn bars(mut d: Desk, mut pen: Pen, s: Seat, u: Unit, p: Plan, t: f32, fallen: bo
         let level = s.level
         let l = strong(11.5 * t, WHITE).middle().edged()
         pen.text(gx, gy + l.size * CAP_HALF, l, "{level}") }
-}
-/// What one is under, over the bars: its sign, and round it the time that is left.
-fn states(w: World, mut pen: Pen, seat: i32, p: Plan, t: f32) {
-    let u = w.units[seat.to_usize()]
-    let s = w.seats[seat.to_usize()]
-    if u.act == A_DEATH { return }
-    let y = states_row(w, seat, p)
-    let mut x = p.hand.x + 12.0 * t
-    let most = p.hand.right()
-    if w.crown[u.team.to_usize()] > 0.0 { x = badge(mut pen, x, y, SG_CROWN, w.crown[u.team.to_usize()] / 120.0, false, t) }
-    for i in 0..2 { if s.runes[i.to_usize()] > 0.0 { x = badge(mut pen, x, y, SG_RUNE_STONE + i, s.runes[i.to_usize()] / 90.0, false, t) } }
-    if u.shield > 0.5 && u.state[S_SHIELD.to_usize()] > 0.0 { x = badge(mut pen, x, y, SG_STATE + GS_SHIELD, u.state[S_SHIELD.to_usize()] / 3.0, false, t) }
-    // what holds one back is told first: there is not room for everything
-    for pass in 0..2 { for n in 0..STATES_SHOWN { let which = state_at(n)
-        let bad = is_bane(which)
-        let left = u.state[which.to_usize()]
-        if left > 0.0 && bad == (pass == 0) && x < most { x = badge(mut pen, x, y, SG_STATE + state_sign(which), left / 3.0, bad, t) } } }
-}
-fn badge(mut pen: Pen, x: f32, y: f32, sign: i32, left: f32, bad: bool, t: f32) -> f32 {
-    let c = if bad { BAD } else { tint(0x9cf0d8u32, 1.0) }
-    let q = 23.0 * t
-    pen.shadow(around(x, y, q, q), q * 0.5, all_corners(C_ROUND), 8.0, vec4(0.01, 0.005, 0.03, 0.6))
-    pen.fill(around(x, y, q, q), q * 0.5, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
-    pen.sign(around(x, y, q * 0.78, q * 0.78), sign, WHITE)
-    pen.hoop(x, y, q * 0.5 + 0.5, 2.8, 0.0, sat(left), mingle(c, WHITE, 0.3), c, thin(ENAMEL_PIT, 0.9), CLEAR)
-    x + q + 4.0 * t
 }
 fn homeward(mut pen: Pen, s: Seat, p: Plan, t: f32) {
     let y = p.hand.y - 40.0 * t

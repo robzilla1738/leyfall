@@ -4,14 +4,15 @@ use wire.*
 use sim.*
 use pane.*
 use hud.{Desk}
-use hud.plan.{plan}
+use hud.plan.{plan, button, B_TALK}
+use hud.room.{friend_at}
 use net.*
 use crate.state.*
 use crate.bits.*
 use crate.slate.*
 
 /// Is anyone else there to talk to?
-fn together(l: Link) -> bool { l.lobby.me >= 0 && l.wire != WIRE_NONE }
+pub fn together(l: Link) -> bool { l.lobby.me >= 0 && l.wire != WIRE_NONE }
 
 /// Takes the letters for the field that is open. Call it right after `pen.begin`: no key means anything else while one writes.
 pub fn listen(mut f: Front, mut pen: Pen, mut l: Link, mut d: Desk) {
@@ -165,7 +166,7 @@ pub fn speaking(mut f: Front, mut pen: Pen, r: Rect) {
     // `listen` hears of it
     if on { pen.button(ID_TALK + 2, rect(r.right() - 64.0 * t, r.y, 64.0 * t, r.h), "Send", B_MAIN, f.line.n > 0); }
 }
-/// Over a match on a phone or a tablet: a small stone beside the map; under the finger it becomes the line one writes in, at the top, because
+/// Over a match on a phone or a tablet: a small stone in the row under the map; under the finger it becomes the line one writes in, at the top, because
 /// the keyboard takes the rest. What the others say stands below it.
 fn say(mut f: Front, mut pen: Pen, l: Link) {
     let t = point(pen)
@@ -181,14 +182,16 @@ fn say(mut f: Front, mut pen: Pen, l: Link) {
         pen.shadow(rect(r.x - 6.0, r.y - 4.0, r.w + 12.0 + 46.0 * t, r.h + 8.0), 14.0, all_corners(C_ROUND), 30.0, vec4(0.045, 0.025, 0.10, 0.85))
         speaking(mut f, mut pen, r)
         cross(mut pen, ID_TALK + 3, c)
-        pen.fade = 1.0 } else { let c = rect(x, s.y, 40.0 * t, 40.0 * t)
+        pen.fade = 1.0 } else { let c = button(pen, B_TALK)
         bubble(mut pen, ID_TALK + 4, c, l.said_n > 0 && l.said[((l.said_n - 1) % 24).to_usize()].age < 6.0)
         if pen.clicked == ID_TALK + 4 { f.field = FIELD_TALK
             f.spoke_t = 0.0
             f.line.n = 0 }
         paper(mut f, pen, c, false) }
     let low = pen.h * 0.44
-    lines(mut f, mut pen, l, rect(x + 4.0, r.foot() + 6.0 * t, min(wide, 260.0 * t), low - r.foot()), 13.0 * t, on)
+    // beside one's friends
+    let beside = friend_at(pen, p, 0).right() + 10.0 * t
+    lines(mut f, mut pen, l, rect(beside, r.foot() + 6.0 * t, min(wide, 260.0 * t), low - r.foot()), 13.0 * t, on)
 }
 /// A stone with a word in it: what opens the talk. It glows when somebody has just said something.
 pub fn bubble(mut pen: Pen, id: i32, r: Rect, news: bool) {
@@ -241,7 +244,8 @@ pub fn ask_name(mut f: Front, mut pen: Pen) {
 }
 
 /// What lies over a match: chat, and how the connection stands.
-pub fn overlay(mut f: Front, mut pen: Pen, l: Link, w: World) {
+/// `bare` says that no page lies over the match.
+pub fn overlay(mut f: Front, mut pen: Pen, l: Link, w: World, bare: bool) {
     let sw = pen.w
     let sh = pen.h
     if !together(l) { return }
@@ -249,7 +253,7 @@ pub fn overlay(mut f: Front, mut pen: Pen, l: Link, w: World) {
     let up = if pen.touch { 0.0 } else { pen.warm(ID_TALK + 5, on, 20.0) }
     let foot = sh - 34.0
     let wide = min(430.0, sw * 0.5 - 420.0 + 60.0)
-    if pen.touch { say(mut f, mut pen, l) } else { lines(mut f, mut pen, l, rect(24.0, foot - 300.0, wide, 252.0), 17.0, on) }
+    if pen.touch { if bare || on { say(mut f, mut pen, l) } } else { lines(mut f, mut pen, l, rect(24.0, foot - 300.0, wide, 252.0), 17.0, on) }
     if up > 0.01 && !pen.touch { pen.fade = up
         writing(mut f, mut pen, rect(24.0, foot - 40.0, wide, 40.0), true)
         pen.text(26.0, foot + 20.0, plain(15.0, tint(0xc9c0dcu32, 1.0)).edged(), "Tab changes who hears it, Escape closes")

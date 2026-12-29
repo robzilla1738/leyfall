@@ -152,7 +152,7 @@ pub fn banner(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     // on a low screen the words alone: the heads would stand where the player does
     let faces = of_people(b) && pen.h > 860.0 && !pen.touch
     let y = if last { pen.h * if pen.phone { 0.52 } else { 0.42 } } else if pen.touch { told_y(pen) + size * 0.76 - 12.0 * (1.0 - leave) } else { p.calm + if faces { 62.0 } else { 14.0 } - 12.0 * (1.0 - leave) }
-    pen.fade = enter * leave * if last { 1.0 } else { 1.0 - d.clash }
+    pen.fade = enter * leave * if last { 1.0 } else { (1.0 - d.clash) * (1.0 - d.thumb.read_t) }
     // dusk gathers behind the words
     if !last { pen.gloom(x, y - if faces { 40.0 } else { 6.0 }, 1300.0 * z, if faces { 330.0 } else { 220.0 * z }, 0.62) }
     if last { // the side that won rises behind its word
@@ -273,12 +273,16 @@ pub fn plight(w: World, mut pen: Pen, seat: i32, p: Plan) {
         if left > 0.0 { signs[n.to_usize()] = SG_RUNE_STONE + i.to_i32()
             share[n.to_usize()] = left / 90.0
             n += 1 } }
+    if u.shield > 0.5 && u.state[S_SHIELD.to_usize()] > 0.0 { signs[n.to_usize()] = SG_STATE + GS_SHIELD
+        share[n.to_usize()] = u.state[S_SHIELD.to_usize()] / 3.0
+        n += 1 }
+    // what holds one back is told first: there is not room for everything
     for pass in 0..2 { for k in 0..STATES_SHOWN { let which = state_at(k)
         let left = u.state[which.to_usize()]
-        if left <= 0.04 || is_bane(which) != (pass == 1) || n >= 7 { continue }
+        if left <= 0.04 || is_bane(which) != (pass == 0) || n >= 7 { continue }
         signs[n.to_usize()] = SG_STATE + state_sign(which)
         share[n.to_usize()] = left / 3.0
-        bad[n.to_usize()] = pass == 1
+        bad[n.to_usize()] = pass == 0
         n += 1 } }
     let size = 20.0 * pen.thumb
     let step = size + 6.0 * pen.thumb

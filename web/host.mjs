@@ -404,6 +404,7 @@ async function launch() {
     const k = keys.data
     k.fill(0, 0, 16)
     k[0] = dt; k[1] = w; k[2] = h; k[3] = scale; k[4] = hand.at.x; k[5] = hand.at.y; k[6] = hand.at.buttons; k[7] = hand.at.inside
+    k[919] = document.fullscreenEnabled ? 1 : 0
     k[12] = hold.touch ? 1 : 0; k[13] = light ? 1 : 0; k[14] = light ? Math.min(1, grains() * quality / scale) : 0
     // from 900 on: the edges a notch or a bar takes, in pixels, and five fingers: down, x, y
     hold.edges.forEach((v, i) => { k[900 + i] = v * scale })

@@ -71,7 +71,8 @@ pub fn hints(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     if d.hint_t > long { d.hint = -1
         d.hint_gap = 3.0
         return }
-    if pen.touch { slip(mut d, w, mut pen, seat, p, up, long)
+    if pen.touch { let there = up * (1.0 - d.thumb.read_t)
+        slip(mut d, w, mut pen, seat, p, there, long)
         return }
     // a slip at the left edge, below one's friends
     let wide = 350.0
@@ -142,18 +143,19 @@ fn slip(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan, up: f32, long: 
 fn show_how(d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let t = pen.thumb
     if d.hint == HINT_MOVE { let f = fract(d.hint_t / 2.2)
-        let from = vec2(pen.edge.x + 118.0 * t, pen.h - pen.edge.w - 104.0 * t)
+        let rest = button(pen, B_STICK)
+        let from = vec2(rest.mid_x(), rest.mid_y())
         thumb_print(mut pen, from, vec2(46.0 * t, -14.0 * t), f)
         return }
     let mut slot = 0
     for i in 0..4 { let k = 3 - i
         if d.hint == HINT_RANK && can_rank(w, seat, k) || d.hint == HINT_CAST && w.seats[seat.to_usize()].rank[k.to_usize()] > 0 { slot = k } }
-    let id = match d.hint { HINT_CAST => ID_SLOT + slot, HINT_RANK => ID_PLUS + slot, HINT_SHOP => ID_GOLD, HINT_WATCHER => ID_SLOT + S_WATCHER, HINT_BLINK => ID_SLOT + S_BLINK, _ => 0 }
+    let id = match d.hint { HINT_CAST => ID_SLOT + slot, HINT_RANK => ID_PLUS + slot, HINT_SHOP => ID_GOLD, HINT_WATCHER => ID_SLOT + S_WATCHER, HINT_BLINK => ID_SLOT + S_BLINK, HINT_STRIKE => ID_THUMB + B_HIT, HINT_HOME => ID_THUMB + B_HOME, _ => 0 }
     if id == 0 { return }
     // what lies there was drawn before this
     let at = pen.whereabouts(id) * (1.0 / pen.u)
     if at.x < 0.0 { return }
-    let size = if id == ID_GOLD { 20.0 } else { 27.0 } * t
+    let size = if id == ID_GOLD { 20.0 } else if id == ID_THUMB + B_HIT { 38.0 } else { 27.0 } * t
     for i in 0..2 { let f = fract(d.hint_t * 0.7 + 0.5 * i.to_f32())
         pen.hoop(at.x, at.y, size + 16.0 * t * ease_out(f), 3.4 * (1.0 - f) + 0.6, 0.0, 1.0, thin(GOLD_LIGHT, 1.0 - f), thin(GOLD_LIGHT, 1.0 - f), CLEAR, thin(COIN, 0.5 * (1.0 - f))) }
     // the second half of its time shows how to aim

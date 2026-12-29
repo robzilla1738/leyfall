@@ -63,7 +63,7 @@ It has no second button and no double tap: tapping a relic shows it at the right
 
 **Scores**: a tap opens them, another one anywhere closes them. A phone shows one side in each half and a champion in two lines.
 
-**A slip of words** (`tips.slime`) comes once a finger has rested 0.35 seconds on a thing without moving, above the hand or beside it, and goes when it is lifted. Never for what a thumb holds in a fight: there `slip_of(mut d, w, mut pen, seat, slot, at)` lays the words of an ability at the top of the place it is given.
+**A slip of words** (`tips.slime`) comes once a finger has rested 0.35 seconds on a thing without moving, above the hand or beside it, and goes when it is lifted. Never for what a thumb holds in a fight: those words are `words` in `thumbs.slime`.
 
 **Words**: whatever names a key on the desktop names what to touch here ("Tap the gold"), never a key. Ask `pen.touch`. Hints for fingers are texts of their own (`hint_touch` in `packages/lore/src/voice.slime`), short enough for two lines on the smallest phone.
 
@@ -104,7 +104,7 @@ A phone shows its keyboard only for a real field that gets the focus while a fin
 
 The keyboard covers the lower half of a phone held sideways, and the right end of the picture when it is held upright. So one writes at the **top left**: `slate.name_slate`, `code_slate` and the line of the talk stand in the left 60 of 100 and the upper 45 of 100, wherever the field was that was tapped. While the keyboard is up the page keeps its size, so nothing jumps.
 
-**The talk over a match** is a small stone right of the map. Tapped, it becomes a line at the top; the thumbs stay free, and a tap beside it puts it away.
+**The talk over a match** is a small stone in the row under the map (`B_TALK`). Tapped, it becomes a line at the top; the thumbs stay free, and a tap beside it puts it away.
 
 ## Pages for fingers
 
