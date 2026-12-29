@@ -78,6 +78,33 @@ fn crowd_trial(mut w: World, mut t: Tally) {
     expect(mut t, inside < 3, "bodies part from each other ({inside} pairs did not)")
 }
 /// Every champion uses everything toward walls and people for a while.
+/// Friends who stand on one spot make room for each other until each can be seen, bots for people and not the other way round, foes not at all.
+fn room_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    halt_all(mut w)
+    let o = vec2(0.0, 0.0)
+    // neither people nor bots that think
+    for i in 1..4 { w.seats[i].bot = -1
+        put(mut w, i, o + from_heading(i.to_f32() * 1.6) * 0.3) }
+    put(mut w, 0, o)
+    wait(mut w, 2.0)
+    let mut least = 99.0
+    for i in 0..4 { for j in 0..i { least = min(least, dist(w.units[i].pos, w.units[j].pos) - w.units[i].radius - w.units[j].radius) } }
+    expect(mut t, least > 0.45, "friends on one spot make room for each other ({least:.2} between them)")
+    let went = dist(w.units[0].pos, o)
+    expect(mut t, went < 0.5, "and a person is not moved by bots who come close ({went:.2})")
+    // a friend who walks by is hardly held up
+    halt_all(mut w)
+    put(mut w, 0, vec2(-5.0, 0.0))
+    put(mut w, 1, o)
+    for i in 2..4 { put(mut w, i, vec2(-40.0, 30.0 + 3.0 * i.to_f32())) }
+    bid(mut w, 0, O_MOVE, 0, -1, vec2(5.0, 0.0))
+    let need = 10.0 / pace(w, 0)
+    let mut took = 0.0
+    while took < need * 2.0 && dist(w.units[0].pos, vec2(5.0, 0.0)) > 0.3 { wait(mut w, DT)
+        took += DT }
+    expect(mut t, took < need * 1.15, "whoever walks past a friend is hardly held up ({took:.2} s instead of {need:.2})")
+}
 fn dash_trial(mut w: World, mut t: Tally) {
     quiet(mut w)
     let mut d = dice(5u32)
@@ -472,7 +499,8 @@ pub fn trials(mut w: World, one: i32) -> i32 uses { Clock } {
         let before = t.bad
         match k {
             0 => { walking_trial(mut w, mut t) }
-            1 => { crowd_trial(mut w, mut t) }
+            1 => { crowd_trial(mut w, mut t)
+                room_trial(mut w, mut t) }
             2 => { dash_trial(mut w, mut t) }
             3 => { armour_trial(mut w, mut t) }
             4 => { windup_trial(mut w, mut t) }
