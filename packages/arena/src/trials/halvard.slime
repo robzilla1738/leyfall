@@ -1,4 +1,4 @@
-//! Does Halvard do what the bible says? Nothing is checked yet.
+//! Does Halvard do what the bible says?
 use kit.*
 use field.*
 use sim.*
@@ -12,4 +12,130 @@ use sim.growth.*
 use sim.shop.*
 use crate.bench.{ALL, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet, step_on, wait, well_placed}
 
-pub fn trial(mut w: World, mut t: Tally) {}
+const HE: i32 = 8
+const FOE: i32 = 0
+const OTHER: i32 = 2
+
+/// Everyone whole again, and only Halvard strikes.
+fn afresh(mut w: World) { for i in [HE, FOE, OTHER] { grown(mut w, i, 9) }
+    w.units[FOE].cool = 99.0
+    w.units[OTHER].cool = 99.0
+    wait(mut w, 0.4) }
+/// Waits until Halvard has landed `n` more attacks.
+fn blows(mut w: World, n: i32) { let to = w.units[HE].tag[0] + n
+    let mut k = 0
+    while w.units[HE].tag[0] < to && k < 400 { step_on(mut w)
+        k += 1 } }
+pub fn trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    let o = vec2(0.0, 0.0)
+    put(mut w, HE, o)
+    put(mut w, FOE, vec2(2.0, 0.0))
+    put(mut w, OTHER, vec2(2.2, 1.4))
+    afresh(mut w)
+
+    // Oathbound: two plain attacks, and the third cuts everyone before him, twice, and gives him health
+    w.units[HE].hp *= 0.5
+    let side = w.units[OTHER].hp
+    bid(mut w, HE, O_HIT, 0, FOE, o)
+    blows(mut w, 2)
+    expect(mut t, w.units[OTHER].hp >= side - 0.1 && w.units[HE].own[0] >= 1.0, "two attacks meet one foe and leave the oath ready")
+    let low = w.units[HE].hp
+    blows(mut w, 1)
+    wait(mut w, 0.1)
+    let once = side - w.units[OTHER].hp
+    expect(mut t, once > 15.0 && w.units[HE].hp > low + 40.0, "the third attack cleaves and heals him")
+    wait(mut w, 0.35)
+    let twice = side - w.units[OTHER].hp
+    expect(mut t, close_to(twice, once * 2.0, 2.0), "and cleaves again ({once}, then {twice})")
+    // a swing broken off does not count, and the great swing is the one he shows
+    blows(mut w, 1)
+    halt_all(mut w)
+    wait(mut w, 1.6)
+    bid(mut w, HE, O_HIT, 0, FOE, o)
+    let mut k = 0
+    while w.units[HE].wind <= 0.0 && k < 90 { step_on(mut w)
+        k += 1 }
+    expect(mut t, w.units[HE].act_n % 3 == (w.units[HE].tag[0] + 1) % 3, "swings and count stay in step")
+    halt_all(mut w)
+
+    // Grave Step: twice in a row, each time as far as it says, and the next attack comes at once
+    put(mut w, HE, o)
+    put(mut w, FOE, vec2(3.4, 0.0))
+    put(mut w, OTHER, vec2(0.0, -12.0))
+    afresh(mut w)
+    let a = w.units[FOE].hp
+    bid(mut w, HE, O_CAST, Q, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.4)
+    expect(mut t, w.units[HE].pos.x > 1.2 && w.units[FOE].hp < a - 40.0, "Grave Step closes in and cuts")
+    put(mut w, HE, vec2(0.0, 6.0))
+    bid(mut w, HE, O_CAST, Q, -1, vec2(6.0, 6.0))
+    wait(mut w, 0.4)
+    expect(mut t, w.units[HE].pos.x > 2.2 && w.units[HE].pos.x < 3.2, "and he has a second one, 2.6 far")
+
+    // Kingsguard: nothing caught, nothing given back
+    put(mut w, HE, o)
+    put(mut w, FOE, vec2(2.4, 0.0))
+    afresh(mut w)
+    w.units[HE].cool = 99.0
+    let b = w.units[FOE].hp
+    bid(mut w, HE, O_CAST, W, -1, o)
+    wait(mut w, 1.3)
+    expect(mut t, w.units[FOE].state[S_STUN] <= 0.0 && w.units[FOE].hp >= b - 0.1, "a guard that catches nothing answers nothing")
+    // an attack caught: no harm, and the blow back stuns
+    w.seats[HE].cool[W] = 0.0
+    let me = w.units[HE].hp
+    bid(mut w, HE, O_CAST, W, -1, o)
+    wait(mut w, 0.1)
+    harm(mut w, FOE, HE, 80.0, H_BODY, -1, 0)
+    harm(mut w, FOE, HE, 80.0, H_BODY, -1, 0)
+    harm(mut w, FOE, HE, 200.0, H_MAGIC, Q, 0)
+    give(mut w, HE, S_STUN, 1.0, 1.0, FOE)
+    expect(mut t, w.units[HE].hp >= me, "Kingsguard catches attacks and an ability")
+    harm(mut w, FOE, HE, 60.0, H_MAGIC, E, 0)
+    expect(mut t, w.units[HE].hp < me - 10.0, "but only one ability")
+    wait(mut w, 0.1)
+    expect(mut t, !held(w, HE), "and with it what it would have done to him")
+    let mut stunned = 0.0
+    for _ in 0..36 { step_on(mut w)
+        stunned = max(stunned, w.units[FOE].state[S_STUN]) }
+    expect(mut t, stunned > 0.7 && w.units[FOE].hp < b - 60.0, "and the answer hurts and stuns ({stunned})")
+
+    // Winter's Reach: the last third cuts deeper and slows
+    put(mut w, HE, o)
+    put(mut w, FOE, vec2(1.8, 0.0))
+    put(mut w, OTHER, vec2(4.4, 0.0))
+    afresh(mut w)
+    w.units[HE].cool = 99.0
+    let c = w.units[FOE].hp
+    let d = w.units[OTHER].hp
+    bid(mut w, HE, O_CAST, E, -1, vec2(5.0, 0.0))
+    wait(mut w, 0.6)
+    let near = c - w.units[FOE].hp
+    let tip = d - w.units[OTHER].hp
+    expect(mut t, near > 40.0 && tip > near * 1.35, "Winter's Reach cuts deepest at its tip ({near} and {tip})")
+    expect(mut t, w.units[OTHER].state[S_SLOW] > 0.0 && w.units[FOE].state[S_SLOW] <= 0.0, "and only the tip slows")
+
+    // Last Crown: the same time in the air for every leap, then six seconds of swords that feed him
+    put(mut w, HE, o)
+    put(mut w, FOE, vec2(4.0, 0.0))
+    put(mut w, OTHER, vec2(4.6, 1.4))
+    afresh(mut w)
+    w.units[HE].cool = 99.0
+    w.units[HE].hp = w.units[HE].hp_max * 0.4
+    let e = w.units[FOE].hp
+    let f = w.units[OTHER].hp
+    bid(mut w, HE, O_CAST, R, -1, vec2(4.0, 0.2))
+    wait(mut w, 0.6)
+    expect(mut t, w.units[HE].lift > 0.2 && w.units[FOE].hp >= e - 0.1, "Last Crown gives them time to see him come")
+    wait(mut w, 0.35)
+    expect(mut t, dist(w.units[HE].pos, vec2(4.0, 0.0)) < 1.6 && w.units[FOE].hp < e - 100.0 && w.units[OTHER].hp < f - 100.0, "and comes down on both")
+    let g = w.units[FOE].hp
+    let h = w.units[HE].hp
+    for _ in 0..90 { let p = w.units[HE].pos
+        put(mut w, FOE, p + vec2(2.0, 0.0))
+        step_on(mut w) }
+    expect(mut t, w.units[FOE].hp < g - 60.0 && w.units[HE].hp > h + 30.0, "the swords cut whoever stays near and heal him")
+    wait(mut w, 4.0)
+    expect(mut t, w.units[HE].own[2] <= 0.0, "and are gone after six seconds")
+}
