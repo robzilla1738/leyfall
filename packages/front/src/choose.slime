@@ -28,9 +28,11 @@ pub fn choose(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck) {
     let small = low(pen)
     let mine = l.lobby.seat()
     let alone = l.wire == WIRE_NONE
-    // on a new chair one brings along what one likes to play
+    // on a new chair one brings along what one likes to play, or else the next that is free
     if mine != f.sat { f.sat = mine
-        if mine >= 0 { if l.lobby.free(f.pick, mine) { l.champ(mine, f.pick) }
+        if mine >= 0 { for _ in 0..9 { if l.lobby.free(f.pick, mine) { break }
+                f.pick = (f.pick + 1) % 10 }
+            l.champ(mine, f.pick)
             l.spell(mine, f.spell) } }
     // it turns with the pointer
     f.turn = f.turn + (((pen.x / sw) - 0.5) * 1.5 - f.turn) * chase(5.0, pen.dt)
@@ -49,8 +51,12 @@ pub fn choose(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck) {
     card(mut f, mut pen, mut l, small)
     ability_slip(mut f, mut pen, left + if small { 334.0 } else { 470.0 })
     if !alone && (f.name.n == 0 || f.field == FIELD_NAME) { ask_name(mut f, mut pen, mut l) }
-    if back(mut pen, ID_CHOOSE + 39, if alone { "Back" } else { "Leave the room" }, f.field == FIELD_NONE && f.sheet == SHEET_NONE && f.place < 0 && f.aim < 0) { quit(mut f, mut l)
-        arrive(mut f, if alone { AT_TITLE } else { AT_FRIENDS }) }
+    f.sure = max(f.sure - pen.dt, 0.0)
+    if f.sure > 0.0 { pen.glow(130.0, 55.0, 420.0, 170.0, thin(tint(0xd8405au32, 1.0), 0.6 * sat(f.sure * 2.0))) }
+    if back(mut pen, ID_CHOOSE + 39, if alone { "Back" } else if f.sure > 0.0 { "Really leave?" } else { "Leave the room" }, f.field == FIELD_NONE && f.sheet == SHEET_NONE && f.place < 0 && f.aim < 0) {
+        // Escape closes so much that one may press it once too often; friends are not left by accident
+        if others_in(l.lobby) && f.sure <= 0.0 { f.sure = 2.5 } else { quit(mut f, mut l)
+            arrive(mut f, if alone { AT_TITLE } else { AT_FRIENDS }) } }
     if pen.hand.takes(KY_ESC) { f.place = -1
         f.aim = -1 }
 }
@@ -271,9 +277,9 @@ fn chair(mut f: Front, mut pen: Pen, mut l: Link, r: Rect, i: i32, small: bool) 
     let l2 = plain(if small { 13.0 } else { 15.5 }, tint(0xb5abc9u32, 1.0))
     let two = r.h > 34.0
     let up = if two { r.mid_y() - 2.0 } else { r.mid_y() + 6.0 }
-    let what = if c.champ >= 0 { "{champ_name(c.champ)}, {sort_name(sort_of(c.champ))}" } else if c.owner >= 0 { "Still choosing".to_string() } else { "A surprise".to_string() }
+    let what = if c.champ < 0 { if c.owner >= 0 { "Still choosing".to_string() } else { "A surprise".to_string() } } else if c.owner >= 0 { "{champ_name(c.champ)}, {sort_name(sort_of(c.champ))}" } else { "{strength(if c.bot > 0 { c.bot } else { max(l.lobby.fill, 1) })} bot, {sort_name(sort_of(c.champ))}" }
     if c.owner < 0 && c.bot == 0 && l.wire != WIRE_NONE { pen.text(tx, up, l1.faded(0.75), if l.lobby.hosting() { "Open for a friend" } else { "Free. Sit here" })
-        if two { pen.text(tx, r.mid_y() + 15.0, l2, "Or a bot at the start") } } else { sitter_name(mut pen, tx, up, l1, l.lobby, i, wide);
+        if two { pen.text(tx, r.mid_y() + 15.0, l2, "Or a bot at the start") } } else { if c.owner < 0 && c.champ >= 0 { pen.text(tx, up, l1, champ_name(c.champ)) } else { sitter_name(mut pen, tx, up, l1, l.lobby, i, wide); }
         if two { pen.tight(tx, r.mid_y() + 15.0, l2, what, wide); } }
     if c.owner >= 0 { let m = l.lobby.members[c.owner.to_usize()]
         if l.wire != WIRE_NONE { bars(mut pen, r.right() - 56.0, r.mid_y() + 7.0, m.ping, m.here == AWAY)
@@ -298,7 +304,7 @@ fn card(mut f: Front, mut pen: Pen, mut l: Link, small: bool) {
     pen.note(r, side_ink(i / 5))
     if empty { pen.text(r.x + 22.0, r.y + 36.0, strong(19.0, CREAM), "Put a bot here") } else { sitter_name(mut pen, r.x + 22.0, r.y + 36.0, strong(19.0, CREAM), l.lobby, i, 320.0); }
     let y = r.y + 54.0
-    if person { if pen.button(ID_CARD, rect(r.x + 22.0, y, r.w - 44.0, 40.0), "Ask them to leave", B_GRAVE, true) { l.kick(c.owner)
+    if person { if pen.button(ID_CARD, rect(r.x + 22.0, y, r.w - 44.0, 40.0), "Remove from the room", B_GRAVE, true) { l.kick(c.owner)
             f.place = -1 }
         return }
     for s in 1..5 { if pen.tab(ID_CARD + s, rect(r.x + 18.0 + (s - 1).to_f32() * 85.0, y, 80.0, 34.0), strength(s), c.bot == s) { l.bot(i, s) } }
@@ -353,15 +359,18 @@ fn room(mut f: Front, mut pen: Pen, mut l: Link, small: bool) {
     let size = if small { 34.0 } else { 48.0 }
     let step = size * 0.92
     let whole = step * 5.0 + 210.0
-    pen.gloom(mid, y + 30.0, whole + 260.0, 170.0, 0.55)
+    pen.gloom(mid, y + 36.0, whole + 380.0, 230.0, 0.92)
     let x = mid - whole * 0.5
     for i in 0..5 { pen.codes(x + (i.to_f32() + 0.5) * step, y + size * 0.80, gilded(size).middle(), [code[i.to_usize()].to_u32()], 1); }
     let fresh = f.copied < 2.0
     if pen.button(ID_CHOOSE + 41, rect(x + step * 5.0 + 24.0, y + size * 0.42 - 20.0, 186.0, 40.0), if fresh { "Copied" } else { "Copy the link" }, if fresh { B_QUIET } else { B_MAIN }, true) { l.copy_link()
         f.copied = 0.0 }
     let watching = watchers(l.lobby)
-    pen.text(mid, y + size * 0.8 + 26.0, plain(15.5, QUIET).middle(), if watching > 0 { "{watching} more are watching" } else if f.tabs { "Friends type these letters in another tab of this browser".to_string() } else { "Friends type these letters, or open the link".to_string() })
+    pen.text(mid, y + size * 0.8 + 26.0, plain(16.0, tint(0xd8d0e8u32, 1.0)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), if watching > 0 { "{watching} more are watching" } else if f.tabs { "Friends type these letters in another tab of this browser".to_string() } else { "Friends type these letters, or open the link".to_string() })
 }
+/// Is anyone in the room but oneself?
+fn others_in(l: Lobby) -> bool { for i in 0..16 { if i != l.me && l.members[i.to_usize()].here != GONE { return true } }
+    false }
 fn watchers(l: Lobby) -> i32 { let mut n = 0
     for i in 0usize..16usize { if l.members[i].here != GONE && l.members[i].seat < 0 { n += 1 } }
     n }
@@ -380,9 +389,10 @@ fn ask_name(mut f: Front, mut pen: Pen, mut l: Link) {
     let sh = pen.h
     if f.field == FIELD_NONE { f.field = FIELD_NAME }
     shade(mut pen, 0.6, ID_BLOCK)
-    let r = around(sw * 0.5, sh * 0.45, 520.0, 230.0)
+    let r = around(sw * 0.5, sh * 0.45, 520.0, 254.0)
     pen.panel(r, tint(0xa890ffu32, 1.0))
     pen.text(r.mid_x(), r.y + 62.0, carved(27.0, CREAM).middle(), "What should they call you?")
     pen.field(ID_NAME, rect(r.x + 60.0, r.y + 92.0, r.w - 120.0, 56.0), strong(24.0, CREAM).middle(), f.name, true, "Your name");
-    pen.text(r.mid_x(), r.foot() - 36.0, plain(16.0, QUIET).middle(), "Enter when you are done")
+    // the pen is put down by whoever presses anything but the field, and the question goes once there is a name
+    pen.button(ID_NAME + 1, rect(r.mid_x() - 90.0, r.foot() - 78.0, 180.0, 46.0), "That is me", B_MAIN, f.name.n > 0);
 }
