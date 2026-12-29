@@ -260,7 +260,7 @@ pub fn seek(mut w: World, i: i32, goal: vec2) -> vec2 {
             let slant = e % 2 == 1
             if slant && (w.wide[cy * 120 + x] < need || w.wide[y * 120 + cx] < need) { continue }
             // two cells may both be wide enough and a narrow place lie between them
-            if v < need + 60 && room_at(w, (wide_mid(c) + wide_mid(k)) * 0.5) < r - HUG { continue }
+            if v < need + 60 && !clear(w, wide_mid(c), wide_mid(k), r) { continue }
             let tight = if v < shy { SHY * (shy - v).to_f32() / FINE } else { 0.0 }
             let g = w.finder.cost[c] + (if slant { 1.41421 } else { 1.0 }) * (1.0 + tight)
             if w.finder.mark[k] == turn && g >= w.finder.cost[k] { continue }
@@ -282,7 +282,8 @@ pub fn seek(mut w: World, i: i32, goal: vec2) -> vec2 {
     while k >= 0 && m < 47 {
         if clear(w, at, last, r) { break }
         let mut j = k
-        while j > 0 && clear(w, at, wide_mid(w.finder.cells[j - 1]), r) { j -= 1 }
+        // on the first leg it may be a little tighter: whoever is under way already must not turn back to the middle of the cell he stands in
+        while j > 0 && clear(w, at, wide_mid(w.finder.cells[j - 1]), if m == 0 { r - HUG } else { r }) { j -= 1 }
         at = wide_mid(w.finder.cells[j])
         w.paths[i][m] = at
         m += 1
