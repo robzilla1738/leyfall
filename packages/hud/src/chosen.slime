@@ -27,13 +27,14 @@ fn name_of(w: World, u: Unit) -> String {
         _ => minion_name(u.form).to_string(),
     }
 }
-pub fn chosen(d: Desk, w: World, mut pen: Pen) {
+pub fn chosen(d: Desk, w: World, mut pen: Pen, seat: i32) {
     if d.chosen < 0 || d.scores { return }
     let i = d.chosen
     let u = w.units[i.to_usize()]
     let person = u.kind == K_CHAMP
     let r = rect(-8.0, 12.0, if person { 432.0 } else { 334.0 }, 102.0)
-    let c = side_ink(u.team)
+    let c = if person { champ_ink(u.team, seat / 5) } else { side_ink(u.team) }
+    let deep = if person { champ_deep(u.team, seat / 5) } else { side_deep(u.team) }
     pen.shadow(r.shift(0.0, 4.0), 16.0, all_corners(C_CUT), 20.0, vec4(0.01, 0.005, 0.03, 0.6))
     let mut e = enamel()
     e.radius = 18.0
@@ -51,7 +52,7 @@ pub fn chosen(d: Desk, w: World, mut pen: Pen) {
         pen.fill(around(x, y, 78.0, 78.0), 39.0, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
         pen.face(around(x, y, 72.0, 72.0), u.form, 36.0, all_corners(C_ROUND), magic_deep(main_magic(u.form)), WHITE, 0.0, 0.0)
         pen.hoop(x, y, 38.0, 3.0, 0.0, 1.0, mingle(c, WHITE, 0.3), c, CLEAR, CLEAR)
-        pen.gem(x, y + 38.0, 28.0, 28.0, 0.25, mingle(c, WHITE, 0.1), deepen(side_deep(u.team), 0.55), GOLD_LIGHT, CLEAR)
+        pen.gem(x, y + 38.0, 28.0, 28.0, 0.25, mingle(c, WHITE, 0.1), deepen(deep, 0.55), GOLD_LIGHT, CLEAR)
         let level = w.seats[i.to_usize()].level
         pen.text(x, y + 43.0, strong(14.0, WHITE).middle().edged(), "{level}")
     } else { pen.glow(x, y, 110.0, 110.0, thin(c, 0.25))
@@ -62,7 +63,7 @@ pub fn chosen(d: Desk, w: World, mut pen: Pen) {
     let l = pen.fit(strong(18.0, CREAM), name, wide)
     pen.text(at, r.y + 25.0, l, name)
     let bar = rect(at, r.y + 34.0, wide, 17.0)
-    pen.vessel(bar, vec2(8.5, 8.5), sat(u.hp / max(u.hp_max, 1.0)), 0.0, 0.0, 100.0 / max(u.hp_max, 1.0), 10.0, mingle(c, WHITE, 0.1), side_deep(u.team), GOLD, 1.0)
+    pen.vessel(bar, vec2(8.5, 8.5), sat(u.hp / max(u.hp_max, 1.0)), 0.0, 0.0, 100.0 / max(u.hp_max, 1.0), 10.0, mingle(c, WHITE, 0.1), deep, GOLD, 1.0)
     let a = whole(u.hp)
     let b = whole(u.hp_max)
     pen.text_in(bar, strong(13.5, WHITE).middle().edged(), "{a} / {b}")
