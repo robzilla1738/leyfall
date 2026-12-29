@@ -1,0 +1,48 @@
+// Tries the watch over speed (web/sharp.mjs) on made-up machines and shows how sharp each draws over a minute. Under a second.
+//   node tools/sharp.mjs
+import {sharpness} from '../web/sharp.mjs'
+const dice = (s => () => (s = Math.imul(s ^ s >>> 15, 2246822519) + 0x9e3779b9 | 0, (s >>> 0) / 2 ** 32))(5)
+// A screen of `hz` and a card that needs `cost(q)` ms for a picture of sharpness q. A picture waits for the next beat of the screen:
+// `strict` for its own (two buffers), otherwise only the queue does (three), so that 20 ms at 60 Hz come out as 17, 17, 17, 33.
+function play({hz, cost, strict, least = .64, opening = hz, bad = () => 0, seconds = 60}) {
+  const beat = 1000 / hz, look = sharpness(), log = [[0, 1]]
+  let t = 0, owed = 0, q = 1, sum = 0, slow = 0, n = 0
+  for (let i = 0; i < 30; i++) look(1000 / opening, least, true)
+  while (t < seconds * 1000) {
+    const need = Math.max(cost(q, t / 1000), bad(t / 1000)) * (1 + (dice() - .5) * .06)
+    let ms
+    if (strict) ms = Math.max(1, Math.ceil(need / beat - .02)) * beat
+    else { owed += need; const beats = Math.max(1, Math.ceil(owed / beat - 1)); ms = beats * beat; owed = Math.max(0, owed - ms) }
+    t += ms; n++; sum += q * ms
+    const next = look(ms, least, false)
+    if (next !== q) log.push([t / 1000, q = next])
+  }
+  return {log, end:q, mean:sum / t, pace:n / t * 1000}
+}
+let failed = 0
+function show(name, machine, want) {
+  const r = play(machine), ok = want(r)
+  if (!ok) failed++
+  console.log(ok ? 'ok  ' : 'FAIL', name.padEnd(58), `${Math.round(r.pace)} a second`.padEnd(14), r.log.map(([t, q]) => `${t.toFixed(0)}s:${Math.round(q * 100)}`).join(' '))
+}
+const always = r => r.log.length === 1, full = most => r => r.end === 1 && r.log.length <= most
+const at = (q, most) => r => r.log.length <= most && [q].flat().includes(r.end)
+for (const hz of [24, 30, 48, 50, 60, 75, 120, 144]) show(`a quick machine, a screen of ${hz} Hz`, {hz, cost:() => 4}, always)
+show('60 Hz, but the browser saves energy and gives only 30', {hz:30, opening:60, cost:() => 4}, full(5))
+for (const strict of [false, true]) { const how = strict ? ' (strict)' : ''
+  show('60 Hz, 20 ms at full size and 12 at 0.8' + how, {hz:60, strict, cost:q => q > .81 ? 20 : 12}, at([.86, .74], 5))
+  show('60 Hz, 3 + 22 ms by the share of pixels' + how, {hz:60, strict, cost:q => 3 + 22 * q * q}, at([.86, .74], 6))
+  show('60 Hz, 3 + 26 ms' + how, {hz:60, strict, cost:q => 3 + 26 * q * q}, at([.74, .64], 6))
+  show('60 Hz, 3 + 60 ms, never quick enough' + how, {hz:60, strict, cost:q => 3 + 60 * q * q}, at(.64, 7))
+  show('144 Hz, 3 + 22 ms' + how, {hz:144, strict, cost:q => 3 + 22 * q * q}, at([.86, .74, .64], 6))
+  show('60 Hz, 40 ms at any size' + how, {hz:60, strict, cost:() => 40}, full(5))
+  show('60 Hz, 25 ms at any size' + how, {hz:60, strict, cost:() => 25}, full(5))
+}
+show('60 steady, 2 s of 60 ms pictures once', {hz:60, cost:() => 8, bad:t => t > 20 && t < 22 ? 60 : 0}, always)
+show('60 steady, one picture of 2 s', {hz:60, cost:() => 8, bad:t => t > 20 && t < 20.05 ? 2000 : 0}, always)
+show('60 steady, a hitch of 80 ms every second', {hz:60, cost:() => 8, bad:t => t % 1 < .01 ? 80 : 0}, always)
+show('60 steady, 12 s of 60 ms pictures', {hz:60, cost:() => 8, bad:t => t > 5 && t < 17 ? 60 : 0}, full(6))
+show('60 steady, 7 s in which fewer pixels help, two minutes', {hz:60, seconds:120, cost:(q, t) => t > 5 && t < 12 ? 40 * q * q : 8}, full(8))
+show('drawn without a card: 400 ms by the share of pixels', {hz:60, cost:q => 20 + 380 * q * q}, at(.64, 6))
+show('30 minutes at 3 + 22 ms', {hz:60, seconds:1800, cost:q => 3 + 22 * q * q}, at([.86, .74], 16))
+process.exit(failed ? 1 : 0)

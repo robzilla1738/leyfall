@@ -87,14 +87,37 @@ async function forge(gpu, share) {
 // ------------------------------------------------------------------ input
 function input() {
   const events = [], at = {x:0, y:0, buttons:0, inside:0}
+  // On a Mac, Control and a click is the right button, and stays it until it is let go.
+  const mac = /Mac/.test(navigator.platform)
+  let turned = false
+  const button = e => turned && e.button === 0 ? 2 : e.button
+  const held = e => turned && e.buttons & 1 ? e.buttons ^ 1 | 2 : e.buttons
   const put = (kind, code, x = at.x, y = at.y) => { if (events.length < 250) events.push([kind, code, x, y]) }
   const place = e => { const r = view.getBoundingClientRect(), k = view.width / r.width; at.x = (e.clientX - r.left) * k; at.y = (e.clientY - r.top) * k; at.inside = 1 }
   view.addEventListener('contextmenu', e => e.preventDefault())
-  view.addEventListener('pointermove', e => { place(e); at.buttons = e.buttons })
-  view.addEventListener('pointerdown', e => { view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} place(e); at.buttons = e.buttons; put(3, e.button); e.preventDefault(); api.touched?.() })
-  view.addEventListener('pointerup', e => { place(e); at.buttons = e.buttons; put(4, e.button) })
+  view.addEventListener('pointermove', e => {
+    place(e)
+    // While one button is down, the browser tells of the others only here.
+    const was = at.buttons, b = button(e), bit = [1, 4, 2][b]
+    at.buttons = held(e)
+    if ((was ^ at.buttons) & bit) put(at.buttons & bit ? 3 : 4, b)
+  })
+  view.addEventListener('pointerdown', e => { view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} turned = mac && e.ctrlKey && e.button === 0; place(e); at.buttons = held(e); put(3, button(e)); e.preventDefault(); api.touched?.() })
+  view.addEventListener('pointerup', e => { place(e); at.buttons = held(e); put(4, button(e)); turned = false })
   view.addEventListener('pointerleave', () => { at.inside = 0 })
-  view.addEventListener('wheel', e => { put(5, Math.sign(e.deltaY)); e.preventDefault() }, {passive:false})
+  // A mouse sends one event a notch, a trackpad a stream of small ones: those add up, a hundred pixels to a notch, ten when two fingers spread.
+  // A notch is whole lines, or 120 in the older number, or on a Mac a multiple of that odd step. Firefox speaks of lines only if asked first.
+  let rolled = 0
+  view.addEventListener('wheel', e => {
+    const lines = e.deltaMode !== 0, d = e.deltaY, far = Math.abs(d)
+    e.preventDefault()
+    if (!d) return
+    if (lines ? far >= 1 : far >= 10 && e.wheelDeltaY && e.wheelDeltaY % 120 === 0 || d % 4.000244140625 === 0) rolled = Math.sign(d)
+    else rolled = (rolled * d < 0 ? 0 : rolled) + d / (lines ? 3 : e.ctrlKey ? 10 : 100)
+    const n = Math.trunc(rolled)
+    if (n) put(5, n)
+    rolled -= n
+  }, {passive:false})
   addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.keyCode !== 17) {
       // Ctrl with Q W E R raises an ability (browsers keep Ctrl+W for themselves; Shift does the same). The rest is the browser's.
@@ -109,7 +132,9 @@ function input() {
   addEventListener('paste', e => { for (const c of (e.clipboardData?.getData('text') ?? '').slice(0, 120)) put(6, c.codePointAt(0)) })
   addEventListener('keyup', e => put(2, e.keyCode))
   addEventListener('blur', () => { put(7, 0); at.inside = 0; at.buttons = 0 })
-  return {events, at, put}
+  // The picture now has `k` pixels where it had one: what lies in pixels moves along.
+  const fit = k => { at.x *= k; at.y *= k; for (const e of events) { e[2] *= k; e[3] *= k } }
+  return {events, at, put, fit}
 }
 
 // ------------------------------------------------------------------ small things the page keeps for the game
@@ -128,7 +153,7 @@ function copy(text) {
 // How fast the pictures come. What draws them is named too, because a browser that draws without the graphics card is the usual reason for a slow game.
 const card = gl => { try { const e = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) } catch { return '' } }
 const byHand = name => /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name)
-const plainName = name => { const n = name.replace(/\((?:R|TM|C)\)/gi, ''); return (n.match(/^ANGLE \([^,]*, (?:ANGLE Metal Renderer: )?([^,(]+)/)?.[1] ?? n).replace(/ Direct3D.*| OpenGL.*/, '').trim().slice(0, 48) }
+const plainName = name => { const n = name.replace(/\((?:R|TM|C)\)/gi, ''); return (n.match(/^ANGLE \([^,]*, (?:ANGLE Metal Renderer: |Vulkan [\d.]+ \()?([^,(]+)/)?.[1] ?? n).replace(/ Direct3D.*| OpenGL.*/, '').trim().slice(0, 48) }
 function pacer(name) {
   const line = document.getElementById('pace')
   let on = false, times = [], since = 0
@@ -146,7 +171,13 @@ function pacer(name) {
 }
 let pace
 
+let stopped = false
 async function launch() {
+  // While nothing is drawn yet, the times between pictures show how quick the screen is.
+  const sharp = sharpness()
+  let last = 0, opening = !harness
+  function idle(now) { if (!opening) return; if (last) sharp(now - last, 1, true); last = now; requestAnimationFrame(idle) }
+  idle(0)
   const gpu = device(view, bundle), name = card(gpu.gl)
   pace = pacer(plainName(name))
   if (byHand(name) && !harness) {
@@ -214,22 +245,26 @@ async function launch() {
   }
   gpu.early = true
   forge(gpu, v => { ready = v }).then(() => { gpu.early = false }, fail)
-  let last = performance.now(), quality = 1, slow = 0
+  let quality = 1, grain = 0
+  opening = false; last = performance.now()
   function loop(now) {
+    if (stopped) return
     const gone = now - last, dt = Math.min(.1, Math.max(0, gone / 1000))
     last = now
     try {
-      // Draw fewer pixels when the machine cannot keep up, more again when it can.
-      if (ready === 1 && document.visibilityState === 'visible') slow += ((dt > 1 / 45 ? 1 : dt < 1 / 57 ? -.35 : 0) - slow * .02)
-      if (slow > 18 && quality > .5) { quality -= .12; slow = 0 } else if (slow < -14 && quality < 1) { quality += .06; slow = 0 }
-      const r = view.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2) * quality
+      const real = devicePixelRatio || 1, fine = Math.min(real, 2)
+      quality = sharp(gone, fine < 2 ? .64 : .5, ready < 1 || document.hidden)
+      const r = view.getBoundingClientRect(), dpr = fine * quality, was = grain
+      // A pointer that rests stays where it is on the screen, however many pixels of the picture lie on one of the screen.
+      grain = dpr / real
+      if (was && grain !== was) hand.fit(grain / was)
       frame(dt, Math.max(2, Math.round(r.width * dpr)), Math.max(2, Math.round(r.height * dpr)), dpr)
       pace.beat(gone, now, quality)
       requestAnimationFrame(loop)
     } catch (e) { fail(e) }
   }
   requestAnimationFrame(loop)
-  document.addEventListener('visibilitychange', () => audio?.hush(document.hidden))
+  document.addEventListener('visibilitychange', () => audio?.hush(document.hidden || stopped))
 }
-view.addEventListener('webglcontextlost', e => { e.preventDefault(); fail('The graphics card stopped. Reload the page to go on.') })
+view.addEventListener('webglcontextlost', e => { e.preventDefault(); stopped = true; api.audio?.hush(true); fail('The graphics card stopped. Reload the page to go on.') })
 launch().catch(fail)

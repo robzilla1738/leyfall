@@ -22,6 +22,7 @@ node tools/atelier.mjs 0 attack game=1      # as seen in a match
 node tools/weigh.mjs title siege shots=NAME # triangles, draws and corners by kind of thing and by pass; the places are listed in the file
 node tools/weigh.mjs vs NAME OTHER          # two of those side by side, and what differs in each picture
 node tools/weigh.mjs page                   # seconds until the title, work of the forge, memory
+node tools/sharp.mjs                        # how sharp made-up machines draw over a minute (web/sharp.mjs), under a second
 ```
 
 Look at the pictures you make. Software rendering here is slow (about a second for a 1280x720 frame) and says nothing about a real graphics card, so judge cost by draws, triangles and overdraw, not by the clock.

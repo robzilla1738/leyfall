@@ -69,7 +69,7 @@ In half a second one has to see: where am I, who is with me and who against me, 
 
 ## Drawing with `Pen`
 
-Units: the screen is about 1000 high and at least 1240 wide, whatever its size (`pen.w`, `pen.h`). `pen.px` is one pixel. Nothing is kept: draw everything every picture, back to front. `pen.fade` makes all that follows fainter; put it back to 1.
+Units: the screen is about 1000 high, at least 1240 wide and at least 710 high, whatever its size (`pen.w`, `pen.h`). `pen.px` is one pixel. Nothing is kept: draw everything every picture, back to front. `pen.fade` makes all that follows fainter; put it back to 1.
 
 - **Sheets**: `plate(r, enamel())` with the fields of `Enamel` changed at will: corners, two colours, the gold line, how that line fades (`FADE_*`), a second line, light from within. `pit()` is a hollow. `fill`, `frame`, `shadow` below, `shine` around, `glow` a pool of light, `gloom` a pool of dusk (put it behind words that stand on the world).
 - **Corners**: `corners(a, b, c, d)` of `C_SHARP C_ROUND C_CUT C_SCOOP C_STEP C_SOFT C_NICK C_SLIDE`. `magic_corners(m)` is how each magic frames its own.
