@@ -34,6 +34,28 @@ Start sharp: the first picture must already show the shape. Two things at the sa
 
 `x.wait` delays, and `x.on = i` ties to unit `i`, everything added after it. Both are cleared after every hook, so an effect never has to tidy up behind itself.
 
+## Where it burns
+
+Thrill and clarity do not fight each other if every light has its place.
+
+- **Beside, behind, above and under a body, never on it.** Behind means farther from the eye: there things may be three units tall and as bright as they like. In front they are knee high or lie on the ground.
+  `behind(x, at, far)` gives the place behind `at`; in a ring, `(d.x * x.front.x + d.y * x.front.z)` over the length of the flat front says how far behind a direction `d` lies (`rear` in `fx/surges`), and heights follow it.
+- **Gather, strike, gone.** A tenth of a second of real power, then pieces fly outward and the ground remembers. Nothing stands at half strength.
+- **Two or three large shapes with body and direction** carry an ability. A line thinner than two pixels at the distance of the game (0.045 units) is noise.
+- **Every magic has its own stuff.** Ice breaks: blades that stand and shatter. Fire rolls: `billow`. Storm forks: `zigzag`, `leap`, white-violet whatever its ink. Growth climbs: MESH_FANG in G_BARK. Stars fall in straight clean
+  light: `beam`. Dusk folds shut: MESH_FANG in G_SHADOW that turns with `roll`.
+
+## The peak
+
+`peak(at, magic, weight)` is the height of a great blow: an ultimate that lands, a Surge, a blow of a third of somebody's health, a Spire that falls, a champion who dies. `at` is the ground under the victim, `weight` 0..1.
+It bursts behind the victim for a tenth of a second, throws petals of light over the ground from under everybody (`blast`), drives out a front (`shock`), flings large pieces that bounce and have a shadow (`chunks`), breaks the ground
+(`crack`), and the land goes dark for a fifth of a second. If the player did it or suffers it the lens jolts a little. All of it is clean within half a second except the crack.
+
+Only the two gravest within a third of a second get all of it and the dark; the others half; a second peak within 1.5 units of one that is there gets nothing. The verb returns what it was given, 0 to 1: scale whatever else belongs to the moment by it.
+
+**It comes by itself** for the six Surges, for every death of a champion, for a Spire, for every hit that takes 30% of a champion's health, and for every hit of slot 3 that takes 12% (`heavy` in `fx/common`). A champion's file calls it only where the
+rules send no such hit: an ultimate that opens on the ground, say. Call it before the rest and do not add your own flash, shock and crack to it.
+
 ## Colour
 
 `magic` is 0 – 5 (EMBER, FROST, STORM, WILD_MAGIC, ASTRAL, SHADE) or one of PLAIN 6, EARTH 7, GOLD 8, LIFE 9, DAWN_SIDE 10, DUSK_SIDE 11, DANGER 12, SLIME 13. `hue(magic)` gives `ink` (main), `two` (second), `core` (brightest) and `deep` (shadow). Each magic also throws its own things in its own way:
@@ -50,11 +72,15 @@ Start sharp: the first picture must already show the shape. Two things at the sa
 - `cover` 0 is pure light, 1 is paint. Paint is drawn first and hides what is behind it. Give an effect both: light alone turns into fog over bright ground, paint alone looks dead.
 - Ink up to 2, core up to 3. Above about 0.8 light bends toward its own hue and gains little more (see "In a crowd"). White belongs to the first tenth of a second.
 - Red with a filling edge (DANGER) is only for what will hurt the one who looks. Never use it for beauty.
+- Whose somebody is, is told by four colours and nothing else: `FOE_INK` crimson for every foe on either side, `DAWN_INK` gold and `DUSK_INK` sky for friends, cream for the player. They live in `packages/wire`; `meet` in `shaders/post` has the same three
+  a little brighter (`FOE_LINE`, `DAWN_LINE`, `DUSK_LINE`, `OWN_LINE`). Change them together. Bodies, minions, Spires and land keep `team_ink`.
 - A lasting place is bright while it opens and then steps back (`lasting` does this).
 
 ## Warnings
 
-A friend's mark is thin and quiet in the colour of the side; an enemy's is red, strong, and **fills until it touches the border at the moment it lands**. The outer edge of the line is the edge of the blow. A live `Zone` with `fuse` > 0.1 is warned of by itself: a lane when `reach` > 0 (`radius` is half its width), else a disc. For anything else call `warn_disc`, `warn_lane` or `warn_fan` every picture with `grow` 0..1.
+A friend's mark is thin and quiet in the colour of the side. An enemy's is a crisp red line round a dark bed you can see through, and a front of **his own magic** fills it until it touches the border at the moment it lands: coals, plates of ice, arcs, roots, the
+night sky, smoke, wheels for Tock, breaking earth for everybody else. In the last quarter the line beats twice. The outer edge of the line is the edge of the blow. What fills it is `x.brew`, a magic or GOLD for wheels; it is set to the magic of the
+ability before every hook, and a file may set it before it calls `warn_*`. Where one circle covers another the later one is only its rim (`x.hollow`). A live `Zone` with `fuse` > 0.1 is warned of by itself: a lane when `reach` > 0 (`radius` is half its width), else a disc. For anything else call `warn_disc`, `warn_lane` or `warn_fan` every picture with `grow` 0..1.
 
 ## In a crowd
 
@@ -78,11 +104,14 @@ less light, smaller and fewer pieces and shorter lives. In a duel everything is 
 
 **Where they meet.** Effects are drawn into a picture of their own (`X_MAGIC`) and laid over the scene in one place, `meet` in `shaders/post`. There
 
-- light that piles up bends toward its own colour and stops at a ceiling (`HOT`, `CEILING`). Fire on fire stays orange. In a calm picture this is lenient and a spark still burns white; the fuller it gets the stricter;
+- light that piles up bends toward its own colour and stops at a ceiling (`gathered`). Fire on fire stays orange. In a calm picture this is lenient and a spark still burns white; the fuller it gets the stricter;
 - strong light hides a little of what is under it, as paint does, instead of bleaching it;
-- on a champion an effect is only a thin veil (`VEIL`), thicker toward the outline: magic lights him from behind. Around him it is a little darker;
-- a line in the colour of the side runs along his outline (coral for the Dawn, blue for the Dusk, cream for oneself), like a painter's rim light. It is quiet when he stands alone and speaks up
-  when others stand close or light lies on him; foes are sharper than friends. `Thing.who` in `bodies.slime` holds how loud.
+- where nobody stands it burns at full power, and the ceiling is high. Toward a champion the ceiling comes down and the light sinks into a soft shade, so that he stands before it as if cut out. Round the player that shade is widest. How near the
+  next champion is comes from the small copies (mips) of the mask `X_WHO`;
+- on a champion an effect is only a thin veil (`VEIL`), thicker toward the outline: magic lights him from behind;
+- a line that says whose he is runs along his outline, like a painter's rim light, and also where he stands before another champion. It is quiet when he stands alone and speaks up when others stand close or light lies on him; foes are sharper than
+  friends, the player's is twice as wide and lies wholly outside his body. `Thing.who` in `bodies.slime` holds how loud, and a number for each champion so that `meet` can tell two apart;
+- the land steps back, darker and cooler, by `STEP_BACK` while a fight is full and by `PEAK` behind a peak (`x.hush`). Champions and magic do not.
 
 So an effect cannot cover a champion, and need not try to avoid it. What it can still do is make a mess around him.
 
@@ -94,7 +123,11 @@ So an effect cannot cover a champion, and need not try to avoid it. What it can 
 - What grows around somebody stands `clear_of(unit)` away from its middle, or a large body swallows it, and stays low on the side toward the eye: multiply its height by
   `clear_view(x, d)`, `d` the direction from the middle.
 - A `flash` lasts a tenth of a second and belongs to a blow. Nothing that lasts begins with one.
-- A state is one small clear sign, at the feet or over the head, never on the chest.
+- A state is one small clear sign, at the feet or over the head, never on the chest. What it does to the body (`charm` in `shaders/figure`) sits at the rim, on the shoulders and at the feet and leaves the middle its own paint.
+- A blow with a hand or a bolt is one small sharp star at the edge of the body, on the side it came from, and three chips, gone in a quarter of a second. No puffs.
+- What a foe has loosed keeps the colour of its magic. Its strokes get a red edge by themselves (`x.foe`; threads do not, they would be nothing but red), and a bolt one can step aside from has a dark drop with a red rim on the ground under it, as wide as
+  what it hits. When something is no danger any more set `x.foe = false`, as `surge` does.
+- Lamps of minions and friends below a reach of 5 are left out in a crowd.
 - Circles speak a language. **Red, filling, hard outer line**: it will hurt you. **Its own colour with a hard red line**: a foe owns it. **Thin and broken, hardly any fill**: a friend's.
   Decoration comes last, under everything, and wears away fast. Look at every effect from both sides (`foe=1`): they are two pictures. The number `much` of a warning or a `D_BORDER` decides: from 0.6 up the shader draws the foe's line, below it the friend's.
 
@@ -120,7 +153,11 @@ All take `mut x: Fx` first. Places are `vec3`: `over(p, up)` is `up` above the g
 
 **Shapes in the air** – `slash(at, dir, magic, size, tilt, secs)` · `dome(at, magic, radius, secs)` · `pillar(at, magic, radius, high, secs)` · `crown(at, magic, radius, high, secs)` a wall thrown outward · `whirl(at, magic, radius, high, secs)` · `spike(at, lean, magic, high, secs)` ice, root, stone or claw · `spikes(at, magic, radius, n, high, secs)` · `surf(at, dir, magic, wide, high, speed, secs)` a curling wave.
 
-**Strokes** – `zigzag(a, b, magic, wide, limbs, secs)` lightning, redrawn every other picture · `strike(at, magic, high, wide, secs)` from the sky · `streak(a, b, bow, magic, wide, secs)` one stroke bent by `bow` · `trail(key, at, magic, wide, secs)` behind something that moves, every picture; keys from `bolt_key(i, k)` and `unit_key(i, k)`, `k` 0 – 3.
+**Great moments** – `peak(at, magic, weight)` see above · `blast(at, magic, radius, secs)` petals of light on the ground, each magic its own · `chunks(at, magic, n, speed, size)` large pieces that tumble, bounce and cast a shadow; Storm throws forks over the ground
+instead · `billow(at, go, magic, wide, secs)` a lump of rolling fire · `behind(at, far)` a place behind somebody (it takes `x`, not `mut x`, and must stand in a `let`).
+
+**Strokes** – `zigzag(a, b, magic, wide, limbs, secs)` lightning, redrawn every other picture, its white heart `wide` across · `leap(a, b, bow, magic, wide, limbs, secs)` the same in an arc, over heads from body to body · `beam(a, b, magic, wide, secs)` a straight ray, its core a fifth
+of `wide`, a point at `a` and blunt at `b` · `strike(at, magic, high, wide, secs)` from the sky · `streak(a, b, bow, magic, wide, secs)` one stroke bent by `bow` · `trail(key, at, magic, wide, secs)` behind something that moves, every picture; keys from `bolt_key(i, k)` and `unit_key(i, k)`, `k` 0 – 3.
 
 **Whole sentences** – `impact(at, dir, magic, size)` a bolt that arrives · `slam(at, magic, radius)` something that comes down · `sign(at, shape, magic, size, secs)`.
 
@@ -133,7 +170,8 @@ A borrow to know: inside `burst(mut x, ...)` no argument may read `x`. Take `x.d
 `SPR_` MOTE SPARK FLAME FLAMES EMBER SMOKE PUFF ASH · SNOW PLATE SHARD CHUNK DROP FORK FORKS LEAF · FROND PETAL THORN DUST ROCK STAR GLINT COMET · RUNE + 0..7 · WISP EYE SLASH DAB STROKE BUBBLE FEATHER RING · HALO, SIGN + magic (46 is Shade's), SWIRL · CRACK SPLAT COIN BLOSSOM ROOT MOTH, two cells of noise · GEAR CLOUD BURST BLADE CLAW ARROW. Red in the sheet is cover, green the bright part, blue shading, alpha the order in which it wears away.
 
 Traits to add up: FLAT lies on the ground, LICKS sways like fire, DIAL wears like a clock, THIN, AFLOAT does not fade at the ground, LATE dark but over the lights.
-Meshes: MESH_BALL RING CONE SHARD CRESCENT DISC LANE PETAL HELIX FANG SURF TUBE. Patterns: G_VEIL ICE FIRE STONE SHADOW BARK BLADE COLUMN STORM STARS PLATES WIND. Ribbons: R_BRUSH BOLT FIRE SHADOW STARS VINE ICE WIND.
+Meshes: MESH_BALL RING CONE SHARD CRESCENT DISC LANE PETAL HELIX FANG SURF TUBE. Patterns: G_VEIL ICE FIRE STONE SHADOW BARK BLADE COLUMN STORM STARS PLATES WIND BLAST. Ribbons: R_BRUSH BOLT FIRE SHADOW STARS VINE ICE WIND BEAM.
+Drawings beside those the verbs use: D_BLAST (`number` the magic), D_SHADOW, D_DART (a lane). A `Form` may fall (`fall`, it bounces once or twice and has a shadow), be slowed (`drag`) and tumble (`roll`: axis times speed).
 
 ## A champion's file
 
