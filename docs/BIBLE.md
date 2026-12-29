@@ -178,7 +178,7 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 - *Eyespot (passive)*: hits from behind the target deal 25% more; the eyespots flare when she is behind.
 - *Q Duskblades*: a fan of three crescent blades, range 4.5, marking what they hit for 4 s.
 - *W Moult* (Astral): leaves a still husk and is unseen for 1.3 s with haste; the husk bursts into stardust when struck or after 2 s.
-- *E Flit*: dashes 4.5 through enemies; hitting a marked one returns 70% of the wait.
+- *E Flit*: dashes 4.5 through enemies; hitting a marked one returns 85% of the wait. A takedown readies Moult and Flit at once.
 - *R Eclipse*: vanishes round one champion, striking five times from five sides, more to the wounded.
 
 ### 4 · Kindle, the Ember Fox · Fighter · Ember / Shade
@@ -206,7 +206,7 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 **Moves.** Looms, folds his arms, laughs. Leans into flight, the whirlwind bending behind him. Casts with whole-body throws.
 **Kit.**
 - *Charged Air (passive)*: his path stays charged for 3 s; foes who touch it take 8% more from him for 3 s.
-- *Q Forked Bolt*: lightning 7 long strikes a line after 0.3 s; where it crosses a hailcloud, the cloud bursts.
+- *Q Forked Bolt*: lightning 7.8 long strikes a line after 0.3 s; where it crosses a hailcloud, the cloud bursts.
 - *W Hailcloud* (Frost): throws a cloud that hangs 4 s, silencing for 0.8 s when it lands, then slowing.
 - *E Thunderstep*: becomes lightning and strikes down 4.5 away, or at any hailcloud of his within 9.
 - *R Eye of the Storm*: a wall of storm of radius 4.2 closes after 1.4 s for heavy damage; crossing it stuns 0.9 s.
