@@ -279,9 +279,20 @@ fn cast_show(mut w: World, champ: i32, slot: i32, t: i32) {
             dash(mut w, t, 0, ALONG, 4.5, 0.12, 0.0)
             if t == 4 { place(mut w, 67, -2, me, 0.55, 4.5, 99.0, 3.0, 0) } }
         63 => { if t == 0 { place(mut w, 66, 3, foe, 4.2, 0.0, 1.4, 2.0, 0) } }
-        70 => { if t == 6 { tell(mut w, E_FIRE, 0, -1, 70, 0, 0.6, me + ALONG * 2.0) } }
-        72 => { if t == 0 { place(mut w, 72, 2, me + ALONG * 2.0, 0.9, 0.0, 1.2, 3.0, 0) } }
-        73 => { if t == 0 { place(mut w, 73, 3, SITE, 5.5, 0.0, 0.2, 4.2, 0) } }
+        70 => { if t == 0 { sentry(mut w, 20, SITE) } }
+        71 => { if t == 0 { sentry(mut w, 20, SITE + vec2(1.4, 2.6))
+                sentry(mut w, 21, SITE + vec2(-1.6, -2.2))
+                w.event_n = 1
+                place(mut w, 72, 1, me, 0.55, 8.0, 0.2, 0.6, 0)
+                for i in 20usize..22usize { let p = w.units[i].pos
+                    let d = foe - p
+                    act(mut w, i, A_ATTACK, 0.6)
+                    place(mut w, 72, 1, p, 0.4, len2(d) + 1.0, 0.2, 0.6, 0)
+                    w.zones[(i - 19usize)].dir = dir2(d) } } }
+        72 => { if t == 0 { place(mut w, 73, -2, foe, 0.9, 0.0, 0.5, 1.2, 0) }
+            if t == 40 { place(mut w, 74, 2, foe, 1.4, 0.0, 0.05, 0.5, 0) } }
+        73 => { if t == 0 { place(mut w, 75, 3, SITE, 5.5, 0.0, 0.2, 4.2, 0) }
+            if t == 126 { tell(mut w, E_KIT, 0, -1, 2, 0, 0.0, SITE) } }
         80 => { dash(mut w, t, 1, ALONG, 2.6, 0.24, 0.0) }
         81 => { if t == 20 { tell(mut w, E_BLOCK, 5, 0, 0, 0, 0.0, me) }
             if t == 23 { tell(mut w, E_HIT, 0, 5, 1, 0, 90.0, foe) } }
@@ -297,6 +308,10 @@ fn cast_show(mut w: World, champ: i32, slot: i32, t: i32) {
         _ => {}
     }
 }
+fn sentry(mut w: World, i: i32, at: vec2) { stand(mut w, i.to_usize(), K_CHILD, CHILD_SENTRY, 0, at)
+    w.units[i.to_usize()].owner = 0
+    note_child(mut w, i, at) }
+fn note_child(mut w: World, i: i32, at: vec2) { tell(mut w, E_SPAWN, i, 0, CHILD_SENTRY, 0, 0.0, at) }
 fn tell_zone(mut w: World, look: i32, slot: i32, at: vec2, r: f32) { place(mut w, look, slot, at, r, 0.0, 0.0, 0.1, 0) }
 /// Moves the caster `far` along `d` from tick `from` on, over `secs`, `high` in the middle.
 fn dash(mut w: World, t: i32, from: i32, d: vec2, far: f32, secs: f32, high: f32) {

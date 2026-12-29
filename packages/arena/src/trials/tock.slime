@@ -1,4 +1,4 @@
-//! Does Tock do what the bible says? Nothing is checked yet.
+//! Does Tock do what the bible says?
 use kit.*
 use field.*
 use sim.*
@@ -12,4 +12,163 @@ use sim.growth.*
 use sim.shop.*
 use crate.bench.{ALL, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet, step_on, wait, well_placed}
 
-pub fn trial(mut w: World, mut t: Tally) {}
+const ME: i32 = 7
+/// Orders a sentry planted at `at` and lets it stand up.
+fn plant(mut w: World, at: vec2) { bid(mut w, ME, O_CAST, Q, -1, at)
+    wait(mut w, 0.6) }
+/// Sparks all his sentries let go within `secs`.
+fn sparks(mut w: World, secs: f32) -> i32 { let mut n = 0
+    for _ in 0..(secs * 30.0).trunc_i32() { let f = children(w, ME, CHILD_SENTRY)
+        let mut was = [0.0; 8]
+        for i in 0..min(f.n, 8) { was[i.to_usize()] = w.units[f.id[i]].cool }
+        step_on(mut w)
+        for i in 0..min(f.n, 8) { if w.units[f.id[i]].cool > was[i.to_usize()] + 0.3 { n += 1 } } }
+    n }
+/// What one Furnace Beam at `at` costs unit `foe`.
+fn beam(mut w: World, at: vec2, foe: i32) -> f32 { w.seats[ME].cool[W] = 0.0
+    w.units[foe].surge_rest = 9.0
+    bid(mut w, ME, O_CAST, W, -1, at)
+    let mut n = 0.0
+    for _ in 0..30 { step_on(mut w)
+        for k in 0..w.event_n { let e = w.events[k]
+            if e.kind == E_HIT && e.target == foe && e.a == W { n += e.amount } } }
+    n }
+pub fn trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    let foe = 0
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, foe, vec2(30.0, 30.0))
+    put(mut w, 1, vec2(-30.0, 30.0))
+    for i in [ME, foe, 1, 8] { grown(mut w, i, 9) }
+    wait(mut w, 0.3)
+    // Overwind: quicker near his sentries only
+    let plain = w.units[ME].haste
+    plant(mut w, vec2(3.0, 0.0))
+    expect(mut t, close_to(w.units[ME].haste, plain + 15.0, 0.1), "15 haste near a sentry of his")
+    put(mut w, ME, vec2(-12.0, 0.0))
+    wait(mut w, 0.2)
+    expect(mut t, close_to(w.units[ME].haste, plain, 0.1), "and none far from it")
+    put(mut w, ME, vec2(0.0, 0.0))
+    // three stand at once, the oldest makes room
+    plant(mut w, vec2(0.0, 3.0))
+    plant(mut w, vec2(0.0, -3.0))
+    expect(mut t, children(w, ME, CHILD_SENTRY).n == 3, "three charges, three sentries")
+    w.seats[ME].charges[Q] = 1
+    let first = children(w, ME, CHILD_SENTRY).id[0]
+    let old = w.units[first].id
+    plant(mut w, vec2(3.0, 1.0))
+    let now = children(w, ME, CHILD_SENTRY)
+    let mut gone = true
+    for i in 0..now.n { if w.units[now.id[i]].id == old { gone = false } }
+    expect(mut t, now.n == 3 && gone, "a fourth takes the place of the oldest")
+    // they shoot by themselves, and at whom he strikes rather than at whom is closest
+    put(mut w, foe, vec2(4.6, 0.0))
+    put(mut w, 1, vec2(1.8, 0.0))
+    wait(mut w, 3.2)
+    let a = w.units[foe].hp
+    let b = w.units[1].hp
+    expect(mut t, b < w.units[1].hp_max - 40.0, "sentries shoot by themselves")
+    bid(mut w, ME, O_HIT, 0, foe, vec2(0.0, 0.0))
+    wait(mut w, 2.5)
+    expect(mut t, a - w.units[foe].hp > (b - w.units[1].hp) * 2.0, "they join in on whom he strikes ({a - w.units[foe].hp:.0} and {b - w.units[1].hp:.0})")
+    halt_all(mut w)
+    put(mut w, 1, vec2(-30.0, 30.0))
+    // overwound after a cast
+    w.units[foe].hp = w.units[foe].hp_max
+    wait(mut w, 3.5)
+    let slow = sparks(mut w, 2.9)
+    w.units[foe].hp = w.units[foe].hp_max
+    bid(mut w, ME, O_CAST, E, -1, vec2(-5.0, 0.0))
+    let fast = sparks(mut w, 2.9)
+    expect(mut t, slow >= 6 && fast >= slow + 3, "they fire faster after he casts ({slow}, then {fast} in 2.9 s)")
+    // destroyed like anything else
+    let s = children(w, ME, CHILD_SENTRY).id[2]
+    harm(mut w, foe, s, 9999.0, H_TRUE, -1, 0)
+    wait(mut w, 0.1)
+    expect(mut t, children(w, ME, CHILD_SENTRY).n == 2, "a sentry can be destroyed")
+    halt_all(mut w)
+    // Furnace Beam: where the beams cross it hurts most
+    grown(mut w, ME, 9)
+    let f = children(w, ME, CHILD_SENTRY)
+    for i in 0..f.n { let q = f.id[i]
+        w.units[q].pos = vec2(0.0, 4.0 - 8.0 * i.to_f32())
+        w.units[q].cool = 99.0 }
+    put(mut w, foe, vec2(6.0, 0.0))
+    let crossed = beam(mut w, vec2(6.0, 0.0), foe)
+    for i in 0..f.n { w.units[f.id[i]].cool = 99.0 }
+    let missed = beam(mut w, vec2(3.0, 0.0), foe)
+    expect(mut t, missed > 80.0 && close_to(crossed / max(missed, 1.0), 1.7, 0.06), "two sentries add their beams where he points ({crossed:.0} to {missed:.0})")
+    for i in 0..f.n { dismiss(mut w, f.id[i]) }
+    halt_all(mut w)
+    // Spring Trap: up goes the first foe, and the trap is spent
+    put(mut w, foe, vec2(20.0, 20.0))
+    grown(mut w, ME, 9)
+    bid(mut w, ME, O_CAST, E, -1, vec2(4.0, 0.0))
+    wait(mut w, 1.0)
+    let whole = w.units[foe].hp_max
+    w.units[foe].hp = whole
+    put(mut w, foe, vec2(4.0, 0.3))
+    wait(mut w, 0.35)
+    expect(mut t, w.units[foe].state[S_TOSS] > 0.5 && w.units[foe].hp < whole - 60.0, "the trap tosses the first foe who steps on it")
+    wait(mut w, 1.5)
+    put(mut w, 1, vec2(4.0, 0.0))
+    wait(mut w, 0.4)
+    expect(mut t, w.units[1].state[S_TOSS] <= 0.0, "and is spent")
+    put(mut w, 1, vec2(-30.0, 30.0))
+    put(mut w, foe, vec2(20.0, 20.0))
+    // friends bounce over walls
+    let mut d = dice(77u32)
+    let mut over = 0
+    let mut tries = 0
+    for _ in 0..12000 { let (at, dir) = ledge(w, mut d)
+        if len2(at) < 0.1 { continue }
+        tries += 1
+        put(mut w, ME, at - dir * 3.0)
+        grown(mut w, ME, 9)
+        bid(mut w, ME, O_CAST, E, -1, at)
+        wait(mut w, 0.9)
+        put(mut w, 8, at - dir * 0.6)
+        let goal = far_side(w, at, dir)
+        bid(mut w, 8, O_MOVE, 0, -1, goal)
+        wait(mut w, 1.3)
+        if dist(w.units[8].pos, goal) < 3.0 && well_placed(w, 8) { over += 1 }
+        for k in 0..ZONES { if w.zones[k].owner == ME { w.zones[k].live = false } }
+        halt_all(mut w)
+        if tries == 12 { break } }
+    expect(mut t, tries >= 8 && over >= tries - 1, "friends who step on the trap bounce over walls ({over} of {tries})")
+    // Grand Mechanism: slow, double speed for the sentries, a stun when the hand has come round, and only inside
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, foe, vec2(5.0, 1.0))
+    put(mut w, 1, vec2(13.0, 0.0))
+    grown(mut w, ME, 9)
+    grown(mut w, foe, 9)
+    plant(mut w, vec2(3.5, -1.5))
+    let post = children(w, ME, CHILD_SENTRY).id[0]
+    w.units[post].hp = 99999.0
+    wait(mut w, 3.2)
+    let before = sparks(mut w, 3.3)
+    bid(mut w, ME, O_CAST, R, -1, vec2(4.5, 0.0))
+    wait(mut w, 0.7)
+    expect(mut t, close_to(much(w, foe, S_SLOW), 0.35, 0.01) && !has(w, 1, S_SLOW), "the Mechanism slows those inside by 35%")
+    w.units[foe].hp = w.units[foe].hp_max
+    w.units[ME].own[4] = 0.0
+    let during = sparks(mut w, 3.3)
+    expect(mut t, during >= before * 2, "and a sentry in it fires twice as fast ({before}, then {during})")
+    expect(mut t, w.units[ME].own[3] > 0.8 && !held(w, foe), "the hand goes round before it strikes")
+    let c = w.units[foe].hp
+    wait(mut w, 0.5)
+    expect(mut t, has(w, foe, S_STUN) && !has(w, 1, S_STUN) && w.units[foe].hp < c - 150.0, "when it has come round everyone inside is stunned")
+}
+/// A place before a wall thin enough to be flung over, and the way across; the middle of the field when this try found none.
+fn ledge(w: World, mut d: Dice) -> (vec2, vec2) {
+    let p = anywhere(w, mut d, 2.2)
+    let dir = from_heading(d.span(0.0, TAU))
+    if room_at(w, p - dir * 3.0) < 1.5 || !clear(w, p - dir * 3.0, p + dir * 0.8, 0.6) || room_at(w, p + dir * 2.4) > 0.0 { return (vec2(0.0, 0.0), dir) }
+    let q = far_side(w, p, dir)
+    if len2(q) < 0.1 { return (vec2(0.0, 0.0), dir) }
+    (p, dir)
+}
+/// The first good footing behind that wall, or the middle of the field.
+fn far_side(w: World, p: vec2, dir: vec2) -> vec2 { for k in 11..32 { let q = p + dir * (k.to_f32() * 0.25)
+        if room_at(w, q) > 1.2 { return q } }
+    vec2(0.0, 0.0) }
