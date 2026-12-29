@@ -67,6 +67,17 @@ DynamicUser=yes
 
 `GET /health` answers `ok rooms=2 players=11`. SIGTERM closes it. Rooms live in memory: restarting the relay ends them.
 
+**On Cloudflare** no server is needed. `wrangler.jsonc` describes one Worker, `leyfall`: Cloudflare hands out `live/page/index.html` by itself, and `cloud/worker.mjs` answers `/ws`. Every room is a Durable Object of its own, which runs the same rules for rooms as the relay does, compiled from the same Slime (`live/net.wasm`, from `packages/net`). It wakes when somebody comes, and closes after a minute without anybody or two hours without a match. The page names its room in the address of the line (`/ws?room=KFKQB`, `/ws?room=new`), because Cloudflare has to know the room before it can open the line.
+
+```sh
+tools/build.sh && tools/live.sh       # live/ holds what is served, and is kept in the repository: Cloudflare has no Slime compiler
+npx wrangler dev                      # the whole of it on this computer, at http://localhost:8787
+npx wrangler deploy                   # needs a login; not needed when the repository is connected in the dashboard
+node tools/nettabs.mjs http://127.0.0.1:8787        # two pages meet there and must see the same world
+```
+
+Page and rooms must come from the same build, which `tools/live.sh` sees to; whoever still has an older page open is told to reload. When a new version goes live, rooms in play are cut off sooner or later, as with a relay that is started again. It has been tried in Cloudflare's own runtime on one computer, not yet across the internet.
+
 **A page elsewhere** can use a relay with `?relay=wss://play.example.org`. A page served by `https` can only reach `wss`.
 
 **Without any server**, two tabs or windows of the same browser play together when the game is opened as a file. The tab that opens the room keeps it; when it closes, the room is gone. `?relay=tabs` does the same on a served page. A page inside another page does it too, as it does not come from a relay; when it is sealed off, so that it has no origin of its own, tabs cannot find each other either, and it offers no rooms.

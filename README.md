@@ -6,7 +6,7 @@ Everything is written in [Slime](https://github.com/robzilla1738/slime): rules, 
 
 ## Play
 
-Open `dist/index.html` in a browser. It needs WebGL 2 and a graphics card; Chrome, Edge, Firefox and Safari have it. Alone, bots take the other nine places.
+Open `live/page/index.html` in a browser; it is the finished game, all of it. (`tools/build.sh` makes the same page as `dist/index.html`.) It needs WebGL 2 and a graphics card; Chrome, Edge, Firefox and Safari have it. Alone, bots take the other nine places.
 
 ### With a mouse
 
@@ -60,9 +60,19 @@ tools/build.sh                       # makes dist/index.html, if you do not have
 $SLIME run packages/relay --backend native --grant-net 'listen:0.0.0.0:7777' --grant-fs ./dist --grant-fs-ro
 ```
 
-Everybody on the same network opens `http://YOUR-ADDRESS:7777/`, one of them chooses "Play with friends" and makes a room, and the others type its five letters or open its link. Up to ten play and six watch; bots fill the open places, whoever loses the line comes back into the running match. For the internet, put the program on a server behind something that speaks TLS: [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) has the few lines for that.
+Everybody on the same network opens `http://YOUR-ADDRESS:7777/`, one of them chooses "Play with friends" and makes a room, and the others type its five letters or open its link. Up to ten play and six watch; bots fill the open places, whoever loses the line comes back into the running match. For the internet, put the program on a server behind something that speaks TLS (the few lines for that are in [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)), or let Cloudflare do it: see below.
 
 To try it without any of this, open `dist/index.html` in two tabs of one browser: they find each other by the five letters.
+
+## Put it on the internet
+
+`live/` and `wrangler.jsonc` are ready for Cloudflare: the page as a file, and a room for each group of friends (`cloud/worker.mjs`). Once, in the Cloudflare dashboard: Workers & Pages, Create application, import this repository, name it `leyfall`, leave the build command empty and the deploy command as it is (`npx wrangler deploy`). From then on every push to `main` goes live. After a change to the game:
+
+```sh
+tools/build.sh && tools/live.sh      # puts the new build into live/, then commit and push
+```
+
+[docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) has the details, and how to host it on a server of your own.
 
 ## Build and change
 
