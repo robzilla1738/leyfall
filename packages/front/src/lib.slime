@@ -25,6 +25,8 @@ mod talk
 pub use talk.{listen, overlay}
 mod results
 mod learn
+mod phone
+mod slate
 use bits.{shade, ID_WISHES, ID_BLOCK}
 
 const LAST_LOOK: f32 = 5.5         // seconds one watches the Heartwell break
@@ -59,11 +61,11 @@ fn enter(mut f: Front, mut l: Link) {
 pub fn show(mut f: Front, mut pen: Pen, mut l: Link, mut d: Desk, mut ear: Ear, w: World, mut deck: Deck) {
     match f.page {
         AT_LOAD => { faces.load(mut f, mut pen) }
-        AT_TITLE => { title.title(mut f, mut pen, mut l) }
-        AT_FRIENDS => { friends.friends(mut f, mut pen, mut l) }
-        AT_CHOOSE => { choose.choose(mut f, mut pen, mut l, mut deck) }
+        AT_TITLE => { if pen.phone { phone.title.title(mut f, mut pen, mut l) } else { title.title(mut f, mut pen, mut l) } }
+        AT_FRIENDS => { if pen.phone { phone.friends.friends(mut f, mut pen, mut l) } else { friends.friends(mut f, mut pen, mut l) } }
+        AT_CHOOSE => { if pen.phone { phone.choose.choose(mut f, mut pen, mut l, mut deck) } else { choose.choose(mut f, mut pen, mut l, mut deck) } }
         AT_FACES => { faces.versus(mut f, mut pen, l, mut deck) }
-        AT_RESULT => { results.results(mut f, mut pen, mut l, w) }
+        AT_RESULT => { if pen.phone { phone.results.results(mut f, mut pen, mut l, w) } else { results.results(mut f, mut pen, mut l, w) } }
         _ => {}
     }
     if f.page != AT_LOAD { score_menu(mut ear, if f.page == AT_CHOOSE || f.page == AT_FACES { 1 } else { 0 }, pen.dt, mut deck) }
@@ -76,16 +78,21 @@ pub fn sheets(mut f: Front, mut pen: Pen, mut d: Desk, mut deck: Deck) {
     let sh = pen.h
     let was = f.sheet
     if f.sheet != SHEET_NONE && pen.hand.takes(KY_ESC) { f.sheet = SHEET_NONE }
-    learn.how(mut f, mut pen)
+    if pen.phone { phone.learn.how(mut f, mut pen) } else { learn.how(mut f, mut pen) }
     let up = pen.warm(ID_WISHES, f.sheet == SHEET_WISHES, 18.0)
     if up > 0.01 { pen.fade = up
         shade(mut pen, 0.62, if f.sheet == SHEET_WISHES { ID_BLOCK } else { 0 })
-        let r = around(sw * 0.5, sh * 0.5 - 16.0 * (1.0 - up), 700.0, 590.0)
+        // on a phone they need the whole height, and what ends them stands beside the tabs
+        let s = slate.safe(pen)
+        let t = slate.point(pen)
+        let r = if pen.phone { around(s.mid_x(), s.mid_y() + 2.0 * t - 16.0 * (1.0 - up), min(s.w, 640.0 * t), s.h - 4.0 * t) } else { around(sw * 0.5, sh * 0.5 - 16.0 * (1.0 - up), 700.0, 590.0) }
         pen.panel(r, tint(0xa890ffu32, 1.0))
-        pen.text(r.mid_x(), r.y + 54.0, gilded(32.0).middle(), "Settings")
-        settings(mut d, mut pen, mut deck, rect(r.x + 40.0, r.y + 82.0, r.w - 80.0, 420.0))
-        if f.sheet == SHEET_WISHES && pen.button(ID_WISHES + 1, rect(r.right() - 220.0, r.foot() - 62.0, 180.0, 42.0), "Done", B_MAIN, true) { f.sheet = SHEET_NONE }
+        if !pen.phone { pen.text(r.mid_x(), r.y + 54.0, gilded(32.0).middle(), "Settings") }
+        settings(mut d, mut pen, mut deck, if f.phone { rect(r.x + 18.0 * t, r.y + 12.0 * t, r.w - 36.0 * t, r.h - 22.0 * t) } else { rect(r.x + 40.0, r.y + 82.0, r.w - 80.0, 420.0) })
+        if f.sheet == SHEET_WISHES && pen.button(ID_WISHES + 1, if f.phone { rect(r.right() - 126.0 * t, r.y + 10.0 * t, 110.0 * t, 40.0 * t) } else { rect(r.right() - 220.0, r.foot() - 62.0, 180.0, 42.0) }, "Done", B_MAIN, true) { f.sheet = SHEET_NONE }
         pen.fade = 1.0 }
     keep_wishes(mut d, mut deck, pen)
+    for i in 0usize..f.paper_n.to_usize() { let r = f.paper[i]
+        deck.field(if f.paper_on[i] { 2 } else { 1 }, r.x, r.y, r.z, r.w) }
     if f.sheet != was { sound_tap(mut deck, if f.sheet == SHEET_NONE { N_CLOSE } else { N_OPEN }) }
 }

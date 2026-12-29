@@ -20,8 +20,23 @@ pub const ID_TALK: i32 = 5400
 pub const ID_RESULT: i32 = 5500
 pub const ID_HOW: i32 = 5600
 pub const ID_WISHES: i32 = 5700
+pub const ID_SHEET: i32 = 5800       // what a phone lays over its pages
 pub const ID_BLOCK: i32 = -1
 
+/// A field, or what opens one, lies there: the page lays one of its own on it, or a phone would show no keyboard. `on` while letters go into it.
+pub fn paper(mut f: Front, pen: Pen, r: Rect, on: bool) {
+    if !pen.touch || f.sheet != SHEET_NONE || f.paper_n >= 4 { return }
+    let i = f.paper_n.to_usize()
+    f.paper[i] = vec4(r.x, r.y, r.w, r.h) * pen.u
+    f.paper_on[i] = on
+    f.paper_n += 1
+}
+/// What the finger wants to read about: a tap opens the words about `id` (from `first` to `last`), and any other tap closes them.
+pub fn leaf_through(mut f: Front, pen: Pen, first: i32, last: i32) {
+    if !pen.touch { return }
+    let on = pen.clicked
+    if on >= first && on < last { f.read = if f.read == on { 0 } else { on }
+        f.place_y = pen.y } else { for i in 0usize..5usize { if pen.hand.fingers[i].fresh { f.read = 0 } } } }
 /// Is this a screen as low as a phone held sideways?
 pub fn low(pen: Pen) -> bool { pen.h < 760.0 }
 /// Dusk over the whole picture; `id` stops the pointer from going through.
@@ -82,7 +97,7 @@ pub fn back(mut pen: Pen, id: i32, label: str, keys: bool) -> bool {
     let x = 40.0
     let y = if low(pen) { 18.0 } else { 34.0 }
     let l = strong(19.0, CREAM)
-    let r = rect(x, y, pen.wide(l, label) + 62.0, 42.0)
+    let r = rect(x, y, pen.wide(l, label) + 62.0, if pen.touch { max(42.0 * pen.thumb, 42.0) } else { 42.0 })
     let k = pen.heat(id, false)
     pen.gloom(r.mid_x(), r.mid_y(), r.w + 120.0, 110.0, 0.45)
     pen.wire(x + 18.0 - 4.0 * k, r.mid_y(), x + 24.0 - 4.0 * k, r.mid_y() - 6.0, x + 30.0 - 4.0 * k, r.mid_y() - 11.0, 3.0, GOLD_LIGHT, GOLD, 0.2, 1.0)
@@ -129,7 +144,7 @@ pub fn bars(mut pen: Pen, x: f32, y: f32, ping: i32, away: bool) {
 pub fn slip(mut f: Front, mut pen: Pen, x: f32, id: i32, sign: i32, name: str, more: str, words: str, last: str, ink: vec4) {
     let sw = pen.w
     let sh = pen.h
-    if pen.hot != id { return }
+    if (if pen.touch { f.read } else { pen.hot }) != id { return }
     if f.tip_id != id { f.tip_t = if f.tip_id != 0 && f.tip_t > 0.2 { 0.1 } else { 0.0 }
         f.tip_id = id }
     f.tip_t += pen.dt
@@ -141,7 +156,7 @@ pub fn slip(mut f: Front, mut pen: Pen, x: f32, id: i32, sign: i32, name: str, m
     let text_h = pen.prose_high(wide - 40.0, l, words)
     let last_h = if last.len() > 0usize { pen.prose_high(wide - 40.0, q, last) + 14.0 } else { 0.0 }
     let high = 82.0 + text_h + last_h
-    let mut r = rect(min(x, sw - wide - 12.0), pen.y - high * 0.5, wide, high)
+    let mut r = rect(min(x, sw - wide - 12.0), (if pen.touch { f.place_y } else { pen.y }) - high * 0.5, wide, high)
     r.y = clamp(r.y, 12.0, max(sh - high - 12.0, 12.0))
     pen.fade = up
     pen.note(r, ink)

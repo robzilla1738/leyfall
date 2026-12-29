@@ -15,12 +15,36 @@ use crate.words.{who, hard, hard_name, strength, lacks, whole}
 use crate.talk.{lines, writing, ask_name}
 
 const SORTS: i32 = 7
-fn sort_name(k: i32) -> String { if k == 6 { "Specialist".to_string() } else { type_name(k) } }
-fn sort_of(v: i32) -> i32 { if v == 7 { 6 } else { type_of(v) } }
-fn sort_sign(k: i32) -> i32 { if k == 6 { SG_GEAR } else { SG_TYPE + k } }
+pub fn sort_name(k: i32) -> String { if k == 6 { "Specialist".to_string() } else { type_name(k) } }
+pub fn sort_of(v: i32) -> i32 { if v == 7 { 6 } else { type_of(v) } }
+pub fn sort_sign(k: i32) -> i32 { if k == 6 { SG_GEAR } else { SG_TYPE + k } }
 
 /// Which chair the click on a portrait is for.
-fn chair_of(f: Front, l: Link) -> i32 { if f.aim >= 0 { f.aim } else { l.lobby.seat() } }
+pub fn chair_of(f: Front, l: Link) -> i32 { if f.aim >= 0 { f.aim } else { l.lobby.seat() } }
+
+/// On a new chair one brings along what one likes to play, or else the next that is free.
+pub fn settle(mut f: Front, mut l: Link, mine: i32) {
+    if mine == f.sat { return }
+    f.sat = mine
+    if mine < 0 { return }
+    for _ in 0..9 { if l.lobby.free(f.pick, mine) { break }
+        f.pick = (f.pick + 1) % 10 }
+    l.champ(mine, f.pick)
+    l.spell(mine, f.spell) }
+/// One of the ten was chosen, for one's own chair or for the one that `aim` names. `may`: it is free, and that chair can still change its mind.
+pub fn pick(mut f: Front, mut l: Link, i: i32, chair: i32, may: bool) {
+    if f.aim < 0 { f.pick = i
+        f.pick_t = 0.0 }
+    if may { l.champ(chair, i)
+        if f.aim < 0 { f.save = true }
+        f.aim = -1 } }
+/// The way out of the page. It closes so much that one may ask for it once too often; friends are not left by accident.
+pub fn part(mut f: Front, mut l: Link) {
+    if others_in(l.lobby) && f.sure <= 0.0 { f.sure = 2.5
+        return }
+    let to = if l.wire == WIRE_NONE { AT_TITLE } else { AT_FRIENDS }
+    quit(mut f, mut l)
+    arrive(mut f, to) }
 
 pub fn choose(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck) {
     let sw = pen.w
@@ -28,12 +52,7 @@ pub fn choose(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck) {
     let small = low(pen)
     let mine = l.lobby.seat()
     let alone = l.wire == WIRE_NONE
-    // on a new chair one brings along what one likes to play, or else the next that is free
-    if mine != f.sat { f.sat = mine
-        if mine >= 0 { for _ in 0..9 { if l.lobby.free(f.pick, mine) { break }
-                f.pick = (f.pick + 1) % 10 }
-            l.champ(mine, f.pick)
-            l.spell(mine, f.spell) } }
+    settle(mut f, mut l, mine)
     // it turns with the pointer
     f.turn = f.turn + (((pen.x / sw) - 0.5) * 1.5 - f.turn) * chase(5.0, pen.dt)
     // dusk to both sides, so that words can be read
@@ -50,13 +69,12 @@ pub fn choose(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck) {
     main_button(mut f, mut pen, mut l, mut deck, alone, small)
     card(mut f, mut pen, mut l, small)
     ability_slip(mut f, mut pen, left + if small { 334.0 } else { 470.0 })
+    leaf_through(mut f, pen, ID_ABILITY, ID_SPELL + 4)
     if !alone && (f.name.n == 0 || f.field == FIELD_NAME) { ask_name(mut f, mut pen) }
     f.sure = max(f.sure - pen.dt, 0.0)
     if f.sure > 0.0 { pen.glow(130.0, 55.0, 420.0, 170.0, thin(tint(0xd8405au32, 1.0), 0.6 * sat(f.sure * 2.0))) }
     if back(mut pen, ID_CHOOSE + 39, if alone { "Back" } else if f.sure > 0.0 { "Really leave?" } else { "Leave the room" }, f.field == FIELD_NONE && f.sheet == SHEET_NONE && f.place < 0 && f.aim < 0) {
-        // Escape closes so much that one may press it once too often; friends are not left by accident
-        if others_in(l.lobby) && f.sure <= 0.0 { f.sure = 2.5 } else { quit(mut f, mut l)
-            arrive(mut f, if alone { AT_TITLE } else { AT_FRIENDS }) } }
+        part(mut f, mut l) }
     if pen.hand.takes(KY_ESC) { f.place = -1
         f.aim = -1 }
 }
@@ -99,7 +117,7 @@ fn about(mut f: Front, mut pen: Pen, mut l: Link, x: f32, top: f32, small: bool)
     spells(mut f, mut pen, mut l, x, y, small)
     pen.fade = 1.0
 }
-fn reach(v: i32) -> str { let r = base(v).reach
+pub fn reach(v: i32) -> str { let r = base(v).reach
     if r > 4.5 { "strikes from afar" } else if r > 2.8 { "strikes from a few steps" } else { "strikes up close" } }
 fn abilities(mut f: Front, mut pen: Pen, x: f32, y: f32, small: bool) {
     let v = f.pick
@@ -117,9 +135,9 @@ fn abilities(mut f: Front, mut pen: Pen, x: f32, y: f32, small: bool) {
         if k > 0.02 { pen.shine(r, radius, look, 18.0, thin(magic_ink(m), 0.45 * k)) }
         pen.sign_in(r, SG_ABILITY + v * 5 + slot, radius, look, WHITE, 0.0, 0.10 * k)
         pen.frame(r, radius, look, mingle(mingle(magic_ink(m), GOLD, 0.45), GOLD_LIGHT, k), 1.8)
-        if slot < 4 { pen.key_cap(r.mid_x(), r.foot() + 2.0, if small { 19.0 } else { 22.0 }, keys[slot.to_usize()]) }
+        if slot < 4 && !pen.touch { pen.key_cap(r.mid_x(), r.foot() + 2.0, if small { 19.0 } else { 22.0 }, keys[slot.to_usize()]) }
         pen.spot(id, r) }
-    if !small { pen.text(x + 2.0, y + size + 42.0, plain(18.0, QUIET), "Point at one to read about it") }
+    if !small { pen.text(x + 2.0, y + size + 42.0, plain(18.0, QUIET), if f.touch { "Tap one to read about it" } else { "Point at one to read about it" }) }
 }
 /// The words of an ability as it is on its first rank in the hands of a beginner.
 fn ability_slip(mut f: Front, mut pen: Pen, x: f32) {
@@ -132,8 +150,9 @@ fn ability_slip(mut f: Front, mut pen: Pen, x: f32) {
         let a = ability(v, min(slot, 3), 1)
         let n = a.base + a.by_attack * base(v).attack
         slip(mut f, mut pen, x, id, SG_ABILITY + v * 5 + slot, ability_name(v, slot), more, ability_text(v, slot, a, n), "", magic_ink(m)) }
+    let touch = f.touch
     for i in 0..4 { let id = ID_SPELL + i
-        slip(mut f, mut pen, x, id, SG_SPELL + i, spell_name(i), "On F, once in a while", spell_text(i), "", GOLD) }
+        slip(mut f, mut pen, x, id, SG_SPELL + i, spell_name(i), if touch { "Above your thumb, once in a while" } else { "On F, once in a while" }, spell_text(i), "", GOLD) }
 }
 fn spells(mut f: Front, mut pen: Pen, mut l: Link, x: f32, y: f32, small: bool) {
     let size = if small { 40.0 } else { 58.0 }
@@ -191,11 +210,7 @@ fn ten(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, small: bool) {
             pen.text(x, y + size + if small { 17.0 } else { 23.0 }, strong(if small { 13.5 } else { 16.5 }, mingle(tint(0xb5abc9u32, 1.0), GOLD_LIGHT, much)).middle(), champ_name(i)) }
         pen.fade = 1.0
         pen.round_spot(id, around(x, y, size * 2.0, size * 2.0))
-        if pen.clicked == id { if f.aim < 0 { f.pick = i
-                f.pick_t = 0.0 }
-            if taken < 0 && chair >= 0 && !settled { l.champ(chair, i)
-                if f.aim < 0 { f.save = true }
-                f.aim = -1 } } }
+        if pen.clicked == id { pick(mut f, mut l, i, chair, taken < 0 && chair >= 0 && !settled) } }
     if small { return }
     // what kind one looks for
     let w = 118.0
@@ -219,7 +234,7 @@ fn ten(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, small: bool) {
 fn y_at(i: f32, base: f32, bow: f32) -> f32 { let t = (i - 4.5) / 4.5
     base - bow * (1.0 - t * t) }
 /// The chair that keeps champion `v` from chair `mine`; -1 when it is free.
-fn taker(l: Lobby, v: i32, mine: i32) -> i32 { if mine < 0 || l.free(v, mine) { -1 } else { l.holder(v, mine) } }
+pub fn taker(l: Lobby, v: i32, mine: i32) -> i32 { if mine < 0 || l.free(v, mine) { -1 } else { l.holder(v, mine) } }
 
 // ---------------------------------------------------------------- both sides
 fn sides(mut f: Front, mut pen: Pen, mut l: Link, small: bool, alone: bool) {
@@ -238,7 +253,7 @@ fn sides(mut f: Front, mut pen: Pen, mut l: Link, small: bool, alone: bool) {
         pen.rule(x, y + 27.0, x + w, y + 27.0, 1.4, c, thin(c, 0.0))
         y += 33.0
         for j in 0..5 { let i = team * 5 + j
-            chair(mut f, mut pen, mut l, rect(x, y, w, row - 4.0), i, small)
+            chair(mut f, mut pen, mut l, rect(x, y, w, row - 4.0), i, if small { 15.5 } else { 19.0 }, if small { 13.0 } else { 15.5 })
             y += row }
         if t == 0 && !small { let mut types = 0u32
             let mut n = 0
@@ -250,7 +265,7 @@ fn sides(mut f: Front, mut pen: Pen, mut l: Link, small: bool, alone: bool) {
             y += 34.0 }
         y += if small { 6.0 } else { 20.0 } }
 }
-fn chair(mut f: Front, mut pen: Pen, mut l: Link, r: Rect, i: i32, small: bool) {
+pub fn chair(mut f: Front, mut pen: Pen, mut l: Link, r: Rect, i: i32, big: f32, less: f32) {
     let c = l.lobby.chairs[i.to_usize()]
     let me = l.lobby.seat() == i
     let id = ID_SEAT + i
@@ -273,17 +288,18 @@ fn chair(mut f: Front, mut pen: Pen, mut l: Link, r: Rect, i: i32, small: bool) 
     if c.champ < 0 { pen.text(x, r.mid_y() + 7.0, strong(19.0, FAINT).middle(), "?") }
     let tx = x + size + 12.0
     let wide = r.right() - tx - if c.owner >= 0 { 66.0 } else { 40.0 }
-    let l1 = strong(if small { 15.5 } else { 19.0 }, if me { GOLD_LIGHT } else { CREAM })
-    let l2 = plain(if small { 13.0 } else { 15.5 }, tint(0xb5abc9u32, 1.0))
+    let l1 = strong(big, if me { GOLD_LIGHT } else { CREAM })
+    let l2 = plain(less, tint(0xb5abc9u32, 1.0))
     let two = r.h > 34.0
     let up = if two { r.mid_y() - 2.0 } else { r.mid_y() + 6.0 }
+    let low = if pen.phone { less } else { 15.0 }
     let what = if c.champ < 0 { if c.owner >= 0 { "Still choosing".to_string() } else { "A surprise".to_string() } } else if c.owner >= 0 { "{champ_name(c.champ)}, {sort_name(sort_of(c.champ))}" } else { "{strength(if c.bot > 0 { c.bot } else { max(l.lobby.fill, 1) })} bot, {sort_name(sort_of(c.champ))}" }
     if c.owner < 0 && c.bot == 0 && l.wire != WIRE_NONE { pen.text(tx, up, l1.faded(0.75), if l.lobby.hosting() { "Open for a friend" } else { "Free. Sit here" })
-        if two { pen.text(tx, r.mid_y() + 15.0, l2, "Or a bot at the start") } } else { if c.owner < 0 && c.champ >= 0 { pen.text(tx, up, l1, champ_name(c.champ)) } else { sitter_name(mut pen, tx, up, l1, l.lobby, i, wide); }
-        if two { pen.tight(tx, r.mid_y() + 15.0, l2, what, wide); } }
+        if two { pen.text(tx, r.mid_y() + low, l2, "Or a bot at the start") } } else { if c.owner < 0 && c.champ >= 0 { pen.text(tx, up, l1, champ_name(c.champ)) } else { sitter_name(mut pen, tx, up, l1, l.lobby, i, wide); }
+        if two { pen.tight(tx, r.mid_y() + low, l2, what, wide); } }
     if c.owner >= 0 { let m = l.lobby.members[c.owner.to_usize()]
         if l.wire != WIRE_NONE { bars(mut pen, r.right() - 56.0, r.mid_y() + 7.0, m.ping, m.here == AWAY)
-            if m.here == AWAY { pen.text(r.right() - 34.0, r.mid_y() + 5.0, plain(14.0, BAD), "Away") } else if c.owner == l.lobby.host { pen.sign(around(r.right() - 20.0, r.mid_y(), 22.0, 22.0), SG_CROWN, WHITE) } else { pen.gem(r.right() - 20.0, r.mid_y(), 12.0, 15.0, if c.ready { 1.0 } else { 0.0 }, if c.ready { GOOD } else { FAINT }, if c.ready { deepen(GOOD, 0.35) } else { ENAMEL_PIT }, if c.ready { WHITE } else { GOLD_DEEP }, if c.ready { thin(GOOD, 0.5) } else { CLEAR }) } } } else if l.lobby.hosting() && k > 0.02 { pen.sign(around(r.right() - 20.0, r.mid_y(), 22.0, 22.0), SG_GEAR, thin(WHITE, k)) }
+            if m.here == AWAY { pen.text(r.right() - 34.0, r.mid_y() + 5.0, plain(14.0, BAD), "Away") } else if c.owner == l.lobby.host { pen.sign(around(r.right() - 20.0, r.mid_y(), 22.0, 22.0), SG_CROWN, WHITE) } else { pen.gem(r.right() - 20.0, r.mid_y(), 12.0, 15.0, if c.ready { 1.0 } else { 0.0 }, if c.ready { GOOD } else { FAINT }, if c.ready { deepen(GOOD, 0.35) } else { ENAMEL_PIT }, if c.ready { WHITE } else { GOLD_DEEP }, if c.ready { thin(GOOD, 0.5) } else { CLEAR }) } } } else if l.lobby.hosting() && (k > 0.02 || pen.touch) { pen.sign(around(r.right() - 20.0, r.mid_y(), 22.0, 22.0), SG_GEAR, thin(WHITE, if f.touch { 0.75 } else { k })) }
     pen.spot(id, r)
     if pen.clicked == id && !me { if l.lobby.hosting() { f.place = if f.place == i { -1 } else { i }
             f.place_y = r.mid_y() } else if c.owner < 0 && c.bot == 0 { l.sit(i) } }
@@ -349,7 +365,7 @@ fn main_button(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, alone: b
         if !ok { pen.text(r.mid_x(), under, plain(15.0, HOLD_INK).middle(), if !picked && s >= 0 { "Choose a champion first" } else { "Someone is not ready yet" }) } } else if s >= 0 { let on = l.lobby.chairs[s.to_usize()].ready
         if pen.button(ID_CARD + 11, r, if on { "Wait, not yet" } else { "Ready" }, if on { B_QUIET } else { B_MAIN }, on || picked) { l.ready(!on)
             if !on { sound_tap(mut deck, N_LOCK) } }
-        pen.text(r.mid_x(), under, plain(15.0, QUIET).middle(), if on { "Waiting for the host to start" } else if picked { "Press it when you have chosen" } else { "Choose a champion first" }) } else { pen.text(r.mid_x(), r.mid_y(), plain(17.0, QUIET).middle(), "You are watching. Click a free seat to play.") }
+        pen.text(r.mid_x(), under, plain(15.0, QUIET).middle(), if on { "Waiting for the host to start" } else if picked { "Press it when you have chosen" } else { "Choose a champion first" }) } else { pen.text(r.mid_x(), r.mid_y(), plain(17.0, QUIET).middle(), if f.touch { "You are watching. Tap a free seat to play." } else { "You are watching. Click a free seat to play." }) }
 }
 
 // ---------------------------------------------------------------- with friends
@@ -363,22 +379,24 @@ fn room(mut f: Front, mut pen: Pen, mut l: Link, small: bool) {
     let whole = letters + 210.0
     pen.gloom(mid, y + 36.0, whole + 380.0, 230.0, 0.92)
     let x = mid - whole * 0.5
-    // the same gap after a narrow letter as after a wide one
-    let gold = gilded(size)
-    let mut gap = letters - size * 0.24
-    for c in code { gap -= pen.codes_wide(gold, [c.to_u32()], 1) }
-    let mut at = x + size * 0.12
-    for c in code { at += pen.codes(at, y + size * 0.80, gold, [c.to_u32()], 1) + gap * 0.25 }
+    spread(mut pen, x, y + size * 0.80, letters, gilded(size), code)
     let fresh = f.copied < 2.0
     if pen.button(ID_CHOOSE + 41, rect(x + letters + 24.0, y + size * 0.42 - 20.0, 186.0, 40.0), if fresh { "Copied" } else { "Copy the link" }, if fresh { B_QUIET } else { B_MAIN }, true) { l.copy_link()
         f.copied = 0.0 }
     let watching = watchers(l.lobby)
     pen.text(mid, y + size * 0.8 + 26.0, plain(16.0, tint(0xd8d0e8u32, 1.0)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), if watching == 1 { "1 more is watching".to_string() } else if watching > 0 { "{watching} more are watching" } else if f.tabs { "Friends type these letters in another tab of this browser".to_string() } else { "Friends type these letters, or open the link".to_string() })
 }
+/// Five letters over a width of `w`, with the same gap after a narrow one as after a wide one.
+pub fn spread(mut pen: Pen, x: f32, y: f32, w: f32, gold: Look, code: [u8; 5]) {
+    let mut gap = w - gold.size * 0.24
+    for c in code { gap -= pen.codes_wide(gold, [c.to_u32()], 1) }
+    let mut at = x + gold.size * 0.12
+    for c in code { at += pen.codes(at, y, gold, [c.to_u32()], 1) + gap * 0.25 }
+}
 /// Is anyone in the room but oneself?
-fn others_in(l: Lobby) -> bool { for i in 0..16 { if i != l.me && l.members[i.to_usize()].here != GONE { return true } }
+pub fn others_in(l: Lobby) -> bool { for i in 0..16 { if i != l.me && l.members[i.to_usize()].here != GONE { return true } }
     false }
-fn watchers(l: Lobby) -> i32 { let mut n = 0
+pub fn watchers(l: Lobby) -> i32 { let mut n = 0
     for i in 0usize..16usize { if l.members[i].here != GONE && l.members[i].seat < 0 { n += 1 } }
     n }
 fn said(mut f: Front, mut pen: Pen, l: Link, x: f32, small: bool) {

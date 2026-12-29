@@ -1,0 +1,40 @@
+//! The title on a phone: the name at the left, the four things to do along the foot, where both thumbs are, and the land between them.
+use kit.*
+use pane.*
+use net.*
+use crate.state.*
+use crate.bits.*
+use crate.slate.*
+
+pub fn title(mut f: Front, mut pen: Pen, mut l: Link) {
+    let t = point(pen)
+    let s = safe(pen)
+    let sw = pen.w
+    let sh = pen.h
+    let play = rect(s.x, s.foot() - 62.0 * t, 176.0 * t, 58.0 * t)
+    pen.gloom(s.x + 90.0 * t, play.y * 0.5, 760.0 * t, play.y * 1.7, 0.74)
+    pen.gloom(sw * 0.5, sh + 20.0 * t, sw * 1.5, 260.0 * t, 0.90)
+    let size = min(play.y * 0.46, 132.0 * t)
+    let base = play.y * 0.5 + size * 0.16
+    let wide = grand_name(mut pen, s.x + 6.0 * t, base, size, 0.0, 1.0)
+    pen.tight(s.x + 10.0 * t, base + size * 0.44, plain(15.0 * t, tint(0xe8dcf4u32, 1.0)).lit(vec4(0.03, 0.02, 0.07, 0.8)), "Two sides, six magics, one land that takes your colour", max(wide, 330.0 * t));
+    let go = pen.button(ID_TITLE + 1, play, "", B_MAIN, true)
+    let face = if pen.grip == ID_TITLE + 1 { play.shift(0.0, 1.5) } else { play }
+    pen.text_in(face, carved(32.0 * t, tint(0x2a1424u32, 1.0)).middle(), "Play")
+    if go || f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { l.alone() }
+    let names = ["Play with friends", "How to play", "Settings"]
+    let signs = [SG_FLAG, SG_RUNE_STONE, SG_GEAR]
+    let step = min((s.right() - play.right() - 10.0 * t) / 3.0, 128.0 * t)
+    for i in 0..3 { let id = ID_TITLE + 2 + i
+        let k = pen.heat(id, false)
+        let r = rect(play.right() + 10.0 * t + i.to_f32() * step, play.y - 2.0 * t, step - 6.0 * t, 62.0 * t)
+        let x = r.mid_x()
+        let y = r.y + 21.0 * t
+        pen.glow(x, y, 74.0 * t, 74.0 * t, thin(tint(0xffb860u32, 1.0), 0.10 + 0.35 * k))
+        pen.sign(around(x, y, (38.0 + 3.0 * k) * t, (38.0 + 3.0 * k) * t), signs[i.to_usize()], WHITE)
+        pen.tight(x, r.foot() - 5.0 * t, strong(13.5 * t, mingle(tint(0xf0e8f6u32, 1.0), GOLD_LIGHT, k)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), names[i.to_usize()], r.w);
+        pen.spot(id, r) }
+    if pen.clicked == ID_TITLE + 2 { arrive(mut f, AT_FRIENDS) }
+    if pen.clicked == ID_TITLE + 3 { f.sheet = SHEET_HOW }
+    if pen.clicked == ID_TITLE + 4 { f.sheet = SHEET_WISHES }
+}

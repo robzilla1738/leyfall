@@ -35,7 +35,7 @@ const listen = () => { let api
       // triangles and corners of a model, or of the pieces of it a draw names
       const of = word => { const s = g.size[word & 255], piece = word >> 8 & 255; if (!s) return
         return s.seen[word] ??= (([from, to]) => [(to - from) / 3, new Set(s.index.subarray(from, to)).size])(piece ? [s.cuts[piece], s.cuts[piece + (word >> 16) + 1]] : [0, s.cuts[0]]) }
-      g.play = (pool, tape, count, other, dry) => { const t = tape.slice(0, count), long = {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2}; let pass = 0; g.asked = []
+      g.play = (pool, tape, count, other, dry) => { const t = tape.slice(0, count), long = {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2, 26:5}; let pass = 0; g.asked = []
         for (let i = 0; i < count;) { const op = t[i++], n = k => t[i + k] | 0
           if (op === 6) pass = n(0)
           if (op === 10) { const s = of(n(1)); if (s?.[0]) g.asked.push([n(0), n(1) & 255, n(4), s[0] * n(4), s[1] * n(4), pass, n(1) >> 8]) }

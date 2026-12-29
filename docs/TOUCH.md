@@ -59,6 +59,22 @@ Left thumb walks, right thumb fights. The middle of the picture stays free.
 
 **Words**: whatever names a key on the desktop names what to touch here ("Tap the gold"), never a key. Ask `pen.touch`.
 
+## The pages around a match (`packages/front/src/phone/`)
+
+On a phone each page has a layout of its own, in points (`slate.point(pen)`, a little less than `pen.thumb` where a phone is too small) inside `slate.safe(pen)`, what notch and bars leave free. A tablet keeps the pages of the desktop, with other words.
+
+- **What a mouse learns by resting, a finger learns by tapping**: `f.read` is the place whose words stand open. Tapping it again or anywhere else puts them away. The words never cover the face of the figure or what was tapped.
+- **One thing at a time**: who else plays (both sides, seats, bots) is a sheet over the choice, opened by the ten small heads. How to play is a book of seven leaves; a finger that draws turns them. After a match four tabs hold what the desktop shows in one table.
+- **The one thing to do next is large, at the bottom right**, under the thumb that is free. The way back is at the top left.
+
+## Writing (tape order 26)
+
+A phone shows its keyboard only for a real field that gets the focus while a finger is being lifted. So wherever the glass draws a line one writes in, it tells the page where: `paper(mut f, pen, r, on)` in `bits.slime` notes it, `deck.field(on, x, y, w, h)` sends it once the page is drawn (`on` 2 has the caret, 1 waits for a tap, places in pixels). `writer` in `web/host.mjs` lays an invisible `<input>` exactly there, also when the picture lies on its side; what is typed, corrected or deleted in it arrives in the game as the same events as from keys (6 a letter, 1 a key). A field that is no longer told takes the keyboard with it.
+
+The keyboard covers the lower half of a phone held sideways, and the right end of the picture when it is held upright. So one writes at the **top left**: `slate.name_slate`, `code_slate` and the line of the talk stand in the left 60 of 100 and the upper 45 of 100, wherever the field was that was tapped. While the keyboard is up the page keeps its size, so nothing jumps.
+
+**The talk over a match** is a small stone right of the map. Tapped, it becomes a line at the top; the thumbs stay free, and a tap beside it puts it away.
+
 ## Who owns what
 
 | file | |
@@ -66,7 +82,8 @@ Left thumb walks, right thumb fights. The middle of the picture stays free.
 | `packages/hud/src/touch.slime` | what the fingers mean in a match: orders, aim, camera |
 | `packages/hud/src/thumbs.slime` | the stick, the attack, the abilities, small buttons, own bars |
 | `packages/hud/src/plan.slime` | `plan(pen)` gives the places for both ways of playing |
-| `web/host.mjs` `hold`, `input` | the page, fingers, edges, the field for a phone's keyboard |
+| `packages/front/src/phone/`, `slate.slime` | the pages before and after a match on a phone, and where one writes |
+| `web/host.mjs` `hold`, `input`, `writer` | the page, fingers, edges, the field for a phone's keyboard |
 
 ## Trying it
 

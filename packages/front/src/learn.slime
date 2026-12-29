@@ -50,21 +50,21 @@ fn lesson(mut pen: Pen, i: i32, c: Rect, small: bool) {
     let head = if small { 22.0 } else { 30.0 }
     pen.text(c.x + 20.0, c.y + head + 4.0, carved(if small { 18.0 } else { 23.0 }, GOLD_LIGHT), names[i.to_usize()])
     let l = plain(size, CREAM)
-    let t = words[i.to_usize()]
+    let t = if i == 2 && pen.touch { "Strike the last blow on a runeling and its gold is yours. Go home to heal, then tap your gold and buy a relic. With every level an ability grows." } else { words[i.to_usize()] }
     let high = if t.len() > 0usize { pen.prose_high(c.w - 40.0, l, t) } else { 0.0 }
     if high > 0.0 { pen.prose(c.x + 20.0, c.foot() - high - if small { 8.0 } else { 16.0 }, c.w - 40.0, l, t); }
     let r = rect(c.x + 20.0, c.y + head + 14.0, c.w - 40.0, c.h - head - 14.0 - high - if small { 14.0 } else { 26.0 })
     match i {
         0 => { goal(mut pen, r) }
-        1 => { keys(mut pen, r, small) }
+        1 => { if pen.touch { hands(mut pen, r) } else { keys(mut pen, r, small) } }
         2 => { grow(mut pen, r) }
-        3 => { magics(mut pen, r, small) }
+        3 => { magics(mut pen, r, if small { 14.0 } else { 16.5 }) }
         4 => { surge(mut pen, r) }
         _ => { land(mut pen, r) }
     }
 }
 /// The land from above: two Heartwells, three roads, the river between them.
-fn goal(mut pen: Pen, r: Rect) {
+pub fn goal(mut pen: Pen, r: Rect) {
     let h = r.h
     let w = min(r.w, h * 3.2)
     let x0 = r.mid_x() - w * 0.5 + h * 0.22
@@ -101,6 +101,34 @@ fn keys(mut pen: Pen, r: Rect, small: bool) {
         let w = row.1
         pen.tight(r.x + col, y + size * 0.35, plain(size, CREAM), w, r.w - col); }
 }
+/// The same for two thumbs, on a tablet.
+fn hands(mut pen: Pen, r: Rect) {
+    let size = 17.0
+    let rows = ["Your left thumb: draw, and you walk", "Attack whoever is near", "An ability: tap it, or draw to aim", "A plus beside it: let it grow", "A finger on the map looks there", "Your gold: buy relics at the spring", "Go home to heal"]
+    let step = min(r.h / 7.0, 40.0)
+    let big = min(step - 5.0, 32.0)
+    for i in 0..7 { let y = r.y + step * (i.to_f32() + 0.5)
+        let x = r.x + big * 0.5
+        match i {
+            0 => { pen.hoop(x, y, big * 0.5, 2.0, 0.0, 1.0, GOLD_LIGHT, GOLD, CLEAR, CLEAR)
+                pen.gem(x + big * 0.14, y - big * 0.12, big * 0.42, big * 0.42, 0.9, WHITE, tint(0xc89cffu32, 1.0), GOLD_LIGHT, CLEAR) }
+            1 => { orb(mut pen, x, y, big * 0.5, SG_STAT + ST_ATTACK, GOLD, 0.0) }
+            2 => { orb(mut pen, x, y, big * 0.5, SG_ABILITY + 20, GOLD, 0.0) }
+            3 => { orb(mut pen, x, y, big * 0.5, SG_PLUS, GOLD, 0.0) }
+            4 => { pen.sign(around(x, y, big, big), SG_CAMERA, WHITE) }
+            5 => { pen.sign(around(x, y, big, big), SG_GOLD, WHITE) }
+            _ => { pen.token(x, y, big, SG_HOME, GOLD) }
+        }
+        pen.tight(r.x + big + 16.0, y + size * 0.35, plain(size, CREAM), rows[i.to_usize()], r.w - big - 16.0); }
+}
+/// A round stone with a sign in it, as they lie under the right thumb.
+pub fn orb(mut pen: Pen, x: f32, y: f32, r: f32, sign: i32, ink: vec4, lit: f32) {
+    let b = around(x, y, r * 2.0, r * 2.0)
+    if lit > 0.0 { pen.glow(x, y, r * 4.2, r * 4.2, thin(ink, lit)) }
+    pen.fill(b, r, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+    if has_ground(sign) { pen.sign_in(b, sign, r, all_corners(C_ROUND), WHITE, 0.0, 0.0) } else { pen.sign(around(x, y, r * 1.35, r * 1.35), sign, WHITE) }
+    pen.hoop(x, y, r, max(r * 0.09, 1.6), 0.0, 1.0, GOLD_LIGHT, GOLD, CLEAR, CLEAR)
+}
 fn wide_cap(mut pen: Pen, x: f32, y: f32, size: f32, label: str) {
     let l = strong(size * 0.52, CREAM)
     let w = pen.wide(l, label) + size * 0.7
@@ -124,7 +152,7 @@ fn arrow(mut pen: Pen, x0: f32, x1: f32, y: f32) {
     pen.wire(x1 - 9.0, y - 7.0, x1 - 3.0, y - 2.0, x1, y, 2.0, GOLD_LIGHT, GOLD_LIGHT, 0.2, 0.0)
     pen.wire(x1 - 9.0, y + 7.0, x1 - 3.0, y + 2.0, x1, y, 2.0, GOLD_LIGHT, GOLD_LIGHT, 0.2, 0.0)
 }
-fn grow(mut pen: Pen, r: Rect) {
+pub fn grow(mut pen: Pen, r: Rect) {
     let s = min(r.h * 0.66, r.w * 0.195)
     let y = r.mid_y() - 10.0
     let signs = [SG_MINION, SG_GOLD, SG_HOME, SG_RELIC + 20]
@@ -136,21 +164,21 @@ fn grow(mut pen: Pen, r: Rect) {
         if i < 3 { arrow(mut pen, x + s * 0.62, x + r.w * 0.247 - s * 0.62, y) } }
 }
 /// What a sign is called.
-fn under(mut pen: Pen, x: f32, y: f32, name: str, ink: vec4) { pen.text(x, y, strong(16.0, ink).middle(), name) }
-fn magics(mut pen: Pen, r: Rect, small: bool) {
-    let size = if small { 14.0 } else { 16.5 }
+fn under(mut pen: Pen, x: f32, y: f32, name: str, ink: vec4) { let size = if pen.phone { 11.5 * pen.thumb } else { 16.0 }
+    pen.text(x, y, strong(size, ink).middle(), name) }
+pub fn magics(mut pen: Pen, r: Rect, size: f32) {
     let ch = r.h / 3.0
     let cw = r.w * 0.5
     for m in 0..6 { let x = r.x + (m % 2).to_f32() * cw
         let y = r.y + ((m / 2).to_f32() + 0.5) * ch
-        let s = min(ch * 0.86, 62.0)
+        let s = min(ch * 0.86, if pen.phone { size * 2.7 } else { 62.0 })
         pen.glow(x + s * 0.5, y, s * 1.7, s * 1.7, thin(magic_ink(m), 0.22))
         pen.sign(around(x + s * 0.5, y, s, s), SG_MAGIC + m, WHITE)
         pen.text(x + s + 10.0, y - 2.0, strong(size + 2.0, magic_ink(m)), magic_name(m))
         let t = match m { 0 => "bursts around them", 1 => "holds them fast", 2 => "leaps to three more", 3 => "heals two of you", 4 => "readies you sooner", _ => "silences them" }
         pen.tight(x + s + 10.0, y + size + 3.0, plain(size, QUIET), t, cw - s - 16.0); }
 }
-fn surge(mut pen: Pen, r: Rect) {
+pub fn surge(mut pen: Pen, r: Rect) {
     let now = pen.time
     let s = min(r.h * 0.77 - 30.0, r.w * 0.20)
     let y = r.mid_y() - 10.0
@@ -168,7 +196,7 @@ fn surge(mut pen: Pen, r: Rect) {
     under(mut pen, xs[2], foot, "Surge", GOLD_LIGHT)
 }
 /// A piece of ground that both sides want.
-fn land(mut pen: Pen, r: Rect) {
+pub fn land(mut pen: Pen, r: Rect) {
     let now = pen.time
     let s = min(r.h * 0.80, r.w * 0.24)
     let b = rect(r.x + s * 0.5, r.mid_y() - s * 0.30, r.w - s * 1.15, s * 0.60)

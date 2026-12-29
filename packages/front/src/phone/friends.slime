@@ -1,0 +1,81 @@
+//! Rooms on a phone. The name and the five letters are written on a slate at the top left, out of the way of the keyboard.
+use kit.*
+use pane.*
+use net.*
+use crate.state.*
+use crate.bits.*
+use crate.slate.*
+use crate.words.{trouble_head, trouble_text, lonely_words}
+use crate.friends.{looking}
+
+pub fn friends(mut f: Front, mut pen: Pen, mut l: Link) {
+    let t = point(pen)
+    let s = safe(pen)
+    let calling = l.wire == WIRE_CALLING
+    shade(mut pen, 0.55, 0)
+    let mid = s.mid_x()
+    pen.text(mid, s.y + 28.0 * t, gilded(25.0 * t).middle(), "Play with friends")
+    let mut y = s.y + 46.0 * t
+    // what went wrong, or why nobody else can come
+    if f.trouble != 0 { y += word(mut pen, s, y, SG_PING + 1, BAD, trouble_head(f.trouble), trouble_text(f.trouble)) + 8.0 * t } else if f.tabs { y += word(mut pen, s, y, SG_DOOR, tint(0x8fb8ffu32, 1.0), "", lonely_words(f.sealed)) + 8.0 * t }
+    // what one is called
+    let r = rect(s.x, y, s.w, 58.0 * t)
+    let on = f.field == FIELD_NAME
+    pen.note(r, tint(0xa890ffu32, 1.0))
+    pen.text(r.x + 18.0 * t, r.mid_y() + 5.5 * t, strong(16.0 * t, CREAM), "Your name")
+    let c = rect(r.x + 112.0 * t, r.y + 7.0 * t, min(r.w - 124.0 * t, 330.0 * t), 44.0 * t)
+    if pen.field(ID_FRIENDS + 1, c, strong(17.0 * t, CREAM), f.name, on, "Tap here to write it") { f.field = FIELD_NAME }
+    if r.right() - c.right() > 180.0 * t { pen.text(c.right() + 14.0 * t, r.mid_y() + 4.5 * t, plain(12.5 * t, tint(0xc9c0dcu32, 1.0)), "The others see it.") }
+    let named = f.name.n > 0
+    let may = named && !calling && !f.sealed
+    if f.field == FIELD_NONE && !calling { paper(mut f, pen, c, false) }
+    y = r.foot() + 8.0 * t
+    let half = (s.w - 10.0 * t) * 0.5
+    let high = min(s.foot() - y, 176.0 * t)
+    let a = rect(s.x, y, half, high)
+    let b = rect(s.right() - half, y, half, high)
+    pen.panel(a, tint(0xffb860u32, 1.0))
+    way(mut pen, a, SG_FLAG, "Open a room", "You get five letters and a link to send around.")
+    if pen.button(ID_FRIENDS + 2, rect(a.x + 20.0 * t, a.foot() - 64.0 * t, a.w - 40.0 * t, 50.0 * t), "Open a room", B_MAIN, may) { l.name(my_name(f))
+        f.trouble = 0
+        l.host() }
+    pen.panel(b, tint(0x60d0ffu32, 1.0))
+    way(mut pen, b, SG_DOOR, "Join one", if named || f.sealed { "Type the five letters a friend has sent you." } else { "First write what the others should call you." })
+    let stones = rect(b.x + 20.0 * t, b.foot() - 64.0 * t, b.w - 40.0 * t, 50.0 * t)
+    letters(mut f, mut pen, stones, may)
+    if may && f.field == FIELD_NONE { paper(mut f, pen, stones, false) }
+    let free = f.field == FIELD_NONE && f.sheet == SHEET_NONE
+    let mut out = !calling && way_back(mut pen, ID_FRIENDS, "Back", free)
+    if on { name_slate(mut f, mut pen, "What should they call you?") }
+    if f.field == FIELD_CODE { code_slate(mut f, mut pen) }
+    if calling { looking(mut f, mut pen, mut l, around(mid, s.mid_y(), 330.0 * t, 124.0 * t), 15.0 * t)
+        out = way_back(mut pen, ID_FRIENDS, "Back", free) }
+    if out { f.trouble = 0
+        if calling { quit(mut f, mut l) }
+        arrive(mut f, AT_TITLE) }
+}
+fn way(mut pen: Pen, r: Rect, sign: i32, name: str, words: str) {
+    let t = point(pen)
+    let room = r.h > 128.0 * t
+    // the sign stands before the name, or the button would have no room
+    let l = carved(20.0 * t, CREAM)
+    let from = r.mid_x() - (pen.wide(l, name) + 40.0 * t) * 0.5
+    let y = r.y + if room { (r.h - 64.0 * t) * 0.5 - 6.0 * t } else { (r.h - 64.0 * t) * 0.5 + 3.0 * t }
+    pen.sign(around(from + 15.0 * t, y, 32.0 * t, 32.0 * t), sign, WHITE)
+    pen.text(from + 40.0 * t, y + l.size * CAP_HALF, l, name)
+    if room { pen.tight(r.mid_x(), y + 30.0 * t, plain(13.0 * t, tint(0xc9c0dcu32, 1.0)).middle(), words, r.w - 32.0 * t); }
+}
+/// A few words across the page. Returns how high they are.
+fn word(mut pen: Pen, s: Rect, y: f32, sign: i32, ink: vec4, head: str, words: str) -> f32 {
+    let t = point(pen)
+    let l = plain(12.5 * t, CREAM)
+    let wide = s.w - 72.0 * t
+    let top = if head.len() > 0usize { 20.0 * t } else { 6.5 * t }
+    let h = pen.prose_high(wide, l, words) + top + 6.0 * t
+    let r = rect(s.x, y, s.w, h)
+    pen.note(r, ink)
+    pen.sign(around(r.x + 32.0 * t, r.mid_y(), 34.0 * t, 34.0 * t), sign, WHITE)
+    if head.len() > 0usize { pen.text(r.x + 60.0 * t, r.y + 19.0 * t, strong(14.5 * t, mingle(ink, WHITE, 0.5)), head) }
+    pen.prose(r.x + 60.0 * t, r.y + top, wide, l, words);
+    h
+}

@@ -4,7 +4,8 @@ use pane.*
 use net.*
 use crate.state.*
 use crate.bits.*
-use crate.words.{trouble_head, trouble_text}
+use crate.slate.{name_slate, code_slate, letters}
+use crate.words.{trouble_head, trouble_text, lonely_words}
 
 pub fn friends(mut f: Front, mut pen: Pen, mut l: Link) {
     let sw = pen.w
@@ -27,7 +28,8 @@ pub fn friends(mut f: Front, mut pen: Pen, mut l: Link) {
     pen.panel(r, tint(0xa890ffu32, 1.0))
     pen.text(r.x + 44.0, r.y + 58.0, strong(22.0, CREAM), "Your name")
     pen.text(r.x + 44.0, r.y + 84.0, plain(17.0, tint(0xc9c0dcu32, 1.0)), "The others see it. This page remembers it.")
-    if pen.field(ID_FRIENDS + 1, rect(r.right() - 424.0, r.mid_y() - 28.0, 380.0, 56.0), strong(24.0, CREAM), f.name, f.field == FIELD_NAME, "Write it here") { f.field = FIELD_NAME }
+    let mine = rect(r.right() - 424.0, r.mid_y() - 28.0, 380.0, 56.0)
+    if pen.field(ID_FRIENDS + 1, mine, strong(24.0, CREAM), f.name, f.field == FIELD_NAME, "Write it here") { f.field = FIELD_NAME }
     y = r.foot() + 18.0
     let a = rect(mid - 430.0, y, 421.0, high)
     let b = rect(mid + 9.0, y, 421.0, high)
@@ -40,17 +42,29 @@ pub fn friends(mut f: Front, mut pen: Pen, mut l: Link) {
         l.host() }
     pen.panel(b, tint(0x60d0ffu32, 1.0))
     way(mut pen, b, SG_DOOR, "Join one", "Type the five letters a friend has sent you.", small)
-    letters(mut f, mut pen, rect(b.x + 40.0, b.foot() - 88.0, b.w - 80.0, 62.0), may)
+    let stones = rect(b.x + 40.0, b.foot() - 88.0, b.w - 80.0, 62.0)
+    letters(mut f, mut pen, stones, may)
     if !named && !f.sealed { pen.text(mid, y + high + 34.0, strong(17.0, HOLD_INK).middle(), "First write what the others should call you.") }
-    if calling { let s = around(mid, y + high * 0.5, 460.0, 170.0)
-        shade(mut pen, 0.5, ID_BLOCK)
-        pen.panel(s, tint(0x60d0ffu32, 1.0))
-        turning(mut pen, s.x + 74.0, s.mid_y() - 18.0, 22.0)
-        pen.text(s.x + 116.0, s.mid_y() - 11.0, strong(21.0, CREAM), "Looking for the room")
-        if pen.button(ID_FRIENDS + 9, rect(s.mid_x() - 80.0, s.foot() - 62.0, 160.0, 40.0), "Cancel", B_QUIET, true) { quit(mut f, mut l) } }
-    if back(mut pen, ID_FRIENDS, "Back", f.field == FIELD_NONE && f.sheet == SHEET_NONE) { f.trouble = 0
+    let free = f.field == FIELD_NONE && f.sheet == SHEET_NONE
+    let mut out = !calling && back(mut pen, ID_FRIENDS, "Back", free)
+    if pen.touch && !calling { match f.field { FIELD_NAME => { name_slate(mut f, mut pen, "What should they call you?") }
+        FIELD_CODE => { code_slate(mut f, mut pen) }
+        _ => { paper(mut f, pen, mine, false)
+            if may { paper(mut f, pen, stones, false) } } } }
+    if calling { looking(mut f, mut pen, mut l, around(mid, y + high * 0.5, 460.0, 170.0), 21.0)
+        out = back(mut pen, ID_FRIENDS, "Back", free) }
+    if out { f.trouble = 0
         if calling { quit(mut f, mut l) }
         arrive(mut f, AT_TITLE) }
+}
+/// The relay has not answered yet.
+pub fn looking(mut f: Front, mut pen: Pen, mut l: Link, s: Rect, size: f32) {
+    shade(mut pen, 0.5, ID_BLOCK)
+    pen.panel(s, tint(0x60d0ffu32, 1.0))
+    turning(mut pen, s.x + size * 3.5, s.mid_y() - 18.0, 22.0)
+    pen.text(s.x + size * 5.5, s.mid_y() - 11.0, strong(size, CREAM), "Looking for the room")
+    let high = if pen.touch { 42.0 * pen.thumb } else { 40.0 }
+    if pen.button(ID_FRIENDS + 9, rect(s.mid_x() - 80.0, s.foot() - high - 22.0, 160.0, high), "Cancel", B_QUIET, true) { quit(mut f, mut l) }
 }
 /// The head of one of the two ways: its sign, its name and a line about it.
 fn way(mut pen: Pen, r: Rect, sign: i32, name: str, words: str, small: bool) {
@@ -60,27 +74,6 @@ fn way(mut pen: Pen, r: Rect, sign: i32, name: str, words: str, small: bool) {
         y += 98.0 }
     pen.text(r.mid_x(), y, carved(if small { 24.0 } else { 31.0 }, CREAM).middle(), name)
     pen.tight(r.mid_x(), y + if small { 24.0 } else { 32.0 }, plain(if small { 15.5 } else { 18.0 }, tint(0xc9c0dcu32, 1.0)).middle(), words, r.w - 50.0);
-}
-/// Five stones, a letter in each.
-fn letters(mut f: Front, mut pen: Pen, r: Rect, ready: bool) {
-    let now = pen.time
-    let on = f.field == FIELD_CODE
-    let w = (r.w - 4.0 * 10.0) / 5.0
-    if !ready { pen.fade = 0.45 }
-    for i in 0..5 { let c = rect(r.x + i.to_f32() * (w + 10.0), r.y, w, r.h)
-        let next = on && i == min(f.code.n, 4)
-        let mut p = pit()
-        p.radius = 10.0
-        p.look = all_corners(C_CUT)
-        p.line = if next { GOLD_LIGHT } else { thin(GOLD, 0.8) }
-        p.wide = if next { 1.8 } else { 1.1 }
-        if next { pen.shine(c, 10.0, p.look, 14.0, thin(tint(0xffb860u32, 1.0), 0.28)) }
-        pen.plate(c, p)
-        if i < f.code.n { pen.codes(c.mid_x(), c.mid_y() + 38.0 * CAP_HALF, gilded(38.0).middle(), [f.code.c[i.to_usize()]], 1); } else if next && fract(now * 1.1) < 0.6 { pen.fill(rect(c.mid_x() - 1.0, c.mid_y() - 14.0, 2.0, 28.0), 0.0, 0.0, GOLD_LIGHT, GOLD_LIGHT) } }
-    pen.fade = 1.0
-    pen.spot(ID_FRIENDS + 3, r)
-    if pen.clicked == ID_FRIENDS + 3 && ready { f.field = FIELD_CODE
-        f.code.n = 0 }
 }
 fn trouble_high(mut pen: Pen, why: i32) -> f32 { pen.prose_high(700.0, plain(17.5, CREAM), trouble_text(why)) + 64.0 }
 fn trouble(mut f: Front, mut pen: Pen, mid: f32, y: f32) -> f32 {
@@ -94,10 +87,6 @@ fn trouble(mut f: Front, mut pen: Pen, mid: f32, y: f32) -> f32 {
     pen.prose(r.x + 94.0, r.y + 45.0, 700.0, l, words)
     h
 }
-/// No relay behind this page: say what can be done. A sealed page cannot even be found by other tabs.
-const LONELY: str = "There is no relay behind this page, so nobody on another computer can join you here. To play with friends, one of you runs the small relay that comes with the game, and everyone opens the page from there. The README says how."
-const SEALED: str = "This page is for playing alone against bots: nobody can join you here, not even from another tab. To play with friends, one of you runs the small relay that comes with the game, and everyone opens the page from there. The README says how."
-fn lonely_words(sealed: bool) -> str { if sealed { SEALED } else { LONELY } }
 fn lonely_high(mut pen: Pen, sealed: bool) -> f32 { pen.prose_high(740.0, plain(17.5, CREAM), lonely_words(sealed)) + 30.0 }
 fn lonely(mut pen: Pen, mid: f32, y: f32, sealed: bool) -> f32 {
     let l = plain(17.5, CREAM)

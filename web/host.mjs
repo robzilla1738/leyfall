@@ -89,9 +89,13 @@ async function forge(gpu, share) {
 // side, so that turning the phone is all it takes, whether or not it is allowed to turn its pages. Its top is then at the right edge.
 const hold = {
   touch:query.has('touch') || !query.has('harness') && matchMedia('(pointer:coarse)').matches, lies:false, w:0, h:0, edges:[0, 0, 0, 0],
+  // Until then a page that got lower did so for a keyboard, and the picture stays as it is behind it.
+  still:0, wide:0,
   /// Looks at the page anew: how large the picture is in points, and how much of each side (left, top, right, bottom) a notch or a bar takes.
   look() {
     const r = edge.getBoundingClientRect(), c = getComputedStyle(edge), [l, t, right, b] = ['Left', 'Top', 'Right', 'Bottom'].map(s => parseFloat(c['padding' + s]) || 0)
+    if (performance.now() < hold.still && r.width === hold.wide) return
+    hold.wide = r.width
     hold.lies = hold.touch && r.height > r.width
     hold.w = hold.lies ? r.height : r.width; hold.h = hold.lies ? r.width : r.height
     hold.edges = hold.lies ? [t, right, b, l] : [l, t, right, b]
@@ -139,6 +143,11 @@ function input() {
     fingers[n].id = -1
     if (n === lead) { lead = -1; at.buttons = at.inside = 0 }
   }
+  // Fingers on something that lies on the picture are fingers on the picture.
+  const share = e => {
+    for (const kind of ['touchstart', 'touchmove', 'touchend']) e.addEventListener(kind, v => { if (v.cancelable) v.preventDefault() }, {passive:false})
+    for (const [kind, act] of [['pointerdown', v => finger(v, true)], ['pointermove', v => finger(v, false)], ['pointerup', lift], ['pointercancel', lift]]) e.addEventListener(kind, v => byFinger(v) ? act(v) : place(v))
+  }
   view.addEventListener('contextmenu', e => e.preventDefault())
   // Safari on a phone enlarges the page with two fingers, whatever the page asks for.
   for (const kind of ['gesturestart', 'gesturechange', 'touchstart', 'touchmove']) view.addEventListener(kind, e => { if (e.cancelable) e.preventDefault() }, {passive:false})
@@ -153,7 +162,7 @@ function input() {
     at.buttons = held(e)
     if ((was ^ at.buttons) & bit) put(at.buttons & bit ? 3 : 4, b)
   })
-  view.addEventListener('pointerdown', e => { if (byFinger(e)) { view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} finger(e, true); e.preventDefault(); return }
+  view.addEventListener('pointerdown', e => { if (byFinger(e)) { if (document.activeElement?.className !== 'line') view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} finger(e, true); e.preventDefault(); return }
     view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} turned = mac && e.ctrlKey && e.button === 0; place(e); at.buttons = held(e); put(3, button(e)); e.preventDefault(); api.touched?.() })
   view.addEventListener('pointerup', e => { if (byFinger(e)) { lift(e); api.touched?.(); return }
     place(e); at.buttons = held(e); put(4, button(e)); turned = false })
@@ -187,7 +196,73 @@ function input() {
   addEventListener('blur', () => { put(7, 0); at.inside = 0; at.buttons = 0; lead = -1; fingers.forEach(f => { f.id = -1 }) })
   // The picture now has `k` pixels where it had one: what lies in pixels moves along.
   const fit = k => { at.x *= k; at.y *= k; for (const e of events) { e[2] *= k; e[3] *= k } for (const f of fingers) { f.x *= k; f.y *= k } }
-  return {events, at, put, fit, fingers}
+  return {events, at, put, fit, fingers, share}
+}
+
+// ------------------------------------------------------------------ the field for a phone's keyboard
+// A phone shows its keyboard only for a real field, and only when that is chosen while a finger is being lifted. So on every field of the glass
+// lies one that nobody sees. It keeps no words: what changes in it goes to the game as letters and deletions, as if they came from a keyboard.
+const PAD = '. '.repeat(12)      // there must be something to delete, or nobody hears of the key that does
+function writer(hand) {
+  const lines = []
+  let heard = false, since = 0, drawn = 0    // does the game know that a line is chosen, when it was, and how many pictures ago
+  const now = () => performance.now()
+  function line() {
+    const e = document.createElement('input')
+    Object.assign(e, {type:'text', className:'line', autocomplete:'off', spellcheck:false, tabIndex:-1, hidden:true})
+    for (const [k, v] of Object.entries({autocorrect:'off', autocapitalize:'off', enterkeyhint:'done', 'aria-label':'Write here'})) e.setAttribute(k, v)
+    let was = PAD
+    const fill = () => { e.value = was = PAD; try { e.setSelectionRange(PAD.length, PAD.length) } catch {} }
+    hand.share(e)
+    e.addEventListener('touchend', () => {
+      // A keyboard that was sent away comes back only for a new choice. It must find the field high up, or the browser pushes the page about.
+      if (document.activeElement === e) e.blur()
+      Object.assign(e.style, {left:0, top:0}); heard = false; since = now(); drawn = 0
+      fill(); e.focus({preventScroll:true}); fill()
+      api.touched?.()
+    })
+    e.addEventListener('focus', () => { hold.still = Infinity })
+    e.addEventListener('blur', () => { hold.still = now() + 700 })
+    e.addEventListener('input', v => {
+      const a = [...was], b = [...e.value]
+      let k = 0
+      while (k < a.length && a[k] === b[k]) k++
+      for (let i = k; i < a.length; i++) hand.put(1, 8)
+      for (const c of b.slice(k)) hand.put(6, c.codePointAt(0))
+      was = e.value
+      if (!v.isComposing && b.length < 8) fill()
+    })
+    // Letters come from the line above alone; of the keys only those that end it or go on count.
+    e.addEventListener('keydown', v => { v.stopPropagation(); if ([9, 13, 27].includes(v.keyCode) && !v.isComposing) { v.preventDefault(); hand.put(1, v.keyCode); hand.put(2, v.keyCode) } })
+    for (const kind of ['keyup', 'paste']) e.addEventListener(kind, v => v.stopPropagation())
+    document.body.append(e)
+    return e
+  }
+  // Safari moves the page to show the field; there is nothing to move, it is in sight.
+  visualViewport?.addEventListener('scroll', () => { if (now() < hold.still) scrollTo(0, 0) })
+  let told = []
+  return {
+    /// A field of the glass, in pixels. `on`: 1 it lies there, 2 letters go into it now.
+    tell(...field) { told.push(field) },
+    /// After every picture. What was not told of is gone, and the keyboard with it.
+    done() {
+      const chosen = lines.indexOf(document.activeElement), open = told.findIndex(f => f[0] === 2), rest = [...told], places = []
+      // The glass may show the field elsewhere once letters go into it: it is still the one that was chosen.
+      if (chosen >= 0 && open >= 0) places[chosen] = rest.splice(open, 1)[0]
+      for (let i = 0; rest.length; i++) places[i] ??= rest.shift()
+      told = []
+      const young = now() - since < 600 || ++drawn < 5    // a slow phone needs longer to hear of it
+      for (let i = 0; i < Math.max(lines.length, places.length); i++) {
+        const e = lines[i] ??= line()
+        if (!places[i]) { if (!e.hidden) { e.blur(); e.hidden = true } continue }
+        const [on, x, y, w, h] = places[i], k = hold.w / view.width
+        e.hidden = false
+        if (i === chosen) { if (on === 2) heard = true; else if (heard || !young) e.blur(); if (young) continue }
+        const [l, t, wide, high] = hold.lies ? [hold.h - (y + h) * k, x * k, h * k, w * k] : [x * k, y * k, w * k, h * k]
+        Object.assign(e.style, {left:l + 'px', top:t + 'px', width:wide + 'px', height:high + 'px'})
+      }
+    },
+  }
 }
 
 // ------------------------------------------------------------------ small things the page keeps for the game
@@ -244,7 +319,7 @@ async function launch() {
   const pool = () => new Uint32Array(x.memory.buffer, state, bundle.pool)
   const tape = () => new Uint32Array(x.memory.buffer, state + bundle.pool * 4, bundle.tape)
   const tapeEnd = () => new Int32Array(x.memory.buffer, state + (bundle.pool + bundle.tape) * 4, 3)
-  const hand = input()
+  const hand = input(), write = writer(hand)
   let ready = 0, inbox = []
   const past = store.read().subarray(0, kept.count)
   kept.data.set(past)
@@ -261,6 +336,7 @@ async function launch() {
       case 23: { const c = ['default', 'pointer', 'none'][tape[i]] ?? 'default'; if (view.style.cursor !== c) view.style.cursor = c; return i + 1 }
       case 24: { const b = slab(tape[i + 1], tape[i + 2]).slice(); store.write(tape[i], new Uint32Array(b.buffer)); return i + 3 }
       case 25: ask(tape[i], tape[i + 1] | 0); return i + 2
+      case 26: write.tell(tape[i], ...f.slice(i + 1, i + 5)); return i + 5
     }
     return -1
   }
@@ -294,6 +370,7 @@ async function launch() {
     const [, tn, lost] = tapeEnd()
     if (lost) console.warn('The deck was too small for ' + lost + ' orders')
     gpu.play(pool(), tape(), tn, other, dry)
+    write.done()
   }
   Object.assign(api, {x, state, slice, gpu, hand, hold, frame, net, audio})
   if (harness) { // `only=none` makes nothing at all, for tools that never look at a picture
