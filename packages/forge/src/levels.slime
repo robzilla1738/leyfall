@@ -2,28 +2,38 @@
 use wire.*
 use kit.*
 use sculpt.*
-use land.{casts}
+use land.{casts, thins, model, SAVES, PROPS, FLORAS, NEST}
 
-/// How much may change, in units at size 1. A match is seen from 34, where a point of a large screen is 0.014 wide; towers and props are drawn larger.
-const NEAR: f32 = 0.014
-const NEAR_LARGE: f32 = 0.009
-const FAR_OFF: f32 = 0.055
+/// How much may change, in units at size 1, and how much looks count. A match is seen from 34, where a point of a large screen is 0.014 wide;
+/// towers and props are drawn larger. From farther off, mist lies over the looks.
+const NEAR: vec2 = vec2(0.014, 1.0)
+const NEAR_LARGE: vec2 = vec2(0.009, 1.0)
+const OFF: vec2 = vec2(0.05, 0.6)
+const OFF_TOWER: vec2 = vec2(0.04, 0.6)
+const OFF_PROP: vec2 = vec2(0.055, 0.7)
+const FAR_PROP: vec2 = vec2(0.13, 0.35)
+const OFF_NEST: vec2 = vec2(0.08, 0.5)           // all small bumps
+const HEART: vec2 = vec2(0.2, 0.3)
+/// The same for shadows and silhouettes, which have no looks.
 const SHAPE: f32 = 0.035
+const SHAPE_PROP: f32 = 0.055
 
 /// Where each piece begins among the indices, and at last where they end. Without pieces the list stays empty.
 pub fn cut(mesh: i32, mut s: Shape, mut cuts: Vec<i32>) {
     let plant = mesh - mesh_flora(0)
-    if mesh < MESH_SWATCH { levels(mut s, mut cuts, if mesh < mesh_tower(0) { NEAR } else { NEAR_LARGE }) }
+    if mesh < mesh_tower(0) { levels(mut s, mut cuts, NEAR, OFF, SHAPE) }
+    else if mesh < MESH_SWATCH { levels(mut s, mut cuts, NEAR_LARGE, OFF_TOWER, SHAPE) }
     else if mesh >= mesh_prop(0) && plant < 0 { let mut kept: Vec<u32> = Vec.with_capacity(s.indices.len())
-        coarser(s, 0usize, s.indices.len(), NEAR_LARGE, true, mut kept)
+        coarser(s, 0usize, s.indices.len(), NEAR_LARGE.x, NEAR_LARGE.y.to_f64(), mut kept)
         s.indices = kept
-        levels(mut s, mut cuts, 0.0) }
-    else if plant >= 0 && casts(plant) { levels(mut s, mut cuts, 0.0) }
+        levels(mut s, mut cuts, if mesh == mesh_prop(NEST) { OFF_NEST } else { OFF_PROP }, FAR_PROP, SHAPE_PROP) }
+    else if plant >= 0 && casts(plant) { leafy(mut s, mut cuts) }
+    else if plant >= 0 && thins(plant) { grassy(mut s, mut cuts) }
     else if mesh == MESH_GROUND { tiles(mut s, mut cuts) }
     else if mesh == MESH_DISC { rough(mut s, mut cuts) }
 }
-/// All levels of one model: see wire. Without `near` there is no middle one.
-fn levels(mut s: Shape, mut cuts: Vec<i32>, near: f32) {
+/// All levels of one model: see wire.
+fn levels(mut s: Shape, mut cuts: Vec<i32>, middle: vec2, far: vec2, shape_by: f32) {
     let fine = sorted(s, s.indices, false)
     s.indices = fine.all
     let solid = fine.edge
@@ -31,10 +41,10 @@ fn levels(mut s: Shape, mut cuts: Vec<i32>, near: f32) {
     let mut more: Vec<u32> = Vec.with_capacity(end)
     cuts.push(0)
     cuts.push(solid.to_i32())
-    for loose in [near, FAR_OFF] { for part in 0..2 { cuts.push((end + more.len()).to_i32())
-        if loose > 0.0 { coarser(s, if part == 0 { 0usize } else { solid }, if part == 0 { solid } else { end }, loose, true, mut more) } } }
+    for much in [middle, far] { for part in 0..2 { cuts.push((end + more.len()).to_i32())
+        coarser(s, if part == 0 { 0usize } else { solid }, if part == 0 { solid } else { end }, much.x, much.y.to_f64(), mut more) } }
     let mut shape: Vec<u32> = Vec.with_capacity(end)
-    coarser(s, 0usize, end, SHAPE, false, mut shape)
+    coarser(s, 0usize, end, shape_by, 0.0f64, mut shape)
     let parted = sorted(s, shape, true)
     cuts.push((end + more.len()).to_i32())
     cuts.push((end + more.len() + parted.edge).to_i32())
@@ -42,14 +52,61 @@ fn levels(mut s: Shape, mut cuts: Vec<i32>, near: f32) {
     for i in 0usize..more.len() { s.indices.push(more[i]) }
     cuts.push(s.indices.len().to_i32())
 }
+fn place(s: Shape, i: u32) -> vec3 { let k = i.to_usize() * 8usize
+    vec3(f32.from_bits(s.corners[k]), f32.from_bits(s.corners[k + 1usize]), f32.from_bits(s.corners[k + 2usize])) }
+/// Adds corner `i` once more, moved by `by`.
+fn copied(mut s: Shape, i: u32, by: vec3) { let p = place(s, i) + by
+    for x in [p.x, p.y, p.z] { s.corners.push(x.to_bits()) }
+    for k in 3usize..8usize { let w = s.corners[i.to_usize() * 8usize + k]
+        s.corners.push(w) } }
+/// Plants that throw a shadow: the hearts of a crown grow coarser, and each spray of leaves, four triangles bent round their middle, lies flat
+/// at `RISE` of the height of its bend, so that the crown stays as large as it was.
+const RISE: f32 = 0.6
+fn leafy(mut s: Shape, mut cuts: Vec<i32>) {
+    let mut wood: Vec<u32> = Vec.with_capacity(s.indices.len())
+    let mut leaves: Vec<u32> = Vec.with_capacity(s.indices.len())
+    let mut flat: Vec<u32> = Vec.with_capacity(s.indices.len())
+    let mut last = 0usize
+    for t in 0usize..s.indices.len() / 3usize { let k = t * 3usize
+        let leaf = (s.corners[s.indices[k].to_usize() * 8usize + 7usize] >> 16u32) & 255u32 == 255u32
+        for e in 0usize..3usize { if leaf { leaves.push(s.indices[k + e]) } else { wood.push(s.indices[k + e]) } }
+        if leaf && leaves.len() % 12usize == 0usize { let rim = [leaves[last + 1usize], leaves[last + 2usize], leaves[last + 7usize], leaves[last + 8usize]]
+            let up = (place(s, leaves[last]) - (place(s, rim[0]) + place(s, rim[2])) * 0.5) * RISE
+            let at = s.count().to_u32()
+            for i in rim { copied(mut s, i, up) }
+            for i in [0u32, 1u32, 2u32, 0u32, 2u32, 3u32] { flat.push(at + i) }
+            last = leaves.len() } }
+    let bare = wood.len()
+    s.indices = wood
+    for i in 0usize..leaves.len() { s.indices.push(leaves[i]) }
+    let end = s.indices.len()
+    let mut more: Vec<u32> = Vec.with_capacity(end)
+    coarser(s, 0usize, bare, HEART.x, HEART.y.to_f64(), mut more)
+    for i in 0usize..flat.len() { more.push(flat[i]) }
+    for i in 0usize..more.len() { s.indices.push(more[i]) }
+    one_more(s, end, mut cuts)
+}
+/// The pieces of a model with a middle level, from `end` on, and no other.
+fn one_more(s: Shape, end: usize, mut cuts: Vec<i32>) { for at in [0usize, end, end, s.indices.len(), s.indices.len()] { cuts.push(at.to_i32()) } }
+/// Reeds and fringes: a blade, three triangles that bulge, becomes the one from its foot to its tip.
+fn grassy(mut s: Shape, mut cuts: Vec<i32>) {
+    let end = s.indices.len()
+    let mut k = 0usize
+    while k < end { let i = |e: usize| s.indices[k + e]
+        if k + 9usize <= end && i(3usize) == i(0usize) && i(4usize) == i(2usize) && i(7usize) == i(2usize) && i(6usize) == i(5usize) { let blade = [i(0usize), i(1usize), i(8usize)]
+            for c in blade { s.indices.push(c) }
+            k += 9usize } else { let same = [i(0usize), i(1usize), i(2usize)]
+            for c in same { s.indices.push(c) }
+            k += 3usize } }
+    one_more(s, end, mut cuts)
+}
 /// The disc from far off: itself in as few triangles as a flat picture on it needs.
 fn rough(mut s: Shape, mut cuts: Vec<i32>) {
-    cuts.push(0)
-    for _ in 0..4 { cuts.push(s.indices.len().to_i32()) }
+    let end = s.indices.len()
     let spot = |ring: i32, i: i32| 1 + (ring - 1) * 40 + i * 2 % 40
-    for i in 0..20 { s.face(0, spot(5, i), spot(5, i + 1))
-        s.quad(spot(5, i), spot(9, i), spot(9, i + 1), spot(5, i + 1)) }
-    for _ in 0..4 { cuts.push(s.indices.len().to_i32()) }
+    for i in 0..20 { s.face(0, spot(3, i), spot(3, i + 1))
+        s.quad(spot(3, i), spot(5, i), spot(5, i + 1), spot(3, i + 1)) }
+    one_more(s, end, mut cuts)
 }
 struct Sorted { all: Vec<u32>, edge: usize }
 /// Triangles that are lights (`lights`) or that one can see through come last, from `edge` on.
@@ -65,9 +122,10 @@ fn sorted(s: Shape, from: Vec<u32>, lights: bool) -> Sorted {
     out
 }
 
-/// The ground in strips from west to east, `ACROSS` squares each and `DOWN` strips from north to south.
+/// The ground without the triangles that lie flat with their neighbours, in the strips of `tile_of`.
 fn tiles(mut s: Shape, mut cuts: Vec<i32>) {
-    let from = s.indices.clone()
+    let mut from: Vec<u32> = Vec.with_capacity(s.indices.len())
+    coarser(s, 0usize, s.indices.len(), 0.01, 1.0f64, mut from)
     s.indices.clear()
     let mut home: Vec<i32> = Vec.with_capacity(from.len() / 3usize)
     for t in 0usize..from.len() / 3usize { let mut x = 0.0
@@ -79,4 +137,16 @@ fn tiles(mut s: Shape, mut cuts: Vec<i32>) {
     for i in 0..TILES_X * TILES_Z { cuts.push(s.indices.len().to_i32())
         for t in 0usize..home.len() { if home[t] == i { for e in 0usize..3usize { s.indices.push(from[t * 3usize + e]) } } } }
     cuts.push(s.indices.len().to_i32())
+}
+
+test "the yard knows what levels save" {
+    for kind in 0..PROPS + FLORAS { let mesh = if kind < PROPS { mesh_prop(kind) } else { mesh_flora(kind - PROPS) }
+        let mut s = shape()
+        model(mesh, mut s)
+        let mut cuts: Vec<i32> = Vec.new()
+        cut(mesh, mut s, mut cuts)
+        let told = SAVES[kind.to_usize()]
+        let size = |k: usize| (cuts[k + 2usize] - cuts[k]).to_f32() / 3.0
+        if told.x > 0.0 { assert abs(size(0usize) - size(2usize) - told.x) < 40.0 + told.x * 0.25 }
+        if told.y > 0.0 { assert abs(size(2usize) - size(4usize) - told.y) < 40.0 + told.y * 0.25 } }
 }

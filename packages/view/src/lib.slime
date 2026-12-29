@@ -4,7 +4,7 @@ use kit.*
 use wire.*
 use field.*
 use sim.*
-use land.{Yard, Outlook, open_yard, gather as reap, stir}
+use land.{Yard, Outlook, Post, NEVER, open_yard, gather as reap, stir}
 use cast.{pose as move_body, skeleton, rows, at_rest, tall, Cue, face_at}
 use cast.spires.{CRYSTAL_BURSTS, WELL_BURST}
 pub mod frame
@@ -22,9 +22,11 @@ pub use camera.*
 
 const GLOWS: i32 = 6
 const LEYFALL: f32 = 840.0
-/// Where nobody plays, things nearer to `post` than this show their finest level, and those farther than that their far one.
-const CLOSE: f32 = 18.0
-const FAR_OFF: f32 = 45.0
+/// Where nobody plays, from how far away things show their middle level and their far one. Creatures show their finest only to a lens that
+/// looks at them closely: `CLOSE` is a distance times the width of the lens.
+const CLOSE: f32 = 5.0
+const OFF: f32 = 36.0
+const FAR_OFF: f32 = 60.0
 /// Side of one head in X_FACES, four to a row.
 pub const FACE: i32 = 256
 
@@ -37,7 +39,7 @@ pub struct Stage {
     pub crackle: f32, pub next_bolt: f32, pub blow: f32,
     pub calm: bool,         // the player wants no shaking
     pub nobody: bool,       // no one plays here: no rings under feet, no pain, nothing to be heard
-    pub post: vec3,         // from where it is then measured how far things are. It stays while the lens glides, so nothing changes under one's eyes
+    pub post: Post,         // from where it is then measured how far things are, see land
     pub bare: i32,          // for tools/clarity.mjs: 1 leaves the effects out of the picture, 2 the champions; 3 both
 }
 /// Fills a stage that starts out as zeros.
@@ -204,7 +206,7 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     put_thing(mut d, at + still * 16, vec4(0.0, 0.0, 0.0, 1.0), vec4(0.0, 1.0, -1.0, 0.0), vec4(1.0), vec4(0.0, 0.0, 0.0, 1.0))
     d.buffer(B_FIGURES, at, (still + 1) * 16)
     // in a match everything keeps its level, however the lens moves
-    reap(mut s.yard, mut d, Outlook { view: s.air.view, shade: s.air.shade, reach: s.air.shade_reach, key: s.air.key, from: s.post, far: if s.nobody { FAR_OFF } else { 999.0 } }, w.land)
+    reap(mut s.yard, mut d, Outlook { view: s.air.view, shade: s.air.shade, reach: s.air.shade_reach, key: s.air.key, post: s.post, middle: if s.nobody { OFF } else { NEVER }, far: if s.nobody { FAR_OFF } else { NEVER }, wide: s.w.to_f32() / s.h.to_f32() }, w.land)
     let level = levels(s)
     fx.wyrm.follow(mut s.fx, s.troupe)
     drift(mut s.fx, w, mut s.air, dt, k, seat)
@@ -222,23 +224,25 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     for m in 0usize..56usize { let i = level_caster(m.to_i32())
         d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.solid[m].lit, s.troupe.solid[m].lit_n)
         d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.ghost[m].lit, s.troupe.ghost[m].lit_n) }
-    for i in 0usize..40usize { d.draw(P_PROP_SHADE, level_caster(mesh_prop(i.to_i32())), B_PROPS, s.yard.prop_at[i * 3usize + 2usize], s.yard.prop_n[i * 3usize + 2usize]) }
-    for i in 0usize..40usize { d.draw(P_FLORA_SHADE, level_caster(mesh_flora(i.to_i32())), B_FLORA, s.yard.flora_at[i * 3usize + 2usize], s.yard.flora_n[i * 3usize + 2usize]) }
+    for i in 0usize..40usize { d.draw(P_PROP_SHADE, level_caster(mesh_prop(i.to_i32())), B_PROPS, s.yard.prop_at[i * 4usize + 3usize], s.yard.prop_n[i * 4usize + 3usize]) }
+    for i in 0usize..40usize { d.draw(P_FLORA_SHADE, level_whole(mesh_flora(i.to_i32()), MIDDLE), B_FLORA, s.yard.flora_at[i * 4usize + 3usize], s.yard.flora_n[i * 4usize + 3usize]) }
     // the scene
     d.pass(S_SCENE, 3, vec4(0.02, 0.02, 0.04, 1.0))
     // what one can stand behind comes first, then whoever does, then everybody
     for m in 38usize..56usize { d.draw(P_FIGURE, level_solid(m.to_i32(), level[m]), B_FIGURES, s.troupe.solid[m].first, s.troupe.solid[m].n) }
     for i in 0usize..40usize { let m = mesh_prop(i.to_i32())
-        for l in 0usize..2usize { d.draw(P_PROP, if l == 0usize { m } else { level_whole(m, FAR) }, B_PROPS, s.yard.prop_at[i * 3usize + l], s.yard.prop_n[i * 3usize + l]) } }
+        for l in 0..3 { let k = i * 4usize + l.to_usize()
+            d.draw(P_PROP, level_whole(m, l), B_PROPS, s.yard.prop_at[k], s.yard.prop_n[k]) } }
     ground(s.air, mut d, still)
     if !s.nobody { for m in first..10usize { if hidden(s.troupe, s.yard, m.to_i32(), s.air.eye) { d.draw(P_BEHIND, level_shape(m.to_i32()), B_FIGURES, s.troupe.solid[m].first, s.troupe.solid[m].n) } } }
     for m in first..38usize { d.draw(P_FIGURE, level_solid(m.to_i32(), level[m]), B_FIGURES, s.troupe.solid[m].first, s.troupe.solid[m].n) }
     if s.troupe.edge_mesh >= 0 { d.draw(P_EDGE, level_whole(s.troupe.edge_mesh, level[s.troupe.edge_mesh.to_usize()]), B_FIGURES, s.troupe.edge, 1) }
     for i in 0usize..40usize { let m = mesh_flora(i.to_i32())
-        for l in 0usize..2usize { d.draw(P_FLORA, if l == 0usize { m } else { level_whole(m, FAR) }, B_FLORA, s.yard.flora_at[i * 3usize + l], s.yard.flora_n[i * 3usize + l]) } }
+        d.draw(P_FLORA, m, B_FLORA, s.yard.flora_at[i * 4usize], s.yard.flora_n[i * 4usize])
+        d.draw(P_FLORA, level_whole(m, MIDDLE), B_FLORA, s.yard.flora_at[i * 4usize + 1usize], s.yard.flora_n[i * 4usize + 1usize]) }
     d.bare(P_SKY, 3, -1, 0, 1)
     d.draw(P_WATER, MESH_WATER, B_FIGURES, still, 1)
-    if s.bare & 1 != 0 { d.draw(P_FOOT, level_whole(MESH_DISC, FAR), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n) }
+    if s.bare & 1 != 0 { d.draw(P_FOOT, level_whole(MESH_DISC, MIDDLE), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n) }
     ghosts(s.troupe, first, level, mut d)
     d.resolve(S_SCENE, true, true)
     if s.bare & 1 == 0 { magic(s, level, mut d) }
@@ -251,7 +255,7 @@ fn magic(s: Stage, level: [i32; 56], mut d: Deck) {
     d.pass(S_MAGIC, 1, none)
     marks(s.fx, mut d)
     motes(s.fx, mut d)
-    d.draw(P_FOOT, level_whole(MESH_DISC, FAR), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)
+    d.draw(P_FOOT, level_whole(MESH_DISC, MIDDLE), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)
     d.resolve(S_MAGIC, true, false)
     d.pass(S_WHO, 1, none)
     for i in 0..s.troupe.roll_n { let m = s.troupe.roll[i.to_usize()]
@@ -274,9 +278,9 @@ fn levels(s: Stage) -> [i32; 56] {
     if !s.nobody { return out }
     let mut near = [999.0; 56]
     for i in 0usize..s.troupe.thing_n.to_usize() { let g = s.troupe.thing[i]
-        let d = g.a.xyz - s.post
+        let d = g.a.xyz - s.post.eye
         near[g.mesh.to_usize()] = min(near[g.mesh.to_usize()], sqrt(dot3(d, d))) }
-    for m in 0usize..56usize { out[m] = if near[m] < CLOSE { FINE } else if near[m] < FAR_OFF { MIDDLE } else { FAR } }
+    for m in 0usize..56usize { out[m] = if near[m] * s.air.lens.fov < CLOSE { FINE } else if near[m] < OFF { MIDDLE } else { FAR } }
     out
 }
 /// The ground in as few draws as it takes, without the strips that are out of the picture. A few of those between two others go along.
@@ -285,7 +289,7 @@ fn ground(air: Air, mut d: Deck, at: i32) {
     let mut last = -1
     for t in 0..TILES_X * TILES_Z { let mid = vec3(((t % TILES_X).to_f32() - 9.5) * TILE_X, 2.0, ((t / TILES_X).to_f32() - 4.5) * TILE_Z)
         if !air.frames(mid, vec3(TILE_X * 0.5 + 2.0, 5.0, TILE_Z * 0.5 + 2.0)) { continue }
-        if from >= 0 && t - last > 8 { d.draw(P_GROUND, parts_of(MESH_GROUND, from, last), B_FIGURES, at, 1)
+        if from >= 0 && t - last > 14 { d.draw(P_GROUND, parts_of(MESH_GROUND, from, last), B_FIGURES, at, 1)
             from = -1 }
         if from < 0 { from = t }
         last = t }

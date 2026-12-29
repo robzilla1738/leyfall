@@ -9,8 +9,8 @@ use crate.shape.*
 const LEAN: f64 = 2.0
 const PAINT: f64 = 2.86
 const LIMB: f32 = 0.04
-/// What glows is seen from farther off: so many times farther when it glows fully.
-const GLOW: f64 = 3.0
+/// Mist takes the paint off things far away, but not what glows. The less looks count, the more a glow does: up to so many times.
+const GLOW: f64 = 4.0
 /// Numbers of a look: normal, painted colour, gloss, glow, thin.
 const LOOKS: usize = 9usize
 /// Numbers of a sum of planes: ten, and how much went into it. After that a look has four for each of its own.
@@ -35,9 +35,9 @@ struct Looks { n: usize, id: [i32; 12] }
 @copy
 struct Bond { cost: f64, old: Looks, new: [i32; 12] }
 
-/// Adds to `out` what is left of the triangles `indices[from..to]` when nothing may change by more than about `loose` units. Without `looks`
-/// only the shape counts, as for a shadow.
-pub fn coarser(s: Shape, from: usize, to: usize, loose: f32, looks: bool, mut out: Vec<u32>) {
+/// Adds to `out` what is left of the triangles `indices[from..to]` when nothing may change by more than about `loose` units. `looks` is how much
+/// paint and light count against shape: 1 usually, 0 for a shadow.
+pub fn coarser(s: Shape, from: usize, to: usize, loose: f32, looks: f64, mut out: Vec<u32>) {
     let mut n = net(s, from, to, looks)
     tie(mut n)
     survey(mut n)
@@ -81,11 +81,11 @@ fn share(w: u32) -> f64 { (w & 255u32).to_f64() / 255.0f64 }
 fn next(k: usize) -> usize { if k % 3usize == 2usize { k - 2usize } else { k + 1usize } }
 fn wide(p: vec3) -> [f64; 3] { [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()] }
 
-fn net(s: Shape, from: usize, to: usize, looks: bool) -> Net {
+fn net(s: Shape, from: usize, to: usize, looks: f64) -> Net {
     let mut n = Net { of: Vec.new(), at: Vec.new(), spot: Vec.new(), look: Vec.new(), class: Vec.new(), limb: Vec.new(), share: Vec.new(), bend: Vec.new(), shine: Vec.new(),
         tri: Vec.with_capacity(to - from), well: Vec.new(), line: Vec.new(), skin: Vec.new(), start: Vec.new(), round: Vec.new() }
-    let lean = if looks { LEAN } else { 0.0 }
-    let paint = if looks { PAINT } else { 0.0 }
+    let lean = LEAN * looks
+    let paint = PAINT * looks
     let mut mine: Vec<i32> = Vec.with_capacity(s.corners.len() / 8usize)
     for i in 0usize..s.corners.len() / 8usize { mine.push(-1) }
     // corners at the same place find each other in a table of places
@@ -113,7 +113,7 @@ fn net(s: Shape, from: usize, to: usize, looks: bool) -> Net {
             for e in 0u32..3u32 { n.look.push(share(ink >> (e * 8u32)) * shade * paint) }
             for e in 0u32..3u32 { n.look.push(share(surface >> (e * 8u32)) * 0.7f64 * paint) }
             n.class.push((surface >> 24u32) + (if sheer(surface) { 256u32 } else { 0u32 }))
-            n.shine.push(if looks { share(surface >> 8u32) } else { 0.0f64 })
+            n.shine.push(1.0f64 + GLOW * share(surface >> 8u32) * (if looks > 0.0f64 { 1.0f64 - looks } else { 0.0f64 }))
             n.limb.push(s.corners[w + 6usize])
             n.share.push(s.corners[w + 7usize])
             n.bend.push(signed(turn >> 24u32).to_f32()) }
@@ -270,7 +270,7 @@ fn bond(n: Net, p: i32, q: i32, limit: f64, all: f64) -> Bond {
     let mut sum = 0.0f64
     let mut much = 0.0f64
     let mut limbs = 0.0f64
-    let mut shine = 0.0f64
+    let mut shine = 1.0f64
     for j in 0usize..b.old.n { let old = b.old.id[j].to_usize()
         let k = old * SKIN
         let weight = n.skin[k + 10usize]
@@ -296,7 +296,7 @@ fn bond(n: Net, p: i32, q: i32, limit: f64, all: f64) -> Bond {
         much += weight }
     // a change of looks counts for less on a patch that is hardly larger than the error itself
     let spread = sum / max(much, 0.000000000001f64) * sqrt((much * all / 8.0f64).to_f32()).to_f64()
-    b.cost = (shape + spread + limbs) * (1.0f64 + GLOW * shine) * (1.0f64 + GLOW * shine)
+    b.cost = (shape + spread + limbs) * shine * shine
     b
 }
 /// How much of a corner other bones would carry, 0 to 1.
