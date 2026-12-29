@@ -20,13 +20,13 @@ pub fn feed(mut d: Desk, w: World, mut pen: Pen, seat: i32) {
             continue }
         // a phone has room for the two newest
         told += 1
-        if pen.touch && told > 2 { continue }
+        let place = if pen.touch { news_spot(pen, w, seat, min(told, 2) - 1) } else { rect(pen.w - 172.0, y, 156.0, 48.0) }
+        if pen.touch && (told > 2 || place.w <= 0.0) { continue }
         let enter = ease_out(sat(n.age / 0.32))
         pen.fade = enter * ramp(9.0, 8.3, n.age)
         let mine = n.who == seat || n.target == seat && n.kind == N_FALL
         let person = n.team == 0 || n.team == 1
         let c = if person { champ_ink(n.team, seat / 5) } else { side_ink(2) }
-        let place = if pen.touch { news_at(pen, 0) } else { rect(pen.w - 172.0, y, 156.0, 48.0) }
         let r = rect(place.x + 70.0 * (1.0 - enter), y, place.w, place.h)
         let z = if pen.touch { r.h / 48.0 } else { 1.0 }
         let mut e = enamel()
@@ -257,6 +257,21 @@ pub fn edge(d: Desk, w: World, mut pen: Pen, seat: i32) {
         pen.verge(vec4(0.11, 0.0, 0.04, 0.90), low * 0.90, 0.34, 1.0)
         pen.verge(vec4(0.62, 0.01, 0.13, 0.80), low * (0.12 + 0.68 * beat), 0.20, 1.0) } else if fresh > 0.0 { pen.verge(vec4(0.62, 0.02, 0.12, 0.85), 0.50 * fresh, 0.26, 1.0) }
 }
+/// A page of a phone hides the whole fight. Whoever is struck meanwhile sees it: red at the rim, and what is left of the own life along the top.
+pub fn alarm(w: World, mut pen: Pen, seat: i32) {
+    let u = w.units[seat.to_usize()]
+    let on = ramp(4.0, 3.0, u.struck)
+    if u.act == A_DEATH || w.seats[seat.to_usize()].back_in > 0.0 || w.winner >= 0 || on <= 0.0 { return }
+    pen.verge(vec4(0.75, 0.02, 0.13, 0.90), on * (0.45 + 0.5 * ramp(0.6, 0.0, u.struck)), 0.24, 1.0)
+    let t = pen.thumb
+    let share = sat(u.hp / max(u.hp_max, 1.0))
+    let r = around((pen.edge.x + pen.w - pen.edge.z) * 0.5, pen.edge.y + 5.0 * t, 260.0 * t, 7.0 * t)
+    let was = pen.toward(ID_FACE + 2000003, share, 5.0)
+    let beat = if share < LOW { heart(pen.time) } else { 0.0 }
+    pen.fade = on
+    pen.vessel(r, vec2(3.5 * t, 3.5 * t), share, was, 0.0, 0.0, 0.0, mingle(tint(0xb6f27eu32, 1.0), WHITE, 0.9 * beat), tint(0x157a56u32, 1.0), GOLD, 1.0)
+    pen.fade = 1.0
+}
 /// What the player is under, for fingers: signs in a row over the own bars, good ones first, the rest of their time round each.
 pub fn plight(w: World, mut pen: Pen, seat: i32, p: Plan) {
     let u = w.units[seat.to_usize()]
@@ -396,6 +411,9 @@ pub fn wheel(d: Desk, mut pen: Pen, pick: i32) {
         pen.sign(around(ex, ey, size * 0.72, size * 0.72), SG_PING + i, WHITE) }
     let l = strong(18.0, CREAM).middle().edged()
     let base = if pen.touch { y - far - 38.0 * z } else { y + far + 58.0 }
+    // faces and bars may lie under it
+    if pen.touch { let r = around(x, base - 6.0, pen.wide(l, ping_name(pick)) + 26.0, 30.0)
+        pen.fill(r, 10.0, all_corners(C_CUT), thin(ENAMEL_HIGH, 0.92), thin(ENAMEL_PIT, 0.92)) }
     pen.text(x, base, l, ping_name(pick))
     pen.fade = 1.0
 }
