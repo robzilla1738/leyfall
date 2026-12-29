@@ -37,25 +37,26 @@ pub fn base() -> Base { Base { hp: 675.0, hp_up: 98.0, mana: 320.0, mana_up: 36.
     regen: 1.8, regen_up: 0.18, mana_regen: 1.6, mana_regen_up: 0.11, reach: 1.8, speed: 3.8, radius: 0.85 } }
 pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
-        0 => { let mut a = ability_new(aim(AIM_LINE, LONG, 0.55), 55.0, per(rank, 13.0, -1.0), 0.38)
+        0 => { let mut a = ability_new(aim(AIM_LINE, LONG, 0.55), 55.0, per(rank, 12.0, -1.0), 0.38)
             a.aim.speed = 17.0
             a.aim.holds = true
-            a.base = per(rank, 65.0, 40.0)
+            a.base = per(rank, 75.0, 45.0)
             a.by_magic = 0.50
             a }
-        1 => { let mut a = ability_new(aim(AIM_ANY, 1.9, 0.0), 60.0, per(rank, 15.0, -1.0), 0.24)
+        1 => { let mut a = ability_new(aim(AIM_ANY, 1.9, 0.0), 60.0, per(rank, 14.0, -1.0), 0.24)
             a.aim.holds = true
-            a.base = per(rank, 70.0, 40.0)
+            a.base = per(rank, 85.0, 45.0)
             a.by_magic = 0.55
             a.a = 1.4       // seconds inside
             a.b = SPIT
             a }
-        2 => { let mut a = ability_new(aim(AIM_DASH, 7.0, 2.1), 60.0, per(rank, 16.0, -1.2), 0.30)
+        2 => { let mut a = ability_new(aim(AIM_DASH, 7.0, 2.1), 60.0, per(rank, 15.0, -1.2), 0.30)
             a.aim.moves = true
             a.aim.holds = true
-            a.base = per(rank, 60.0, 40.0)
+            a.base = per(rank, 75.0, 45.0)
             a.by_magic = 0.50
             a.a = 0.75      // tossed
+            a.b = 0.04      // share of his health that comes down with him
             a }
         _ => { let mut a = ability_new(aim(AIM_SELF, 0.0, 3.4), 100.0, per(rank, 120.0, -15.0), 0.35)
             a.base = per(rank, 250.0, 200.0)    // more health
@@ -85,7 +86,8 @@ pub fn cast(mut w: World, me: i32, c: Cast) {
             // the act has him in the air for this share of it
             lengthen(mut w, me, t / 0.28)
             let at = w.units[me].pos + w.units[me].dash_v * t
-            let k = lay(mut w, me, E, 91, at, c.a.aim.width, t, t + 0.5, c.harm)
+            let x = c.harm + c.a.b * w.units[me].hp_max
+            let k = lay(mut w, me, E, 91, at, c.a.aim.width, t, t + 0.5, x)
             w.zones[k].a = c.a.a }
         _ => { let p = w.units[me].pos
             w.units[me].own[7] = c.a.a
@@ -162,7 +164,8 @@ fn digest(mut w: World, me: i32) {
     w.units[me].own[4] = left
     let p = w.units[me].pos
     let up = w.units[me].lift
-    w.units[g].pos = p
+    let q = w.units[g].pos
+    w.units[g].pos = p + (q - p) * 0.55
     w.units[g].lift = up
     if friend { stand(mut w, g, DT * 2.0) } else { give(mut w, g, S_GHOST, 0.1, 1.0, me) }
     // its own numbers let it grow a little each tick, before this or after
@@ -249,6 +252,7 @@ pub fn fall(mut w: World, me: i32) -> bool {
     break_off(mut w, me)
     free(mut w, me)
     w.units[me].dash_t = 0.0
+    stand(mut w, me, PUDDLE)
     show(mut w, me, A_IDLE, 0.0)
     let p = w.units[me].pos
     tell(mut w, me, 1, p, vec2(0.0, 0.0))
@@ -258,8 +262,7 @@ pub fn fall(mut w: World, me: i32) -> bool {
 fn lie(mut w: World, me: i32) {
     w.units[me].own[10] -= DT
     w.units[me].own[1] = near(w.units[me].own[1], 1.0, DT * 4.0)
-    if w.units[me].own[10] > 0.0 { stand(mut w, me, DT * 2.0)
-        return }
+    if w.units[me].own[10] > 0.0 { return }
     w.units[me].own[1] = 0.0
     w.units[me].own[10] = 0.0
     w.units[me].busy = 0.0
@@ -324,7 +327,7 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
     let foes_here = champs_near(w, 1 - team, p, 8.0)
     let pals_here = champs_near(w, team, p, 9.0)
     if slot == W { for k in 0..pals_here.n { let j = pals_here.id[k]
-            if j != me && share(w, j) < 0.30 && w.units[j].struck < 1.0 && within(w, me, j, 3.4) && foes_here.n > 0 { return now_at(w.units[j].pos, j) } }
+            if j != me && share(w, j) < 0.38 && w.units[j].struck < 1.0 && within(w, me, j, 4.2) && foes_here.n > 0 { return now_at(w.units[j].pos, j) } }
         if foe >= 0 && within(w, me, foe, 2.1) { return now_at(w.units[foe].pos, foe) }
         return not_now() }
     if slot == Q { let mut best = not_now()
