@@ -47,33 +47,30 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
     match e.a {
         0 => { // the wings fly open and the blades leave both hands
             for k in 0..2 { let o = 1.0 - 2.0 * k.to_f32()
-                flash(mut x, mid + side * (0.75 * o) + on * 0.3, SHADE, 0.6)
-                streak(mut x, mid - side * (0.2 * o), mid + side * (1.1 * o) + on * 0.5, on * 0.5, SHADE, 0.30, 0.22) }
-            cut(mut x, mid + on * 0.2, d, 1.7, 0.12, 0.20)
-            powder(mut x, mid, on * 3.0, 14, 2.4)
-            gust(mut x, at, ASTRAL, 1.7, 0.35) }
+                streak(mut x, mid - side * (0.2 * o), mid + side * (1.1 * o) + on * 0.5, on * 0.5, SHADE, 0.24, 0.20) }
+            cut(mut x, mid + on * 0.7, d, 1.3, 0.12, 0.17)
+            powder(mut x, mid, on * 3.0, 8, 2.4) }
         1 => { // a seam of light down the skin, and she is out of it
             streak(mut x, at + UP * 0.2, at + UP * 2.2, on * 0.12, ASTRAL, 0.16, 0.30)
-            flash(mut x, mid + UP * 0.3, ASTRAL, 1.0)
-            moths(mut x, mid + UP * 0.4, 8, 2.8)
-            powder(mut x, mid, UP * 1.2, 18, 2.6)
-            shock(mut x, at, ASTRAL, 1.3, 0.3) }
-        2 => { shock(mut x, at, SHADE, 1.2, 0.22)
-            powder(mut x, mid, on * 4.0, 10, 2.0)
+            flash(mut x, mid + UP * 0.3, ASTRAL, 0.5)
+            moths(mut x, mid + UP * 0.4, 7, 2.8)
+            powder(mut x, mid, UP * 1.2, 10, 2.6) }
+        2 => { shock(mut x, at, SHADE, 1.0, 0.18)
+            powder(mut x, mid, on * 4.0, 8, 2.0)
             moths(mut x, mid, 2, 2.0) }
         _ => { eclipse(mut x, w, e, at) }
     }
 }
-/// The ground round the victim goes black like a covered sun, with fire all round its rim.
+const SUN: f32 = 2.0            // how wide the covered sun is
+/// The ground under the victim goes black like a covered sun with a thin crown of fire: against the dark one sees him better than before.
 fn eclipse(mut x: Fx, w: World, e: Event, at: vec3) {
     let on = if e.target >= 0 { e.target } else { e.who }
     let g = part(x, w, on, 0.0)
     let h = hue(SHADE)
-    moths(mut x, at + UP, 10, 4.0)
+    moths(mut x, at + UP, 8, 4.0)
     x.on = on
-    x.fling(Speck { at: g + UP * 0.12, life: 1.3, hold: 0.75, size: 2.7, grow: 3.3, spin: 0.35, ink: h.ink * 0.4, core: h.core * 0.25, cover: 0.0, shape: SPR_HALO, traits: FLAT + AFLOAT, ..speck() })
-    x.fling(Speck { at: g + UP * 0.12, life: 1.3, hold: 0.75, size: 1.4, grow: 4.2, turn: 0.3, spin: 0.35, ink: h.ink * 0.32, core: h.core * 0.2, cover: 0.0, shape: SPR_BURST, traits: FLAT + AFLOAT, ..speck() })
-    x.lay(Print { at: g, radius: 2.6, life: 1.35, rise: 0.20, hold: 0.7, ink: h.ink, core: h.core * 0.7, much: 0.85, drawing: D_POOL, number: 5.0, seed: 0.4, layer: 1, ..print() })
+    x.fling(Speck { at: g + UP * 0.10, life: 1.25, hold: 0.75, size: SUN * 0.80, grow: SUN * 1.12, spin: 0.35, ink: h.ink * 0.30, core: h.core * 0.2, cover: 0.0, shape: SPR_HALO, traits: FLAT + AFLOAT, ..speck() })
+    x.lay(Print { at: g, radius: SUN, life: 1.25, rise: 0.14, hold: 0.7, ink: h.ink * 0.30, core: h.ink * 0.9, much: 0.95, drawing: D_POOL, number: 5.0, seed: 0.4, layer: 1, ..print() })
 }
 /// A thin crescent of pale metal with a crimson edge, across `d`.
 fn cut(mut x: Fx, at: vec3, d: vec2, size: f32, lean: f32, secs: f32) {
@@ -87,43 +84,46 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
     let through = vec3(d.x, 0.0, d.y)
     let lean = x.dice_tilt()
     match e.a {
-        1 => { powder(mut x, at, UP, 8, 3.5)
-            flash(mut x, at, ASTRAL, 0.7) }
+        1 => { powder(mut x, at, UP, 8, 3.5) }
         2 => { // she went through: the cut runs on behind it
-            streak(mut x, at - through * 1.5, at + through * 1.9, UP * 0.25, SHADE, 0.26, 0.24)
-            cut(mut x, at, d, 1.3, lean, 0.20)
-            burst(mut x, at, SHADE, 5, 5.0, 0.36) }
-        3 => { // from the side she stands on, right through
+            streak(mut x, at - through * 1.5, at + through * 1.9, UP * 0.25, SHADE, 0.22, 0.22)
+            cut(mut x, at + through * 0.7, d, 1.0, lean, 0.18)
+            burst(mut x, at + through * 0.5, SHADE, 4, 5.0, 0.34) }
+        3 => { // from the side she stands on, right through: one thin stroke each, dark in between
             let up = lean * 0.7
-            streak(mut x, at - through * 2.0 - UP * up, at + through * 2.4 + UP * up, UP * 0.2, SHADE, 0.32, 0.26)
-            cut(mut x, at, d, 1.8, lean, 0.22)
-            flash(mut x, at, SHADE, 0.8)
-            burst(mut x, at, SHADE, 5, 6.0, 0.4)
-            powder(mut x, at - through * 1.2, through * 2.0, 6, 2.0)
+            let last = w.units[e.who.to_usize()].own[2usize] < 0.25
+            // long enough to come out on both sides of anybody
+            let long = clear_of(w.units[e.target.to_usize()]) + 1.0
+            streak(mut x, at - through * long - UP * up, at + through * (long + 0.5) + UP * up, UP * 0.2, SHADE, if last { 0.36 } else { 0.24 }, 0.20)
+            cut(mut x, at - through * (long * 0.45), d, if last { 1.7 } else { 1.3 }, lean, 0.16)
+            burst(mut x, at + through * 0.8, SHADE, 3, 6.0, 0.36)
+            powder(mut x, at - through * 1.2, through * 2.0, 4, 2.0)
             // the last one ends it
-            if w.units[e.who.to_usize()].own[2usize] < 0.25 { shock(mut x, over(flat(at), 0.0), SHADE, 2.6, 0.28)
+            if last { flash(mut x, at + through * 0.6, SHADE, 0.8)
+                shock(mut x, over(flat(at), 0.0), SHADE, SUN, 0.24)
                 moths(mut x, at, 7, 4.5)
                 if e.who == x.seat || e.target == x.seat { shake(mut x, at, 0.10) } } }
-        _ => { cut(mut x, at, d, 1.1, lean, 0.20)
-            burst(mut x, at, SHADE, 5, 5.0, 0.36)
-            powder(mut x, at, through * 2.5, 5, 1.5) }
+        _ => { cut(mut x, at - through * 0.4, d, 0.95, lean, 0.17)
+            burst(mut x, at + through * 0.4, SHADE, 3, 5.0, 0.34)
+            powder(mut x, at, through * 2.5, 4, 1.5) }
     }
 }
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     let at = over(e.at, 0.0)
     match e.a {
-        31 => { // the empty skin flies apart into shards and stars
+        31 => { // the empty skin tears: a great moth of light spreads its wings over the ground as far as it hurts, and shards fly
             let mid = at + UP * 0.9
-            flash(mut x, mid, ASTRAL, 1.6)
-            for _i in 0..14 { let o = x.any_way()
+            let r = max(e.amount, 1.6)
+            let h = hue(ASTRAL)
+            flash(mut x, mid, ASTRAL, 0.8)
+            x.fling(Speck { at: at + UP * 0.12, life: 0.45, hold: 0.45, size: r * 0.35, grow: r * 1.05, ink: h.ink * 1.1, core: h.core * 0.8, cover: 0.35, shape: SPR_MOTH, traits: FLAT + AFLOAT, ..speck() })
+            for _i in 0..11 { let o = x.any_way()
                 let s = Speck { at: mid + vec3(o.x * 0.3, o.y * 0.7, o.z * 0.3), go: vec3(o.x * 6.0, abs(o.y) * 4.0 + 1.0, o.z * 6.0), drag: 1.8, fall: 9.0, life: x.dice.span(0.5, 0.9), hold: 0.6, size: x.dice.span(0.14, 0.26), grow: 0.10, turn: x.dice.span(0.0, TAU), spin: x.dice.span(-9.0, 9.0),
                     ink: BONE, core: BONE * 1.2, cover: 0.97, shape: if x.dice.luck(0.5) { SPR_PETAL } else { SPR_CHUNK }, floor: 1, ..speck() }
                 x.fling(s) }
-            powder(mut x, mid, UP, 26, 6.5)
-            burst(mut x, mid, ASTRAL, 9, 6.5, 0.45)
-            shock(mut x, at, ASTRAL, max(e.amount, 1.6), 0.28)
-            moths(mut x, mid, 4, 3.0)
-            stain(mut x, at, ASTRAL, max(e.amount, 1.6) * 0.7, 1.4) }
+            powder(mut x, mid, UP, 10, 6.5)
+            shock(mut x, at, ASTRAL, r, 0.24)
+            moths(mut x, mid, 4, 3.0) }
         34 => { // Flit is given back: what it cost flows home
             x.on = e.who
             let mid = part(x, w, e.who, 0.6)
@@ -156,7 +156,7 @@ pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
         let p = over(z.pos + z.dir * far, 1.0)
         powder(mut x, p, UP * 0.4, 1, 0.8) } }
 }
-/// Powder falls from the wings; a dash leaves two threads wound round each other; whoever carries her mark is circled by two small moons.
+/// Powder falls from the wings; a dash leaves two threads wound round each other; two small moons go round the feet of whoever carries her mark.
 pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
     let u = w.units[i.to_usize()]
     let mid = part(x, w, i, 0.55)
@@ -178,8 +178,8 @@ pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
     for k in 0..300 { let v = w.units[k.to_usize()]
         if v.kind == K_NONE || v.hp <= 0.0 { continue }
         let left = v.state[S_MARK.to_usize()]
-        if left > 0.0 && v.source[S_MARK.to_usize()] == i { let waist = part(x, w, k, 0.62)
-            moons(mut x, waist, v.radius, left) }
+        if left > 0.0 && v.source[S_MARK.to_usize()] == i { let low = part(x, w, k, 0.0) + UP * 0.35
+            moons(mut x, low, v.radius, left) }
         // she alone sees where a back is
         if i == x.seat && v.kind == K_CHAMP && v.team != u.team && dist(v.pos, u.pos) < 5.5 && shown(w, k, u.team) { back(mut x, v, near) } }
 }
@@ -201,7 +201,7 @@ fn moons(mut x: Fx, at: vec3, r: f32, left: f32) {
     let a = x.time * 3.2
     let whole = min(left * 2.0, 1.0)
     for k in 0..2 { let b = a + PI * k.to_f32()
-        let p = at + vec3(sine(b), 0.10 * sine(b * 2.0), cosine(b)) * (r + 0.42)
+        let p = at + vec3(sine(b), 0.10 * sine(b * 2.0), cosine(b)) * (r + 0.55)
         show(mut x, p, SPR_SLASH, 0.27 * whole, 0.0 - b, h.ink * 1.7, h.core, 0.5)
         show(mut x, p, SPR_SLASH, 0.18 * whole, 0.0 - b, PALE, vec3(2.2), 0.3) }
 }
