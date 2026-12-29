@@ -1,4 +1,4 @@
-//! What the player does with mouse and keyboard, in one place.
+//! What the player does with mouse and keyboard, or with fingers, in one place.
 //! `read` takes the words the page hands over each frame (packages/play `KEY_*`): four numbers an event.
 use kit.*
 use crate.letters.{drawn}
@@ -22,11 +22,26 @@ pub const DEED_RELEASE: i32 = 4
 pub const DEED_WHEEL: i32 = 5
 pub const DEED_LETTER: i32 = 6
 pub const DEED_AWAY: i32 = 7      // the page is no longer in front
+const DEED_FINGER: i32 = 8        // a finger came down, `code` is its number; `read` makes a DEED_PRESS of the left button of it
+const DEED_LIFT: i32 = 9          // and it went away: a DEED_RELEASE
+pub const FINGERS: i32 = 5
 
 /// Something the player did, with the keys that were held at that moment. Places are in pixels.
 @copy
-pub struct Deed { pub kind: i32, pub code: i32, pub x: f32, pub y: f32, pub shift: bool, pub ctrl: bool, pub alt: bool, pub done: bool }
-fn no_deed() -> Deed { Deed { kind: 0, code: 0, x: 0.0, y: 0.0, shift: false, ctrl: false, alt: false, done: true } }
+pub struct Deed { pub kind: i32, pub code: i32, pub x: f32, pub y: f32, pub shift: bool, pub ctrl: bool, pub alt: bool, pub done: bool, pub finger: i32 }   // finger: its number, -1 for the mouse
+fn no_deed() -> Deed { Deed { kind: 0, code: 0, x: 0.0, y: 0.0, shift: false, ctrl: false, alt: false, done: true, finger: -1 } }
+
+/// A finger on the glass, in pixels. A quick tap is `fresh` and `gone` in the same picture. The first finger down is the pointer as well.
+@copy
+pub struct Finger {
+    pub down: bool,
+    pub fresh: bool, pub gone: bool,    // came down in this picture, was lifted in this picture: `x` and `y` still say where
+    pub x: f32, pub y: f32,
+    pub x0: f32, pub y0: f32,           // where it came down
+    pub t: f32,                         // seconds since then
+    pub on: i32,                        // the place on the glass it came down on (see Pen.spot), 0 for the world; filled in by Pen.begin
+}
+fn no_finger() -> Finger { Finger { down: false, fresh: false, gone: false, x: 0.0, y: 0.0, x0: 0.0, y0: 0.0, t: 0.0, on: 0 } }
 
 pub struct Hand {
     pub x: f32, pub y: f32,             // the pointer in pixels
@@ -34,6 +49,9 @@ pub struct Hand {
     pub buttons: i32,                   // held: 1 left, 2 right, 4 middle
     pub down: [bool; 256],              // keys held
     pub deeds: [Deed; 64], pub n: i32,  // of this frame, in order
+    pub touch: bool,                    // the last hand on the game was a finger
+    pub fingers: [Finger; 5],
+    pub edges: vec4,                    // pixels at the left, top, right and bottom that a notch or a bar of the phone takes
 }
 impl Hand {
     pub fn read(mut self, x: f32, y: f32, buttons: f32, inside: f32, events: [f32], count: i32) {
@@ -57,8 +75,29 @@ impl Hand {
             d.ctrl = self.down[17]
             d.alt = self.down[18]
             d.done = false
+            if (kind == DEED_FINGER || kind == DEED_LIFT) && code >= 0 && code < FINGERS { let f = code.to_usize()
+                d.kind = if kind == DEED_FINGER { DEED_PRESS } else { DEED_RELEASE }
+                d.code = LEFT_BUTTON
+                d.finger = code
+                if kind == DEED_FINGER { self.fingers[f] = Finger { down: true, fresh: true, gone: false, x: d.x, y: d.y, x0: d.x, y0: d.y, t: 0.0, on: 0 } } else {
+                    self.fingers[f].down = false
+                    self.fingers[f].gone = true
+                    self.fingers[f].x = d.x
+                    self.fingers[f].y = d.y } }
+            if kind == DEED_AWAY { for f in 0usize..5usize { self.fingers[f] = no_finger() } }
             self.deeds[self.n.to_usize()] = d
             self.n += 1 }
+    }
+    /// Call it before `read`: how the page is held, and where its fingers are now (down, x, y for each).
+    pub fn feel(mut self, touch: bool, edges: vec4, now: [f32], dt: f32) {
+        self.touch = touch
+        self.edges = edges
+        for f in 0usize..5usize { self.fingers[f].fresh = false
+            self.fingers[f].gone = false
+            if !self.fingers[f].down { continue }
+            self.fingers[f].t += dt
+            if now[f * 3usize] > 0.5 { self.fingers[f].x = now[f * 3usize + 1usize]
+                self.fingers[f].y = now[f * 3usize + 2usize] } }
     }
     pub fn holds(self, key: i32) -> bool { self.down[key.to_usize()] }
     /// Whether this key went down just now. The first to ask gets it; nobody after.
@@ -95,7 +134,7 @@ impl Entry {
         true }
 }
 test "a field takes letters, loses them again, and then the keys are silent" {
-    let mut h = Hand { x: 0.0, y: 0.0, inside: false, buttons: 0, down: [false; 256], deeds: [no_deed(); 64], n: 0 }
+    let mut h = Hand { x: 0.0, y: 0.0, inside: false, buttons: 0, down: [false; 256], deeds: [no_deed(); 64], n: 0, touch: false, fingers: [no_finger(); 5], edges: vec4(0.0) }
     let mut e = entry(3)
     h.read(0.0, 0.0, 0.0, 0.0, [6.0, 32.0, 0.0, 0.0, 6.0, 65.0, 0.0, 0.0, 6.0, 98.0, 0.0, 0.0, 6.0, 99.0, 0.0, 0.0, 6.0, 100.0, 0.0, 0.0, 1.0, 81.0, 0.0, 0.0], 6)
     assert h.type_into(mut e) && e.n == 3 && e.c[0usize] == 65u32
@@ -107,7 +146,7 @@ test "a field takes letters, loses them again, and then the keys are silent" {
 }
 
 test "keys are held until let go, and taken once" {
-    let mut h = Hand { x: 0.0, y: 0.0, inside: false, buttons: 0, down: [false; 256], deeds: [no_deed(); 64], n: 0 }
+    let mut h = Hand { x: 0.0, y: 0.0, inside: false, buttons: 0, down: [false; 256], deeds: [no_deed(); 64], n: 0, touch: false, fingers: [no_finger(); 5], edges: vec4(0.0) }
     h.read(5.0, 6.0, 1.0, 1.0, [1.0, 17.0, 0.0, 0.0, 1.0, 81.0, 0.0, 0.0], 2)
     assert h.holds(81) && h.deeds[1].ctrl && !h.deeds[0].alt
     assert h.takes(81) && !h.takes(81)
@@ -115,4 +154,20 @@ test "keys are held until let go, and taken once" {
     assert !h.holds(81) && h.holds(17) && !h.takes(81)
     h.read(5.0, 6.0, 0.0, 1.0, [7.0, 0.0, 0.0, 0.0], 1)
     assert !h.holds(17)
+}
+
+test "a finger keeps its number, a tap is over in one picture" {
+    let mut h = Hand { x: 0.0, y: 0.0, inside: false, buttons: 0, down: [false; 256], deeds: [no_deed(); 64], n: 0, touch: false, fingers: [no_finger(); 5], edges: vec4(0.0) }
+    let none = [0.0; 15]
+    h.feel(true, vec4(0.0), none, 0.1)
+    h.read(0.0, 0.0, 0.0, 0.0, [8.0, 0.0, 10.0, 20.0, 8.0, 1.0, 50.0, 60.0, 9.0, 1.0, 51.0, 60.0], 3)
+    assert h.touch && h.fingers[0].down && h.fingers[0].fresh && !h.fingers[1].down && h.fingers[1].fresh && h.fingers[1].gone
+    assert h.n == 3 && h.deeds[0].kind == DEED_PRESS && h.deeds[0].finger == 0 && h.deeds[2].kind == DEED_RELEASE && h.deeds[2].finger == 1
+    let mut now = none
+    now[0] = 1.0
+    now[1] = 30.0
+    now[2] = 25.0
+    h.feel(true, vec4(0.0), now, 0.1)
+    h.read(30.0, 25.0, 1.0, 1.0, [0.0; 4], 0)
+    assert h.fingers[0].down && !h.fingers[0].fresh && h.fingers[0].x == 30.0 && h.fingers[0].x0 == 10.0 && h.fingers[0].t > 0.05 && !h.fingers[1].gone
 }

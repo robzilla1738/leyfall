@@ -1,0 +1,73 @@
+# Played with fingers
+
+Leyfall on a phone or a tablet is the same game with the same rules, against and beside people with a mouse. It is not the desktop glass made smaller: two thumbs hold the phone, they cover what they press, and there is no pointer that rests anywhere. Whoever has played an arena game on a phone should be at home at once, and whoever has not should understand it by pressing.
+
+## How the page is held (`web/host.mjs`)
+
+- `hold.touch`: the last hand on the game was a finger (at the start: the device has a coarse pointer). A mouse takes over the moment it moves, and back. Everything asks `pen.touch`; nothing is decided once and for all.
+- `hold.lies`: held upright, the picture lies on its side and its top is at the right edge, so turning the phone is all it takes, also when the phone is not allowed to turn its pages or the app around the page does not turn. Nothing in Slime knows of it: sizes, places and edges arrive as if the page were lying.
+- `hold.edges`: what a notch or a bar takes. In units: `pen.edge` (x left, y top, z right, w bottom). Nothing one must read or press lies inside; pictures and grounds run on to the rim.
+- A sound, a full screen or a keyboard may begin only while a finger is being lifted.
+
+## Fingers (`packages/pane/src/hand.slime`)
+
+`pen.hand.fingers[0..5]`: `down`, `fresh` (came down in this picture), `gone` (lifted in this picture, `x` `y` still say where; a quick tap is both), `x y` now, `x0 y0` where it came down, all in pixels, `t` seconds since then, and `on`, the place on the glass it came down on (0 is the world).
+
+A finger is also a `DEED_PRESS` of the left button with `finger` set, and the first one is the pointer. So everything a mouse can press in a menu works with a tap, sliders too, and nothing has to be written twice. What cannot work is resting: `pen.hot` is only true while the finger is down, and there is no right button.
+
+A finger that just misses a place gets the nearest within 9 points.
+
+## Sizes
+
+`pen.thumb` is units to a point of the page. A point is about the same length on every phone, so what a finger presses is sized in points and what an eye reads in units.
+
+| | points |
+|---|---|
+| anything one taps | at least 40 by 40, with 6 between two of them |
+| an ability in a fight | 50, the great one 56 |
+| the attack | 72 |
+| letters | never under 11 points high (`11.0 * pen.thumb`), 13 for what one reads in sentences |
+
+`pen.phone` is true on a screen that fits a hand (its short side under 540 points). The glass is then about **1000 to 1300 units wide and 470 to 600 high**, and each page has a layout of its own for it: fewer things, larger, in two columns rather than one long one, nothing cut off at 1000 by 470. A tablet is `pen.touch` without `pen.phone`: it keeps the pages of the desktop, and gets the thumbs in a match.
+
+## In a match
+
+```
+ map          score and land            kills  scores  gear
+ gold home
+ ping                                          relic  R
+                                         eye        E    small
+                                      spell      W
+   (stick)          own bars          blink   Q      ATTACK
+```
+
+Left thumb walks, right thumb fights. The middle of the picture stays free.
+
+**The stick** stands wherever the left thumb comes down in the left two fifths of the screen, below the map; at rest a faint ring shows where to begin. Its direction is the direction on the screen. Walking begins past 8 points. The champion slides along rock instead of running into it, turns without delay, and stands still when the thumb is lifted.
+
+**The attack**: a tap attacks, holding keeps attacking. It takes whoever the player most likely means: a champion in reach first (the one already being hit, then whoever can be felled, then the nearest), then beasts and runelings, then a Spire. Nobody in reach: it goes for the nearest foe who can be seen close by. The small one beside it is for runelings and Spires and prefers whoever falls to this blow. Walking with the left thumb always wins over chasing: moving and hitting in turn has to feel right.
+
+**An ability**: a tap casts it at whoever it would hit best (in reach: a champion before anybody else; helpful ones the friend who needs it, or oneself; nobody there: the way one looks). Holding and drawing aims: the finger's way from the middle of the button is the way and, for a place, how far; the marks lie on the ground and the picture leans that way; lifting casts. A cross appears far from the thumb while one aims, and going there, or back into the middle after having aimed, lets it go. Whatever cannot be used says why, as on the desktop. While held for a moment without drawing, its words stand in the middle at the top.
+
+**A new rank**: a stone with a plus beside the ability, as large as a finger, and nothing else nearby.
+
+**The map** is at the top left. A finger on it looks there as long as it stays. **The world**: a tap on a foe attacks it, a tap on the ground walks there, a finger that draws moves the look, two that spread change the distance. The lens stands nearer than on the desktop, because the picture is small.
+
+**Pings**: a button by the map; hold it and draw toward one of four, or tap it and then tap the map or the world.
+
+**Shop**: the gold is the button. At the spring the part that is advised can be bought with one tap beside it.
+
+**Words**: whatever names a key on the desktop names what to touch here ("Tap the gold"), never a key. Ask `pen.touch`.
+
+## Who owns what
+
+| file | |
+|---|---|
+| `packages/hud/src/touch.slime` | what the fingers mean in a match: orders, aim, camera |
+| `packages/hud/src/thumbs.slime` | the stick, the attack, the abilities, small buttons, own bars |
+| `packages/hud/src/plan.slime` | `plan(pen)` gives the places for both ways of playing |
+| `web/host.mjs` `hold`, `input` | the page, fingers, edges, the field for a phone's keyboard |
+
+## Trying it
+
+`node tools/shoot.mjs phone call:moment,0,4,0 run:0.4 shot:name` draws what a phone shows (`phone` 844x390 with a notch, `small` 667x331, `tall` 640x360, `tablet` 1024x768), and `down:0,120,280 move:0,170,280 run:0.5 shot:walk up:0 run:0.1` plays with fingers. Places are points.

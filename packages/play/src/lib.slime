@@ -46,8 +46,11 @@ pub const KEY_READY: usize = 8usize   // 0..1, how much the forge has finished
 pub const KEY_SEED: usize = 9usize
 pub const KEY_NET: usize = 10usize    // 0 alone, 1 connecting, 2 in a room, 3 lost
 pub const KEY_TABS: usize = 11usize   // who can play together: 0 everyone over a relay, 1 only tabs of this browser, 2 nobody
+pub const KEY_TOUCH: usize = 12usize  // 1 when the last hand on the game was a finger
 pub const KEY_COUNT: usize = 15usize  // events
-pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 key up, 3 button down, 4 button up, 5 wheel, 6 letter, 7 focus lost), code, x, y
+pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 key up, 3 button down, 4 button up, 5 wheel, 6 letter, 7 focus lost, 8 finger down, 9 finger up), code, x, y
+pub const KEY_EDGES: usize = 900usize // pixels at the left, top, right and bottom that a notch or a bar takes
+pub const KEY_FINGERS: usize = 904usize // five fingers, three numbers each: down, x, y
 
 @export("boot")
 pub fn boot(mut g: Game, kept: [u32], seed: u32) {
@@ -78,6 +81,9 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
     let inputs = keys[KEY_COUNT].trunc_i32()
     let mut events = [0.0; 256]
     for i in 0usize..min(inputs * 4, 256).to_usize() { events[i] = keys[KEY_EVENTS + i] }
+    let mut fingers = [0.0; 15]
+    for i in 0usize..15usize { fingers[i] = keys[KEY_FINGERS + i] }
+    g.pen.hand.feel(keys[KEY_TOUCH] > 0.5, vec4(keys[KEY_EDGES], keys[KEY_EDGES + 1usize], keys[KEY_EDGES + 2usize], keys[KEY_EDGES + 3usize]), fingers, dt)
     g.pen.hand.read(keys[KEY_X], keys[KEY_Y], keys[KEY_BUTTONS], keys[KEY_INSIDE], events, inputs)
     g.pen.begin(w, h, keys[KEY_SCALE], g.desk.wish.size, dt)
     if g.scene >= SHEETS { blank(mut g.stage, mut g.deck, wide, high)

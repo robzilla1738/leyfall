@@ -1,6 +1,6 @@
 // The browser side of Leyfall. It starts the forge workers, passes input to Slime, and carries out the tape.
 // All rules, pictures, words and sounds are made in Slime.
-const view = document.getElementById('view'), word = document.getElementById('word')
+const view = document.getElementById('view'), word = document.getElementById('word'), edge = document.getElementById('edge')
 const query = new URLSearchParams(location.search)
 const harness = bundle.harness = query.has('harness')
 function fail(error) { console.error(error); word.textContent = String(error?.message ?? error); word.hidden = false; api.error = String(error?.stack ?? error) }
@@ -84,27 +84,80 @@ async function forge(gpu, share) {
   URL.revokeObjectURL(url)
 }
 
+// ------------------------------------------------------------------ how the page is held
+// `touch` is true as long as the last hand on the game was a finger. `lies`: a phone that is held upright gets the picture lying on its
+// side, so that turning the phone is all it takes, whether or not it is allowed to turn its pages. Its top is then at the right edge.
+const hold = {
+  touch:query.has('touch') || !query.has('harness') && matchMedia('(pointer:coarse)').matches, lies:false, w:0, h:0, edges:[0, 0, 0, 0],
+  /// Looks at the page anew: how large the picture is in points, and how much of each side (left, top, right, bottom) a notch or a bar takes.
+  look() {
+    const r = edge.getBoundingClientRect(), c = getComputedStyle(edge), [l, t, right, b] = ['Left', 'Top', 'Right', 'Bottom'].map(s => parseFloat(c['padding' + s]) || 0)
+    hold.lies = hold.touch && r.height > r.width
+    hold.w = hold.lies ? r.height : r.width; hold.h = hold.lies ? r.width : r.height
+    hold.edges = hold.lies ? [t, right, b, l] : [l, t, right, b]
+    const s = view.style, w = hold.w + 'px', h = hold.h + 'px', turn = hold.lies ? `translateX(${r.width}px) rotate(90deg)` : ''
+    if (s.width !== w) s.width = w
+    if (s.height !== h) s.height = h
+    if (s.transform !== turn) s.transform = turn
+  },
+  /// Where on the picture an event lies, in points.
+  spot(e) { return hold.lies ? [e.clientY, hold.h - e.clientX] : [e.clientX, e.clientY] },
+}
+hold.look()
+
 // ------------------------------------------------------------------ input
+const FINGERS = 5
 function input() {
   const events = [], at = {x:0, y:0, buttons:0, inside:0}
+  // Each finger keeps its number while it is down. The first one is also the pointer, so whatever a mouse can press a finger can.
+  const fingers = Array.from({length:FINGERS}, () => ({id:-1, x:0, y:0}))
+  let lead = -1
   // On a Mac, Control and a click is the right button, and stays it until it is let go.
   const mac = /Mac/.test(navigator.platform)
   let turned = false
   const button = e => turned && e.button === 0 ? 2 : e.button
   const held = e => turned && e.buttons & 1 ? e.buttons ^ 1 | 2 : e.buttons
   const put = (kind, code, x = at.x, y = at.y) => { if (events.length < 250) events.push([kind, code, x, y]) }
-  const place = e => { const r = view.getBoundingClientRect(), k = view.width / r.width; at.x = (e.clientX - r.left) * k; at.y = (e.clientY - r.top) * k; at.inside = 1 }
+  const pixels = e => { const k = view.width / hold.w; return hold.spot(e).map(v => v * k) }
+  const place = e => { [at.x, at.y] = pixels(e); at.inside = 1; hold.touch = false }
+  const byFinger = e => e.pointerType === 'touch'
+  function finger(e, down) {
+    hold.touch = true
+    let n = fingers.findIndex(f => f.id === e.pointerId)
+    if (n < 0 && down) { n = fingers.findIndex(f => f.id < 0); if (n < 0) return; fingers[n].id = e.pointerId; if (lead < 0) lead = n }
+    if (n < 0) return
+    const f = fingers[n]
+    ;[f.x, f.y] = pixels(e)
+    if (n === lead) { at.x = f.x; at.y = f.y; at.inside = at.buttons = 1 }
+    if (down) put(8, n, f.x, f.y)
+    return n
+  }
+  function lift(e) {
+    const n = finger(e, false)
+    if (n === undefined) return
+    put(9, n, fingers[n].x, fingers[n].y)
+    fingers[n].id = -1
+    if (n === lead) { lead = -1; at.buttons = at.inside = 0 }
+  }
   view.addEventListener('contextmenu', e => e.preventDefault())
+  // Safari on a phone enlarges the page with two fingers, whatever the page asks for.
+  for (const kind of ['gesturestart', 'gesturechange', 'touchstart', 'touchmove']) view.addEventListener(kind, e => { if (e.cancelable) e.preventDefault() }, {passive:false})
+  view.addEventListener('pointercancel', e => { if (byFinger(e)) lift(e) })
+  // A browser lets a page make sounds, or fill the screen, only after a finger was lifted.
+  view.addEventListener('touchend', () => api.touched?.())
   view.addEventListener('pointermove', e => {
+    if (byFinger(e)) { finger(e, false); return }
     place(e)
     // While one button is down, the browser tells of the others only here.
     const was = at.buttons, b = button(e), bit = [1, 4, 2][b]
     at.buttons = held(e)
     if ((was ^ at.buttons) & bit) put(at.buttons & bit ? 3 : 4, b)
   })
-  view.addEventListener('pointerdown', e => { view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} turned = mac && e.ctrlKey && e.button === 0; place(e); at.buttons = held(e); put(3, button(e)); e.preventDefault(); api.touched?.() })
-  view.addEventListener('pointerup', e => { place(e); at.buttons = held(e); put(4, button(e)); turned = false })
-  view.addEventListener('pointerleave', () => { at.inside = 0 })
+  view.addEventListener('pointerdown', e => { if (byFinger(e)) { view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} finger(e, true); e.preventDefault(); return }
+    view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} turned = mac && e.ctrlKey && e.button === 0; place(e); at.buttons = held(e); put(3, button(e)); e.preventDefault(); api.touched?.() })
+  view.addEventListener('pointerup', e => { if (byFinger(e)) { lift(e); api.touched?.(); return }
+    place(e); at.buttons = held(e); put(4, button(e)); turned = false })
+  view.addEventListener('pointerleave', e => { if (!byFinger(e)) at.inside = 0 })
   // A mouse sends one event a notch, a trackpad a stream of small ones: those add up, a hundred pixels to a notch, ten when two fingers spread.
   // A notch is whole lines, or 120 in the older number, or on a Mac a multiple of that odd step. Firefox speaks of lines only if asked first.
   let rolled = 0
@@ -131,10 +184,10 @@ function input() {
   })
   addEventListener('paste', e => { for (const c of (e.clipboardData?.getData('text') ?? '').slice(0, 120)) put(6, c.codePointAt(0)) })
   addEventListener('keyup', e => put(2, e.keyCode))
-  addEventListener('blur', () => { put(7, 0); at.inside = 0; at.buttons = 0 })
+  addEventListener('blur', () => { put(7, 0); at.inside = 0; at.buttons = 0; lead = -1; fingers.forEach(f => { f.id = -1 }) })
   // The picture now has `k` pixels where it had one: what lies in pixels moves along.
-  const fit = k => { at.x *= k; at.y *= k; for (const e of events) { e[2] *= k; e[3] *= k } }
-  return {events, at, put, fit}
+  const fit = k => { at.x *= k; at.y *= k; for (const e of events) { e[2] *= k; e[3] *= k } for (const f of fingers) { f.x *= k; f.y *= k } }
+  return {events, at, put, fit, fingers}
 }
 
 // ------------------------------------------------------------------ small things the page keeps for the game
@@ -212,7 +265,7 @@ async function launch() {
     return -1
   }
   function ask(what, a) {
-    if (what === 1) document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {})
+    if (what === 1) document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().then(() => hold.touch && screen.orientation?.lock?.('landscape')).catch(() => {})
     else if (what === 2 || what === 3) net.join(a, what === 3)
     else if (what === 4) net.leave()
     else if (what === 5) copy(net.link(a))
@@ -225,6 +278,10 @@ async function launch() {
     const k = keys.data
     k.fill(0, 0, 16)
     k[0] = dt; k[1] = w; k[2] = h; k[3] = scale; k[4] = hand.at.x; k[5] = hand.at.y; k[6] = hand.at.buttons; k[7] = hand.at.inside
+    k[12] = hold.touch ? 1 : 0
+    // from 900 on: the edges a notch or a bar takes, in pixels, and five fingers: down, x, y
+    hold.edges.forEach((v, i) => { k[900 + i] = v * scale })
+    hand.fingers.forEach((f, i) => k.set([f.id < 0 ? 0 : 1, f.x, f.y], 904 + i * 3))
     k[8] = ready; k[9] = seed & 0xffff; k[10] = net.state(); k[11] = net.lonely()
     // what does not fit waits for the next picture: the hand in Slime holds 64
     const now = hand.events.splice(0, 60)
@@ -238,7 +295,7 @@ async function launch() {
     if (lost) console.warn('The deck was too small for ' + lost + ' orders')
     gpu.play(pool(), tape(), tn, other, dry)
   }
-  Object.assign(api, {x, state, slice, gpu, hand, frame, net, audio})
+  Object.assign(api, {x, state, slice, gpu, hand, hold, frame, net, audio})
   if (harness) { // `only=none` makes nothing at all, for tools that never look at a picture
     if (query.get('only') === 'none') gpu.early = true; else await forge(gpu, v => { ready = v })
     ready = 1; api.ready = true; return
@@ -254,11 +311,12 @@ async function launch() {
     try {
       const real = devicePixelRatio || 1, fine = Math.min(real, 2)
       quality = sharp(gone, fine < 2 ? .64 : .5, ready < 1 || document.hidden)
-      const r = view.getBoundingClientRect(), dpr = fine * quality, was = grain
+      hold.look()
+      const dpr = fine * quality, was = grain
       // A pointer that rests stays where it is on the screen, however many pixels of the picture lie on one of the screen.
       grain = dpr / real
       if (was && grain !== was) hand.fit(grain / was)
-      frame(dt, Math.max(2, Math.round(r.width * dpr)), Math.max(2, Math.round(r.height * dpr)), dpr)
+      frame(dt, Math.max(2, Math.round(hold.w * dpr)), Math.max(2, Math.round(hold.h * dpr)), dpr)
       pace.beat(gone, now, quality)
       requestAnimationFrame(loop)
     } catch (e) { fail(e) }

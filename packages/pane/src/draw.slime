@@ -148,6 +148,10 @@ pub struct Pen {
     pub u: f32,                         // pixels to a unit
     pub w: f32, pub h: f32,             // the screen in units
     pub px: f32,                        // one pixel in units
+    pub touch: bool,                    // played with fingers: see docs/TOUCH.md
+    pub phone: bool,                    // and on a screen that fits a hand: the glass is about 1000 by 470 units then, not 1240 by 710
+    pub thumb: f32,                     // units to a point of the page. A finger needs 44 points, a thumb in a fight 52: `48.0 * pen.thumb`
+    pub edge: vec4,                     // units at the left, top, right and bottom that a notch or a bar of the phone takes
     pub time: f32, pub dt: f32,
     pub fade: f32,                      // everything drawn is this much there
     cut: vec4,
@@ -174,7 +178,11 @@ impl Pen {
             measure(mut self.letters)
             learn(mut self) }
         // the shop, the highest page, needs 710 units, however low the window is
-        self.u = min(min(max(h / 1080.0, 0.70 * scale) * size, w / 1240.0), h / 710.0)
+        self.touch = self.hand.touch
+        self.phone = self.touch && min(w, h) < 540.0 * scale
+        self.u = if self.phone { min(0.72 * scale * size, min(w / 1000.0, h / 470.0)) } else { min(min(max(h / 1080.0, 0.70 * scale) * size, w / 1240.0), h / 710.0) }
+        self.thumb = scale / self.u
+        self.edge = self.hand.edges * (1.0 / self.u)
         self.w = w / self.u
         self.h = h / self.u
         self.px = 1.0 / self.u
@@ -195,19 +203,25 @@ impl Pen {
         self.right_clicked = 0
         self.wheel = 0
         if self.hand.buttons % 2 == 0 { self.grip = 0 }
+        // a second finger clicks where it is, not where the first one lies
+        let mut x = self.x
+        let mut y = self.y
         for i in 0..self.hand.n { let d = self.hand.deeds[i.to_usize()]
             if d.kind == DEED_WHEEL { self.wheel += d.code }
             if d.kind != DEED_PRESS { continue }
-            let on = self.spot_under(d.x / self.u, d.y / self.u)
+            let on = if d.finger >= 0 { self.spot_by(d.x / self.u, d.y / self.u) } else { self.spot_under(d.x / self.u, d.y / self.u) }
+            if d.finger >= 0 { self.hand.fingers[d.finger.to_usize()].on = on }
             if on == 0 { continue }
             self.hand.deeds[i.to_usize()].done = true
+            if d.finger >= 0 { x = d.x / self.u
+                y = d.y / self.u }
             if d.code == LEFT_BUTTON { self.clicked = on
                 self.grip = on }
             if d.code == RIGHT_BUTTON { self.right_clicked = on } }
         let held = if self.clicked != 0 { self.clicked } else if self.right_clicked != 0 { self.right_clicked } else if self.grip != 0 { self.grip } else { self.hot }
         for i in 0..self.spot_n { let s = self.spots[i.to_usize()]
-            if s.id == held && held != 0 { self.in_x = (self.x - s.x) / max(s.w, 1.0)
-                self.in_y = (self.y - s.y) / max(s.h, 1.0) } }
+            if s.id == held && held != 0 { self.in_x = (x - s.x) / max(s.w, 1.0)
+                self.in_y = (y - s.y) / max(s.h, 1.0) } }
     }
     fn spot_under(self, x: f32, y: f32) -> i32 {
         for k in 0..self.spot_n { let s = self.spots[(self.spot_n - 1 - k).to_usize()]
@@ -218,6 +232,17 @@ impl Pen {
             return s.id }
         0
     }
+    /// The place a finger means: a finger is blunt, so one that just misses a place gets the nearest within a few points.
+    fn spot_by(self, x: f32, y: f32) -> i32 { let on = self.spot_under(x, y)
+        if on > 0 { return on }
+        let mut best = on
+        let mut least = 9.0 * self.thumb
+        for k in 0..self.spot_n { let s = self.spots[k.to_usize()]
+            if s.id <= 0 { continue }
+            let far = len2(vec2(max(max(s.x - x, x - s.x - s.w), 0.0), max(max(s.y - y, y - s.y - s.h), 0.0)))
+            if far < least { least = far
+                best = s.id } }
+        best }
     /// The middle of place `id` in pixels, as it lay in the last picture; -1 when it is not there. For tools that click as a hand would.
     pub fn whereabouts(self, id: i32) -> vec2 { let mut p = vec2(-1.0, -1.0)
         for i in 0..self.spot_n { let s = self.spots[i.to_usize()]
