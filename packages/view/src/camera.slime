@@ -35,11 +35,11 @@ pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32
     let me = if jumped { u.pos } else { u.old + (u.pos - u.old) * k }
     if !c.open { c.open = true
         c.at = me
-        c.want = 34.0
-        c.away = 34.0 }
+        if c.want == 0.0 { c.want = 34.0 }
+        c.away = c.want }
     // each notch is a tenth of the distance, and the glass takes a moment to follow
     c.want = clamp(c.want * (1.0 + 0.1 * clamp(h.wheel, -4.0, 4.0)), NEAREST, FARTHEST)
-    c.away = blend(c.away, c.want, chase(9.0, dt))
+    c.away = blend(c.away, if w.winner >= 0 { 30.0 } else { c.want }, chase(9.0, dt))
     if h.jump { c.at = h.to
         c.slide = vec2(0.0) }
     if w.winner >= 0 { // a side has won: everybody sees the other's Heartwell break
@@ -47,7 +47,6 @@ pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32
         c.at = c.at + (well - c.at) * chase(4.5, dt)
         c.slide = vec2(0.0)
         c.lean = c.lean * (1.0 - chase(6.0, dt))
-        c.want = clamp(30.0, NEAREST, FARTHEST)
     } else if h.free && !h.home {
         let goal = h.pan * (c.away * 1.05)
         c.slide = c.slide + (goal - c.slide) * chase(if dist_sq(h.pan, vec2(0.0)) > 0.0 { 11.0 } else { 16.0 }, dt)

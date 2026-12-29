@@ -105,6 +105,12 @@ pub fn heed(mut t: Troupe, w: World) {
     }
 }
 
+/// Another match: everybody comes in afresh.
+pub fn forget(mut t: Troupe) {
+    for i in 0usize..300usize { t.body[i].kind = K_NONE }
+    for i in 0usize..40usize { t.husk[i].live = false }
+}
+
 /// Moves everything on by `dt` and works out what to draw. `k` is how far between the last two ticks we are.
 pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f32, k: f32, seat: i32) {
     let team = if seat >= 5 { 1 } else { 0 }
@@ -122,9 +128,10 @@ pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f3
         let b = t.body[i]
         if b.show <= 0.0 || b.gone >= 1.0 { t.body[i].posed = false
             continue }
-        // Spires cost most, so they are left out sooner
-        let reach = if u.kind == K_TOWER { 4.6 } else { tall(mesh) * b.size * 1.25 + 1.0 }
-        if !air.sees(b.at + vec3(0.0, if u.kind == K_TOWER { 2.9 } else { reach * 0.4 }, 0.0), reach) || t.row >= ROWS { t.body[i].posed = false
+        let reach = tall(mesh) * b.size * 1.25 + 1.0
+        // Spires cost most, so they are measured closer: the stones, and the shadow they throw
+        let near = if u.kind == K_TOWER { air.sees(b.at + vec3(0.0, 2.7, 0.0), 3.3) || air.sees(b.at - air.key * (2.6 / air.key.y) + vec3(0.0, 2.6, 0.0), 3.2) } else { air.sees(b.at + vec3(0.0, reach * 0.4, 0.0), reach) }
+        if !near || t.row >= ROWS { t.body[i].posed = false
             continue }
         let mut c = cue_of(b, u, air.time, i.to_i32())
         // the match begins with every stone waking
