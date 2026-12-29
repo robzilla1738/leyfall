@@ -7,16 +7,18 @@ use crate.fx.engine.*
 use crate.fx.verbs.*
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
-const GLOBE: f32 = 1.02        // how high the globe of a sentry sits
+const GLOBE: f32 = 1.33        // how high the globe of a sentry sits
 
 fn brass() -> vec3 { hex(0xe0a24au32) * 1.1 }
 /// A place on his body: `left`, `up` and `front` of his middle, turning with him.
 fn at_him(x: Fx, w: World, i: i32, left: f32, up: f32, front: f32) -> vec3 { let d = from_heading(w.units[i.to_usize()].face)
     let g = w.units[i.to_usize()].grow
     part(x, w, i, 0.0) + vec3(d.y * left + d.x * front, up, d.y * front - d.x * left) * g }
-fn mouth(x: Fx, w: World, i: i32) -> vec3 { at_him(x, w, i, 0.0, 0.80, 1.30) }
+/// The furnace door, when he turns along `d`.
+fn mouth(x: Fx, w: World, i: i32, d: vec2) -> vec3 { let f = if len2(d) > 0.1 { dir2(d) } else { from_heading(w.units[i.to_usize()].face) }
+    part(x, w, i, 0.0) + vec3(f.x * 1.30, 0.80, f.y * 1.30) * w.units[i.to_usize()].grow }
 fn chimney(x: Fx, w: World, i: i32) -> vec3 { at_him(x, w, i, -0.53, 1.68, 0.35) }
-fn globe(x: Fx, w: World, i: i32) -> vec3 { part(x, w, i, GLOBE) }
+fn globe(x: Fx, w: World, i: i32) -> vec3 { part(x, w, i, 0.0) + UP * GLOBE }
 fn his_sentry(w: World, i: i32, who: i32) -> bool { let u = w.units[i.to_usize()]
     u.kind == K_CHILD && u.form == CHILD_SENTRY && u.owner == who && u.act != A_DEATH }
 
@@ -46,7 +48,7 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
             steam(mut x, back, UP, 3, 0.4)
             flash(mut x, back, EMBER, 0.5) }
         1 => { // the furnace draws breath, here and in every globe
-            let m = mouth(x, w, e.who)
+            let m = mouth(x, w, e.who, e.dir)
             x.on = e.who
             gather(mut x, m, 1.1, EMBER, 9, 0.2)
             glow(mut x, m, EMBER, 4.0, 0.3)
@@ -58,7 +60,7 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
                 x.on = i
                 gather(mut x, g, 0.7, EMBER, 4, 0.2) } } }
         2 => { let to = over(e.at, 0.1)
-            let from = mouth(x, w, e.who) - UP * 0.4
+            let from = mouth(x, w, e.who, e.dir) - UP * 0.4
             streak(mut x, from, to, UP * 0.7, GOLD, 0.14, 0.22)
             gears(mut x, to, 3, 2.6) }
         _ => { // everything on him turns at once
@@ -260,6 +262,12 @@ pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
     if x.many(1.3 + (if u.act == A_RUN { 1.6 } else { 0.0 }) + wound * 3.0) > 0 { let s = Speck { at: top, go: UP * 1.3, drag: 0.5, life: 1.4, hold: 0.1, size: 0.11, grow: 0.40, turn: x.dice.span(-0.5, 0.5), ink: vec3(0.12, 0.10, 0.12), core: hue(EMBER).ink * 0.6, cover: 0.55, shape: SPR_PUFF, ..speck() }
         x.fling(s)
         if wound > 0.0 { burst(mut x, top, EMBER, 1, 1.6, 0.14) } }
+    // the rivet leaves
+    let t = u.act_t / max(u.act_len, 0.1)
+    if u.act == A_ATTACK && t > 0.32 && t < 0.46 { let d = from_heading(u.face)
+        let m = mouth(x, w, i, d)
+        x.light(m, 2.4, hue(EMBER).ink * 1.2, 0.0)
+        if x.many(45.0) > 0 { spray(mut x, m, vec3(d.x, 0.2, d.y), EMBER, 1, 5.0, 0.20, 0.3) } }
     let mut near = -1
     let mut best = 7.0
     if u.own[0] > 0.0 { for k in 10..300 { if !his_sentry(w, k, i) { continue }
