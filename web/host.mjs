@@ -466,7 +466,11 @@ async function launch() {
     begun(); ready = 1; api.ready = true; return
   }
   gpu.early = true
-  forge(gpu, v => { ready = v }).then(() => { gpu.early = false }, e => { if (!gpu.lost()) fail(e) })
+  // the title waits until every program is compiled: asked for sooner, it would stand still for as long as the driver needs for the rest
+  forge(gpu, v => { ready = Math.min(v, .99) }).then(async () => {
+    while (!gpu.lost() && !gpu.warm(true)) await new Promise(r => setTimeout(r, 8))
+    if (!gpu.lost()) { gpu.early = false; ready = 1 }
+  }).catch(e => { if (!gpu.lost()) fail(e) })
   let grain = 0, touched = 0
   opening = false; last = performance.now()
   function loop(now) {

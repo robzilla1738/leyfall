@@ -7,6 +7,7 @@ export function device(canvas, bundle) {
   const small = gl.getExtension('EXT_color_buffer_float')
   if (!small && !gl.getExtension('EXT_color_buffer_half_float')) throw Error('This graphics card cannot draw Leyfall. Try another browser or another ' + (bundle.light ? 'device.' : 'computer.'))
   const crisp = gl.getExtension('EXT_texture_filter_anisotropic')
+  const aside = gl.getExtension('KHR_parallel_shader_compile')
   const {programs, layouts, pipes} = bundle
   const F = gl.FLOAT, B = gl.UNSIGNED_BYTE, S = gl.BYTE
   const kinds = {f:[F,4,false,false], n:[B,1,true,false], s:[S,1,true,false], i:[B,1,false,true]}
@@ -58,6 +59,17 @@ export function device(canvas, bundle) {
       gl.deleteShader(s)
     }
     p.slots = [...slots]
+  }
+  /// Takes what the driver has compiled by now, for a few milliseconds; `wait` also takes what it cannot tell about. Whether all is there.
+  function warm(wait) {
+    pipelines.forEach(make)
+    const began = performance.now()
+    for (const p of pipelines) {
+      if (p.slots) continue
+      if (performance.now() - began > 6 || !(aside ? gl.getProgramParameter(p.program, aside.COMPLETION_STATUS_KHR) : wait)) return false
+      check(p)
+    }
+    return true
   }
 
   // Attributes of one buffer: a list like ["f3","s4","n4"], starting at shader location `loc`.
@@ -315,8 +327,8 @@ export function device(canvas, bundle) {
       }
     }
     gl.bindVertexArray(null)
-    if (!checked) pipelines.forEach(make)
+    if (!checked) warm()
   }
-  const api = {early:false, gl, play, mesh, texture, pixels, stats, lost:() => gl.isContextLost(), mips:id => { gl.activeTexture(gl.TEXTURE15); gl.bindTexture(T, textures[id].gl); gl.generateMipmap(T) }}
+  const api = {early:false, gl, play, warm, mesh, texture, pixels, stats, lost:() => gl.isContextLost(), mips:id => { gl.activeTexture(gl.TEXTURE15); gl.bindTexture(T, textures[id].gl); gl.generateMipmap(T) }}
   return api
 }
