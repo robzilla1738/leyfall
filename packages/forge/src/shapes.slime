@@ -106,16 +106,23 @@ fn crystal(mut s: Shape) {
 /// A round grid of radius 1.06: the shaders end their drawing at 1.
 fn disc(mut s: Shape) {
     let up = vec3(0.0, 1.0, 0.0)
-    let mid = s.corner(vec3(0.0), up, uv(0.0, 0.0, 0.0), 1.0, 0.0)
-    let rings = 9
-    let round = 40
-    for j in 1..rings + 1 { for i in 0..round { let r = j.to_f32() / rings.to_f32() * 1.06
-        let a = i.to_f32() / round.to_f32() * TAU
-        s.corner(vec3(sine(a) * r, 0.0, cosine(a) * r), up, uv(i.to_f32() / round.to_f32(), r / 1.06, 0.0), 1.0, 0.0) } }
-    for i in 0..round { let k = (i + 1) % round
-        s.face(mid, mid + 1 + i, mid + 1 + k)
-        for j in 0..rings - 1 { let a = mid + 1 + j * round
-            s.quad(a + i, a + round + i, a + round + k, a + k) } }
+    s.corner(vec3(0.0), up, uv(0.0, 0.0, 0.0), 1.0, 0.0)
+    for ring in 1..RINGS + 1 { for i in 0..ring * 8 { let r = ring.to_f32() / RINGS.to_f32()
+        let a = i.to_f32() / (ring * 8).to_f32()
+        s.corner(vec3(sine(a * TAU) * r, 0.0, cosine(a * TAU) * r) * 1.06, up, uv(a, r, 0.0), 1.0, 0.0) } }
+    for ring in 1..RINGS + 1 { collar(mut s, ring - 1, ring, 1) }
+}
+const RINGS: i32 = 5
+/// Fills the disc between two of its rings, with every `by`th corner of both. Ring `r` has 8 r corners, so all triangles are about as large.
+pub fn collar(mut s: Shape, inner: i32, outer: i32, by: i32) {
+    let n = max(inner * 8 / by, 1)
+    let m = outer * 8 / by
+    let near = |i: i32| if inner == 0 { 0 } else { 1 + inner * (inner - 1) * 4 + i % n * by }
+    let far = |i: i32| 1 + outer * (outer - 1) * 4 + i % m * by
+    let mut i = 0
+    for k in 0..m { s.face(near(i), far(k), far(k + 1))
+        if inner > 0 && (i + 1) * m < (k + 1) * n + m / 2 { s.face(near(i), far(k + 1), near(i + 1))
+            i += 1 } }
 }
 /// From 0 to 1 along z, -1 to 1 across x.
 fn lane(mut s: Shape) {

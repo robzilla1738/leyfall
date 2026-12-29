@@ -14,22 +14,27 @@ pub mod signs
 pub mod sprites
 pub mod ground
 pub mod leaves
+pub mod levels
 
 /// Makes model `mesh`. Fills corners (eight words each) and indices, and answers in `told`: corner count, index count.
-/// Too big for the room given: both are zero, and the third number is 1.
+/// Too big for the room given: both are zero, and the third number is 1. Then how many of the indices make the whole model at its finest,
+/// how many pieces there are (see wire), where each begins, and where the last ends.
 @export("model")
 pub fn model(mesh: i32, mut corners: [u32], mut indices: [u32], mut told: [i32]) {
     let mut s = shape()
     if mesh == MESH_SWATCH { swatch.model(mut s) } else if mesh < 56 { creature(mesh, mut s) } else if mesh < 64 || mesh > MESH_WATER && mesh < mesh_prop(0) { shapes.model(mesh, mut s) } else { scenery(mesh, mut s) }
-    told[0usize] = 0
-    told[1usize] = 0
-    told[2usize] = 0
+    let mut cuts: Vec<i32> = Vec.new()
+    levels.cut(mesh, mut s, mut cuts)
+    for i in 0usize..5usize { told[i] = 0 }
     if s.corners.len() > corners.len() || s.indices.len() > indices.len() { told[2usize] = 1
         return }
     for i in 0usize..s.corners.len() { corners[i] = s.corners[i] }
     for i in 0usize..s.indices.len() { indices[i] = s.indices[i] }
     told[0usize] = s.count()
     told[1usize] = s.indices.len().to_i32()
+    told[3usize] = if cuts.len() == 0usize || mesh == MESH_GROUND { s.indices.len().to_i32() } else { cuts[2usize] }
+    told[4usize] = max(cuts.len().to_i32() - 1, 0)
+    for i in 0usize..cuts.len() { told[5usize + i] = cuts[i] }
 }
 /// Paints texture `id` into `words`. Answers in `told`: format, width, height, levels, traits.
 @export("picture")
@@ -38,21 +43,14 @@ pub fn picture(id: i32, mut words: [u32], mut told: [i32]) {
     for i in 0usize..5usize { told[i] = a[i] }
     match id { 4 => pigment.paint(mut words), 5 => letters.paint(mut words), 6 => signs.paint(mut words), 7 => sprites.paint(mut words), 8 => ground.paint(mut words), 16 => ground.turf(mut words), 17 => ground.paving(mut words), 18 => ground.veil(mut words), 19 => leaves.paint(mut words), _ => ground.chart(mut words) }
 }
-/// The work list: models first, then pictures as `1000 + id`. Returns how many there are. The heaviest come last, because workers take from the end.
+/// The work list: models by their number, pictures as `1000 + id`. Returns how many there are. Workers take from the end, so what takes
+/// longest comes last: then they all finish at about the same time.
 @export("jobs")
 pub fn jobs(mut list: [i32]) -> i32 {
     let mut n = 0usize
-    for t in 4..11 { if t != X_FACES { list[n] = 1000 + t
-        n += 1usize } }
-    for t in X_TURF..X_SPRAY + 1 { list[n] = 1000 + t
-        n += 1usize }
-    for m in 0..53 { list[n] = m
-        n += 1usize }
-    for m in 55..70 { list[n] = m
-        n += 1usize }
-    for m in 0..PROPS { list[n] = mesh_prop(m)
-        n += 1usize }
-    for m in 0..FLORAS { list[n] = mesh_flora(m)
-        n += 1usize }
+    for part in [[mesh_flora(0), FLORAS], [mesh_prop(0), PROPS], [55, 15], [10, 43], [0, 10], [1000 + X_TURF, X_SPRAY + 1 - X_TURF], [1004, 7]] {
+        for k in part[0]..part[0] + part[1] { if k == 1000 + X_FACES { continue }
+            list[n] = k
+            n += 1usize } }
     n.to_i32()
 }

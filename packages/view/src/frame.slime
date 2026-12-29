@@ -1,12 +1,20 @@
 //! The camera and the light, and the block of numbers every shader reads (shaders/common `Frame`).
 use kit.*
 use wire.*
+use land.{Post}
 
 pub const FRAME_WORDS: i32 = 292
 pub const LAMPS: usize = 24usize
 
 @copy
 pub struct Lens { pub focus: vec3, pub yaw: f32, pub pitch: f32, pub away: f32, pub fov: f32 }
+impl Lens {
+    pub fn front(self) -> vec3 { let c = cosine(self.pitch)
+        vec3(0.0 - sine(self.yaw) * c, 0.0 - sine(self.pitch), 0.0 - cosine(self.yaw) * c) }
+    pub fn eye(self) -> vec3 { self.focus - self.front() * self.away }
+    /// See `Post` in land.
+    pub fn post(self, words: f32) -> Post { Post { eye: self.eye(), ahead: self.front(), across: vec3(cosine(self.yaw), 0.0, 0.0 - sine(self.yaw)) * (1.0 / tan(self.fov * 0.5)), words: words } }
+}
 
 /// Everything about one picture that is not a thing in it.
 pub struct Air {
@@ -71,14 +79,28 @@ impl Air {
         let t = tan(self.lens.fov * 0.5)
         let a = t * self.w / self.h
         abs(dot3(d, self.right)) - z * a < r * sqrt(1.0 + a * a) && abs(dot3(d, self.up)) - z * t < r * sqrt(1.0 + t * t) && z > 0.0 - r }
+    /// Does the shadow of a ball fall into the map, and from there into the picture? No ground lies deeper than 1.2.
+    pub fn lights(self, p: vec3, r: f32) -> bool {
+        let q = project(self.shade, p)
+        let most = 0.5 + r * 0.5 / self.shade_reach
+        if abs(q.x - 0.5) > most || abs(q.y - 0.5) > most { return false }
+        let half = self.key * (max(p.y + 1.2, 0.0) * 0.5 / self.key.y)
+        self.sees(p - half, r + sqrt(dot3(half, half))) }
+    /// Is any of a box in the picture? `half` is half its size.
+    pub fn frames(self, p: vec3, half: vec3) -> bool {
+        let d = p - self.eye
+        let t = tan(self.lens.fov * 0.5)
+        for i in 0..4 { let side = if i < 2 { self.right * (self.h / self.w) } else { self.up }
+            let n = self.front * t + side * (if i % 2 == 0 { 1.0 } else { -1.0 })
+            if dot3(d, n) + abs(n.x) * half.x + abs(n.y) * half.y + abs(n.z) * half.z < 0.0 { return false } }
+        true }
     /// Works out where the eye is and both matrices.
     pub fn aim(mut self) {
         let l = self.lens
-        let c = cosine(l.pitch)
-        self.front = vec3(0.0 - sine(l.yaw) * c, 0.0 - sine(l.pitch), 0.0 - cosine(l.yaw) * c)
+        self.front = l.front()
         self.right = vec3(cosine(l.yaw), 0.0, 0.0 - sine(l.yaw))
         self.up = cross3(self.right, self.front)
-        self.eye = l.focus - self.front * l.away + self.nudge
+        self.eye = l.eye() + self.nudge
         let see = sight(self.eye, self.right, self.up, self.front)
         self.view = mul4(lens(l.fov, self.w / self.h, 1.0, 140.0), see)
         // the shadow map follows the focus in whole texels, so edges do not crawl

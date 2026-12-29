@@ -4,7 +4,7 @@ use kit.*
 use wire.*
 use field.*
 use sim.*
-use land.{Yard, open_yard, gather as reap, stir, casts, prop_casts}
+use land.{Yard, Outlook, Post, NEVER, open_yard, gather as reap, stir}
 use cast.{pose as move_body, skeleton, rows, at_rest, tall, Cue, face_at}
 use cast.spires.{CRYSTAL_BURSTS, WELL_BURST}
 pub mod frame
@@ -25,6 +25,11 @@ const LEYFALL: f32 = 840.0
 /// How much of the light of the land is taken away while everybody fights, and at the height of a great blow.
 const STEP_BACK: f32 = 0.26
 const PEAK: f32 = 0.42
+/// Where nobody plays, from how far away things show their middle level and their far one. Creatures show their finest only to a lens that
+/// looks at them closely: `CLOSE` is a distance times the width of the lens.
+const CLOSE: f32 = 5.0
+const OFF: f32 = 36.0
+const FAR_OFF: f32 = 56.0
 /// Side of one head in X_FACES, four to a row.
 pub const FACE: i32 = 256
 
@@ -37,6 +42,8 @@ pub struct Stage {
     pub crackle: f32, pub next_bolt: f32, pub blow: f32,
     pub calm: bool,         // the player wants no shaking
     pub nobody: bool,       // no one plays here: no rings under feet, no pain, nothing to be heard
+    pub post: Post,         // from where it is then measured how far things are, see land
+    pub level: [i32; 56], pub level_from: vec3, pub busy: bool,    // at which level each kind of creature is drawn, for which `post`, and whether anybody walks near it
     pub bare: i32,          // for tools/clarity.mjs: 1 leaves the effects out of the picture, 2 the champions; 3 both
 }
 /// Fills a stage that starts out as zeros.
@@ -169,7 +176,8 @@ pub fn seen_at(s: Stage, u: Unit, share: f32) -> vec3 { s.air.onto(vec3(u.pos.x,
 fn props(mut s: Stage) {
     for i in 0..s.fx.prop_n { let p = s.fx.props[i.to_usize()]
         if s.troupe.thing_n >= 420 { break }
-        s.troupe.thing[s.troupe.thing_n.to_usize()] = Thing { mesh: p.mesh, ghost: p.clear < 0.995 || p.gone > 0.0, a: on(p.at, p.size), b: vec4(sine(p.yaw), cosine(p.yaw), -1.0, 0.0),
+        let round = tall(p.mesh) * p.size * 1.25 + 1.0
+        s.troupe.thing[s.troupe.thing_n.to_usize()] = Thing { seen: s.air.sees(p.at, round), lit: s.air.lights(p.at, round), mesh: p.mesh, ghost: p.clear < 0.995 || p.gone > 0.0, a: on(p.at, p.size), b: vec4(sine(p.yaw), cosine(p.yaw), -1.0, 0.0),
             tint: if p.team < 0 { vec4(1.0, 1.0, 1.0, 0.99) } else { on(team_ink(p.team), 0.99) }, fx: vec4(0.0, p.gone, 0.0, p.clear), foot: vec4(0.0), ring: vec4(0.0), who: vec4(0.0) }
         s.troupe.thing_n += 1 }
     s.fx.prop_n = 0
@@ -201,7 +209,10 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     // one plain place for things that stand at the origin
     put_thing(mut d, at + still * 16, vec4(0.0, 0.0, 0.0, 1.0), vec4(0.0, 1.0, -1.0, 0.0), vec4(1.0), vec4(0.0, 0.0, 0.0, 1.0))
     d.buffer(B_FIGURES, at, (still + 1) * 16)
-    reap(mut s.yard, mut d, s.air.view, w.land)
+    // in a match everything keeps its level, however the lens moves
+    reap(mut s.yard, mut d, Outlook { view: s.air.view, shade: s.air.shade, reach: s.air.shade_reach, key: s.air.key, post: s.post, middle: if s.nobody { OFF } else { NEVER }, far: if s.nobody { FAR_OFF } else { NEVER }, wide: s.w.to_f32() / s.h.to_f32() }, w.land)
+    levels(mut s)
+    let level = s.level
     fx.wyrm.follow(mut s.fx, s.troupe)
     drift(mut s.fx, w, mut s.air, dt, k, seat)
     s.air.full = s.fx.full
@@ -216,52 +227,89 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     walkers(s.troupe, s.air.lens.focus, mut d)
     // shadows
     d.pass(S_SHADE, 2, vec4(0.0))
-    for m in 0usize..56usize { let i = m.to_i32()
-        d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.first[m], s.troupe.count[m])
-        d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.ghost_first[m], s.troupe.ghost_count[m]) }
-    for i in 0usize..40usize { if prop_casts(i.to_i32()) { d.draw(P_PROP_SHADE, mesh_prop(i.to_i32()), B_PROPS, s.yard.prop_at[i], s.yard.prop_n[i]) } }
-    for i in 0usize..40usize { if casts(i.to_i32()) { d.draw(P_FLORA_SHADE, mesh_flora(i.to_i32()), B_FLORA, s.yard.flora_at[i], s.yard.flora_n[i]) } }
+    for m in 0usize..56usize { let i = level_caster(m.to_i32())
+        d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.solid[m].lit, s.troupe.solid[m].lit_n)
+        d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.ghost[m].lit, s.troupe.ghost[m].lit_n) }
+    for i in 0usize..40usize { d.draw(P_PROP_SHADE, level_caster(mesh_prop(i.to_i32())), B_PROPS, s.yard.prop_at[i * 4usize + 3usize], s.yard.prop_n[i * 4usize + 3usize]) }
+    for i in 0usize..40usize { d.draw(P_FLORA_SHADE, level_whole(mesh_flora(i.to_i32()), MIDDLE), B_FLORA, s.yard.flora_at[i * 4usize + 3usize], s.yard.flora_n[i * 4usize + 3usize]) }
     // the scene
     d.pass(S_SCENE, 3, vec4(0.02, 0.02, 0.04, 1.0))
     // what one can stand behind comes first, then whoever does, then everybody
-    for m in 38usize..56usize { d.draw(P_FIGURE, m.to_i32(), B_FIGURES, s.troupe.first[m], s.troupe.count[m]) }
-    for i in 0usize..40usize { d.draw(P_PROP, mesh_prop(i.to_i32()), B_PROPS, s.yard.prop_at[i], s.yard.prop_n[i]) }
-    d.draw(P_GROUND, MESH_GROUND, B_FIGURES, still, 1)
-    if !s.nobody { for m in first..10usize { d.draw(P_BEHIND, m.to_i32(), B_FIGURES, s.troupe.first[m], s.troupe.count[m]) } }
-    for m in first..38usize { d.draw(P_FIGURE, m.to_i32(), B_FIGURES, s.troupe.first[m], s.troupe.count[m]) }
-    if s.troupe.edge_mesh >= 0 { d.draw(P_EDGE, s.troupe.edge_mesh, B_FIGURES, s.troupe.edge, 1) }
-    for i in 0usize..40usize { d.draw(P_FLORA, mesh_flora(i.to_i32()), B_FLORA, s.yard.flora_at[i], s.yard.flora_n[i]) }
+    for m in 38usize..56usize { d.draw(P_FIGURE, level_solid(m.to_i32(), level[m]), B_FIGURES, s.troupe.solid[m].first, s.troupe.solid[m].n) }
+    for i in 0usize..40usize { let m = mesh_prop(i.to_i32())
+        for l in 0..3 { let k = i * 4usize + l.to_usize()
+            d.draw(P_PROP, level_whole(m, l), B_PROPS, s.yard.prop_at[k], s.yard.prop_n[k]) } }
+    ground(s.air, mut d, still)
+    if !s.nobody { for m in first..10usize { if hidden(s.troupe, s.yard, m.to_i32(), s.air.eye) { d.draw(P_BEHIND, level_shape(m.to_i32()), B_FIGURES, s.troupe.solid[m].first, s.troupe.solid[m].n) } } }
+    for m in first..38usize { d.draw(P_FIGURE, level_solid(m.to_i32(), level[m]), B_FIGURES, s.troupe.solid[m].first, s.troupe.solid[m].n) }
+    if s.troupe.edge_mesh >= 0 { d.draw(P_EDGE, level_whole(s.troupe.edge_mesh, level[s.troupe.edge_mesh.to_usize()]), B_FIGURES, s.troupe.edge, 1) }
+    for i in 0usize..40usize { let m = mesh_flora(i.to_i32())
+        d.draw(P_FLORA, m, B_FLORA, s.yard.flora_at[i * 4usize], s.yard.flora_n[i * 4usize])
+        d.draw(P_FLORA, level_whole(m, MIDDLE), B_FLORA, s.yard.flora_at[i * 4usize + 1usize], s.yard.flora_n[i * 4usize + 1usize]) }
     d.bare(P_SKY, 3, -1, 0, 1)
     d.draw(P_WATER, MESH_WATER, B_FIGURES, still, 1)
-    if s.bare & 1 != 0 { d.draw(P_FOOT, MESH_DISC, B_FIGURES, s.troupe.foot_first, s.troupe.foot_n) }
-    ghosts(s.troupe, first, mut d)
+    if s.bare & 1 != 0 { d.draw(P_FOOT, level_whole(MESH_DISC, MIDDLE), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n) }
+    ghosts(s.troupe, first, level, mut d)
     d.resolve(S_SCENE, true, true)
-    if s.bare & 1 == 0 { magic(s, mut d) }
+    if s.bare & 1 == 0 { magic(s, level, mut d) }
     finish(mut s, mut d, S_SCREEN, vec4(0.0, 0.0, 1.0, 1.0), 1.0)
 }
 /// Effects get a picture of their own. Then it meets the scene, and the rings under feet lie on top:
 /// see `meet` in shaders/post and docs/EFFECTS.md, "In a crowd".
-fn magic(s: Stage, mut d: Deck) {
+fn magic(s: Stage, level: [i32; 56], mut d: Deck) {
     let none = vec4(0.0)
     d.pass(S_MAGIC, 1, none)
     marks(s.fx, mut d)
     motes(s.fx, mut d)
     d.resolve(S_MAGIC, true, false)
     d.pass(S_WHO, 1, none)
-    for i in 0..s.troupe.roll_n { d.draw(P_WHO, s.troupe.roll[i.to_usize()], B_FIGURES, s.troupe.roll_first + i, 1) }
+    for i in 0..s.troupe.roll_n { let m = s.troupe.roll[i.to_usize()]
+        d.draw(P_WHO, level_whole(m, level[m.to_usize()]), B_FIGURES, s.troupe.roll_first + i, 1) }
     d.mips(X_WHO)
     d.tap(5, X_MAGIC)
     d.tap(6, X_WHO)
     d.pass(S_MEET, 0, none)
     d.bare(P_MEET, 3, -1, 0, 1)
     d.tap(7, X_PIGMENT)
-    d.draw(P_FOOT, MESH_DISC, B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)
+    d.draw(P_FOOT, level_whole(MESH_DISC, MIDDLE), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)
 }
 /// What one can see through, what fades and what falls apart: first only its depth, so nobody sees his own back through his chest.
-fn ghosts(t: Troupe, first: usize, mut d: Deck) {
+fn ghosts(t: Troupe, first: usize, level: [i32; 56], mut d: Deck) {
     for pipe in [P_HOLLOW, P_GHOST] { for m in first..56usize { let i = m.to_i32()
-        if glassy(i) { d.draw(pipe, i, B_FIGURES, t.first[m], t.count[m]) }
-        d.draw(pipe, i, B_FIGURES, t.ghost_first[m], t.ghost_count[m]) } }
+        d.draw(pipe, level_clear(i, level[m]), B_FIGURES, t.solid[m].first, t.solid[m].n)
+        d.draw(pipe, level_whole(i, level[m]), B_FIGURES, t.ghost[m].first, t.ghost[m].n) } }
+}
+/// The level each kind of creature is drawn at: in a match always the middle one. Where nobody plays it is chosen when the first of its kind
+/// comes into sight, and stays until `post` is set anew. As soon as anybody walks near the lens, whoever comes later is not coarse either.
+fn levels(mut s: Stage) {
+    if !s.nobody { s.level = [MIDDLE; 56]
+        return }
+    let moved = s.post.eye - s.level_from
+    if dot3(moved, moved) > 0.0001 { s.level = [-1; 56]
+        s.level_from = s.post.eye
+        s.busy = false }
+    let mut near = [NEVER; 56]
+    for i in 0usize..s.troupe.thing_n.to_usize() { let g = s.troupe.thing[i]
+        if !g.seen { continue }
+        note(mut near, g.mesh, g.a.xyz - s.post.eye)
+        if g.mesh < 46 && near[g.mesh.to_usize()] < OFF { s.busy = true } }
+    // a Spire may still be out of sight and be the nearest later on
+    for i in 0usize..300usize { let b = s.troupe.body[i]
+        if b.kind == K_TOWER && s.post.sees(b.at, 3.0, s.w.to_f32() / s.h.to_f32()) { note(mut near, b.mesh, b.at - s.post.eye) } }
+    for m in 0usize..56usize { if s.level[m] >= 0 || near[m] == NEVER { continue }
+        s.level[m] = if near[m] * s.air.lens.fov < CLOSE { FINE } else if near[m] < OFF || m < 46usize && s.busy { MIDDLE } else { FAR } }
+}
+fn note(mut near: [f32; 56], mesh: i32, d: vec3) { let m = mesh.to_usize()
+    near[m] = min(near[m], sqrt(dot3(d, d))) }
+/// The ground from the first strip that is in the picture to the last, in one draw.
+fn ground(air: Air, mut d: Deck, at: i32) {
+    let mut from = -1
+    let mut last = -1
+    for t in 0..TILES_X * TILES_Z { let mid = vec3(((t % TILES_X).to_f32() - 9.5) * TILE_X, 2.0, ((t / TILES_X).to_f32() - 4.5) * TILE_Z)
+        if !air.frames(mid, vec3(TILE_X * 0.5 + 2.0, 5.0, TILE_Z * 0.5 + 2.0)) { continue }
+        if from < 0 { from = t }
+        last = t }
+    if from >= 0 { d.draw(P_GROUND, parts_of(MESH_GROUND, from, last), B_FIGURES, at, 1) }
 }
 
 /// Draws one creature on a round of ground. The lens is `s.air.lens`; seen as steeply as in a match it gets the light of a match.

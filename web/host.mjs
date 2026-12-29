@@ -25,19 +25,19 @@ const smith = `onmessage = async ({data:{module, jobs}}) => {
   const {exports:x} = await WebAssembly.instantiate(module)
   const slice = (n, T) => { const at = x.__slime_bump_alloc(n * 4, 16), ref = x.__slime_bump_alloc(8, 8); new Uint32Array(x.memory.buffer, ref, 2).set([at, n]); return {at, ref, n, get data() { return new T(x.memory.buffer, at, n) }} }
   // room for the largest model, and for the largest picture: the signs, 2048 by 1664
-  const corners = slice(8 * 430000, Uint32Array), indices = slice(2400000, Uint32Array), told = slice(16, Int32Array)
+  const corners = slice(8 * 430000, Uint32Array), indices = slice(2400000, Uint32Array), told = slice(256, Int32Array)
   const next = () => postMessage({next:true})
   onmessage = ({data:id}) => {
     try {
       const began = performance.now()
       if (id < 1000) {
         x.model(id, corners.ref, indices.ref, told.ref)
-        const [n, m, big] = told.data
+        const [n, m, big, whole, pieces] = told.data
         if (big) throw Error('Model ' + id + ' is too big')
         // a champion may do without its extra shapes (10 to 29)
         if (!n && (id < 10 || id >= 30)) throw Error('Model ' + id + ' came out empty')
         const c = corners.data.slice(0, n * 8), i = indices.data.slice(0, m)
-        postMessage({id, corners:c, indices:i, took:performance.now() - began}, [c.buffer, i.buffer])
+        postMessage({id, corners:c, indices:i, cuts:[whole, ...told.data.slice(5, 6 + pieces)], took:performance.now() - began}, [c.buffer, i.buffer])
       } else {
         x.picture(id - 1000, corners.ref, told.ref)
         const t = told.data.slice(0, 5), p = corners.data.slice(0, t[1] * t[2] * [1, 2, 1, 1, 4, .25, 1, 1, 1][t[0]])
@@ -68,7 +68,7 @@ async function forge(gpu, share) {
         if (d.next) { const j = jobs.pop(); if (j === undefined) w.terminate(); else w.postMessage(j); return }
         if (d.error) return reject(Error(d.error))
         times[d.id] = Math.round(d.took)
-        if (d.corners) gpu.mesh(d.id, d.corners, d.indices)
+        if (d.corners) gpu.mesh(d.id, d.corners, d.indices, d.cuts)
         else {
           const [format, w, h, levels, traits] = d.told, id = d.id - 1000
           gpu.texture(id, format, w, h, levels, traits)

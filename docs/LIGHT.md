@@ -156,7 +156,7 @@ picture, both as shares of `tall`, and how far it turns away. Look at the result
 2. In `shaders/figure/src/lib.slime`, add a branch to `coat`. Fill what differs from the defaults of `Coat`. Think in this order: **ink** (two values and what decides between them: a pattern,
    the crease shade, the facing), **soft** and **edge** (hard matter or fluff), **shine** and **tight**, **glow**. Take patterns from `a` (the two sides) and `b` (the free read).
 3. If its skin is rough, add it to `rough` and say in `high` how high the skin stands. If its strokes should run upright, add it to `strokes_stand`. Give it a size in `scale_of`.
-4. If one can see through it, set `cover` and add it to `clear_part`, and to the line in `painted` that keeps it out of its own shadow.
+4. If one can see through it, set `cover` and add it to `clear_part`, to `sheer` in `packages/sculpt/src/coarse.slime`, and to the line in `painted` that keeps it out of its own shadow.
 5. Add a ball and a shape for it to `packages/forge/src/swatch.slime` and look at it from near and at match distance, on all three lands:
 
 ```

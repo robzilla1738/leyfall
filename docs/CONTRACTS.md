@@ -19,6 +19,9 @@ node tools/shoot.mjs 1600x900 right:900,300 run:3 key:Q shot:q stats
 node tools/atelier.mjs 0 turn               # any model from eight sides
 node tools/atelier.mjs 0 all                # six moments of every act
 node tools/atelier.mjs 0 attack game=1      # as seen in a match
+node tools/weigh.mjs title siege shots=NAME # triangles, draws and corners by kind of thing and by pass; the places are listed in the file
+node tools/weigh.mjs vs NAME OTHER          # two of those side by side, and what differs in each picture
+node tools/weigh.mjs page                   # seconds until the title, work of the forge, memory
 ```
 
 Look at the pictures you make. Software rendering here is slow (about a second for a 1280x720 frame) and says nothing about a real graphics card, so judge cost by draws, triangles and overdraw, not by the clock.
@@ -78,7 +81,16 @@ Look at the pictures you make. Software rendering here is slow (about a second f
 
 **Figure instance** (four vec4): place and size; sine and cosine of the heading, bone row (-1 none), phase; tint and how much of it; white flash, dissolve, extra glow, opacity.
 
-**Budgets**, on screen at once at 60 frames on a laptop: 400 000 triangles, 250 draws. A champion up to 14 000 triangles and 40 bones, a minion up to 1 800 and 12 bones, a beast up to 9 000, a tower up to 7 000. Each model within 2 s in the forge.
+**Budgets**, on screen at once at 60 frames on a laptop: 400 000 triangles, 250 draws. A model at its finest: a champion up to 14 000 triangles and 40 bones, what belongs to one 2 500, a small minion 1 800 and 12 bones, a large one 3 200 and 20, a beast 9 000, a tower 7 000, a Heartwell 9 000, a ruin 3 000 (`budget` in `cast` holds everybody to it). Each model within 2 s in the forge.
+
+**Levels.** Sculpt a model once, at its finest. The forge makes the rest of it (`packages/forge/src/levels.slime`) with `sculpt.coarser`, which pulls corners together where shape, paint, light and bones change least; all levels share one list of corners. A mesh word names the model and which pieces of it to draw: `level_whole(mesh, MIDDLE)`, `level_solid`, `level_clear`, `level_shape`, `level_caster` in `wire`; a plain mesh number is the whole model at its finest.
+
+- In a match everything keeps one level, however the lens moves, so nothing pops: creatures their middle one, props their finest.
+- Where nobody plays, distance decides (`CLOSE`, `OFF`, `FAR_OFF` in `view`), measured from `Stage.post`. Whoever moves the lens there sets `post = lens.post(words)` once for the whole glide, from where it ends. Props and plants then keep their level until `post` is set anew, and so does each kind of creature from when it is first seen. `words` is how much of the left side stands in dusk behind writing: things there count as farther.
+- A level costs a draw. `land.gather` joins levels that would save little with the next finer one; it knows from `SAVES` what each saves, and a test in `forge` says when a changed prop or plant no longer fits its line.
+- Champions are drawn at their finest in the choosing screen and in portraits.
+- A pass gets only what it needs: shadows `level_caster`, the opaque pass `level_solid`, the see-through passes `level_clear`. A new material one can see through must be in `sheer` (`packages/sculpt/src/coarse.slime`) as well as in `clear_part` (`shaders/figure`).
+- Things outside the picture are not in the lists of `land.gather` and `Troupe`: `lit` ones are those whose shadow still falls into it.
 
 **Shader bindings**: 0 `Frame`, 1 `Knobs`; textures 2 bloom field, 3 bones, 4 shadow, 5 and 6 pass inputs, 7 pigment, 8 ground map, 9 letters, 10 signs, 11 sprites, 12 depth of the scene; samplers 13 smooth, 14 comparing. `d.tap(slot, texture)` puts a texture there until changed.
 

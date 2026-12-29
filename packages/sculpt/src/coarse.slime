@@ -1,0 +1,387 @@
+//! The same model as it looks from farther away: fewer triangles on the very same corners, so all levels of a model share one list of them.
+//! One corner after another is pulled into a neighbour, first the one whose loss changes shape, paint and light least.
+//! Where two looks meet, or at an open rim, corners move along that line and never off it.
+use kit.*
+use crate.shape.*
+
+/// What counts as much as a move of the whole error allowed, over a patch some errors wide: a normal turned by half its length, a third of a
+/// colour. Bones that carry a corner otherwise count as a move of this many units.
+const LEAN: f64 = 2.0
+const PAINT: f64 = 2.86
+const LIMB: f32 = 0.04
+/// Numbers of a look: normal, painted colour, gloss, glow, thin.
+const LOOKS: usize = 9usize
+/// Numbers of a sum of planes: ten, and how much went into it. After that a look has four for each of its own.
+const SUM: usize = 11usize
+const SKIN: usize = 47usize
+/// Most looks that meet at one place.
+const MEET: usize = 12usize
+
+struct Net {
+    of: Vec<u32>,                       // each corner's number in the shape
+    at: Vec<vec3>, spot: Vec<i32>,      // its place, and the first corner that has the same
+    look: Vec<f64>, class: Vec<u32>, limb: Vec<u32>, share: Vec<u32>, bend: Vec<f32>, shine: Vec<f64>,
+    tri: Vec<i32>,                      // three corners a triangle, -1 when it is gone. Side k runs from corner k to the next in its triangle
+    well: Vec<f64>, line: Vec<f64>,     // sums of planes for each place: the faces round it, and what holds a line that runs through it
+    skin: Vec<f64>,                     // the same for each corner's look
+    start: Vec<i32>, round: Vec<i32>,   // the sides that begin at each place
+}
+@copy
+struct Pull { cost: f32, from: i32, to: i32 }
+@copy
+struct Looks { n: usize, id: [i32; 12] }
+@copy
+struct Bond { cost: f64, old: Looks, new: [i32; 12] }
+
+/// Adds to `out` what is left of the triangles `indices[from..to]` when nothing may change by more than about `much.x` units. `much.y` is how
+/// much paint and light count against shape: 1 usually, 0 for a shadow. `much.z` is how much more what glows counts: mist takes the paint off
+/// things far away, but not their light.
+pub fn coarser(s: Shape, from: usize, to: usize, much: vec3, mut out: Vec<u32>) {
+    let loose = much.x
+    let mut n = net(s, from, to, much)
+    tie(mut n)
+    survey(mut n)
+    loop { let many = (n.tri.len() / 3usize).to_i32()
+        let pulls = ordered(weigh(n, loose * loose))
+        let done = pull(mut n, pulls, many / 8 + 40, (loose * loose).to_f64())
+        settle(mut n)
+        tie(mut n)
+        if done * 60 < many + 60 { break } }
+    crumbs(n, loose * 2.0, mut out)
+}
+/// Hands over what is left, but no part that is smaller than `least` all in all.
+fn crumbs(n: Net, least: f32, mut out: Vec<u32>) {
+    let mut own: Vec<i32> = Vec.with_capacity(n.of.len())
+    let mut lo: Vec<vec3> = Vec.with_capacity(n.of.len())
+    let mut hi: Vec<vec3> = Vec.with_capacity(n.of.len())
+    for i in 0usize..n.of.len() { own.push(i.to_i32())
+        lo.push(n.at[i])
+        hi.push(n.at[i]) }
+    for k in 0usize..n.tri.len() { let a = root(mut own, spot_of(n, k)).to_usize()
+        let b = root(mut own, spot_of(n, next(k))).to_usize()
+        if a == b { continue }
+        own[b] = a.to_i32()
+        lo[a] = vec3(min(lo[a].x, lo[b].x), min(lo[a].y, lo[b].y), min(lo[a].z, lo[b].z))
+        hi[a] = vec3(max(hi[a].x, hi[b].x), max(hi[a].y, hi[b].y), max(hi[a].z, hi[b].z)) }
+    for k in 0usize..n.tri.len() { let a = root(mut own, spot_of(n, k)).to_usize()
+        let d = hi[a] - lo[a]
+        if dot3(d, d) > least * least { out.push(n.of[n.tri[k].to_usize()]) } }
+}
+fn root(mut own: Vec<i32>, i: i32) -> i32 { let mut a = i
+    while own[a.to_usize()] != a { own[a.to_usize()] = own[own[a.to_usize()].to_usize()]
+        a = own[a.to_usize()] }
+    a }
+/// Parts one can see through: the same rule as `clear_part` in shaders/figure.
+pub fn sheer(surface: u32) -> bool { let m = surface >> 24u32
+    m == 17u32 || ((surface >> 16u32) & 255u32) > 153u32 && (m == 4u32 || m == 5u32 || m == 12u32) }
+
+fn signed(w: u32) -> f64 { let b = (w & 255u32).to_i32()
+    (if b > 127 { b - 256 } else { b }).to_f64() / 127.0f64 }
+fn share(w: u32) -> f64 { (w & 255u32).to_f64() / 255.0f64 }
+fn next(k: usize) -> usize { if k % 3usize == 2usize { k - 2usize } else { k + 1usize } }
+fn wide(p: vec3) -> [f64; 3] { [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()] }
+
+fn net(s: Shape, from: usize, to: usize, much: vec3) -> Net {
+    let looks = much.y.to_f64()
+    let glow = much.z.to_f64()
+    let mut n = Net { of: Vec.new(), at: Vec.new(), spot: Vec.new(), look: Vec.new(), class: Vec.new(), limb: Vec.new(), share: Vec.new(), bend: Vec.new(), shine: Vec.new(),
+        tri: Vec.with_capacity(to - from), well: Vec.new(), line: Vec.new(), skin: Vec.new(), start: Vec.new(), round: Vec.new() }
+    let lean = LEAN * looks
+    let paint = PAINT * looks
+    let mut mine: Vec<i32> = Vec.with_capacity(s.corners.len() / 8usize)
+    for i in 0usize..s.corners.len() / 8usize { mine.push(-1) }
+    // corners at the same place find each other in a table of places
+    let mut size = 64usize
+    while size < to - from { size *= 2usize }
+    let mut table: Vec<i32> = Vec.with_capacity(size)
+    for i in 0usize..size { table.push(-1) }
+    for k in from..to { let c = s.indices[k].to_usize()
+        if mine[c] < 0 { let i = n.of.len()
+            let w = c * 8usize
+            mine[c] = i.to_i32()
+            n.of.push(s.indices[k])
+            let p = vec3(f32.from_bits(s.corners[w]), f32.from_bits(s.corners[w + 1usize]), f32.from_bits(s.corners[w + 2usize]))
+            n.at.push(p)
+            let h = s.corners[w].wrapping_mul(73856093u32) ^ s.corners[w + 1usize].wrapping_mul(19349663u32) ^ s.corners[w + 2usize].wrapping_mul(83492791u32)
+            let mut t = (h ^ (h >> 15u32)).to_usize() % size
+            while table[t] >= 0 && n.at[table[t].to_usize()] != p { t = (t + 1usize) % size }
+            if table[t] < 0 { table[t] = i.to_i32() }
+            n.spot.push(table[t])
+            let turn = s.corners[w + 3usize]
+            let ink = s.corners[w + 4usize]
+            let surface = s.corners[w + 5usize]
+            let shade = 0.35f64 + 0.65f64 * share(ink >> 24u32)
+            for e in 0u32..3u32 { n.look.push(signed(turn >> (e * 8u32)) * lean) }
+            for e in 0u32..3u32 { n.look.push(share(ink >> (e * 8u32)) * shade * paint) }
+            for e in 0u32..3u32 { n.look.push(share(surface >> (e * 8u32)) * 0.7f64 * paint) }
+            n.class.push((surface >> 24u32) + (if sheer(surface) { 256u32 } else { 0u32 }))
+            n.shine.push(1.0f64 + glow * share(surface >> 8u32))
+            n.limb.push(s.corners[w + 6usize])
+            n.share.push(s.corners[w + 7usize])
+            n.bend.push(signed(turn >> 24u32).to_f32()) }
+        n.tri.push(mine[c]) }
+    for i in 0usize..n.of.len() { for k in 0usize..SUM { n.well.push(0.0f64)
+            n.line.push(0.0f64) }
+        for k in 0usize..SKIN { n.skin.push(0.0f64) } }
+    settle(mut n)
+    n
+}
+fn spot_of(n: Net, side: usize) -> i32 { n.spot[n.tri[side].to_usize()] }
+/// Drops the triangles that are gone or have no room.
+fn settle(mut n: Net) {
+    let mut w = 0usize
+    for t in 0usize..n.tri.len() / 3usize { let k = t * 3usize
+        if n.tri[k] < 0 { continue }
+        let p = spot_of(n, k)
+        let q = spot_of(n, k + 1usize)
+        let r = spot_of(n, k + 2usize)
+        if p == q || q == r || r == p { continue }
+        for e in 0usize..3usize { n.tri[w + e] = n.tri[k + e] }
+        w += 3usize }
+    n.tri.truncate(w)
+}
+/// Lists the sides round every place.
+fn tie(mut n: Net) {
+    n.start.clear()
+    n.round.clear()
+    for i in 0usize..n.of.len() + 1usize { n.start.push(0) }
+    for k in 0usize..n.tri.len() { n.start[spot_of(n, k).to_usize() + 1usize] += 1
+        n.round.push(0) }
+    for i in 0usize..n.of.len() { n.start[i + 1usize] += n.start[i] }
+    let mut fill = n.start.clone()
+    for k in 0usize..n.tri.len() { let p = spot_of(n, k).to_usize()
+        n.round[fill[p].to_usize()] = k.to_i32()
+        fill[p] += 1 }
+}
+fn face_of(n: Net, k: usize) -> vec3 { let t = k / 3usize * 3usize
+    let a = n.at[n.tri[t].to_usize()]
+    cross3(n.at[n.tri[t + 1usize].to_usize()] - a, n.at[n.tri[t + 2usize].to_usize()] - a) }
+/// What lies across side `k`: 0 nothing, 1 another material, 2 more of the same. The back of a sheet does not count: a leaf has a rim.
+fn across(n: Net, k: usize) -> i32 {
+    let c = n.tri[k]
+    let e = n.tri[next(k)]
+    let p = n.spot[c.to_usize()]
+    let q = n.spot[e.to_usize()].to_usize()
+    let mut best = 0
+    let mine = n.class[c.to_usize()]
+    let face = face_of(n, k)
+    for i in n.start[q]..n.start[q + 1usize] { let o = n.round[i.to_usize()].to_usize()
+        let f = n.tri[next(o)]
+        if n.spot[f.to_usize()] != p { continue }
+        let back = face_of(n, o)
+        let d = dot3(face, back)
+        if d < 0.0 && d * d > 0.8 * dot3(face, face) * dot3(back, back) { continue }
+        if n.class[f.to_usize()] == mine { return 2 }
+        best = 1 }
+    best
+}
+
+/// Adds the squared distance from the plane `g`·p + `d` = 0, `w` times, to the sum that begins at `k`.
+fn pour(mut v: Vec<f64>, k: usize, g: [f64; 3], d: f64, w: f64) {
+    v[k] += g[0] * g[0] * w
+    v[k + 1usize] += g[1] * g[1] * w
+    v[k + 2usize] += g[2] * g[2] * w
+    v[k + 3usize] += g[0] * g[1] * w
+    v[k + 4usize] += g[0] * g[2] * w
+    v[k + 5usize] += g[1] * g[2] * w
+    v[k + 6usize] += g[0] * d * w
+    v[k + 7usize] += g[1] * d * w
+    v[k + 8usize] += g[2] * d * w
+    v[k + 9usize] += d * d * w
+}
+fn depth(v: Vec<f64>, k: usize, p: [f64; 3]) -> f64 {
+    v[k + 9usize] + p[0] * (p[0] * v[k] + 2.0f64 * (p[1] * v[k + 3usize] + p[2] * v[k + 4usize] + v[k + 6usize])) +
+        p[1] * (p[1] * v[k + 1usize] + 2.0f64 * (p[2] * v[k + 5usize] + v[k + 7usize])) + p[2] * (p[2] * v[k + 2usize] + 2.0f64 * v[k + 8usize]) }
+/// What the untouched triangles say about shape and looks. Looks run evenly across a triangle, so each part of one is a plane too.
+fn survey(mut n: Net) {
+    for t in 0usize..n.tri.len() / 3usize { let k = t * 3usize
+        let id = [n.tri[k].to_usize(), n.tri[k + 1usize].to_usize(), n.tri[k + 2usize].to_usize()]
+        let a = n.at[id[0]]
+        let e = n.at[id[1]] - a
+        let f = n.at[id[2]] - a
+        let g = cross3(e, f)
+        let twice = sqrt(dot3(g, g))
+        if twice > 0.0000000001 {
+            let w = twice.to_f64() * 0.5f64
+            let u = wide(g * (1.0 / twice))
+            let o = wide(a)
+            let d = 0.0f64 - (u[0] * o[0] + u[1] * o[1] + u[2] * o[2])
+            for c in 0usize..3usize { let p = n.spot[id[c]].to_usize() * SUM
+                pour(mut n.well, p, u, d, w)
+                n.well[p + 10usize] += w
+                n.skin[id[c] * SKIN + 10usize] += w }
+            let x = wide(e)
+            let y = wide(f)
+            let xx = x[0] * x[0] + x[1] * x[1] + x[2] * x[2]
+            let xy = x[0] * y[0] + x[1] * y[1] + x[2] * y[2]
+            let yy = y[0] * y[0] + y[1] * y[1] + y[2] * y[2]
+            let h = 1.0f64 / max(xx * yy - xy * xy, 0.000000000000000001f64)
+            for l in 0usize..LOOKS { let s = n.look[id[0] * LOOKS + l]
+                let s1 = n.look[id[1] * LOOKS + l] - s
+                let s2 = n.look[id[2] * LOOKS + l] - s
+                let i = (yy * s1 - xy * s2) * h
+                let j = (xx * s2 - xy * s1) * h
+                let v = [x[0] * i + y[0] * j, x[1] * i + y[1] * j, x[2] * i + y[2] * j]
+                let z = s - (v[0] * o[0] + v[1] * o[1] + v[2] * o[2])
+                for c in 0usize..3usize { let at = id[c] * SKIN
+                    pour(mut n.skin, at, v, z, w)
+                    let line = at + SUM + l * 4usize
+                    for m in 0usize..3usize { n.skin[line + m] += v[m] * w }
+                    n.skin[line + 3usize] += z * w } } } }
+    // lines where materials meet, and open rims, are held by planes that stand on them
+    for k in 0usize..n.tri.len() { if across(n, k) == 2 { continue }
+        let c = n.tri[k].to_usize()
+        let e = n.tri[next(k)].to_usize()
+        let p = n.at[c]
+        let q = n.at[e] - p
+        let r = n.at[n.tri[next(next(k))].to_usize()] - p
+        let long = dot3(q, q)
+        let u = r - q * (dot3(r, q) / long)
+        let l = sqrt(dot3(u, u))
+        if l <= 0.0 { continue }
+        let g = wide(u * (1.0 / l))
+        let o = wide(p)
+        for at in [n.spot[c], n.spot[e]] { let i = at.to_usize() * SUM
+            pour(mut n.line, i, g, 0.0f64 - (g[0] * o[0] + g[1] * o[1] + g[2] * o[2]), long.to_f64())
+            n.line[i + 10usize] += long.to_f64() } }
+}
+
+/// The different corners at place `p`; `n` is 0 when there are too many.
+fn looks_at(n: Net, p: i32) -> Looks {
+    let mut l = Looks { n: 0usize, id: [-1; 12] }
+    for i in n.start[p.to_usize()]..n.start[p.to_usize() + 1usize] { let c = n.tri[n.round[i.to_usize()].to_usize()]
+        if c < 0 { continue }
+        let mut j = 0usize
+        while j < l.n && l.id[j] != c { j += 1usize }
+        if j < l.n { continue }
+        if l.n == MEET { l.n = 0usize
+            return l }
+        l.id[j] = c
+        l.n += 1usize }
+    l
+}
+/// How much the picture changes when `p` is pulled into `q`, squared, and which look there each of its looks becomes. Over `limit` it does not
+/// say how much; `all` is the most that may be.
+fn bond(n: Net, p: i32, q: i32, limit: f64, all: f64) -> Bond {
+    let mut b = Bond { cost: 9999.0f64, old: looks_at(n, p), new: [-1; 12] }
+    let goal = looks_at(n, q)
+    let at = wide(n.at[q.to_usize()])
+    let w = p.to_usize() * SUM
+    let shape = abs(depth(n.well, w, at)) / max(n.well[w + 10usize], 0.000000000001f64) + abs(depth(n.line, w, at)) / max(n.line[w + 10usize], 0.000000000001f64)
+    if b.old.n == 0usize || goal.n == 0usize || shape > limit { return b }
+    let mut sum = 0.0f64
+    let mut much = 0.0f64
+    let mut limbs = 0.0f64
+    let mut shine = 1.0f64
+    for j in 0usize..b.old.n { let old = b.old.id[j].to_usize()
+        let k = old * SKIN
+        let weight = n.skin[k + 10usize]
+        let flat = depth(n.skin, k, at)
+        let mut line = [0.0f64; 9]
+        for l in 0usize..LOOKS { let g = k + SUM + l * 4usize
+            line[l] = 2.0f64 * (n.skin[g] * at[0] + n.skin[g + 1usize] * at[1] + n.skin[g + 2usize] * at[2] + n.skin[g + 3usize]) }
+        let mut best = 9999.0f64
+        for i in 0usize..goal.n { let new = goal.id[i].to_usize()
+            if n.class[new] != n.class[old] { continue }
+            let mut r = flat
+            for l in 0usize..LOOKS { let v = n.look[new * LOOKS + l]
+                r += v * (v * weight - line[l]) }
+            r = abs(r)
+            if r < best { best = r
+                b.new[j] = goal.id[i] } }
+        if b.new[j] < 0 { return b }
+        let new = b.new[j].to_usize()
+        let l = (LIMB * (apart(n.limb[old], n.share[old], n.limb[new], n.share[new]) + abs(n.bend[old] - n.bend[new]))).to_f64()
+        limbs = max(limbs, l * l)
+        shine = max(shine, n.shine[old])
+        sum += best
+        much += weight }
+    // a change of looks counts for less on a patch that is hardly larger than the error itself
+    let spread = sum / max(much, 0.000000000001f64) * sqrt((much * all / 8.0f64).to_f32()).to_f64()
+    b.cost = (shape + spread + limbs) * shine * shine
+    b
+}
+/// How much of a corner other bones would carry, 0 to 1.
+fn apart(a: u32, wa: u32, b: u32, wb: u32) -> f32 {
+    if a == b && wa == wb { return 0.0 }
+    let mut same = 0u32
+    for i in 0u32..4u32 { let mine = (wa >> (i * 8u32)) & 255u32
+        for j in 0u32..4u32 { if mine > 0u32 && (a >> (i * 8u32)) & 255u32 == (b >> (j * 8u32)) & 255u32 { same += min(mine, (wb >> (j * 8u32)) & 255u32) } } }
+    1.0 - min(same.to_f32() / 255.0, 1.0)
+}
+/// Every pull that costs less than `limit`, the cheaper way of each side.
+fn weigh(n: Net, limit: f32) -> Vec<Pull> {
+    let mut rim: Vec<bool> = Vec.with_capacity(n.of.len())
+    for i in 0usize..n.of.len() { rim.push(false) }
+    for k in 0usize..n.tri.len() { let p = spot_of(n, k)
+        let q = spot_of(n, next(k))
+        if across(n, k) == 0 { rim[p.to_usize()] = true
+            rim[q.to_usize()] = true } }
+    let mut all: Vec<Pull> = Vec.with_capacity(n.tri.len() / 2usize)
+    for k in 0usize..n.tri.len() { let p = spot_of(n, k)
+        let q = spot_of(n, next(k))
+        let open = across(n, k) == 0
+        if !open && p > q { continue }
+        let mut best = Pull { cost: limit, from: -1, to: -1 }
+        for way in 0..2 { let a = if way == 0 { p } else { q }
+            let b = if way == 0 { q } else { p }
+            if rim[a.to_usize()] && !open { continue }
+            let c = bond(n, a, b, best.cost.to_f64(), limit.to_f64()).cost.to_f32()
+            if c < best.cost { best = Pull { cost: c, from: a, to: b } } }
+        if best.from >= 0 { all.push(best) } }
+    all
+}
+/// The cheapest first, roughly.
+fn ordered(all: Vec<Pull>) -> Vec<Pull> {
+    let mut at = [0; 2049]
+    for i in 0usize..all.len() { at[(all[i].cost.to_bits() >> 20u32).to_usize() + 1usize] += 1 }
+    for i in 0usize..2048usize { at[i + 1usize] += at[i] }
+    let mut out = all.clone()
+    for i in 0usize..all.len() { let b = (all[i].cost.to_bits() >> 20u32).to_usize()
+        out[at[b].to_usize()] = all[i]
+        at[b] += 1 }
+    out
+}
+/// Carries out up to `most` pulls, no two of them at the same place. Says how many.
+fn pull(mut n: Net, all: Vec<Pull>, most: i32, limit: f64) -> i32 {
+    let mut done = 0
+    let mut busy: Vec<bool> = Vec.with_capacity(n.of.len())
+    for i in 0usize..n.of.len() { busy.push(false) }
+    for i in 0usize..all.len() { let g = all[i]
+        let p = g.from.to_usize()
+        let q = g.to.to_usize()
+        if done >= most { break }
+        if busy[p] || busy[q] { continue }
+        let b = bond(n, g.from, g.to, limit, limit)
+        if b.cost > limit || folds(n, g.from, g.to) { continue }
+        for j in n.start[p]..n.start[p + 1usize] { let k = n.round[j.to_usize()].to_usize()
+            if n.tri[k] < 0 { continue }
+            let t = k / 3usize * 3usize
+            if spot_of(n, next(k)) == g.to || spot_of(n, next(next(k))) == g.to { for e in 0usize..3usize { n.tri[t + e] = -1 }
+                continue }
+            for e in 0usize..b.old.n { if b.old.id[e] == n.tri[k] { n.tri[k] = b.new[e]
+                break } } }
+        for e in 0usize..SUM { n.well[q * SUM + e] += n.well[p * SUM + e]
+            n.line[q * SUM + e] += n.line[p * SUM + e] }
+        for j in 0usize..b.old.n { let from = b.old.id[j].to_usize() * SKIN
+            let to = b.new[j].to_usize() * SKIN
+            for e in 0usize..SKIN { n.skin[to + e] += n.skin[from + e] } }
+        busy[p] = true
+        busy[q] = true
+        done += 1 }
+    done
+}
+/// Would a triangle turn over, or shrink to a splinter, if place `p` moved to `q`? Those that hold both go anyway.
+fn folds(n: Net, p: i32, q: i32) -> bool {
+    let from = n.at[p.to_usize()]
+    let to = n.at[q.to_usize()]
+    for i in n.start[p.to_usize()]..n.start[p.to_usize() + 1usize] { let k = n.round[i.to_usize()].to_usize()
+        if n.tri[k] < 0 { continue }
+        let b = n.tri[next(k)].to_usize()
+        let c = n.tri[next(next(k))].to_usize()
+        if n.spot[b] == q || n.spot[c] == q { continue }
+        let was = cross3(n.at[b] - from, n.at[c] - from)
+        let now = cross3(n.at[b] - to, n.at[c] - to)
+        if dot3(was, now) <= 0.3 * sqrt(dot3(was, was) * dot3(now, now)) { return true } }
+    false
+}

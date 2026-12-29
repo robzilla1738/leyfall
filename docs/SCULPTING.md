@@ -290,6 +290,7 @@ Judge as an art director. *Silhouette:* would it read in black at 60 pixels? *Rh
 - **A blow without a wind-up**, or a weapon hand that moves while the hips stand still. Hips first, then chest, then hand.
 - **Stretching a hand to a goal it cannot reach.** `reach` stops at arm's length; bring the chest along.
 - **Over budget:** first fewer `steps` and `sides` on wares, then a lower `fire`. Mossgar's clay went from 8 600 to 6 340 triangles with no loss visible at match distance.
+- **Coarser levels** are made by themselves (see Levels in [CONTRACTS.md](CONTRACTS.md)). What costs most there is paint that changes from corner to corner and the rims of thin leaves, because neither may move. Clear flat areas of colour come out cheapest.
 - **Slow to make:** a larger cell for the body, a fine clay only for the head.
 
 ## 11. Slime, for sculptors
