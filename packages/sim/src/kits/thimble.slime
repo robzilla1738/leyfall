@@ -1,9 +1,10 @@
 //! Thimble, the Lantern Keeper. Support, Astral with Wild.
-//! Looks: 50 attack, 51 the skipping star, 52 Hat Trick (zone: `a` 0 where he goes in, else where he comes out), 53 Open the Lantern (zone, beats three times),
+//! Looks: 50 attack, 51 the skipping star, 57 the hat he dives into and 52 the one he comes out of (zones), 53 Open the Lantern (zone, beats three times),
 //! 54 the small star on its way to a friend, 55 Moss Cloak (zone, moves with who wears it), 56 an attack that carries the small star.
 //! `b` of a star is how far this flight goes, so that it can be drawn skipping.
 //! For the animation, own 0-3: how ready the small star is 0..1; 1 while the great star is out of the lantern; none; none.
-//! Told (E_KIT): 0 the small star is ready, 1 a Moss Cloak was not used up and heals.
+//! Told (E_KIT): 0 the small star is ready, 1 a Moss Cloak was not used up and heals, 2 the open lantern shines, 3 the small star has reached a friend,
+//! 4 the skipping star skips on.
 use kit.*
 use crate.types.*
 use crate.magic.*
@@ -86,7 +87,7 @@ pub fn cast(mut w: World, me: i32, c: Cast) {
             w.zones[k].a = much(w, c.to, S_SHIELD) - had
             w.zones[k].b = c.a.b }
         2 => { let far = clamp(dist(p, c.at), 0.6, c.a.aim.range)
-            lay(mut w, me, E, 52, p, c.a.aim.width, 0.0, 0.5, 0.0)
+            lay(mut w, me, E, 57, p, c.a.aim.width, 0.0, 0.5, 0.0)
             let f = pals(w, me, (p + c.at) * 0.5, far * 0.5 + 1.2)
             for i in 0..f.n { give(mut w, f.id[i], S_HASTE, c.a.c, c.a.b, me) }
             give(mut w, me, S_SAFE, UNDER, 1.0, me)
@@ -149,22 +150,25 @@ pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
     if foe < 0 { return }
     let b = w.bolts[k]
     if b.look == 54 { heal(mut w, me, foe, b.a)
+        tell(mut w, me, 3, b.pos, vec2(0.0, 0.0))
         return }
     if w.units[foe].team == b.team { heal(mut w, me, foe, b.a * TENDER) }
     let next = onward(w, b.team, b.pos, b.hit)
     if next >= 0 { w.bolts[k].target = next
         w.bolts[k].b = dist(b.pos, w.units[next].pos)
+        tell(mut w, me, 4, b.pos, vec2(0.0, 0.0))
         w.bolts[k].harm = if w.units[next].team == b.team { 0.0 } else { b.a } } else { w.bolts[k].pierce = 0 }
 }
 /// `n` is 0 when the zone goes off, 1, 2 ... for each beat after it, -1 when it is over.
 pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
     let z = w.zones[k]
-    if z.look == 52 && n == 0 && z.a > 0.0 { let f = foes_in(w, k)
+    if z.look == 52 && n == 0 { let f = foes_in(w, k)
         for i in 0..f.n { let d = dir2(w.units[f.id[i]].pos - z.pos)
             push(mut w, f.id[i], d, z.a) } }
     if z.look == 53 && n == 0 { let f = foes_in(w, k)
         give_all(mut w, me, f, S_STUN, z.a, 1.0) }
-    if z.look == 53 && n > 0 { let g = pals_in(w, k)
+    if z.look == 53 && n > 0 { tell(mut w, me, 2, z.pos, vec2(0.0, 0.0))
+        let g = pals_in(w, k)
         for i in 0..g.n { heal(mut w, me, g.id[i], z.b) } }
     if z.look == 55 && n < 0 && z.follow >= 0 { let i = z.follow
         let left = min(much(w, i, S_SHIELD), z.a)
