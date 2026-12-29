@@ -12,10 +12,13 @@ const HAT: i32 = 20
 const STAR: i32 = 21
 const IN_LAMP: f32 = 0.35       // the size of the star while it is in the lantern
 
-/// Where his star is while he does what he does; between two acts it is near enough.
+/// Where his star is: where he holds it, and on its way there and back while he strikes. `w` of a pose is when the blow falls.
 fn lamp(x: Fx, w: World, i: i32) -> vec3 {
     let u = w.units[i.to_usize()]
-    let v = match u.act { A_RUN => vec3(-1.03, 1.46, 1.40), A_ATTACK => vec3(-1.0, 1.25, 1.55), A_Q => vec3(0.38, 0.95, 1.79), A_W => vec3(-1.03, 2.15, 0.67), A_R => vec3(-0.63, 2.35, 0.90), _ => vec3(-1.05, 1.54, 0.82) }
+    let rest = if u.act == A_RUN { vec3(-1.03, 1.46, 1.40) } else { vec3(-1.05, 1.54, 0.82) }
+    let far = match u.act { A_ATTACK => vec4(-1.0, 1.25, 1.55, 0.22), A_Q => vec4(0.38, 0.95, 1.79, 0.18), A_W => vec4(-1.03, 2.15, 0.67, 0.12), A_R => vec4(-0.63, 2.35, 0.90, 0.30), _ => vec4(0.0) }
+    let k = if far.w > 0.0 { ramp(far.w * 0.6, far.w, u.act_t) * ramp(far.w * 3.0, far.w * 1.7, u.act_t) } else { 0.0 }
+    let v = blend3(rest, far.xyz, k)
     let s = sine(u.face)
     let c = cosine(u.face)
     x.stood[i.to_usize()] + vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s) * u.grow
