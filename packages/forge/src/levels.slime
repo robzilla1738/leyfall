@@ -5,21 +5,22 @@ use sculpt.*
 use crate.shapes.{collar}
 use land.{casts, thins, model, SAVES, PROPS, FLORAS, NEST}
 
-/// How much may change, in units at size 1, and how much looks count. A match is seen from 34, where a point of a large screen is 0.014 wide
-/// and few corners move by as much as they may; towers and props are drawn larger. From farther off, mist lies over the looks.
-const NEAR: vec2 = vec2(0.018, 1.0)
-const NEAR_TOWER: vec2 = vec2(0.009, 1.0)
-const NEAR_PROP: vec2 = vec2(0.011, 1.0)
-const NEAR_NEST: vec2 = vec2(0.025, 0.6)          // all small bumps
-const OFF: vec2 = vec2(0.05, 0.6)
-const OFF_TOWER: vec2 = vec2(0.04, 0.6)
-const OFF_PROP: vec2 = vec2(0.055, 0.7)
-const FAR_PROP: vec2 = vec2(0.13, 0.35)
-const OFF_NEST: vec2 = vec2(0.08, 0.5)
-const HEART: vec2 = vec2(0.2, 0.3)
+/// How much may change, in units at size 1, how much looks count, and how much more what glows does: see `coarser`. A match is seen from 34,
+/// where a point of a large screen is 0.014 wide and few corners move by as much as they may; towers and props are drawn larger. From farther
+/// off, mist lies over the looks.
+const NEAR: vec3 = vec3(0.018, 1.0, 0.0)
+const NEAR_TOWER: vec3 = vec3(0.009, 1.0, 0.0)
+const NEAR_PROP: vec3 = vec3(0.011, 1.0, 0.0)
+const NEAR_NEST: vec3 = vec3(0.025, 0.6, 0.0)          // all small bumps
+const OFF: vec3 = vec3(0.05, 0.6, 1.6)
+const OFF_TOWER: vec3 = vec3(0.04, 0.6, 4.0)
+const OFF_PROP: vec3 = vec3(0.055, 0.7, 3.0)
+const FAR_PROP: vec3 = vec3(0.13, 0.35, 6.0)
+const OFF_NEST: vec3 = vec3(0.08, 0.5, 0.0)
+const HEART: vec3 = vec3(0.2, 0.3, 0.0)
 /// The same for shadows and silhouettes, which have no looks.
-const SHAPE: f32 = 0.035
-const SHAPE_PROP: f32 = 0.055
+const SHAPE: vec3 = vec3(0.035, 0.0, 0.0)
+const SHAPE_PROP: vec3 = vec3(0.055, 0.0, 0.0)
 
 /// Where each piece begins among the indices, and at last where they end. Without pieces the list stays empty.
 pub fn cut(mesh: i32, mut s: Shape, mut cuts: Vec<i32>) {
@@ -28,7 +29,7 @@ pub fn cut(mesh: i32, mut s: Shape, mut cuts: Vec<i32>) {
     else if mesh < MESH_SWATCH { levels(mut s, mut cuts, NEAR_TOWER, OFF_TOWER, SHAPE) }
     else if mesh >= mesh_prop(0) && plant < 0 { let mut kept: Vec<u32> = Vec.with_capacity(s.indices.len())
         let near = if mesh == mesh_prop(NEST) { NEAR_NEST } else { NEAR_PROP }
-        coarser(s, 0usize, s.indices.len(), near.x, near.y.to_f64(), mut kept)
+        coarser(s, 0usize, s.indices.len(), near, mut kept)
         s.indices = kept
         levels(mut s, mut cuts, if mesh == mesh_prop(NEST) { OFF_NEST } else { OFF_PROP }, FAR_PROP, SHAPE_PROP) }
     else if plant >= 0 && casts(plant) { leafy(mut s, mut cuts) }
@@ -37,7 +38,7 @@ pub fn cut(mesh: i32, mut s: Shape, mut cuts: Vec<i32>) {
     else if mesh == MESH_DISC { rough(mut s, mut cuts) }
 }
 /// All levels of one model: see wire.
-fn levels(mut s: Shape, mut cuts: Vec<i32>, middle: vec2, far: vec2, shape_by: f32) {
+fn levels(mut s: Shape, mut cuts: Vec<i32>, middle: vec3, far: vec3, shape_by: vec3) {
     let fine = sorted(s, s.indices, false)
     s.indices = fine.all
     let solid = fine.edge
@@ -46,9 +47,9 @@ fn levels(mut s: Shape, mut cuts: Vec<i32>, middle: vec2, far: vec2, shape_by: f
     cuts.push(0)
     cuts.push(solid.to_i32())
     for much in [middle, far] { for part in 0..2 { cuts.push((end + more.len()).to_i32())
-        coarser(s, if part == 0 { 0usize } else { solid }, if part == 0 { solid } else { end }, much.x, much.y.to_f64(), mut more) } }
+        coarser(s, if part == 0 { 0usize } else { solid }, if part == 0 { solid } else { end }, much, mut more) } }
     let mut shape: Vec<u32> = Vec.with_capacity(end)
-    coarser(s, 0usize, end, shape_by, 0.0f64, mut shape)
+    coarser(s, 0usize, end, shape_by, mut shape)
     let parted = sorted(s, shape, true)
     cuts.push((end + more.len()).to_i32())
     cuts.push((end + more.len() + parted.edge).to_i32())
@@ -85,7 +86,7 @@ fn leafy(mut s: Shape, mut cuts: Vec<i32>) {
     for i in 0usize..leaves.len() { s.indices.push(leaves[i]) }
     let end = s.indices.len()
     let mut more: Vec<u32> = Vec.with_capacity(end)
-    coarser(s, 0usize, bare, HEART.x, HEART.y.to_f64(), mut more)
+    coarser(s, 0usize, bare, HEART, mut more)
     for i in 0usize..flat.len() { more.push(flat[i]) }
     for i in 0usize..more.len() { s.indices.push(more[i]) }
     one_more(s, end, mut cuts)
@@ -128,7 +129,7 @@ fn sorted(s: Shape, from: Vec<u32>, lights: bool) -> Sorted {
 /// The ground without the triangles that lie flat with their neighbours, in the strips of `tile_of`.
 fn tiles(mut s: Shape, mut cuts: Vec<i32>) {
     let mut from: Vec<u32> = Vec.with_capacity(s.indices.len())
-    coarser(s, 0usize, s.indices.len(), 0.01, 1.0f64, mut from)
+    coarser(s, 0usize, s.indices.len(), vec3(0.01, 1.0, 0.0), mut from)
     s.indices.clear()
     let mut home: Vec<i32> = Vec.with_capacity(from.len() / 3usize)
     for t in 0usize..from.len() / 3usize { let mut x = 0.0

@@ -9,8 +9,6 @@ use crate.shape.*
 const LEAN: f64 = 2.0
 const PAINT: f64 = 2.86
 const LIMB: f32 = 0.04
-/// Mist takes the paint off things far away, but not what glows. The less looks count, the more a glow does: up to so many times.
-const GLOW: f64 = 4.0
 /// Numbers of a look: normal, painted colour, gloss, glow, thin.
 const LOOKS: usize = 9usize
 /// Numbers of a sum of planes: ten, and how much went into it. After that a look has four for each of its own.
@@ -35,10 +33,12 @@ struct Looks { n: usize, id: [i32; 12] }
 @copy
 struct Bond { cost: f64, old: Looks, new: [i32; 12] }
 
-/// Adds to `out` what is left of the triangles `indices[from..to]` when nothing may change by more than about `loose` units. `looks` is how much
-/// paint and light count against shape: 1 usually, 0 for a shadow.
-pub fn coarser(s: Shape, from: usize, to: usize, loose: f32, looks: f64, mut out: Vec<u32>) {
-    let mut n = net(s, from, to, looks)
+/// Adds to `out` what is left of the triangles `indices[from..to]` when nothing may change by more than about `much.x` units. `much.y` is how
+/// much paint and light count against shape: 1 usually, 0 for a shadow. `much.z` is how much more what glows counts: mist takes the paint off
+/// things far away, but not their light.
+pub fn coarser(s: Shape, from: usize, to: usize, much: vec3, mut out: Vec<u32>) {
+    let loose = much.x
+    let mut n = net(s, from, to, much)
     tie(mut n)
     survey(mut n)
     loop { let many = (n.tri.len() / 3usize).to_i32()
@@ -81,7 +81,9 @@ fn share(w: u32) -> f64 { (w & 255u32).to_f64() / 255.0f64 }
 fn next(k: usize) -> usize { if k % 3usize == 2usize { k - 2usize } else { k + 1usize } }
 fn wide(p: vec3) -> [f64; 3] { [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()] }
 
-fn net(s: Shape, from: usize, to: usize, looks: f64) -> Net {
+fn net(s: Shape, from: usize, to: usize, much: vec3) -> Net {
+    let looks = much.y.to_f64()
+    let glow = much.z.to_f64()
     let mut n = Net { of: Vec.new(), at: Vec.new(), spot: Vec.new(), look: Vec.new(), class: Vec.new(), limb: Vec.new(), share: Vec.new(), bend: Vec.new(), shine: Vec.new(),
         tri: Vec.with_capacity(to - from), well: Vec.new(), line: Vec.new(), skin: Vec.new(), start: Vec.new(), round: Vec.new() }
     let lean = LEAN * looks
@@ -113,7 +115,7 @@ fn net(s: Shape, from: usize, to: usize, looks: f64) -> Net {
             for e in 0u32..3u32 { n.look.push(share(ink >> (e * 8u32)) * shade * paint) }
             for e in 0u32..3u32 { n.look.push(share(surface >> (e * 8u32)) * 0.7f64 * paint) }
             n.class.push((surface >> 24u32) + (if sheer(surface) { 256u32 } else { 0u32 }))
-            n.shine.push(1.0f64 + GLOW * share(surface >> 8u32) * (if looks > 0.0f64 { 1.0f64 - looks } else { 0.0f64 }))
+            n.shine.push(1.0f64 + glow * share(surface >> 8u32))
             n.limb.push(s.corners[w + 6usize])
             n.share.push(s.corners[w + 7usize])
             n.bend.push(signed(turn >> 24u32).to_f32()) }

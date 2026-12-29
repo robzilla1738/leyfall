@@ -30,9 +30,14 @@ pub struct Outlook { pub view: [f32; 16], pub shade: [f32; 16], pub reach: f32, 
 /// As far as `words` from its left edge (in half heights, 0 for none) the picture is dark because words stand there, and things count as farther.
 @copy
 pub struct Post { pub eye: vec3, pub ahead: vec3, pub across: vec3, pub words: f32 }
+impl Post {
+    /// Is any of a ball between the sides of the picture? `wide` is how many times as wide as high that is.
+    pub fn sees(self, p: vec3, r: f32, wide: f32) -> bool { let d = p - self.eye
+        abs(dot3(d, self.across)) < max(dot3(d, self.ahead), 0.0) * wide + r }
+}
 pub const NEVER: f32 = 9999.0
 /// Between these distances small plants sink into the ground, in the mist, where nobody sees them go. Only where there are levels at all.
-const SINK: vec2 = vec2(58.0, 74.0)
+const SINK: vec2 = vec2(54.0, 70.0)
 /// Fills a yard that starts out as zeros.
 pub fn open_yard(mut y: Yard) {
     let lie = survey()
@@ -76,16 +81,16 @@ pub const EXTENT: [vec2; 40] = [vec2(1.26, 1.16), vec2(1.14, 1.22), vec2(1.33, 1
     vec2(1.72, 2.80), vec2(1.22, 1.10), vec2(0.87, 1.22), vec2(1.06, 1.31), vec2(1.28, 1.11), vec2(0.46, 1.00), vec2(0.80, 1.04), vec2(1.09, 0.54)]
 /// How many triangles one prop of each kind saves with its middle level, and how many more with its far one; then the same for plants, which
 /// have no far one. The forge tests it.
-pub const SAVES: [vec2; 60] = [vec2(290.0, 130.0), vec2(360.0, 350.0), vec2(390.0, 150.0), vec2(250.0, 220.0), vec2(500.0, 880.0), vec2(50.0, 50.0), vec2(460.0, 200.0), vec2(390.0, 160.0),
-    vec2(220.0, 270.0), vec2(240.0, 280.0), vec2(370.0, 330.0), vec2(160.0, 240.0), vec2(160.0, 270.0), vec2(430.0, 320.0), vec2(640.0, 440.0), vec2(390.0, 470.0),
-    vec2(160.0, 290.0), vec2(90.0, 260.0), vec2(360.0, 200.0), vec2(1040.0, 950.0), vec2(630.0, 400.0), vec2(2020.0, 1380.0), vec2(1200.0, 420.0), vec2(1200.0, 440.0),
-    vec2(580.0, 470.0), vec2(330.0, 320.0), vec2(720.0, 820.0), vec2(550.0, 830.0), vec2(650.0, 420.0), vec2(460.0, 210.0), vec2(290.0, 200.0), vec2(540.0, 660.0),
-    vec2(540.0, 570.0), vec2(920.0, 570.0), vec2(850.0, 440.0), vec2(1180.0, 470.0), vec2(610.0, 340.0), vec2(170.0, 110.0), vec2(670.0, 200.0), vec2(2020.0, 710.0),
+pub const SAVES: [vec2; 60] = [vec2(290.0, 130.0), vec2(360.0, 350.0), vec2(390.0, 150.0), vec2(250.0, 220.0), vec2(500.0, 880.0), vec2(10.0, 30.0), vec2(440.0, 200.0), vec2(370.0, 170.0),
+    vec2(40.0, 190.0), vec2(60.0, 190.0), vec2(370.0, 330.0), vec2(40.0, 110.0), vec2(40.0, 140.0), vec2(410.0, 300.0), vec2(620.0, 440.0), vec2(260.0, 310.0),
+    vec2(40.0, 120.0), vec2(10.0, 90.0), vec2(360.0, 200.0), vec2(1020.0, 960.0), vec2(570.0, 390.0), vec2(2020.0, 1380.0), vec2(1200.0, 420.0), vec2(1170.0, 460.0),
+    vec2(340.0, 480.0), vec2(100.0, 220.0), vec2(710.0, 820.0), vec2(550.0, 830.0), vec2(650.0, 420.0), vec2(460.0, 210.0), vec2(290.0, 200.0), vec2(200.0, 500.0),
+    vec2(530.0, 540.0), vec2(860.0, 580.0), vec2(650.0, 460.0), vec2(1180.0, 470.0), vec2(580.0, 290.0), vec2(50.0, 110.0), vec2(650.0, 200.0), vec2(2010.0, 630.0),
     vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0),
     vec2(560.0, 0.0), vec2(410.0, 0.0), vec2(290.0, 0.0), vec2(26.0, 0.0), vec2(222.0, 0.0), vec2(0.0), vec2(0.0), vec2(26.0, 0.0), vec2(0.0)]
 /// A level that saves this many triangles is worth a draw of its own, unless there are more draws than `MOST`.
 const WORTH: f32 = 2400.0
-const MOST: i32 = 72
+const MOST: i32 = 74
 /// Does plant `kind` throw a shadow worth drawing? The small ones and the reeds do not.
 pub fn casts(kind: i32) -> bool { kind >= CROWN && kind != FRINGE && kind != PADS && kind != REED }
 /// Does a middle level of plant `kind` save anything?
@@ -152,11 +157,11 @@ fn merge_lists(mut y: Yard, e: Edges, o: Outlook) {
     let mut n = [0; 320]
     for i in 0usize..y.stand_n.to_usize() { let kind = y.stand[i * 2usize + 1usize].z.trunc_i32()
         let ball = ball_of(y.stand[i * 2usize], kind)
-        if e.ahead(ball.xyz, ball.w, o.wide) { n[(kind * 4 + level_at(e.off(ball.xyz), vec2(o.middle, o.far))).to_usize()] += 1 } }
+        if o.post.sees(ball.xyz, ball.w, o.wide) { n[(kind * 4 + level_at(e.off(ball.xyz), vec2(o.middle, o.far))).to_usize()] += 1 } }
     for i in 0usize..y.sprig_n.to_usize() { let a = y.sprig[i * 2usize]
         let p = vec3(a.x, y.sprig[i * 2usize + 1usize].w, a.y)
         let kind = y.kind_of[i]
-        if e.ahead(p, 0.9, o.wide) && e.sunk(p, kind) < 1.0 { n[(160 + kind * 4 + level_at(e.off(p), e.plant_off(kind, o.middle))).to_usize()] += 1 } }
+        if o.post.sees(p, 0.9, o.wide) && e.sunk(p, kind) < 1.0 { n[(160 + kind * 4 + level_at(e.off(p), e.plant_off(kind, o.middle))).to_usize()] += 1 } }
     for k in 0usize..320usize { y.goes[k] = k.to_i32() }
     loop { let mut lists = 0
         let mut least = 1000000.0
@@ -234,9 +239,6 @@ impl Edges {
     fn lists(self, p: vec3, r: f32, off: vec2, casts: bool) -> i32 { let z = self.off(p)
         (if self.sees(p, r) { 1 << level_at(z, off).to_u32() } else { 0 }) + if casts && self.lights(p, r) { 8 } else { 0 } }
     fn plant_off(self, kind: i32, middle: f32) -> vec2 { vec2(if !thins(kind) { NEVER } else if casts(kind) { self.far } else { middle }, NEVER) }
-    /// Is it between the sides of the picture that `post` sees?
-    fn ahead(self, p: vec3, r: f32, wide: f32) -> bool { let d = p - self.post.eye
-        abs(dot3(d, self.post.across)) < max(dot3(d, self.post.ahead), 0.0) * wide + r }
     /// How far a plant has sunk: 0 not at all, 1 gone. Only the small ones without a light do.
     fn sunk(self, p: vec3, kind: i32) -> f32 {
         if self.far == NEVER || casts(kind) || kind == REED || kind >= GLOWCAPS && kind <= SHARDLINGS { 0.0 } else { sat((self.off(p) - SINK.x) / (SINK.y - SINK.x)) } }

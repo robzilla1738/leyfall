@@ -26,7 +26,7 @@ const LEYFALL: f32 = 840.0
 /// looks at them closely: `CLOSE` is a distance times the width of the lens.
 const CLOSE: f32 = 5.0
 const OFF: f32 = 36.0
-const FAR_OFF: f32 = 60.0
+const FAR_OFF: f32 = 56.0
 /// Side of one head in X_FACES, four to a row.
 pub const FACE: i32 = 256
 
@@ -40,6 +40,7 @@ pub struct Stage {
     pub calm: bool,         // the player wants no shaking
     pub nobody: bool,       // no one plays here: no rings under feet, no pain, nothing to be heard
     pub post: Post,         // from where it is then measured how far things are, see land
+    pub level: [i32; 56], pub level_from: vec3, pub busy: bool,    // at which level each kind of creature is drawn, for which `post`, and whether anybody walks near it
     pub bare: i32,          // for tools/clarity.mjs: 1 leaves the effects out of the picture, 2 the champions; 3 both
 }
 /// Fills a stage that starts out as zeros.
@@ -207,7 +208,8 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     d.buffer(B_FIGURES, at, (still + 1) * 16)
     // in a match everything keeps its level, however the lens moves
     reap(mut s.yard, mut d, Outlook { view: s.air.view, shade: s.air.shade, reach: s.air.shade_reach, key: s.air.key, post: s.post, middle: if s.nobody { OFF } else { NEVER }, far: if s.nobody { FAR_OFF } else { NEVER }, wide: s.w.to_f32() / s.h.to_f32() }, w.land)
-    let level = levels(s)
+    levels(mut s)
+    let level = s.level
     fx.wyrm.follow(mut s.fx, s.troupe)
     drift(mut s.fx, w, mut s.air, dt, k, seat)
     s.air.full = s.fx.full
@@ -272,25 +274,34 @@ fn ghosts(t: Troupe, first: usize, level: [i32; 56], mut d: Deck) {
         d.draw(pipe, level_clear(i, level[m]), B_FIGURES, t.solid[m].first, t.solid[m].n)
         d.draw(pipe, level_whole(i, level[m]), B_FIGURES, t.ghost[m].first, t.ghost[m].n) } }
 }
-/// The level each creature is drawn at. In a match it is always the middle one; where nobody plays the nearest of its kind decides.
-fn levels(s: Stage) -> [i32; 56] {
-    let mut out = [MIDDLE; 56]
-    if !s.nobody { return out }
-    let mut near = [999.0; 56]
+/// The level each kind of creature is drawn at: in a match always the middle one. Where nobody plays it is chosen when the first of its kind
+/// comes into sight, and stays until `post` is set anew. As soon as anybody walks near the lens, whoever comes later is not coarse either.
+fn levels(mut s: Stage) {
+    if !s.nobody { s.level = [MIDDLE; 56]
+        return }
+    let moved = s.post.eye - s.level_from
+    if dot3(moved, moved) > 0.0001 { s.level = [-1; 56]
+        s.level_from = s.post.eye
+        s.busy = false }
+    let mut near = [NEVER; 56]
     for i in 0usize..s.troupe.thing_n.to_usize() { let g = s.troupe.thing[i]
-        let d = g.a.xyz - s.post.eye
-        near[g.mesh.to_usize()] = min(near[g.mesh.to_usize()], sqrt(dot3(d, d))) }
-    for m in 0usize..56usize { out[m] = if near[m] * s.air.lens.fov < CLOSE { FINE } else if near[m] < OFF { MIDDLE } else { FAR } }
-    out
+        if !g.seen { continue }
+        note(mut near, g.mesh, g.a.xyz - s.post.eye)
+        if g.mesh < 46 && near[g.mesh.to_usize()] < OFF { s.busy = true } }
+    // a Spire may still be out of sight and be the nearest later on
+    for i in 0usize..300usize { let b = s.troupe.body[i]
+        if b.kind == K_TOWER && s.post.sees(b.at, 3.0, s.w.to_f32() / s.h.to_f32()) { note(mut near, b.mesh, b.at - s.post.eye) } }
+    for m in 0usize..56usize { if s.level[m] >= 0 || near[m] == NEVER { continue }
+        s.level[m] = if near[m] * s.air.lens.fov < CLOSE { FINE } else if near[m] < OFF || m < 46usize && s.busy { MIDDLE } else { FAR } }
 }
-/// The ground in as few draws as it takes, without the strips that are out of the picture. A few of those between two others go along.
+fn note(mut near: [f32; 56], mesh: i32, d: vec3) { let m = mesh.to_usize()
+    near[m] = min(near[m], sqrt(dot3(d, d))) }
+/// The ground from the first strip that is in the picture to the last, in one draw.
 fn ground(air: Air, mut d: Deck, at: i32) {
     let mut from = -1
     let mut last = -1
     for t in 0..TILES_X * TILES_Z { let mid = vec3(((t % TILES_X).to_f32() - 9.5) * TILE_X, 2.0, ((t / TILES_X).to_f32() - 4.5) * TILE_Z)
         if !air.frames(mid, vec3(TILE_X * 0.5 + 2.0, 5.0, TILE_Z * 0.5 + 2.0)) { continue }
-        if from >= 0 && t - last > 14 { d.draw(P_GROUND, parts_of(MESH_GROUND, from, last), B_FIGURES, at, 1)
-            from = -1 }
         if from < 0 { from = t }
         last = t }
     if from >= 0 { d.draw(P_GROUND, parts_of(MESH_GROUND, from, last), B_FIGURES, at, 1) }
