@@ -3,7 +3,7 @@
 export function device(canvas, bundle) {
   const gl = canvas.getContext('webgl2', {alpha:false, depth:false, antialias:false, powerPreference:'high-performance', preserveDrawingBuffer:bundle.harness})
   if (!gl) throw Error('Leyfall needs WebGL 2. Turn on hardware acceleration and open this page again.')
-  gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
+  if (!gl.getExtension('EXT_color_buffer_float')) throw Error('This graphics card cannot draw Leyfall. Try another browser or another computer.')
   gl.getExtension('OES_texture_float_linear')
   const crisp = gl.getExtension('EXT_texture_filter_anisotropic')
   const {programs, layouts, pipes} = bundle

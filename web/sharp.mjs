@@ -1,0 +1,53 @@
+// The watch over speed. From nothing but the times between pictures it says how sharp the next one is to be drawn, 1 is every pixel.
+// It draws fewer pixels only where that brings pictures quicker. Where it does not, the screen or the processor sets the pace, and
+// all pixels come back. `node tools/sharp.mjs` tries it on made-up machines.
+const SIZES = [1, .86, .74, .64, .56, .5]        // each has three quarters of the pixels of the one before
+const ENOUGH = 17.5                              // ms: nobody needs more than 60 pictures a second
+const SAME = 1.08                                // times this close to each other are the same
+export function sharpness() {
+  let at = 0, act = 'rest', beat = Infinity, five = [], times = [], skip = 0
+  let late = 0, patience = 15, wait = 0, borne = 0, good = 0, before = 0, seen = []
+  const go = n => { at = n; skip = 3 }           // the first pictures of a new size say nothing: everything is made anew
+  const tire = () => { wait = patience = Math.min(480, patience * 2) }
+  function weigh(ms, least) {                    // `ms`: the mean of about a second
+    const slow = ms > ENOUGH && ms > beat * 1.15, last = SIZES.findLastIndex(s => s >= least)
+    at = Math.min(at, last)
+    if (act === 'down') {
+      seen[at] = ms
+      if (slow && at < last) return go(at + 1)
+      // the largest size that is as quick as the quickest
+      const best = Math.min(...seen.filter(Boolean)) * SAME, pick = seen.findIndex(t => t <= best)
+      borne = slow ? seen[pick] : 0
+      good = late = 0; act = 'rest'
+      tire()
+      if (pick !== at) go(pick)
+    } else if (act === 'up') {
+      act = 'rest'; late = 0; wait = 5
+      if (slow && ms > before * SAME) { tire(); go(at + 1) }
+    } else {
+      late = slow ? late + 1 : 0
+      if (!slow && ++good > patience * 4) borne = 0
+      // One bad second is a stutter; four in a row are a machine that cannot keep up, unless that is as quick as it gets.
+      if (late >= 4 && at < last && ms > borne * 1.2) { act = 'down'; seen = []; seen[at] = ms; go(at + 1) }
+      // Whatever made it slow may be over. Look now and then, and less often each time that it is not.
+      else if (at > 0 && wait <= 0 && !(slow && !borne)) { act = 'up'; before = ms; go(at - 1) }
+    }
+  }
+  /// `ms` since the last picture. `least` is the smallest size allowed. `idle`: this says how quick the screen is, but not the machine.
+  return (ms, least, idle) => {
+    five.push(ms)
+    if (five.length > 5) five.shift()
+    if (five.length === 5) beat = Math.min(beat, [...five].sort((a, b) => a - b)[2])
+    if (idle) { times = []; return SIZES[at] }
+    if (skip > 0) { skip--; return SIZES[at] }
+    times.push(ms)
+    // The longest does not count: a lone hitch, or the hours the page was out of sight.
+    const span = times.reduce((a, b) => a + b, 0) - Math.max(...times)
+    if (times.length < 4 || span < (act === 'rest' ? 1000 : 700)) return SIZES[at]
+    const n = times.length - 1
+    times = []
+    wait -= span / 1000
+    weigh(span / n, least)
+    return SIZES[at]
+  }
+}

@@ -25,7 +25,7 @@ Open `dist/index.html` in a browser on a computer with a mouse. It needs WebGL 2
 
 **The one thing to know:** an ability leaves its magic on a foe for four seconds. A *different* magic on top, yours or a friend's, sets off a **Surge**, and the second magic decides which: fire detonates, frost freezes, storm leaps, wild heals, astral readies you sooner, shade silences. The land and everything else is under "How to play" on the first page.
 
-**Is it slow?** Settings, Screen, Speed shows how many pictures a second you get, and what draws them. The game lowers its own sharpness on slow computers. If it says that the browser draws without the graphics card, turn on hardware acceleration in the browser's settings.
+**Is it slow?** Settings, Screen, Speed shows how many pictures a second you get, and what draws them. The game lowers its own sharpness on slow computers, where that makes it faster. If it says that the browser draws without the graphics card, turn on hardware acceleration in the browser's settings.
 
 ## Play with friends
 

@@ -22,7 +22,7 @@ const bundle = {layouts, pipes, programs, gameBytes:game.cpu_size_bytes + spare,
 const parts = [read('web/page.html')]
 for (const w of ['play', 'forge', 'net', ...bundle.speaker ? ['speaker'] : []]) parts.push(`<script id="${w}" type="application/wasm">${fs.readFileSync(`build/${w}.wasm`).toString('base64')}</script>\n`)
 parts.push(`<script type="module">\nconst bundle = ${JSON.stringify(bundle).replaceAll('</', '<\\/')}\n`)
-for (const f of ['device', 'audio', 'net', 'host']) parts.push(read(`web/${f}.mjs`).replace(/^export /gm, ''))
+for (const f of ['device', 'audio', 'net', 'sharp', 'host']) parts.push(read(`web/${f}.mjs`).replace(/^export /gm, ''))
 parts.push('</script>\n</body>\n</html>\n')
 const page = parts.join('')
 fs.writeFileSync('dist/index.html', page)
