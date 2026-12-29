@@ -246,8 +246,9 @@ fn head(mut s: Shape) {
     c.twin = false
     c.paint(egg(vec3(0.0, y + 0.36, 0.85), vec3(0.120, 0.32, 1.1)), pearl, 1.0)
     c.twin = true
-    c.paint(egg(vec3(0.24, y + 0.14, 0.56), vec3(0.13, 0.085, 0.27)), dark, 0.9)
-    c.carve(egg(vec3(0.245, y + 0.150, 0.58), vec3(0.070, 0.055, 0.145)).turned(0.18, 0.30, 0.0), dark)
+    // a dark mask from the cheek to the nose: under the glowing eyes it is what one sees of the face from above
+    c.paint(egg(vec3(0.225, y + 0.17, 0.66), vec3(0.135, 0.17, 0.46)), dark, 0.95)
+    c.carve(egg(vec3(0.240, y + 0.165, 0.60), vec3(0.075, 0.065, 0.155)).turned(0.18, 0.30, 0.0), dark)
     c.carve(egg(vec3(0.118, y + 0.115, 1.475), vec3(0.022, 0.020, 0.055)).turned(-0.3, 0.3, 0.0), dark)
     c.twin = false
     // the roof of the mouth
@@ -260,8 +261,8 @@ fn head(mut s: Shape) {
     // the light of its back begins between its eyes
     s.vane(V_LEAF, vec3(0.0, y + 0.265, 0.62), vec3(0.0, 0.32, -1.0), vec3(0.0, 1.0, 0.3), 0.62, 0.15, 0.10, fire.lit(0.85), 3)
     let m = s.mark()
-    ball(mut s, vec3(0.232, y + 0.148, 0.60), vec3(0.040, 0.030, 0.105), fire.lit(1.0), 8, 4)
-    s.vane(V_TONGUE, vec3(0.262, y + 0.165, 0.52), vec3(0.42, 0.32, -1.0), vec3(1.0, 0.45, 0.3), 0.34, 0.055, 0.0, fire.lit(0.8), 1)
+    ball(mut s, vec3(0.228, y + 0.176, 0.62), vec3(0.052, 0.046, 0.125), fire.lit(1.0), 8, 4)
+    s.vane(V_TONGUE, vec3(0.262, y + 0.205, 0.54), vec3(0.48, 0.40, -1.0), vec3(0.8, 1.0, 0.5), 0.62, 0.105, 0.0, fire.lit(0.8), 1)
     // teeth
     let ivory = glaze(0xffffffu32, M_PORCELAIN, HEAD)
     for i in 0..4 { let z = 0.66 + 0.235 * i.to_f32()
@@ -347,6 +348,16 @@ fn stream(c: Cue, a: Stroke, mut line: [vec3; 46], mut backs: [vec3; 46]) {
     for i in 0..KNOTS { let u = i.to_f32() / 36.0
         let e = ease(ramp(0.0, 0.34, u))
         line[i.to_usize()] = line[i.to_usize()] - back * e + a.pull * ease(1.0 - u / 0.30) + a.bow * pulse(u / 0.34, 0.42) } }
+/// Draws the bends out of the line; both its ends stay.
+fn tighten(mut line: [vec3; 46], much: f32) {
+    if much <= 0.0 { return }
+    let was = line
+    for i in 1..KNOTS - 1 { let from = max(i - 8, 0)
+        // near the nape more of the tail's side counts: the arch of the neck is the tightest bend of all
+        let to = min(i + min(2 * i, 8), KNOTS - 1)
+        let mut sum = vec3(0.0)
+        for j in from..to + 1 { sum = sum + was[j.to_usize()] }
+        line[i.to_usize()] = blend3(was[i.to_usize()], sum * (1.0 / (to - from + 1).to_f32()), much) } }
 fn along(line: [vec3; 46], u: f32) -> vec3 {
     let x = clamp(u * 36.0, 0.0, 44.999)
     let i = floor(x).trunc_i32()
@@ -386,6 +397,7 @@ pub fn wyrm_pose(c: Cue, mut p: Pose) { let r = wyrm_rig()
     let mut rise = -1.0     // how far it has come along the way up; below 0 not on it
     let mut free = 1.0      // 0 on the way up, 1 back on its own line
     let mut rear = 0.0      // 1 where the head follows the body's line instead of its prey
+    let mut taut = 0.0      // 1 where the pull of the head has drawn the bends out of its tail
     let mut fall = -1.0     // seconds into its death
     let mut pulse_at = -1.0 // where along the body the gathered breath is, 1 tail to 0 throat
     match c.act {
@@ -402,7 +414,8 @@ pub fn wyrm_pose(c: Cue, mut p: Pose) { let r = wyrm_rig()
             pulse_at = 1.05 - 1.1 * ramp(0.04, 0.47, c.t) }
         4 | 6 => { let up = ease(ramp(0.0, 0.14, c.t)) * (1.0 - ease(ramp(0.14, 0.34, c.t)))
             a = Stroke { pull: base.pull + vec3(0.0, 1.15, -0.75) * up, bow: base.bow + vec3(0.0, 0.1, -0.35) * up, frill: base.frill + 0.8 * up, head: base.head - vec3(0.25 * up, 0.0, 0.0), arms: up * -0.6, ..base }
-            if c.t < 0.47 { sink = DEPTH * set_off(ramp(0.07, 0.47, c.t), 0.35) } else { let x = 1.0 - ramp(0.47, 0.70, c.t)
+            if c.t < 0.47 { sink = DEPTH * set_off(ramp(0.07, 0.47, c.t), 0.35)
+                taut = ease(ramp(0.12, 0.34, c.t)) } else { let x = 1.0 - ramp(0.47, 0.70, c.t)
                 rise = 9.6 * (1.0 - x * x) + 1.4 * ease(ramp(0.64, 0.94, c.t))
                 free = ease(ramp(0.62, 1.0, c.t)) }
             rear = ease(ramp(0.14, 0.24, c.t)) * (1.0 - ease(ramp(0.74, 0.97, c.t))) }
@@ -424,6 +437,7 @@ pub fn wyrm_pose(c: Cue, mut p: Pose) { let r = wyrm_rig()
     let mut line = [vec3(0.0); 46]
     let mut backs = [vec3(0.0); 46]
     stream(c, a, mut line, mut backs)
+    tighten(mut line, taut)
     let gone = |u: f32| { ease(ramp(0.0, 0.65, fall - 0.55 - 1.35 * (1.0 - min(u, 1.0)))) }
     let way = |u: f32| { let own = if u * LONG >= sink { along(line, u - sink / LONG) } else { plunge(sink - u * LONG) + a.pull * ease(1.0 - (sink - u * LONG) / 1.5) }
         if fall > 0.0 { let d = ease_in(ramp(0.0, 1.0, fall - 0.30 - 1.15 * (1.0 - min(u, 1.0))))

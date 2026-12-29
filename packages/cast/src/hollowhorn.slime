@@ -177,7 +177,7 @@ fn leaves(mut s: Shape) {
             let tone = clamp((v * 5.4 + 1.9 * (hash1(k, 15u32) - 0.5)).trunc_i32(), 0, 5).to_usize()
             let paint = if kept { glaze(0x7a3c10u32, M_PETAL, 0).fade(0xd08a22u32, 0.10, 0.9) } else { glaze(inks[tone], M_PETAL, 0).fade(tips[tone], 0.15, 1.0) }
             let long = row.z * (0.72 + 0.62 * hash1(k, 16u32))
-            leaf(mut s, mantle(u, v) + out * 0.03, way, out, long, long * 0.74, 0.22 * (hash1(k, 17u32) - 0.35), paint.sheer(0.25).swaying(0.25), if r < 2 { bristly(u) } else { hung(u, v) }, r > 6, k) } }
+            leaf(mut s, mantle(u, v) + out * 0.03, way, out, long, long * 0.74, 0.22 * (hash1(k, 17u32) - 0.35), paint.sheer(0.25).swaying(0.25).lit(if kept { 0.15 } else { 0.20 + 0.12 * tone.to_f32() }), if r < 2 { bristly(u) } else { hung(u, v) }, r > 6, k) } }
 }
 
 pub fn horn_body(mut s: Shape) {
@@ -197,8 +197,8 @@ pub fn horn_body(mut s: Shape) {
 /// The skull, made lying flat with its neck at the origin and then hung in its place.
 fn skull(mut s: Shape) {
     let m = s.mark()
-    let bone = glaze(0xd9caa6u32, M_BONE, HEAD)
-    let old = glaze(0x8a6e50u32, M_BONE, HEAD)
+    let bone = glaze(0xf2e8d0u32, M_BONE, HEAD).lit(0.10)     // it hangs in the shade of its crown and must stay pale
+    let old = glaze(0x9c8464u32, M_BONE, HEAD).lit(0.06)
     let dark = glaze(0x160a0au32, M_BONE, HEAD)
     let mut c = clay(0.034, 20)
     c.add(egg(vec3(0.0, 0.02, 0.20), vec3(0.27, 0.23, 0.30)), old)
@@ -227,7 +227,7 @@ fn skull(mut s: Shape) {
 fn frame(mut s: Shape) {
     let wood = glaze(0x2c1a18u32, M_WOOD, CHEST)
     let mut c = clay(0.06, 20)
-    c.add(tube([vec4(0.0, 2.50, -0.45, 0.36), vec4(0.0, 3.02, -0.35, 0.38), vec4(0.0, 3.60, -0.08, 0.27), vec4(0.0, 3.90, 0.34, 0.21), vec4(0.0, 3.68, 0.90, 0.19)]).fluted(7.0, 0.2, 0.5), wood.chained(4, 1).fade(0x4a2a20u32, 0.4, 1.0))
+    c.add(tube([vec4(0.0, 2.50, -0.45, 0.36), vec4(0.0, 3.02, -0.35, 0.38), vec4(0.0, 3.60, -0.08, 0.27), vec4(0.0, 3.90, 0.34, 0.21), vec4(0.0, 3.68, 0.90, 0.19)]).fluted(7.0, 0.2, 0.5), glaze(0x3a221au32, M_BONE, CHEST).chained(4, 1).fade(0x86684au32, 0.45, 1.0))
     c.add(limb(vec3(-0.80, 3.02, -0.05), vec3(0.80, 3.02, -0.05), 0.20, 0.20).melt(0.10), wood)
     c.fire(mut s, 440)
     ball(mut s, vec3(0.0, 1.62, -0.10), vec3(0.30, 0.36, 0.30), glaze(0xff6a14u32, M_FLAME, HEART).lit(1.0), 8, 5)
@@ -428,7 +428,7 @@ fn lit(c: Cue, i: i32) -> f32 { let k = i.to_f32() / 11.0
     match c.act {
         4 => 1.0 - ramp(0.17 + 0.09 * k, 0.24 + 0.09 * k, c.t),
         7 => kept * (1.0 - 0.45 * ramp(0.0, 0.2, c.since) * (0.7 + 0.3 * sine(c.time * 9.0 + k * 20.0))),
-        8 => 1.0 - ramp(0.03 + 0.50 * k, 0.09 + 0.50 * k, c.t),
+        8 => min(kept, 1.0 - ramp(0.03 + 0.50 * k, 0.09 + 0.50 * k, c.t)),
         11 => ramp(0.60 + 0.34 * (1.0 - k), 0.67 + 0.33 * (1.0 - k), c.t),
         _ => kept } }
 
