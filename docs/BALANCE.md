@@ -30,7 +30,7 @@ Rules for changing anything:
 - **Tune on seeds 1 to 999, judge on seeds from 5000.** Whoever tunes on the draws it is judged by finds only its own luck.
 - First ask why it loses. Somebody who falls in the first second does not need more harm.
 - Take away what is dull to face (harm that needs no aim, harm without warning, healing without end). Give to what is a pleasure to land.
-- **Bots know what their side sees, and no more.** `urge` counts foes with `seen_near`, never `champs_near`; `arena trials 12` hides a foe and fails if a bot acts on it. Of a foe out of sight they know level and gold, and take him for 0.65 of his strength (`UNSEEN` in bots.slime), which is what he is worth on average. That number is part of the balance: with 1.0 every team thought itself weaker, fought less, and Mossgar and Tock won 57 of 100 while Oolo fell to 42, though nothing about the first two had changed.
+- **Bots know what their side sees, and no more.** `urge` counts foes with `seen_near`, never `champs_near`; `arena trials 11` hides a foe and fails if a bot acts on it. Of a foe out of sight they know level and gold, and take him for 0.65 of his strength (`UNSEEN` in bots.slime), which is what he is worth on average. That number is part of the balance: with 1.0 every team thought itself weaker, fought less, and Mossgar and Tock won 57 of 100 while Oolo fell to 42, though nothing about the first two had changed.
 - The bots are part of the measure: they use an ability as `urge` in the champion's own file tells them. A strong champion played badly looks weak. The league says how even the champions are *between these bots*, and people are not these bots.
 
 ## Where it stands
