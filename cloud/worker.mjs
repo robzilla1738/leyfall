@@ -25,9 +25,11 @@ export default {
 
 const HELLO = 1, BEAT = 16, ACK = 12, REFUSED = 5
 const NO = {ROOM:1, BUILD:3, ELSEWHERE:6, CLOSED:8}
-const EMPTY = 60e3, DULL = 2 * 3600e3, SILENT = 15e3, WORD_MOST = 4096, LINES_MOST = 40
+// how long nobody may be connected: when all have left on purpose, while a match runs, and when people are only away, because their phones show
+// something else (whoever sends the five letters to a friend leaves the page for it). As in packages/relay.
+const EMPTY = [60e3, 300e3, 600e3], BEATS = 30e3, DULL = 2 * 3600e3, SILENT = 15e3, WORD_MOST = 4096, LINES_MOST = 40
 
-/// One room. It lives as long as somebody is connected and a minute longer, and is kept nowhere: closing it ends the match.
+/// One room. It lives as long as somebody is connected and some minutes longer, and is kept nowhere: closing it ends the match.
 export class Room extends DurableObject {
   constructor(state, env) { super(state, env); this.born = Date.now(); this.lines = new Map(); this.seats = []; this.x = null }
   now() { return Date.now() - this.born }
@@ -56,6 +58,7 @@ export class Room extends DurableObject {
     new Uint32Array(x.memory.buffer, ref, 2).set([at, space])
     this.out = {at, ref}
     this.build = 0; this.stirred = this.now(); this.alone = this.now()
+    this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + BEATS))
     x.tab_open(this.room, code, crypto.getRandomValues(new Uint32Array(1))[0], 1, this.now())
   }
   /// Its clock. It runs only while the room is open or somebody is on the line, so that an empty one costs nothing.
@@ -66,10 +69,12 @@ export class Room extends DurableObject {
     if (this.x) {
       this.mail(this.x.tab_turn(this.room, now, this.out.ref))
       if (this.seats.some(Boolean)) this.alone = now
-      if (now - this.alone > EMPTY || now - this.stirred > DULL) this.close()
+      if (now - this.alone > EMPTY[this.x.tab_waits(this.room)] || now - this.stirred > DULL) this.close()
     }
     if (!this.x && !this.lines.size) { clearInterval(this.clock); this.clock = undefined }
   }
+  /// Cloudflare puts a room nobody calls out of its memory after a minute or two, clock or no clock. Its own alarm counts as a call.
+  async alarm() { if (this.x) await this.ctx.storage.setAlarm(Date.now() + BEATS) }
   close() { for (const ws of [...this.lines.keys()]) this.refuse(ws, NO.CLOSED); this.x = null; this.seats = [] }
 
   // ---------------------------------------------------------------- those in it

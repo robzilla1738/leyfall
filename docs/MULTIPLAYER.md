@@ -67,7 +67,7 @@ DynamicUser=yes
 
 `GET /health` answers `ok rooms=2 players=11`. SIGTERM closes it. Rooms live in memory: restarting the relay ends them.
 
-**On Cloudflare** no server is needed. `wrangler.jsonc` describes one Worker, `leyfall`: Cloudflare hands out `live/page/index.html` by itself, and `cloud/worker.mjs` answers `/ws`. Every room is a Durable Object of its own, which runs the same rules for rooms as the relay does, compiled from the same Slime (`live/net.wasm`, from `packages/net`). It wakes when somebody comes, and closes after a minute without anybody or two hours without a match. The page names its room in the address of the line (`/ws?room=KFKQB`, `/ws?room=new`), because Cloudflare has to know the room before it can open the line.
+**On Cloudflare** no server is needed. `wrangler.jsonc` describes one Worker, `leyfall`: Cloudflare hands out `live/page/index.html` by itself, and `cloud/worker.mjs` answers `/ws`. Every room is a Durable Object of its own, which runs the same rules for rooms as the relay does, compiled from the same Slime (`live/net.wasm`, from `packages/net`). It wakes when somebody comes. With nobody connected it waits ten minutes for those who are only away (a phone drops the line as soon as it shows something else), five while a match runs, one when all have left on purpose; it also closes after two hours in which nobody does anything. The page names its room in the address of the line (`/ws?room=KFKQB`, `/ws?room=new`), because Cloudflare has to know the room before it can open the line.
 
 ```sh
 tools/build.sh && tools/live.sh       # live/ holds what is served, and is kept in the repository: Cloudflare has no Slime compiler

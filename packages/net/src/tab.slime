@@ -3,6 +3,7 @@
 use kit.*
 use crate.bytes.*
 use crate.room.*
+use crate.lobby.*
 
 /// Lies in memory that begins as zeros. web/net.mjs sets aside `TAB` bytes for it.
 pub struct Tab { pub room: Room, pub log: [u32; 262144] }
@@ -35,6 +36,9 @@ pub fn tab_hear(mut t: Tab, who: i32, words: [u32], now: f64, mut out: [u32]) ->
     let mut mail: Vec<u8> = Vec.new()
     hear(mut t.room, who, b.as_slice(), now, mut mail)
     pack(mail, mut out) }
+/// How patient the room is when nobody is connected: 2 as long as it keeps a place for somebody, 1 while a match runs, 0 when all have left on purpose.
+@export("tab_waits")
+pub fn tab_waits(t: Tab) -> i32 { if t.room.waits() { 2 } else if t.room.lobby.phase == PHASE_PLAY { 1 } else { 0 } }
 @export("tab_turn")
 pub fn tab_turn(mut t: Tab, now: f64, mut out: [u32]) -> i32 {
     let mut mail: Vec<u8> = Vec.new()
