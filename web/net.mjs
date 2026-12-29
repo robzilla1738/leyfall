@@ -137,6 +137,8 @@ export function room({deliver, page = globalThis.location, program = id => bytes
   if (start) setTimeout(() => start === 'new' ? api.join(0, true) : api.join(roomNumber(start)))
   const api = {
     state:() => state,
+    /// Is there no relay behind this page, so that only tabs of this browser can meet?
+    lonely:() => !relay(),
     send(b) { if (state === WIRE.ROOM) line?.send(b) },
     join(code, host = false) {
       const old = line

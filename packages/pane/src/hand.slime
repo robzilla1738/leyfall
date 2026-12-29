@@ -67,6 +67,42 @@ impl Hand {
                 return true } }
         false
     }
+    /// Puts what is typed into a field. True when it changed.
+    pub fn type_into(mut self, mut e: Entry) -> bool { let mut changed = false
+        for i in 0usize..self.n.to_usize() { let d = self.deeds[i]
+            if d.done { continue }
+            if d.kind == DEED_LETTER { self.deeds[i].done = true
+                if e.takes(d.code.to_u32()) { changed = true } }
+            if d.kind == DEED_KEY && d.code == KY_BACK { self.deeds[i].done = true
+                if e.n > 0 { e.n -= 1
+                    changed = true } } }
+        changed }
+    /// While something is typed no key means anything else: whoever asks after this hears of none.
+    pub fn hush(mut self) { for i in 0usize..self.n.to_usize() { let k = self.deeds[i].kind
+            if k == DEED_KEY || k == DEED_KEY_UP || k == DEED_LETTER { self.deeds[i].done = true } }
+        for k in 0usize..256usize { self.down[k] = false } }
+}
+
+/// A line of text that is being written.
+pub struct Entry { pub c: [u32; 120], pub n: i32, pub most: i32 }
+pub fn entry(most: i32) -> Entry { Entry { c: [0u32; 120], n: 0, most: most } }
+impl Entry {
+    /// One more letter at the end, if there is room for it.
+    pub fn takes(mut self, c: u32) -> bool { if self.n >= self.most || c < 32u32 || c == 127u32 || (c == 32u32 && self.n == 0) { return false }
+        self.c[self.n.to_usize()] = c
+        self.n += 1
+        true }
+}
+test "a field takes letters, loses them again, and then the keys are silent" {
+    let mut h = Hand { x: 0.0, y: 0.0, inside: false, buttons: 0, down: [false; 256], deeds: [no_deed(); 64], n: 0 }
+    let mut e = entry(3)
+    h.read(0.0, 0.0, 0.0, 0.0, [6.0, 32.0, 0.0, 0.0, 6.0, 65.0, 0.0, 0.0, 6.0, 98.0, 0.0, 0.0, 6.0, 99.0, 0.0, 0.0, 6.0, 100.0, 0.0, 0.0, 1.0, 81.0, 0.0, 0.0], 6)
+    assert h.type_into(mut e) && e.n == 3 && e.c[0usize] == 65u32
+    assert h.holds(81)
+    h.hush()
+    assert !h.holds(81) && !h.takes(81)
+    h.read(0.0, 0.0, 0.0, 0.0, [1.0, 8.0, 0.0, 0.0], 1)
+    assert h.type_into(mut e) && e.n == 2 && !h.type_into(mut e)
 }
 
 test "keys are held until let go, and taken once" {

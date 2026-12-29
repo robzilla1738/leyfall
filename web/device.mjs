@@ -192,12 +192,22 @@ export function device(canvas, bundle) {
       } else gl.disable(gl.BLEND)
     }
     for (const slot of p.slots) {
-      const id = p.taps?.[slot] ?? wanted[slot], t = textures[id]
+      const id = p.taps?.[slot] ?? wanted[slot], t = textures[id] ?? (api.early && hole())
       if (!t) throw Error(p.name + ' reads binding ' + slot + ', which has no texture (' + id + ')')
       if (taps[slot] !== id) { gl.activeTexture(gl.TEXTURE0 + slot); gl.bindTexture(T, t.gl); taps[slot] = id }
     }
   }
   const wanted = []
+  // While the forge is at work the glass is drawn already. A picture it does not have yet is one clear point.
+  let empty
+  function hole() {
+    if (empty) return {gl:empty}
+    empty = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE15)
+    gl.bindTexture(T, empty)
+    gl.texStorage2D(T, 1, gl.RGBA8, 1, 1)
+    return {gl:empty}
+  }
   // The words of a frame. `pool` and `tape` are views of Slime's memory.
   function play(pool, tape, count, other, dry) {
     if (!checked) check()
@@ -278,5 +288,6 @@ export function device(canvas, bundle) {
     }
     gl.bindVertexArray(null)
   }
-  return {gl, play, mesh, texture, pixels, stats, lost:() => gl.isContextLost(), mips:id => { gl.activeTexture(gl.TEXTURE15); gl.bindTexture(T, textures[id].gl); gl.generateMipmap(T) }}
+  const api = {early:false, gl, play, mesh, texture, pixels, stats, lost:() => gl.isContextLost(), mips:id => { gl.activeTexture(gl.TEXTURE15); gl.bindTexture(T, textures[id].gl); gl.generateMipmap(T) }}
+  return api
 }

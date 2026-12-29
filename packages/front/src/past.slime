@@ -1,0 +1,50 @@
+//! How a match went, written down while it runs, for the pages after it. The rules themselves keep no history.
+use kit.*
+use sim.*
+
+pub const MARKS: usize = 128usize
+
+/// At even steps of time: the gold both sides have earned and the land they hold.
+pub struct Past { pub n: i32, pub every: i32, pub gold: [f32; 256], pub land: [f32; 256] }
+
+impl Past {
+    pub fn wipe(mut self) { self.n = 0
+        self.every = 150 }
+    /// To be told of every tick. When the pages are full every second mark is dropped and the steps grow twice as long.
+    pub fn note(mut self, w: World) {
+        if self.every <= 0 { self.wipe() }
+        if w.winner >= 0 || w.tick % self.every != 0 { return }
+        if self.n >= 128 { for i in 0usize..64usize { for t in 0usize..2usize { self.gold[i * 2usize + t] = self.gold[i * 4usize + t]
+                self.land[i * 2usize + t] = self.land[i * 4usize + t] } }
+            self.n = 64
+            self.every *= 2
+            if w.tick % self.every != 0 { return } }
+        let k = (self.n * 2).to_usize()
+        for t in 0usize..2usize { let mut sum = 0.0
+            for i in 0usize..5usize { sum += w.seats[t * 5usize + i].earned }
+            self.gold[k + t] = sum
+            self.land[k + t] = w.share[t] }
+        self.n += 1
+    }
+}
+
+/// Something one of the ten did more of than anyone else.
+@copy
+pub struct Best { pub what: i32, pub seat: i32, pub much: f32, pub worth: f32 }
+pub const BESTS: i32 = 9
+pub fn deed(w: World, i: i32, what: i32) -> f32 { let s = w.seats[i.to_usize()]
+    match what { 0 => s.kills.to_f32(), 1 => s.assists.to_f32(), 2 => s.dealt, 3 => s.taken_dmg, 4 => s.healed, 5 => s.claimed, 6 => s.surges.to_f32(), 7 => s.hits.to_f32(), _ => if s.deaths == 0 { 1.0 } else { 0.0 } } }
+pub fn deed_name(what: i32) -> str { match what { 0 => "Most takedowns", 1 => "Helped the most", 2 => "Dealt the most harm", 3 => "Took the most harm", 4 => "Healed the most", 5 => "Won the most land", 6 => "Set off the most Surges", 7 => "Most minions", _ => "Never fell" } }
+/// Who was best at `what`, and by how much they stand out from the ten.
+pub fn best_at(w: World, what: i32) -> Best {
+    let mut b = Best { what: what, seat: -1, much: 0.0, worth: 0.0 }
+    let mut sum = 0.0
+    let mut n = 0
+    for i in 0..10 { let v = deed(w, i, what)
+        sum += v
+        if v > 0.0 { n += 1 }
+        if v > b.much { b.much = v
+            b.seat = i } }
+    if b.seat >= 0 { b.worth = if what == 8 { if n == 1 { 3.0 } else { 0.0 } } else { b.much / max(sum / 10.0, 0.001) } }
+    b
+}
