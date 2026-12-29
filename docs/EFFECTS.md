@@ -42,7 +42,7 @@ Thrill and clarity do not fight each other if every light has its place.
   `behind(x, at, far)` gives the place behind `at`; in a ring, `(d.x * x.front.x + d.y * x.front.z)` over the length of the flat front says how far behind a direction `d` lies (`rear` in `fx/surges`), and heights follow it.
 - **Gather, strike, gone.** A tenth of a second of real power, then pieces fly outward and the ground remembers. Nothing stands at half strength.
 - **Two or three large shapes with body and direction** carry an ability. A line thinner than two pixels at the distance of the game (0.045 units) is noise.
-- **Every magic has its own stuff.** Ice breaks: blades that stand and shatter. Fire rolls: `billow`. Storm forks: `zigzag`, `leap`, white-violet whatever its ink. Growth climbs: MESH_FANG in G_BARK. Stars fall in straight clean
+- **Every magic has its own stuff.** Ice breaks: blades that stand and shatter. Fire rolls: `billow`, or stands in sharp tongues: MESH_PETAL in G_FIRE. Storm forks: `zigzag`, `leap`, white-violet whatever its ink. Growth climbs: MESH_FANG in G_BARK. Stars fall in straight clean
   light: `beam`. Dusk folds shut: MESH_FANG in G_SHADOW that turns with `roll`.
 
 ## The peak
