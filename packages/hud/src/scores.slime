@@ -1,4 +1,4 @@
-//! The board of all ten, while Tab is held.
+//! The board of all ten, while Tab is held; for fingers one tap opens it and the next closes it.
 use kit.*
 use sim.*
 use pane.*
@@ -11,13 +11,23 @@ const WIDE: f32 = 1120.0
 pub fn scores(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let up = pen.warm(ID_SCORE, d.scores, 16.0)
     if up < 0.01 { return }
+    // a tap has opened it, another one anywhere closes it
+    if pen.touch { if d.scores && (pen.clicked == ID_SCORE + 1 || pen.clicked == ID_SCORE + 2) { d.scores = false }
+        // a relic or a sigil may be held for its words, so there it is the lifting that counts
+        for f in pen.hand.fingers { if d.scores && f.gone && f.t < 0.3 && f.on >= ID_SCORE + 100 && f.on < ID_SCORE + 400 { d.scores = false } }
+        if pen.phone { held(w, mut pen, seat, up)
+            return }
+        let all = rect(0.0, 0.0, pen.w, pen.h)
+        pen.spot(ID_SCORE + 1, all) }
     // rows draw together on a low screen, so that the hand stays in sight
     let row = clamp((p.low - 128.0 - 140.0) / 10.0, 43.0, 54.0)
     let high = 140.0 + 10.0 * row
     let r = rect(pen.w * 0.5 - WIDE * 0.5, max(min((pen.h - high) * 0.38, p.low - 46.0 - high), 82.0) - 14.0 * (1.0 - up), WIDE, high)
+    let side = pen.w - r.right()
+    let thumb = pen.thumb
     pen.fade = up
     pen.panel(r, tint(0xa890ffu32, 1.0))
-    pen.spot(ID_BLOCK, r)
+    if !pen.touch { pen.spot(ID_BLOCK, r) } else { pen.way_out(ID_SCORE + 2, rect(r.right() + 4.0, r.y, min(44.0 * thumb, side - 8.0), 44.0 * thumb)); }
     // heads of the columns
     let col = columns(r)
     let l = plain(14.5, QUIET).middle()
@@ -102,4 +112,90 @@ fn line(mut d: Desk, w: World, mut pen: Pen, r: Rect, i: i32, seat: i32, col: [f
     // the gold of foes is theirs to know
     if i / 5 == seat / 5 { let g = grouped(s.earned.trunc_i32())
         pen.text(col[7], y + 6.5, strong(17.5, COIN).middle(), g) } else { pen.text(col[7], y + 6.5, plain(17.0, FAINT).middle(), "-") }
+}
+/// The board on a phone: a side in each half, a champion in two lines.
+fn held(w: World, mut pen: Pen, seat: i32, up: f32) {
+    let t = pen.dot()
+    pen.fade = up
+    let r = pen.leaf(tint(0xa890ffu32, 1.0)).shift(0.0, 14.0 * t * (1.0 - up))
+    let all = rect(0.0, 0.0, pen.w, pen.h)
+    pen.spot(ID_SCORE + 1, all)
+    pen.way_out(ID_SCORE + 2, rect(r.right() - 44.0 * t, r.y - 2.0 * t, 44.0 * t, 42.0 * t));
+    let gap = 12.0 * t
+    let wide = (r.w - gap) * 0.5
+    let head = 36.0 * t
+    let row = min((r.foot() - r.y - head - 6.0 * t) / 5.0, 62.0 * t)
+    for k in 0..2 { let x = r.x + k.to_f32() * (wide + gap)
+        let c = champ_ink(k, seat / 5)
+        let deep = champ_deep(k, seat / 5)
+        let q = rect(x, r.y, wide - if k == 1 { 50.0 * t } else { 0.0 }, head)
+        pen.fill(q, 10.0 * t, all_corners(C_CUT), thin(deep, 0.65), thin(deep, 0.05))
+        pen.sign(around(q.x + 20.0 * t, q.mid_y(), 30.0 * t, 30.0 * t), SG_DAWN + k, WHITE)
+        let hw = pen.write(q.x + 40.0 * t, q.mid_y() + 6.0 * t, carved(17.0 * t, mingle(c, WHITE, 0.35)), side_name(k))
+        let n = w.score[k.to_usize()]
+        pen.text(q.x + 54.0 * t + hw, q.mid_y() + 7.5 * t, strong(21.0 * t, CREAM), "{n}")
+        // Spires taken, and the Wyrm's gifts
+        let mut fell = 0
+        for i in 0usize..6usize { if w.down[(1 - k).to_usize()][i] { fell += 1 } }
+        let mut gx = q.right() - 14.0 * t
+        for m in 0..6 { if w.gifts[k.to_usize()][m.to_usize()] > 0 { pen.sign(around(gx, q.mid_y(), 20.0 * t, 20.0 * t), SG_MAGIC + m, WHITE)
+            gx -= 21.0 * t } }
+        pen.text(gx + 6.0 * t, q.mid_y() + 5.5 * t, strong(15.0 * t, CREAM).right(), "{fell}")
+        pen.sign(around(gx - 14.0 * t, q.mid_y(), 22.0 * t, 22.0 * t), SG_SPIRE, WHITE)
+        for j in 0..5 { one(w, mut pen, rect(x, r.y + head + 6.0 * t + j.to_f32() * row, wide, row - 5.0 * t), k * 5 + j, seat, t) } }
+    pen.fade = 1.0
+}
+fn one(w: World, mut pen: Pen, r: Rect, i: i32, seat: i32, t: f32) {
+    let s = w.seats[i.to_usize()]
+    if !s.taken { return }
+    let c = champ_ink(i / 5, seat / 5)
+    let own = i == seat
+    pen.fill(r, 9.0 * t, all_corners(C_CUT), if own { vec4(0.95, 0.78, 0.45, 0.20) } else { vec4(0.55, 0.48, 0.85, 0.09) }, if own { vec4(0.95, 0.78, 0.45, 0.06) } else { vec4(0.55, 0.48, 0.85, 0.04) })
+    if own { pen.frame(r, 9.0 * t, all_corners(C_CUT), thin(GOLD_LIGHT, 0.7), 1.3) }
+    let down = s.back_in > 0.0
+    let y = r.mid_y()
+    let big = min(r.h - 4.0 * t, 44.0 * t)
+    let x = r.x + 5.0 * t + big * 0.5
+    pen.fill(around(x, y, big, big), big * 0.5, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+    pen.head(around(x, y, big - 3.0 * t, big - 3.0 * t), s.champ, big * 0.5 - 1.5 * t, all_corners(C_ROUND), if down { vec4(0.5, 0.5, 0.6, 1.0) } else { WHITE }, if down { 1.0 } else { 0.0 }, 0.0)
+    pen.hoop(x, y, big * 0.5, 1.8 * t, 0.0, 1.0, mingle(c, WHITE, 0.2), champ_deep(i / 5, seat / 5), CLEAR, CLEAR)
+    if down { pen.text(x, y + 6.0 * t, strong(17.0 * t, WHITE).middle().edged(), wait_text(s.back_in)) }
+    let level = s.level
+    let ly = y + big * 0.5 - 6.0 * t
+    let lx = x + big * 0.36
+    pen.fill(around(lx, ly, 18.0 * t, 14.0 * t), 5.0 * t, all_corners(C_CUT), tint(0x2c2549u32, 1.0), tint(0x100c20u32, 1.0))
+    pen.text(lx, ly + 4.0 * t, strong(11.5 * t, CREAM).middle(), "{level}")
+    // first line: who, sigils, takedowns
+    let left = x + big * 0.5 + 12.0 * t
+    let up = y - r.h * 0.5 + 17.0 * t
+    let a = s.kills
+    let b = s.deaths
+    let e = s.assists
+    let kw = pen.write(r.right() - 8.0 * t, up + 1.0 * t, strong(15.5 * t, CREAM).right(), "{a} / {b} / {e}")
+    let nw = pen.tight(left, up, strong(14.0 * t, if own { GOLD_LIGHT } else { CREAM }), champ_name(s.champ), r.right() - kw - 78.0 * t - left)
+    let mut sx = left + nw + 14.0 * t
+    for k in 0..3 { let has = s.sigils[k.to_usize()]
+        if has < 0 || sx > r.right() - kw - 24.0 * t { continue }
+        pen.sign(around(sx, up - 5.0 * t, 19.0 * t, 19.0 * t), SG_SIGIL + has, WHITE)
+        pen.round_spot(ID_SCORE + 300 + i * 10 + k, around(sx, up - 5.0 * t, 20.0 * t, 20.0 * t))
+        sx += 21.0 * t }
+    // second line: relics, runelings, gold
+    let narrow = r.w < 300.0 * t        // no room for signs beside the numbers
+    let cell = min(min(r.h * 0.5 - 1.0 * t, 25.0 * t), (r.right() - left - if narrow { 82.0 * t } else { 118.0 * t }) / 6.0 - 2.0 * t)
+    let cy = r.foot() - cell * 0.5 - 3.0 * t
+    for k in 0..6 { let q = around(left + cell * 0.5 + k.to_f32() * (cell + 2.0 * t), cy, cell, cell)
+        let has = s.relics[k.to_usize()]
+        if has < 0 { pen.fill(q, 5.0 * t, all_corners(C_CUT), thin(ENAMEL_PIT, 0.8), thin(ENAMEL_PIT, 0.8))
+            continue }
+        pen.sign_in(q, SG_RELIC + has, 5.0 * t, all_corners(C_CUT), WHITE, 0.0, 0.0)
+        pen.frame(q, 5.0 * t, all_corners(C_CUT), mingle(group_ink(relic(has).group), GOLD_DEEP, 0.5), 1.2)
+        pen.spot(ID_SCORE + 100 + i * 10 + k, q) }
+    // the gold of foes is theirs to know
+    let mut gx = r.right() - 8.0 * t
+    if i / 5 == seat / 5 { gx -= pen.write(gx, cy + 5.0 * t, strong(12.5 * t, COIN).right(), grouped(s.earned.trunc_i32())) + 9.0 * t
+        if !narrow { pen.sign(around(gx, cy, 15.0 * t, 15.0 * t), SG_GOLD, WHITE)
+            gx -= 13.0 * t } }
+    let hits = s.hits
+    gx -= pen.write(gx, cy + 5.0 * t, strong(12.5 * t, CREAM).right(), "{hits}") + 9.0 * t
+    if !narrow || i / 5 != seat / 5 { pen.sign(around(gx, cy, 16.0 * t, 16.0 * t), SG_MINION, WHITE) }
 }

@@ -54,6 +54,7 @@ pub const KEY_COUNT: usize = 15usize  // events
 pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 key up, 3 button down, 4 button up, 5 wheel, 6 letter, 7 focus lost, 8 finger down, 9 finger up), code, x, y
 pub const KEY_EDGES: usize = 900usize // pixels at the left, top, right and bottom that a notch or a bar takes
 pub const KEY_FINGERS: usize = 904usize // five fingers, three numbers each: down, x, y
+pub const KEY_FILL: usize = 919usize  // 1 when the browser can give the page the whole screen
 
 @export("boot")
 pub fn boot(mut g: Game, kept: [u32], seed: u32) {
@@ -95,6 +96,7 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
         gallery.sheet(mut g.pen, g.scene - SHEETS)
         g.pen.send(mut g.deck)
         return }
+    g.desk.can_fill = keys[KEY_FILL] > 0.5
     g.front.ready = keys[KEY_READY]
     g.front.tabs = keys[KEY_TABS] >= 1.0
     g.front.sealed = keys[KEY_TABS] == 2.0
@@ -407,6 +409,10 @@ pub fn arrange(mut g: Game, what: i32, i: i32, x: f32, y: f32) { let k = i.to_us
     if what == 4 { g.world.seats[k].bot = 0
         g.world.units[k].want = W_GO
         g.world.units[k].goal = seek(mut g.world, i, vec2(x, y)) } }
+/// Opens a page of the match for tools that have no key for it: hud.PAGE_*, 3 the scores.
+@export("open_page")
+pub fn open_page(mut g: Game, n: i32) { g.desk.page = if n < 3 { n } else { PAGE_NONE }
+    g.desk.scores = n == 3 }
 /// How many leaves the glass of the last picture was made of (room for pane.QUADS), and which page is open.
 @export("leaves")
 pub fn leaves(mut g: Game) -> i32 { g.pen.n }

@@ -28,7 +28,7 @@ A finger that just misses a place gets the nearest within 9 points.
 | the attack | 72 |
 | letters | never under 11 points high (`11.0 * pen.thumb`), 13 for what one reads in sentences |
 
-`pen.phone` is true on a screen that fits a hand (its short side under 540 points). The glass is then about **1000 to 1300 units wide and 470 to 600 high**, and each page has a layout of its own for it: fewer things, larger, in two columns rather than one long one, nothing cut off at 1000 by 470. A tablet is `pen.touch` without `pen.phone`: it keeps the pages of the desktop, and gets the thumbs in a match.
+`pen.phone` is true on a screen that fits a hand (its short side under 540 points). The glass is then about **1000 to 1300 units wide and 470 to 600 high**, and each page has a layout of its own for it: fewer things, larger, in two columns rather than one long one, nothing cut off at 1000 by 470. A tablet is `pen.touch` without `pen.phone`: it gets the thumbs in a match and the shop and the settings for fingers, both as a panel in the middle; every other page is the desktop's.
 
 ## In a match
 
@@ -58,6 +58,12 @@ Left thumb walks, right thumb fights. The middle of the picture stays free.
 **Home** is a button by the map; a second tap or the stick calls it off.
 
 **Shop**: the gold is the button. At the spring the part that is advised can be bought with one tap beside it.
+
+It has no second button and no double tap: tapping a relic shows it at the right, with one button there that buys it, and tapping one of one's own turns that button into the one that sells it and says for how much. The one that is advised stands first, with a button of its own. Away from the spring that one says "Go home" as soon as there is gold enough for it. Nothing scrolls.
+
+**Scores**: a tap opens them, another one anywhere closes them. A phone shows one side in each half and a champion in two lines.
+
+**A slip of words** (`tips.slime`) comes once a finger has rested 0.35 seconds on a thing without moving, above the hand or beside it, and goes when it is lifted. Never for what a thumb holds in a fight: there `slip_of(mut d, w, mut pen, seat, slot, at)` lays the words of an ability at the top of the place it is given.
 
 **Words**: whatever names a key on the desktop names what to touch here ("Tap the gold"), never a key. Ask `pen.touch`. Hints for fingers are texts of their own (`hint_touch` in `packages/lore/src/voice.slime`), short enough for two lines on the smallest phone.
 
@@ -100,6 +106,21 @@ The keyboard covers the lower half of a phone held sideways, and the right end o
 
 **The talk over a match** is a small stone right of the map. Tapped, it becomes a line at the top; the thumbs stay free, and a tap beside it puts it away.
 
+## Pages for fingers
+
+They are laid out in points, not in units, so that every phone gets the same page with more or less air in it. `let t = pen.dot()` is units to a point; on a tablet a little more, as it lies further from the eye.
+
+```
+pen.dot() -> f32                          units to a point of a page
+pen.leaf(ink) -> Rect                     its ground: all of a phone's screen, a panel on a tablet; gives the place clear of notches,
+                                          552 by 304 points on the smallest phone, 740 by 374 on a tablet
+pen.way_out(id, r) -> bool                the cross that closes it, 44 by 42 points at the right end of the head
+pen.lifted(id) -> bool                    a finger that came down there was lifted just now: only then may a browser fill the screen
+hud.settings(mut desk, mut pen, mut deck, r)     on touch in two columns without tabs, 500 by 210 points or more
+```
+
+Sliders and switches answer 40 points high for a finger, however small they are drawn. The settings leave out what needs a keyboard or a pointer (ways of casting, edges, the pointer) and have the size of the buttons instead (`wish.size`). They offer the full screen only where the browser has one: `k[919]` of the page, `desk.can_fill`.
+
 ## Who owns what
 
 | file | |
@@ -110,12 +131,14 @@ The keyboard covers the lower half of a phone held sideways, and the right end o
 | `packages/hud/src/thumbs.slime` | the stick, the attack, the abilities, small buttons, own bars |
 | `packages/hud/src/plan.slime` | `plan(pen)` gives the places for both ways of playing |
 | `packages/hud/src/room.slime` | the places of everything over the world, and who steps aside for whom |
+| `packages/hud/src/stall.slime` | the shop for fingers |
+| `packages/hud/src/{menu,scores,tips}.slime` | the other pages in a match, for both ways of playing |
 | `packages/front/src/phone/`, `slate.slime` | the pages before and after a match on a phone, and where one writes |
 | `web/device.mjs`, `web/sharp.mjs`, `web/audio.mjs`, the rest of `web/host.mjs` | the picture, its size and pace, the sound, loading |
 | `web/host.mjs` `hold`, `input`, `writer` | the page, fingers, edges, the field for a phone's keyboard |
 
 ## Trying it
 
-`node tools/shoot.mjs phone call:moment,0,4,0 run:0.4 shot:name` draws what a phone shows (`phone` 844x390 with a notch, `small` 667x331, `tall` 640x360, `tablet` 1024x768), and `down:0,120,280 move:0,170,280 run:0.5 shot:walk up:0 run:0.1` plays with fingers. Places are points.
+`node tools/shoot.mjs phone call:moment,0,4,0 run:0.4 shot:name` draws what a phone shows (`phone` 844x390 with a notch, `small` 667x331, `tall` 640x360, `tablet` 1024x768), and `down:0,120,280 move:0,170,280 run:0.5 shot:walk up:0 run:0.1` plays with fingers. Places are points. `call:open_page,N` opens a page without the button for it: 1 the shop, 2 the settings, 3 the scores.
 
 `node tools/fingers.mjs` plays with fingers without a browser and says what came of it: along rock in 300 places, down a lane, all forty abilities by a tap and drawn, every button, and fingers that get lost. Run it after touching anything above.
