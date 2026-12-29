@@ -1,0 +1,217 @@
+//! What a tap on an ability means: whom a good player would have meant, one answer for every shape of aim. And what a drawn aim means.
+use kit.*
+use sim.*
+use sim.body.{foes, friends, around, within, F_CHAMP, F_BODIES}
+use sim.ground.{room_at, reed_at}
+use crate.facts.*
+
+/// Where it goes, whom it is meant for (-1 nobody), and whether it meets anybody there.
+@copy
+pub struct Guess { pub at: vec2, pub to: i32, pub sure: bool }
+fn at_all(at: vec2) -> Guess { Guess { at: at, to: -1, sure: false } }
+
+/// How much one wants to hit a foe: champions before everybody, the weak before the strong.
+fn worth(v: Unit) -> f32 { let hurt = 1.0 - v.hp / max(v.hp_max, 1.0)
+    match v.kind { K_CHAMP => 14.0 + 6.0 * hurt, K_BEAST => 2.5, K_MINION => 1.0 + 0.4 * hurt, _ => 0.5 } }
+/// Where a unit will be in `secs` if it goes on as it does; a little less, because people turn.
+pub fn ahead(w: World, i: i32, secs: f32) -> vec2 {
+    let v = w.units[i.to_usize()]
+    let go = (v.pos - v.old) * 30.0
+    let fast = len2(go)
+    if fast < 0.3 || fast > 12.0 || v.dash_t > 0.0 || v.state[0] > 0.0 || v.state[1] > 0.0 || v.state[8] > 0.0 { return v.pos }
+    let to = v.pos + go * min(secs * 0.85, 3.0 / fast)
+    if room_at(w, to) < 0.1 { v.pos } else { to }
+}
+/// Foes near enough for an aim, and where each will be when it strikes.
+struct Marks { n: i32, id: [i32; 48], at: [vec2; 48], worth: [f32; 48], r: [f32; 48] }
+fn marks(w: World, seat: i32, a: Aim, wind: f32, reach: f32) -> Marks {
+    let me = w.units[seat.to_usize()]
+    let mut m = Marks { n: 0, id: [0; 48], at: [vec2(0.0, 0.0); 48], worth: [0.0; 48], r: [0.0; 48] }
+    let f = foes(w, me.team, me.pos, reach + 1.5, F_BODIES)
+    for k in 0..f.n { let i = f.id[k.to_usize()]
+        if !shown(w, i, me.team) { continue }
+        let v = w.units[i.to_usize()]
+        let secs = wind + a.delay + if a.speed > 0.0 && a.shape != AIM_DASH { dist(v.pos, me.pos) / a.speed } else { 0.0 }
+        let n = m.n.to_usize()
+        m.id[n] = i
+        m.at[n] = ahead(w, i, secs)
+        m.worth[n] = worth(v)
+        m.r[n] = v.radius
+        m.n += 1 }
+    if a.heal { let g = friends(w, me.team, me.pos, reach + 1.5, F_CHAMP)
+        for k in 0..g.n { let v = w.units[g.id[k.to_usize()].to_usize()]
+            if v.hp > v.hp_max * 0.85 || m.n >= 48 { continue }
+            let n = m.n.to_usize()
+            m.id[n] = g.id[k.to_usize()]
+            m.at[n] = v.pos
+            m.worth[n] = 14.0 * (1.0 - v.hp / v.hp_max)
+            m.r[n] = v.radius
+            m.n += 1 } }
+    m
+}
+/// How well a strike of shape `a` from `p` toward `at` does.
+fn score(m: Marks, a: Aim, p: vec2, at: vec2) -> f32 {
+    let way = dir2(at - p)
+    let mut sum = 0.0
+    for k in 0..m.n { let n = k.to_usize()
+        let d = m.at[n] - p
+        let l = len2(d)
+        // how far from the middle of it, 1 is the rim
+        let off = if a.shape == AIM_FAN { let along = dot2(d, way)
+            if l > a.range + m.r[n] * 0.7 { 9.0 } else if l < m.r[n] + 0.5 { 0.2 } else { max(acos(clamp(along / l, -1.0, 1.0)) - m.r[n] * 0.6 / l, 0.0) / a.width } } else if a.shape == AIM_LINE || a.shape == AIM_DASH && a.blow == BLOW_WAY { let along = dot2(d, way)
+            if along < 0.0 - m.r[n] || along > a.range + m.r[n] * 0.7 { 9.0 } else { abs(cross2(d, way)) / (a.width + m.r[n] * 0.7) } } else { dist(m.at[n], at) / (a.width + m.r[n] * 0.6) }
+        if off <= 1.0 { sum += m.worth[n] * (1.0 - 0.15 * off) } }
+    sum
+}
+/// `at` brought within `range` of `p`.
+fn within_range(p: vec2, at: vec2, range: f32) -> vec2 { let d = at - p
+    let l = len2(d)
+    if l > range { p + d * (range / l) } else { at } }
+/// The strike that does most, among those aimed at one of them or at the middle of several.
+fn best_of(m: Marks, a: Aim, p: vec2) -> Guess {
+    let round = a.shape == AIM_SPOT || a.shape == AIM_DASH && a.blow == BLOW_END
+    let mut g = at_all(p)
+    let mut most = 0.0
+    for k in 0..m.n { let n = k.to_usize()
+        for more in 0..2 { if more == 1 && !round { continue }
+            let mut at = m.at[n]
+            if more == 1 { let mut sum = at * m.worth[n]
+                let mut all = m.worth[n]
+                for j in 0..m.n { let q = j.to_usize()
+                    if q != n && dist(m.at[q], at) < a.width * 1.5 { sum = sum + m.at[q] * m.worth[q]
+                        all += m.worth[q] } }
+                at = sum * (1.0 / all) }
+            let to = if round { within_range(p, at, a.range) } else { p + dir2(at - p) * a.range }
+            let s = score(m, a, p, to)
+            if s > most { most = s
+                g = Guess { at: to, to: m.id[n], sure: true } } }
+        // two who are worth it, and the place right between them
+        if round && m.worth[n] > 2.0 { for j in k + 1..m.n { let q = j.to_usize()
+            if m.worth[q] < 2.0 { continue }
+            let to = within_range(p, (m.at[n] + m.at[q]) * 0.5, a.range)
+            let s = score(m, a, p, to)
+            if s > most { most = s
+                g = Guess { at: to, to: m.id[n], sure: true } } } } }
+    g
+}
+/// The way one looks.
+fn facing(w: World, seat: i32) -> vec2 { from_heading(w.units[seat.to_usize()].face) }
+/// May an ability for one unit be meant for `v`? The rules ask the same.
+fn suits(w: World, seat: i32, i: i32, a: Aim) -> bool {
+    let v = w.units[i.to_usize()]
+    let mine = w.units[seat.to_usize()].team
+    if !shown(w, i, mine) || v.kind != K_CHAMP && (v.team == mine || v.kind != K_MINION && v.kind != K_BEAST && !(v.kind == K_CHILD && a.shape == AIM_ANY && v.form != CHILD_EYE)) { return false }
+    if v.team == mine { a.shape != AIM_FOE && (i != seat || a.shape == AIM_FRIEND || a.heal) } else { a.shape != AIM_FRIEND }
+}
+/// One unit to be chosen: whom one would name. `small` false: only a champion will do.
+fn somebody(w: World, seat: i32, a: Aim, reach: f32, small: bool, prey: i32) -> i32 {
+    let me = w.units[seat.to_usize()]
+    let mut best = -1
+    let mut most = 0.0
+    let all = around(w, me.pos, reach, 9, F_BODIES)
+    // who swallows a friend saves them, who mends one does it before they are nearly gone
+    let need = if a.heal { 0.62 } else { 0.35 }
+    for k in 0..all.n { let i = all.id[k.to_usize()]
+        if !suits(w, seat, i, a) { continue }
+        let v = w.units[i.to_usize()]
+        let hurt = 1.0 - v.hp / max(v.hp_max, 1.0)
+        let near = 1.0 - dist(v.pos, me.pos) / (reach + 2.0)
+        let mut s = 0.0
+        if v.team == me.team { let danger = foes(w, me.team, v.pos, 6.0, F_CHAMP).n > 0
+            if a.shape == AIM_FRIEND { s = 1.0 + 12.0 * hurt + if danger { 4.0 } else { 0.0 } + if i == seat { 0.5 } else { 0.0 } } else if 1.0 - hurt < need { s = 40.0 * hurt } else if a.heal && hurt > 0.12 { s = 6.0 * hurt }
+        } else if v.kind == K_CHAMP { s = 20.0 + 8.0 * hurt + 3.0 * near + if i == prey { 3.0 } else { 0.0 } } else if small { s = 0.5 + near + if v.kind == K_BEAST { 1.0 } else { 0.0 } }
+        if s > most { most = s
+            best = i } }
+    best
+}
+/// What a tap on `slot` means. `way` is where the stick is held, 0 when it is not; `prey` whom one is attacking.
+pub fn guess(w: World, seat: i32, slot: i32, way: vec2, prey: i32) -> Guess {
+    let me = w.units[seat.to_usize()]
+    let b = ability_of(w, seat, slot)
+    let a = b.aim
+    let p = me.pos
+    let led = dot2(way, way) > 0.0
+    let look = if led { way } else { facing(w, seat) }
+    if slot == S_WATCHER { return Guess { at: hiding(w, p, look, a.range), to: -1, sure: true } }
+    match a.shape {
+        AIM_SELF => { Guess { at: p, to: -1, sure: true } }
+        AIM_FOE | AIM_FRIEND | AIM_ANY => {
+            // whoever stands walks up a little, whoever is being led by the other thumb does not
+            let i = somebody(w, seat, a, a.range + if led { 0.0 } else { 2.0 }, slot < 3, prey)
+            if i < 0 { at_all(p + look * a.range) } else { Guess { at: w.units[i.to_usize()].pos, to: i, sure: true } } }
+        AIM_DASH => { dash(w, seat, slot, a, b.wind, look, led) }
+        AIM_SPOT if a.width < 1.0 => { // a thing that is set down: in front of whoever it is for, not under their feet
+            let i = somebody(w, seat, aim_foe(a), a.range + 5.0, true, prey)
+            if i < 0 { at_all(p + look * a.range * 0.7) } else { let d = w.units[i.to_usize()].pos - p
+                let far = clamp(len2(d) - 2.0, 0.8, a.range)
+                Guess { at: p + dir2(d) * far, to: i, sure: true } } }
+        _ => { let m = marks(w, seat, a, b.wind, a.range + if a.shape == AIM_SPOT { a.width } else { 0.0 })
+            let g = best_of(m, a, p)
+            if g.sure { g } else { at_all(p + look * a.range * if a.shape == AIM_SPOT { 0.8 } else { 1.0 }) } }
+    }
+}
+fn aim_foe(a: Aim) -> Aim { let mut b = a
+    b.shape = AIM_FOE
+    b }
+/// A dash goes the way of the stick, and to a foe who is that way. Without the stick it goes for the best foe, and Kessa away from the nearest.
+fn dash(w: World, seat: i32, slot: i32, a: Aim, wind: f32, look: vec2, led: bool) -> Guess {
+    let p = w.units[seat.to_usize()].pos
+    let on = Guess { at: p + look * a.range, to: -1, sure: led }
+    if slot == S_BLINK { return on }
+    let mut m = marks(w, seat, a, wind, a.range + a.width)
+    if a.blow == BLOW_FOOT { if led { return on }
+        // it strikes where one stood: away from whoever is close
+        let mut near = -1
+        let mut low = a.width + 1.5
+        for k in 0..m.n { let n = k.to_usize()
+            let d = dist(m.at[n], p) - if m.worth[n] > 10.0 { 1.0 } else { 0.0 }
+            if d < low { low = d
+                near = k } }
+        return if near < 0 { on } else { Guess { at: p + dir2(p - m.at[near.to_usize()]) * a.range, to: m.id[near.to_usize()], sure: true } } }
+    if led { // only champions who are the way one goes
+        for k in 0..m.n { let n = k.to_usize()
+            if m.worth[n] < 10.0 || dot2(dir2(m.at[n] - p), look) < 0.64 { m.worth[n] = 0.0 } } }
+    let g = best_of(m, a, p)
+    if g.sure { g } else { on }
+}
+/// Where a Watcher sees and is not seen: the tall grass that is most the way one looks, or else as far as it goes.
+fn hiding(w: World, p: vec2, look: vec2, range: f32) -> vec2 {
+    let mut best = p
+    let mut most = -9.0
+    for k in 0..48 { let a = (k % 16).to_f32() * 0.3926991
+        let d = vec2(sine(a), cosine(a))
+        let far = range * match k / 16 { 0 => 1.0, 1 => 0.7, _ => 0.4 }
+        let q = p + d * far
+        if room_at(w, q) < 0.2 { continue }
+        let s = dot2(d, look) + far / range * 0.5 + if reed_at(w, q) > 0 { 1.6 } else { 0.0 }
+        if s > most { most = s
+            best = q } }
+    best
+}
+/// What an aim drawn along `way` (length 1) means, `much` of its reach: 0 to 1.
+pub fn pointed(w: World, seat: i32, slot: i32, way: vec2, much: f32) -> Guess {
+    let me = w.units[seat.to_usize()]
+    let a = aim_of(w, seat, slot)
+    let p = me.pos
+    let full = a.whole || a.shape == AIM_LINE || a.shape == AIM_FAN || slot == S_BLINK
+    let at = p + way * a.range * if full { 1.0 } else { much }
+    if a.shape == AIM_SELF { return Guess { at: p, to: -1, sure: true } }
+    if a.shape == AIM_FOE || a.shape == AIM_FRIEND || a.shape == AIM_ANY {
+        // whoever is nearest to the way it is drawn; drawn a little, the near ones; and oneself where nobody is
+        let all = around(w, p, a.range + 1.5, 9, F_BODIES)
+        let mut best = -1
+        let mut low = 1.0
+        for k in 0..all.n { let i = all.id[k.to_usize()]
+            if i == seat || !suits(w, seat, i, a) { continue }
+            let v = w.units[i.to_usize()]
+            let d = v.pos - p
+            let aside = acos(clamp(dot2(dir2(d), way), -1.0, 1.0)) / 0.70
+            let s = aside + abs(len2(d) / a.range - much) * 0.3 - if v.kind == K_CHAMP { 0.35 } else { 0.0 }
+            if aside < 1.0 && s < low { low = s
+                best = i } }
+        if best < 0 && (a.shape == AIM_FRIEND || a.heal) { best = seat }
+        return if best < 0 { at_all(at) } else { Guess { at: w.units[best.to_usize()].pos, to: best, sure: true } } }
+    let b = ability_of(w, seat, slot)
+    let m = marks(w, seat, a, b.wind, a.range + a.width)
+    Guess { at: at, to: -1, sure: a.width < 1.0 || score(m, a, p, at) > 0.0 }
+}
