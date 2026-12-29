@@ -42,7 +42,7 @@ Thrill and clarity do not fight each other if every light has its place.
   `behind(x, at, far)` gives the place behind `at`; in a ring, `(d.x * x.front.x + d.y * x.front.z)` over the length of the flat front says how far behind a direction `d` lies (`rear` in `fx/surges`: 1 right behind, 0 beside, below 0 in front), and heights follow it.
 - **Gather, strike, gone.** A tenth of a second of real power, then pieces fly outward and the ground remembers. Nothing stands at half strength.
 - **Two or three large shapes with body and direction** carry an ability. A line thinner than two pixels at the distance of the game (0.045 units) is noise.
-- **Every magic has its own stuff.** Ice breaks: blades that stand and shatter. Fire rolls: `billow`. Storm forks: `zigzag`, `leap`, white-violet whatever its ink. Growth climbs: MESH_FANG in G_BARK. Stars fall in straight clean
+- **Every magic has its own stuff.** Ice breaks: blades that stand and shatter. Fire rolls: `billow`, or stands in sharp tongues: MESH_PETAL in G_FIRE. Storm forks: `zigzag`, `leap`, white-violet whatever its ink. Growth climbs: MESH_FANG in G_BARK. Stars fall in straight clean
   light: `beam`. Dusk folds shut: MESH_FANG in G_SHADOW that turns with `roll`.
 
 ## The peak
@@ -220,7 +220,7 @@ A star falls, freezes the ground, and leaves ice standing.
 
 ## Budgets
 
-Room for 4000 particles, 256 marks, 256 shapes (40 of one mesh, light and paint apart), 96 strokes, 80 trails, 48 lamps. When a pool is full the oldest goes; of a mesh whose 40 are taken the rest is not drawn, and four who freeze at once take all solid MESH_SHARD: what must be seen beside them has cover 0.75, as Halvard's crown. In one picture an ability should stay under 150 particles, 6 marks and 25 shapes, a Surge under the same; `common:30` reaches about 74 marks and 79 shapes.
+Room for 4000 particles, 256 marks, 256 shapes (64 of one mesh, light and paint apart), 96 strokes, 80 trails, 48 lamps. When a pool is full the oldest goes; of a mesh whose 64 are taken the rest is not drawn: what must be seen beside four who freeze at once has cover 0.75, as Halvard's crown. In one picture an ability should stay under 150 particles, 6 marks and 25 shapes, a Surge under the same; `common:30` reaches about 74 marks and 92 shapes. The marks counted include the small shadow under every tumbling piece, 11 of them in a full `peak`.
 
 `fx_load(state, k)` tells what is there: 0 particles, 1 marks, 2 shapes, 3 ribbon corners, 4 how full the picture is, 5 how far the land is dark behind a peak, both in hundredths.
 
