@@ -7,6 +7,7 @@ use field.*
 use sim.*
 use cast.{pose as move_body, skeleton, rows, at_rest, between, cue, tall, Cue, Pose}
 use crate.frame.*
+use crate.fx.{in_sight}
 
 /// How long one act takes to melt into the next.
 const MELT: f32 = 0.13
@@ -131,6 +132,20 @@ pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f3
         t.row += 1
     }
     for i in 0usize..40usize { if t.husk[i].live { crumble(mut t, i, air, mut d, bones, dt) } }
+    for i in 0usize..128usize { let z = w.zones[i]
+        if z.live && z.look == 73 && (z.team == team || in_sight(w, z.pos, team)) { lie(mut t, z, mesh_extra(7, 1), air, mut d, bones) } }
+}
+/// A place with a body of its own, such as a trap that waits: it comes out of the ground and keeps still.
+fn lie(mut t: Troupe, z: Zone, mesh: i32, air: Air, mut d: Deck, bones: i32) {
+    let at = vec3(z.pos.x, height(z.pos), z.pos.y)
+    if t.row >= ROWS || t.thing_n >= THINGS || !air.sees(at, 2.0) { return }
+    let mut out = [vec4(0.0); 120]
+    rows(skeleton(MESH_WATCHER), at_rest(), mut out)
+    for j in 0..3 { d.put4(bones + t.row * 480 + j * 4, out[j.to_usize()]) }
+    t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: z.age < 0.4, a: on(at, z.radius * 1.4), b: vec4(0.0, 1.0, t.row.to_f32(), 0.0),
+        tint: on(team_ink(z.team), 0.99), fx: vec4(0.0, 1.0 - sat(z.age / 0.4), 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, z.radius), ring: vec4(0.0) }
+    t.thing_n += 1
+    t.row += 1
 }
 fn keep(mut to: Pose, from: Pose) { for j in 0usize..40usize { to.turn[j] = from.turn[j]
         to.move[j] = from.move[j]
