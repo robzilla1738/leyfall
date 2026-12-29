@@ -303,6 +303,13 @@ fn stand(c: Cue) -> Oracle {
     for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
         a.hand[i.to_usize()] = grasp(HIGH_AT + vec3(0.02 * b, 0.13 * w * x, 0.0), vec3(0.30, 1.0, 0.10 - 0.25 * w * x), vec3(-0.75, 0.0, 0.70), 0.12, 0.32 + 0.10 * w * x)
         a.hand[(i + 2).to_usize()] = grasp(LOW_AT + vec3(0.0, -0.08 * w * x, 0.0), vec3(0.55, 0.25, 0.80), vec3(-0.35, 1.0, 0.0), 0.10, 0.42 - 0.08 * b) }
+    // every so often a hand comes up to the tear, and she leans into it
+    let u = c.time / 10.5 + c.seed
+    let k = pulse((u - floor(u) - 0.55) / 0.32, 0.45) * (1.0 - c.pace)
+    a.hand[0] = a.hand[0].toward(grasp(vec3(0.36, 1.90, 0.46), vec3(-0.42, 1.0, -0.22), vec3(-0.55, 0.0, -1.0), 0.30, 0.55), k)
+    a.head = a.head + vec3(0.12, 0.10, 0.20) * k
+    a.neck.z += 0.06 * k
+    a.open -= 0.35 * k
     a }
 /// She swims: the petals open slowly and snap shut, and each stroke carries her on. The hands row with it, the lower pair a little later.
 fn glide(base: Oracle, c: Cue) -> Oracle { let k = c.pace
@@ -661,10 +668,11 @@ fn settle(r: Rig, c: Cue, a: Oracle, mut p: Pose) {
         r.put(mut p, j, goal)
         r.face(mut p, j, qmul(still, turned))
         // fingers never quite rest
-        let f = 0.05 * sine(c.time * 1.6 + n * 1.3)
+        let much = 0.05 + 0.08 * flag(c.act == 0) * (1.0 - c.pace)
+        let f = much * sine(c.time * 1.6 + n * 1.3)
         p.bend(j + INDEX - PALM, 1.45 * g.point + f, 0.0, 0.0)
-        p.bend(j + FINGERS - PALM, 1.35 * g.curl + 0.05 * sine(c.time * 1.6 + n * 1.3 - 0.7), 0.0, 0.0)
-        p.bend(j + TIPS - PALM, 1.25 * g.curl + 0.05 * sine(c.time * 1.6 + n * 1.3 - 1.3), 0.0, 0.0)
+        p.bend(j + FINGERS - PALM, 1.35 * g.curl + much * sine(c.time * 1.6 + n * 1.3 - 0.9), 0.0, 0.0)
+        p.bend(j + TIPS - PALM, 1.25 * g.curl + much * sine(c.time * 1.6 + n * 1.3 - 1.8), 0.0, 0.0)
         p.bend(j + THUMB - PALM, 0.55 * g.thumb, 0.0, -0.55 * x * g.thumb) }
 }
 /// How tall it stands, for the health bar, and how wide a shadow it needs.
