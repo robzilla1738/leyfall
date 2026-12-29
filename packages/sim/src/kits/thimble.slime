@@ -1,6 +1,7 @@
 //! Thimble, the Lantern Keeper. Support, Astral with Wild.
 //! Looks: 50 attack, 51 the skipping star, 52 Hat Trick (zone: `a` 0 where he goes in, else where he comes out), 53 Open the Lantern (zone, beats three times),
 //! 54 the small star on its way to a friend, 55 Moss Cloak (zone, moves with who wears it), 56 an attack that carries the small star.
+//! `b` of a star is how far this flight goes, so that it can be drawn skipping.
 //! For the animation, own 0-3: how ready the small star is 0..1; 1 while the great star is out of the lantern; none; none.
 //! Told (E_KIT): 0 the small star is ready, 1 a Moss Cloak was not used up and heals.
 use kit.*
@@ -74,7 +75,8 @@ pub fn cast(mut w: World, me: i32, c: Cast) {
             let k = shoot_at(mut w, me, Q, 51, c.to, c.a.aim.speed, x)
             w.bolts[k].friends = true
             w.bolts[k].pierce = c.a.a.trunc_i32() - 1
-            w.bolts[k].a = c.harm }
+            w.bolts[k].a = c.harm
+            w.bolts[k].b = dist(p, w.units[c.to].pos) }
         1 => { let had = much(w, c.to, S_SHIELD)
             // it outlives the cloak by a moment, so that its end can see what is left
             shield(mut w, me, c.to, c.harm, c.a.a + 0.15)
@@ -95,7 +97,7 @@ pub fn cast(mut w: World, me: i32, c: Cast) {
             w.zones[k].beat = SHINE
             w.zones[k].a = c.a.a
             w.zones[k].b = c.a.b + c.a.c * w.units[me].magic
-            w.units[me].own[5] = c.a.aim.delay + SHINE * 3.0 + 0.5
+            w.units[me].own[5] = c.a.aim.delay + SHINE * 3.0 + 0.4
             burst(mut w, me, c.at, 4.0, 0.6) }
     }
 }
@@ -127,6 +129,7 @@ pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {
     w.bolts[k].friends = true
     w.bolts[k].pos = at
     w.bolts[k].old = at
+    w.bolts[k].b = dist(at, w.units[j].pos)
     w.bolts[k].a = 20.0 + 6.0 * w.seats[me].level.to_f32() + 0.2 * w.units[me].magic
 }
 /// Where the skipping star goes from `from`, or -1: to champions first, but to a friend only if it does him good.
@@ -150,6 +153,7 @@ pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
     if w.units[foe].team == b.team { heal(mut w, me, foe, b.a * TENDER) }
     let next = onward(w, b.team, b.pos, b.hit)
     if next >= 0 { w.bolts[k].target = next
+        w.bolts[k].b = dist(b.pos, w.units[next].pos)
         w.bolts[k].harm = if w.units[next].team == b.team { 0.0 } else { b.a } } else { w.bolts[k].pierce = 0 }
 }
 /// `n` is 0 when the zone goes off, 1, 2 ... for each beat after it, -1 when it is over.

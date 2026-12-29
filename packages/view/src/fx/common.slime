@@ -237,6 +237,9 @@ pub fn states(mut x: Fx, w: World, i: i32) {
 }
 fn maker(w: World, i: i32, s: i32) -> i32 { let by = w.units[i.to_usize()].source[s.to_usize()]
     if by < 0 { PLAIN } else { nature(w, by) } }
+/// Which champion gave unit `i` its state `s`, or -1.
+fn maker_form(w: World, i: i32, s: i32) -> i32 { let by = w.units[i.to_usize()].source[s.to_usize()]
+    if by >= 0 && by < 10 { w.units[by.to_usize()].form } else { -1 } }
 fn begins(mut x: Fx, w: World, i: i32, s: i32, at: vec3, mid: vec3, top: vec3, wide: f32) {
     match s {
         0 => { flash(mut x, top, GOLD, 0.7)
@@ -310,7 +313,8 @@ fn lasts(mut x: Fx, w: World, i: i32, s: i32, at: vec3, mid: vec3, top: vec3, wi
             x.wake(unit_key(i, 0), at + v + UP * 0.35, 0.16, 0.32, h.two * 1.1, 0.25, R_WIND, false)
             x.wake(unit_key(i, 1), at - v + UP * 0.35, 0.16, 0.32, h.two * 1.1, 0.25, R_WIND, false) }
         // plates of light, as thick as the shield is strong
-        5 => { shell(mut x, at + UP * 0.05, shield_hue(w, i), wide + 0.62, head(u) + 0.75, G_PLATES, 0.35 + sat(u.shield / max(u.hp_max * 0.25, 1.0)) * 0.65) }
+        // (moss grows round whoever Thimble shields, see fx/thimble)
+        5 => { if maker_form(w, i, 5) != 5 { shell(mut x, at + UP * 0.05, shield_hue(w, i), wide + 0.62, head(u) + 0.75, G_PLATES, 0.35 + sat(u.shield / max(u.hp_max * 0.25, 1.0)) * 0.65) } }
         // for friends only: a breath of dark round the feet
         6 => { for _j in 0..x.many(7.0) { let p = x.somewhere(flat(at), wide + 0.2)
                 let h = hue(SHADE)
