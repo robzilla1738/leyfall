@@ -31,6 +31,7 @@ pub struct Body {
     pub act: i32, pub act_n: i32, pub since: f32,  // since: seconds in this act, for melting
     pub posed: bool,
     pub coat: i32, pub coat_t: f32, pub coat_much: f32,    // magic that lies on it: 1 + magic, seconds left, how thick now
+    pub ink: vec3,          // the colour of its own light, kept for its remains
 }
 /// Something ready to draw.
 @copy
@@ -286,9 +287,10 @@ fn cue_of(b: Body, u: Unit, time: f32, i: i32) -> Cue {
 /// Puts one figure on the list. Colour and depth of a magic lying on it travel in the whole part of `tint.w`.
 fn show(mut t: Troupe, i: usize, w: World, seat: i32) {
     if t.thing_n >= THINGS { return }
-    let b = t.body[i]
     let u = w.units[i]
-    let ink = if b.kind == K_BEAST && u.form == 4 { magic_glow(u.own[3].trunc_i32()) } else if b.kind == K_BEAST && u.form == 5 { hex(0xb84c1cu32) } else { team_ink(b.team) }
+    let ink = if u.kind == K_BEAST && u.form == 4 { magic_glow(u.own[3].trunc_i32()) } else if u.kind == K_BEAST && u.form == 5 { hex(0xb84c1cu32) } else { team_ink(u.team) }
+    t.body[i].ink = ink
+    let b = t.body[i]
     let coat = if b.coat_much > 0.05 { b.coat.to_f32() * 10.0 + floor(b.coat_much * 9.0 + 0.5) } else { 0.0 }
     let clear = b.show * (1.0 - 0.58 * b.veil)
     let mine = i == seat.to_usize()
@@ -320,7 +322,10 @@ fn leave(mut t: Troupe, i: usize) {
     c.act = A_DEATH
     c.hp = 0.0
     c.seed = hash1(i.to_i32(), 17u32)
-    c.stride = b.walked / stride_of(b.mesh)
+    c.n = b.act_n
+    c.stride = b.walked / (stride_of(b.mesh) * max(b.size, 0.2)) + c.seed * 3.0
+    c.aim = b.aim
+    c.look = b.look
     t.husk[j].cue = c
 }
 fn crumble(mut t: Troupe, i: usize, air: Air, mut d: Deck, bones: i32, dt: f32) {
@@ -331,7 +336,7 @@ fn crumble(mut t: Troupe, i: usize, air: Air, mut d: Deck, bones: i32, dt: f32) 
     let gone = max(sat((b.dead - e.x) / e.y), b.gone)
     if gone >= 1.0 { t.husk[i].live = false
         return }
-    if t.row >= ROWS || t.thing_n >= THINGS || !air.sees(b.at, 3.0) { return }
+    if t.row >= ROWS || t.thing_n >= THINGS || !air.sees(b.at, tall(b.mesh) * b.size * 1.25 + 1.0) { return }
     let mut c = t.husk[i].cue
     c.since = b.dead
     c.t = sat(b.dead / (if b.kind == K_BEAST && form == 5 { 2.6 } else { 1.0 }))
@@ -343,7 +348,7 @@ fn crumble(mut t: Troupe, i: usize, air: Air, mut d: Deck, bones: i32, dt: f32) 
     rows(r, p, mut out)
     for j in 0..r.n * 3 { d.put4(bones + t.row * 480 + j * 4, out[j.to_usize()]) }
     t.thing[t.thing_n.to_usize()] = Thing { mesh: b.mesh, ghost: true, a: on(b.at, b.size), b: vec4(sine(b.yaw), cosine(b.yaw), t.row.to_f32(), 0.0),
-        tint: on(team_ink(b.team), 0.99), fx: vec4(max(b.flash - b.dead * 7.5, 0.0), gone, 0.0, b.show), foot: vec4(0.0), ring: vec4(0.0) }
+        tint: on(b.ink, 0.99), fx: vec4(max(b.flash - b.dead * 7.5, 0.0), gone, 0.0, b.show), foot: vec4(0.0), ring: vec4(0.0) }
     t.thing_n += 1
     t.row += 1
 }
