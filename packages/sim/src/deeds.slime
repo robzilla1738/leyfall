@@ -112,7 +112,7 @@ fn press(mut w: World, i: i32, slot: i32, at: vec2, to: i32) {
     let foe_only = a.aim.shape == AIM_FOE
     if foe_only || a.aim.shape == AIM_ANY || a.aim.shape == AIM_FRIEND {
         let side = if foe_only { 1 } else if a.aim.shape == AIM_FRIEND { 2 } else { 0 }
-        if who < 0 || !fits(w, i, who, a.aim.shape) { who = pick(w, i, at, side, a.aim.shape) }
+        if who < 0 || !fits(w, i, who, a.aim) { who = pick(w, i, at, side, a.aim) }
         if who < 0 && a.aim.shape == AIM_FRIEND { who = i }
         if who < 0 { return } }
     w.units[i].next = slot
@@ -121,20 +121,21 @@ fn press(mut w: World, i: i32, slot: i32, at: vec2, to: i32) {
     w.units[i].next_to = who
     try_next(mut w, i)
 }
-fn fits(w: World, i: i32, to: i32, shape: i32) -> bool {
-    if !shown(w, to, w.units[i].team) || stone(w, to) { return false }
+/// May the ability be meant for `to`? One for friend and foe is for oneself only if it heals: nobody swallows himself.
+fn fits(w: World, i: i32, to: i32, aim: Aim) -> bool {
+    if !shown(w, to, w.units[i].team) || stone(w, to) || to == i && aim.shape == AIM_ANY && !aim.heal { return false }
     let friend = w.units[to].team == w.units[i].team
     if friend && w.units[to].kind != K_CHAMP { return false }
-    if shape == AIM_FOE { !friend && w.units[to].kind != K_CHILD } else if shape == AIM_FRIEND { friend } else { true }
+    if aim.shape == AIM_FOE { !friend && w.units[to].kind != K_CHILD } else if aim.shape == AIM_FRIEND { friend } else { true }
 }
 /// Whoever is closest to the pointer.
-fn pick(w: World, i: i32, at: vec2, side: i32, shape: i32) -> i32 {
+fn pick(w: World, i: i32, at: vec2, side: i32, aim: Aim) -> i32 {
     let team = w.units[i].team
     let f = around(w, at, 1.6, if side == 0 { 9 } else if side == 1 { -1 - team } else { team }, F_BODIES)
     let mut best = -1
     let mut low = 999.0
     for k in 0..f.n { let j = f.id[k]
-        if !fits(w, i, j, shape) || j == i && side == 0 { continue }
+        if !fits(w, i, j, aim) || j == i && side == 0 { continue }
         let d = dist(w.units[j].pos, at) - (if is_champ(w, j) { 1.0 } else { 0.0 })
         if d < low { low = d
             best = j } }
@@ -148,7 +149,7 @@ fn try_next(mut w: World, i: i32) -> bool {
     let a = ability_of(w, i, slot)
     let to = w.units[i].next_to
     let single = a.aim.shape == AIM_FOE || a.aim.shape == AIM_FRIEND || a.aim.shape == AIM_ANY
-    if single && !fits(w, i, to, a.aim.shape) { w.units[i].next = -1
+    if single && !fits(w, i, to, a.aim) { w.units[i].next = -1
         return false }
     if single && to != i && !within(w, i, to, a.aim.range) {
         // walk up to it first, for as long as it takes
@@ -196,7 +197,7 @@ fn release(mut w: World, i: i32) {
     let mut at = w.units[i].job_at
     let mut c = cast_of(w, i, slot, at, to)
     // one meant for somebody follows them, but not after a blink or a dash
-    if c.a.aim.shape == AIM_FOE || c.a.aim.shape == AIM_ANY || c.a.aim.shape == AIM_FRIEND { if !fits(w, i, to, c.a.aim.shape) || !within(w, i, to, c.a.aim.range + GOT_AWAY) { return }
+    if c.a.aim.shape == AIM_FOE || c.a.aim.shape == AIM_ANY || c.a.aim.shape == AIM_FRIEND { if !fits(w, i, to, c.a.aim) || !within(w, i, to, c.a.aim.range + GOT_AWAY) { return }
         at = w.units[to].pos
         c = cast_of(w, i, slot, at, to) }
     w.units[i].mana -= c.a.cost
@@ -270,7 +271,7 @@ fn let_go(mut w: World, i: i32) {
     if !shown(w, t, w.units[i].team) || w.units[t].team == w.units[i].team || !within(w, i, t, reach_to(w, i, t) + 1.6) { w.units[i].cool = 0.1
         return }
     let crit = w.dice.luck(w.units[i].crit)
-    let mut b = Blow { harm: w.units[i].attack, crit: crit, more: 0.0, look: w.seats[i].champ * 10, mark: 0.0 }
+    let mut b = Blow { harm: w.units[i].attack, crit: crit, more: 0.0, look: w.seats[i].champ * 10, mark: 0.0, slow: 0.0 }
     swing(mut w, i, t, mut b)
     sharpen(mut w, i, mut b)
     if crit { b.harm *= if power_on(w, i, Z_LONG_DUSK) { CRIT + 0.4 } else { CRIT } }
@@ -279,6 +280,7 @@ fn let_go(mut w: World, i: i32) {
     if w.units[i].reach > 3.0 { let k = shoot_at(mut w, i, -1, b.look, t, 21.0, b.harm)
         w.bolts[k].kind = H_BODY
         w.bolts[k].crit = crit
+        w.bolts[k].slow = b.slow
         w.bolts[k].a = b.more
         w.bolts[k].b = b.mark } else { arrive(mut w, i, t, b) }
 }
@@ -289,6 +291,7 @@ pub fn arrive(mut w: World, i: i32, t: i32, b: Blow) {
     let more = if stone(w, t) { w.units[i].magic * STONE_MAGIC } else { 0.0 }
     harm(mut w, i, t, b.harm + more, H_BODY, -1, if b.crit { B_CRIT } else { 0 })
     if b.more > 0.0 && !stone(w, t) { harm(mut w, i, t, b.more, H_MAGIC, ASIDE, 0) }
+    if b.slow > 0.0 { give(mut w, t, S_SLOW, 1.5, b.slow, i) }
     on_attack(mut w, i, t)
     landed(mut w, i, t, b)
 }

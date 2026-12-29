@@ -8,12 +8,14 @@ use crate.state.*
 use crate.fight.*
 use crate.bloom.*
 use crate.verbs.*
+use crate.growth.ability_of
 
 /// Just before an attack is let go.
 pub fn sharpen(mut w: World, i: i32, mut b: Blow) {
     if power_on(w, i, Z_HUNTER) && w.seats[i].power_n[Z_HUNTER] > 0 { w.seats[i].power_n[Z_HUNTER] = 0
         w.seats[i].power[Z_HUNTER] = 4.0
         b.harm += w.units[i].attack * 0.6
+        b.slow = 0.25
         woke(mut w, i, Z_HUNTER) }
 }
 /// An attack of champion `i` has just hurt `t`.
@@ -29,7 +31,6 @@ pub fn on_attack(mut w: World, i: i32, t: i32) {
     if power_on(w, i, Z_SPLIT) { let a = min(much(w, t, S_CRACK) + 0.05, 0.25)
         lose(mut w, t, S_CRACK)
         give(mut w, t, S_CRACK, 5.0, a, i) }
-    if w.seats[i].power[Z_HUNTER] >= 3.99 { give(mut w, t, S_SLOW, 1.5, 0.25, i) }
     if w.seats[i].runes[1] > 0.0 { give(mut w, t, S_BURN, 2.0, 8.0 + 2.5 * lv, i)
         let cold = if w.units[i].reach > 3.0 { 0.08 } else { 0.15 }
         give(mut w, t, S_SLOW, 1.0, cold, i) }
@@ -41,7 +42,8 @@ pub fn on_attack(mut w: World, i: i32, t: i32) {
 pub fn on_cast(mut w: World, i: i32, slot: i32) {
     w.seats[i].casts += 1
     if power_on(w, i, Z_HUNTER) && w.seats[i].power[Z_HUNTER] <= 0.0 { w.seats[i].power_n[Z_HUNTER] = 1 }
-    if slot == R && sign_on(w, i, SIG_OVERFLOW) { for q in 0..3 { w.seats[i].cool[q] = 0.0 } }
+    if slot == R && sign_on(w, i, SIG_OVERFLOW) { for q in 0..3 { w.seats[i].cool[q] = 0.0
+        w.seats[i].charges[q] = ability_of(w, i, q).charges } }
 }
 /// Twice a second for every living champion.
 pub fn hum(mut w: World, i: i32) {

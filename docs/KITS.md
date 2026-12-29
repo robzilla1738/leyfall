@@ -73,7 +73,7 @@ Start from `ability_new(aim(shape, range, width), mana, rest, wind)` and set wha
 - `a.charges`: how many uses it holds, 1 for most.
 - `a.a` to `a.d`: further numbers with a comment each. Tooltips read them, so put slows and seconds here and not in `cast`.
 - `a.aim.speed` and `a.aim.delay`: bolt speed, and seconds until a place is struck.
-- `a.aim.heal`, `holds`, `moves`: tell a bot what it is good for. `moves` also forbids it while rooted. `a.aim.harm = false` for an ability that hurts nobody.
+- `a.aim.heal`, `holds`, `moves`: tell a bot what it is good for. `moves` also forbids it while rooted. An `AIM_ANY` can be aimed at oneself only if it `heal`s. `a.aim.harm = false` for an ability that hurts nobody.
 
 The magic follows from `magic.slime`; you never set it. Harm with the slot of an ability primes and sets off Surges by itself.
 

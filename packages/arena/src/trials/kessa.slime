@@ -74,4 +74,20 @@ pub fn trial(mut w: World, mut t: Tally) {
     give(mut w, 0, S_STUN, 0.5, 1.0, foe)
     wait(mut w, 0.2)
     expect(mut t, w.units[0].own[2] <= 0.0, "a stun ends the Volley")
+    // and a fall: nothing of it is left when she is back
+    halt_all(mut w)
+    w.seats[0].cool[R] = 0.0
+    w.units[0].mana = w.units[0].mana_max
+    wait(mut w, 0.6)
+    bid(mut w, 0, O_CAST, R, -1, vec2(8.0, 0.0))
+    wait(mut w, 0.4)
+    let begun = w.units[0].own[2] > 0.0
+    let _ = harm(mut w, foe, 0, 99999.0, H_TRUE, ASIDE, 0)
+    step_on(mut w)
+    let fallen = w.units[0].hp <= 0.0
+    w.seats[0].back_in = 0.2
+    let mut late = 0
+    for _ in 0..120 { step_on(mut w)
+        for k in 0..w.event_n { if w.events[k].kind == E_KIT && w.events[k].a == 1 && w.events[k].who == 0 { late += 1 } } }
+    expect(mut t, begun && fallen && w.units[0].hp > 0.0 && late == 0, "the Volley ends when she falls ({late} waves at the spring)")
 }
