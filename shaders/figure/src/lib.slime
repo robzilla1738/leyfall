@@ -614,21 +614,21 @@ fn charm(kind: i32, much: f32, sum: vec3, v: Body, n: vec3, edge: f32, lit: f32,
     if kind == 2 { // rime from above, whole and hard when it freezes
         let rime = ramp(0.90 - much * 0.95, 1.18 - much * 0.95, n.y * 0.35 + 0.35 + (a.z - 0.5) * 0.45 + a.x * 0.30 + edge * 0.25)
         let crack = ramp(0.06, 0.0, a.w)
-        let ice = mix3(vec3(0.16, 0.42, 0.80), vec3(0.80, 0.95, 1.05), sat(a.x * 0.8 + n.y * 0.4)) * light * 1.5 + vec3(0.55, 0.85, 1.1) * (crack * 0.7 + edge * 0.6)
-        return mix3(sum, ice, rime * (0.55 + 0.45 * much))
+        let ice = mix3(vec3(0.12, 0.36, 0.78), vec3(0.56, 0.82, 1.02), sat(a.x * 0.8 + n.y * 0.4)) * light * 1.3 + vec3(0.40, 0.75, 1.1) * (crack * 0.6 + edge * 0.4)
+        return mix3(sum, ice, rime * (0.55 + 0.22 * much))
     }
     if kind == 3 { // thin sparks that jump about
         let beat = floor(time * 11.0)
         let at = 0.30 + 0.40 * grain(vec2(beat, floor(v.rest.y * 1.3)))
         let on = ramp(0.35, 0.75, grain(vec2(beat * 1.7, 4.0)) + much * 0.35)
         let arc = ramp(0.030, 0.004, abs(a.x + (a.z - 0.5) * 0.18 - at)) * on
-        return sum + (vec3(1.9, 1.55, 0.35) * arc * 1.6 + vec3(0.85, 0.70, 0.18) * edge) * (0.30 + 0.90 * much)
+        return sum + (vec3(1.9, 1.55, 0.35) * arc * 1.6 + vec3(0.60, 0.48, 0.12) * edge) * (0.30 + 0.90 * much)
     }
     if kind == 4 { // moss and shoots take hold
         let grown = ramp(0.76 - much * 0.62, 0.90 - much * 0.62, a.x * 0.55 + a.z * 0.30 + n.y * 0.16)
         let leaf = mix3(vec3(0.045, 0.130, 0.030), vec3(0.300, 0.520, 0.070), sat(a.z * 0.8 + n.y * 0.35)) * (light * 1.7)
         let bud = ramp(0.80, 0.95, a.w) * grown
-        return mix3(sum, leaf, grown * (0.60 + 0.35 * much)) + vec3(0.55, 1.10, 0.20) * (bud * 0.5 * much + edge * 0.22 * much)
+        return mix3(sum, leaf, grown * (0.52 + 0.20 * much)) + vec3(0.55, 1.10, 0.20) * (bud * 0.5 * much + edge * 0.22 * much)
     }
     if kind == 5 { // a night sky shows through
         let star = ramp(0.90, 0.985, a.w) * sat(0.4 + 0.9 * sin(time * 3.0 + a.x * 37.0))
@@ -709,8 +709,10 @@ fn painted(v: Body, f: Frame, field: texture2d<f32>, soft: sampler, shade_map: d
     if v.tint.w >= 10.0 { let w = floor(v.tint.w)
         let kind = floor(w * 0.1)
         sum = charm(kind.trunc_i32(), (w - kind * 10.0) / 9.0, sum, v, n, sq(1.0 - sat(dot(n, view))), lit, laid.all, time) }
-    // hurt: a flash of white that keeps the drawing
-    sum = sum + (sum * 0.8 + vec3(1.05, 0.98, 0.92)) * (v.fx.x * (0.55 + 0.45 * sq(1.0 - sat(dot(n, view)))))
+    // hurt: light runs round it, the drawing in the middle stays, and what is bright needs no more of it
+    let turned = 1.0 - sat(dot(n, view))
+    let room = 1.0 - 0.9 * ramp(0.4, 1.4, max(sum.x, max(sum.y, sum.z)))
+    sum = sum + (sum * 0.45 + vec3(0.06, 0.05, 0.04) + vec3(0.90, 0.76, 0.66) * (turned * turned)) * (v.fx.x * room)
     // power gathers: edges and thin places light up in the figure's own colour
     let edge = sq(1.0 - sat(dot(n, view)))
     sum = sum + mix3(v.tint.xyz, vec3(1.0), 0.2) * (max(v.fx.z, 0.0) * (edge * 1.4 + 0.10)) + c.glow * (v.fx.z * 0.8)
@@ -754,15 +756,20 @@ pub fn hole(v: Body, @binding(0, 13) soft: sampler, @binding(0, 7) tooth: textur
     vec4(0.0)
 }
 
+/// Where a champion is to be seen, for post.meet. `tint`: side, whether it is one's own, how loud its line is; `fx.y` dissolve, `fx.w` opacity.
+@gpu(fragment)
+pub fn who(v: Body) -> @location(0) vec4 { let seen = v.fx.w * (1.0 - v.fx.y)
+    vec4(v.tint.xyz * seen, seen) }
+
 // ---------------------------------------------------------------- under the feet
 @copy
 struct Foot { @builtin(position) clip: vec4, @location(0) uv: vec2, @location(1) ink: vec4, @location(2) how: vec4 }
 /// Lies on the slope of the ground. `a` place and radius of the shade, `b` slope along x and z, radius of the ring (0 none), turn;
-/// `tint` colour and strength of the ring; `fx` strength of the shade, how bright the ring is, spare, opacity.
+/// `tint` colour and strength of the ring (plus 2 for a foe's, 4 for one's own); `fx` strength of the shade, how bright the ring is, spare, opacity.
 @gpu(vertex)
 pub fn lie(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
     @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4, @binding(0, 0) @uniform f: Frame) -> Foot {
-    let r = max(a.w, b.z * 1.25)
+    let r = max(a.w, b.z * 1.30 + 0.06)
     let q = vec2(p.x, p.z) * r
     let at = vec3(a.x + q.x, a.y + q.x * b.x + q.y * b.y + 0.03, a.z + q.y)
     // as deep as something a little nearer to the eye, so bumps in the ground do not bite pieces out of the ring
@@ -777,12 +784,19 @@ pub fn ring(v: Foot, @binding(0, 13) soft: sampler, @binding(0, 7) tooth: textur
     let brush = tooth.sample(soft, v.uv * 0.30 + vec2(v.how.z)).z
     let dark = vec4(vec3(0.030, 0.014, 0.050) * shade, shade)
     if v.how.y <= 0.0 { return dark }
+    let whose = floor(v.ink.w * 0.5)
+    let much = v.ink.w - whose * 2.0
     let d = (r - v.how.y) + (brush - 0.5) * 0.045
-    let line = ramp(0.050, 0.022, abs(d)) * (0.45 + 0.80 * brush)
-    let halo = ramp(-0.30, 0.0, d) * ramp(0.03, 0.0, d) * 0.13
-    let c = v.ink.xyz * ((line + halo) * v.ink.w)
-    // a dark bed under the line keeps it readable on pale stones of its own colour
-    let bed = ramp(0.135, 0.040, abs(d)) * 0.42
-    let cover = sat((line * 0.85 + bed) * v.ink.w)
+    let mut line = ramp(0.050, 0.022, abs(d)) * (0.45 + 0.80 * brush)
+    // a foe's ring is heavy and has four teeth, one's own is double
+    if whose == 1.0 { let a = atan2(v.uv.x, v.uv.y) / 6.2831853 * 4.0 + 0.5
+        let tooth_at = abs(fract(a) - 0.5) * 6.2831853 * r * 0.25
+        line = max(line, max(ramp(0.075, 0.045, abs(d)) * (0.70 + 0.5 * brush), ramp(0.03, 0.0, tooth_at - 0.62 * sat(0.26 - d)) * step(0.0, d))) }
+    if whose == 2.0 { line = max(ramp(0.066, 0.034, abs(d)) * (0.80 + 0.35 * brush), ramp(0.044, 0.020, abs(d - 0.13)) * 0.9) }
+    let halo = ramp(-0.34, 0.0, d) * ramp(0.03, 0.0, d) * (if whose == 0.0 { 0.10 } else { 0.20 })
+    let c = v.ink.xyz * ((line + halo) * much)
+    // a dark bed under the line keeps it readable on pale stones of its own colour and on light
+    let bed = ramp(0.20, 0.050, abs(d - 0.03)) * 0.62
+    let cover = sat((line * 0.9 + bed) * much)
     vec4(dark.xyz * (1.0 - cover) + c, dark.w * (1.0 - cover) + cover)
 }

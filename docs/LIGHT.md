@@ -28,7 +28,7 @@ All in `shaders/common`, in linear light. `f` is the `Frame` every pipeline is b
 | `crease(open, dawn, dusk)` | what folds do to it; `open` is the crease shade baked into a corner |
 | `suns(f, n, wrap)` | the two far suns |
 | `ley(f, n, high, dawn, dusk)` | light from the ground, gone at about a unit and a half |
-| `lamps(f, p, n)` | up to 24 lamps, set with `air.lamp(at, reach, ink)` before the picture is sent; effects use it |
+| `lamps(f, p, n)` | up to 24 lamps, set with `air.lamp(at, reach, ink)` before the picture is sent; effects use it. However many shine on a place, their sum has a ceiling |
 | `gouache(f, ink, n, lit, open, dawn, dusk, brush)` | all of the above in one call, for matter without a shine: ground, plants, walls |
 | `around(f, r, dawn, dusk)` | what polished things show: a painter's sky, a dark far edge, the glow of the land |
 | `mist(f, c, p)` | the air in front of it. Always last |
@@ -121,14 +121,19 @@ the figure, `10 * magic + thickness`: magic 1 Ember, 2 Frost, 3 Storm, 4 Wild, 5
 covers it (9). So `59.99` is a full cover of Astral on a creature of a team.
 
 Under the feet lies one more instance (`P_FOOT`): a soft contact shade and, for champions, the ring. `a` place and radius of the shade, `b` slope of the ground, radius of the ring, turn.
+`tint.w` is the strength of the ring, plus 2 for a foe's (heavy, four teeth) or 4 for one's own (double).
+
+Champions have a third one (`P_WHO`): their shape alone, `tint` side, one's own, how loud the line around them is. It says where in the picture a champion is to be seen.
 
 ## The order of a picture
 
 1. **Shadow map** 2048x2048: figures, ghosts, stones and trunks, big plants. The ground does not cast. What fades or dissolves loses its shadow in a scatter of holes.
 2. **Scene**, HDR, four samples: towers, beasts and wells, stones, ground; champions hidden behind any of these as slanted strokes (`P_BEHIND`); all other figures; the outline
-   of what the pointer is on; plants; sky; water; rings under feet; marks of effects; clear parts and ghosts; everything in the air.
-3. **Glow**: six halvings with a soft threshold, added up again from the smallest. It spreads far and stays faint; it must never lift the dark.
-4. **Finish**: slight blur at the far top and near bottom, glow, exposure, a tone curve that keeps hue in the lights, saturation, red edge when hurt, grey while dead, white flash,
+   of what the pointer is on; plants; sky; water; clear parts and ghosts.
+3. **Effects**, a second picture on the same four samples and the same depth (`X_MAGIC`): marks, rings under feet, everything in the air. Then the shapes of the champions
+   (`X_WHO`), and `meet` lays effects over the scene: a ceiling for light, champions come through, a line in the colour of their side. See EFFECTS.md, "In a crowd".
+4. **Glow**: six halvings with a soft threshold, added up again from the smallest. It spreads far and stays faint; it must never lift the dark.
+5. **Finish**: slight blur at the far top and near bottom, glow, exposure, a tone curve that keeps hue in the lights, saturation, a red frame when hurt, grey while dead, white flash,
    vignette, dither.
 
 ## Figures in motion

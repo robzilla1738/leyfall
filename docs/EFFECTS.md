@@ -47,13 +47,57 @@ Start sharp: the first picture must already show the shape. Two things at the sa
 | Shade | hooked wisps with a lit rim, cuts | creeps, slices, is gone |
 
 - `cover` 0 is pure light, 1 is paint. Paint is drawn first and hides what is behind it. Give an effect both: light alone turns into fog over bright ground, paint alone looks dead.
-- Ink up to 2, core up to 3. Above about 1 it blooms. White belongs to the first tenth of a second.
+- Ink up to 2, core up to 3. Above about 0.8 light bends toward its own hue and gains little more (see "In a crowd"). White belongs to the first tenth of a second.
 - Red with a filling edge (DANGER) is only for what will hurt the one who looks. Never use it for beauty.
 - A lasting place is bright while it opens and then steps back (`lasting` does this).
 
 ## Warnings
 
 A friend's mark is thin and quiet in the colour of the side; an enemy's is red, strong, and **fills until it touches the border at the moment it lands**. The outer edge of the line is the edge of the blow. A live `Zone` with `fuse` > 0.1 is warned of by itself: a lane when `reach` > 0 (`radius` is half its width), else a disc. For anything else call `warn_disc`, `warn_lane` or `warn_fan` every picture with `grow` 0..1.
+
+## In a crowd
+
+When ten fight, a player has half a second to see who is where, on whose side, and what is about to hurt him. Three things see to that by themselves. An effect only has to
+leave them room.
+
+**Who comes first.** Whatever is thrown is worth as much to the player as who throws it at whom. `fx.slime` calls `x.speaks(rank)` before every hook:
+
+| rank | what | voice when the picture is full |
+|---|---|---|
+| `TO_ME` | what a foe does to the player, his bolts on their way to the player, his places near the player, everything he announces | 1.00 |
+| `BY_ME` | what the player does | 0.85 |
+| `BY_FOES` | what foes do to others | 0.70 |
+| `BY_FRIENDS` | what friends do | 0.42 |
+| `BY_SMALL` | minions, beasts, Spires | 0.30 |
+| `FOR_SHOW` | the land | 0.25 |
+
+`x.full` says how full the picture is: 0 in a quiet lane, 1 when everybody fights at once. It is measured from champions near the middle and from what effects ask for, rises within a
+fifth of a second and falls within one. `x.voice` runs from 1 (nobody else is there) to the number in the table, and `fling`, `lay`, `conjure`, `draw_zap`, `light` and `wake` turn it into
+less light, smaller and fewer pieces and shorter lives. In a duel everything is as rich as you paint it. So paint for the duel, and never dim an effect because fights are crowded.
+
+**Where they meet.** Effects are drawn into a picture of their own (`X_MAGIC`) and laid over the scene in one place, `meet` in `shaders/post`. There
+
+- light that piles up bends toward its own colour and stops at a ceiling (`HOT`, `CEILING`). Fire on fire stays orange. In a calm picture this is lenient and a spark still burns white; the fuller it gets the stricter;
+- strong light hides a little of what is under it, as paint does, instead of bleaching it;
+- on a champion an effect is only a thin veil (`VEIL`), thicker toward the outline: magic lights him from behind. Around him it is a little darker;
+- a line in the colour of the side runs along his outline (coral for the Dawn, blue for the Dusk, cream for oneself), like a painter's rim light. It is quiet when he stands alone and speaks up
+  when others stand close or light lies on him; foes are sharper than friends. `Thing.who` in `bodies.slime` holds how loud.
+
+So an effect cannot cover a champion, and need not try to avoid it. What it can still do is make a mess around him.
+
+**Rings.** The rings under champions lie over all that lies on the ground. A friend's is one line, a foe's is heavy with four teeth, one's own is double.
+
+**What to keep to**
+
+- One hero, and the middle stays open. A shell is a rim and a few plates near its edge, a storm or a thicket is a ring round a free middle.
+- What grows around somebody stands `clear_of(unit)` away from its middle, or a large body swallows it, and stays low on the side toward the eye: multiply its height by
+  `clear_view(x, d)`, `d` the direction from the middle.
+- A `flash` lasts a tenth of a second and belongs to a blow. Nothing that lasts begins with one.
+- A state is one small clear sign, at the feet or over the head, never on the chest.
+- Circles speak a language. **Red, filling, hard outer line**: it will hurt you. **Its own colour with a hard red line**: a foe owns it. **Thin and broken, hardly any fill**: a friend's.
+  Decoration comes last, under everything, and wears away fast. The number `much` of a warning or a `D_BORDER` decides: from 0.6 up the shader draws the foe's line, below it the friend's.
+
+`node tools/clarity.mjs NAME` measures all this in twelve crowded moments of real matches, `node tools/clarity.mjs vs OLD NEW` puts the pictures side by side. Look at the pictures first.
 
 ## Verbs
 

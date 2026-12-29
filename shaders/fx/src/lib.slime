@@ -204,7 +204,7 @@ pub fn energy(v: Glow, @builtin(front_facing) front: bool, @binding(0, 0) @unifo
         let b = weave(sheet, soft, vec2(u * 3.0 - seed, h * 1.1 - t * 0.31))
         let flow = ramp(0.35, 0.95, a.y * 0.7 + b.y * 0.6)
         let edge = rim * rim * rim
-        m = sat(edge * 1.1 + flow * 0.40 * (0.25 + rim) + 0.05) * keep(sat(a.x * 0.6 + rim * 0.4), wear)
+        m = sat(edge * 1.1 + flow * 0.44 * (0.06 + rim) + 0.02) * keep(sat(a.x * 0.6 + rim * 0.4), wear)
         c = mix3(ink, core, sat(edge * 0.7 + flow * flow * 0.5)) }
     else if kind == 1.0 {
         let a = weave(sheet, soft, vec2(v.rest.x * 0.6 + v.rest.z * 0.4 + seed, v.rest.y * 0.55 + seed))
@@ -294,7 +294,8 @@ pub fn energy(v: Glow, @builtin(front_facing) front: bool, @binding(0, 0) @unifo
         let shade = ramp(0.0, 0.55, if d > 0.0 { d + 0.02 } else { g.y })
         let pulse = 0.5 + 0.5 * sin(t * 3.0 + hash21(i) * 6.0 + h * 6.0)
         let edge = rim * rim * rim
-        m = sat(seam * (0.20 + rim * 0.55) + edge * 0.85 + shade * 0.10 + pulse * pulse * pulse * 0.12) * keep(0.05 + hash21(i) * 0.95, wear)
+        // open in the middle, so that whoever is inside is seen
+        m = (sat(seam * 0.62 + shade * 0.10 + pulse * pulse * pulse * 0.14) * ramp(0.42, 0.80, rim) + edge * 0.85) * keep(0.05 + hash21(i) * 0.95, wear)
         c = mix3(ink, core, sat(edge * 0.7 + seam * 0.35)) }
     else {
         let a = weave(sheet, soft, vec2(h * 0.20 + seed + u * 0.2, u * 0.5 - t * 0.7))
@@ -451,15 +452,18 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
         // a friend's warning is weak (`much` below 0.6): light only, without strokes
         let foe = step(0.6, v.tint.w)
         let on = inside(d, px)
-        let border = line(d + 0.045, 0.045, px)
-        let hair = line(d + 0.17, 0.012, px)
+        // his line is broken
+        let along = if kind > 0.5 && kind < 1.5 { q.x + q.y } else { atan2(q.x, q.y) * far }
+        let whole = max(foe, ramp(0.16, 0.22, abs(fract(along * 1.1 + t * 0.15) - 0.5)))
+        let border = line(d + 0.045, 0.030 + 0.020 * foe, px) * whole
+        let hair = line(d + 0.17, 0.012, px) * foe
         let front = end * grow
         let full = inside(way - front, px * 1.5)
         let lead = line(way - front, 0.035, px) * step(0.02, grow) * step(grow, 0.995)
         let slope = weave(sheet, soft, spun(q, 0.7) * vec2(0.42, 0.05) + vec2(seed, t * 0.03))
         let brush = ramp(0.35, 0.75, slope.z)
         let near_edge = ramp(-0.9, 0.0, d)
-        let mut wash = 0.10 + 0.16 * near_edge * near_edge + full * (0.16 + 0.22 * brush * foe)
+        let mut wash = (0.10 + 0.16 * near_edge * near_edge) * (0.25 + 0.75 * foe) + full * (0.07 + (0.12 + 0.24 * brush) * foe)
         // a lane also says which way
         if kind > 0.5 && kind < 1.5 { let k = fract((q.y - abs(q.x) * 0.7) * 0.55 - t * 1.6)
             wash = wash + ramp(0.80, 0.95, k) * ramp(1.0, 0.97, k) * 0.20 * inside(abs(q.x) - far * 0.55, 0.1) }
@@ -676,12 +680,14 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
         c = core * (deep * heart * cool * cool * 0.7) + ink * ((deep * 0.8 + side * 0.6 + glow * 0.22) * cool)
         cover = sat(deep * 0.95 + side * 0.8 + glow * 0.25) * ramp(1.0, 0.7, wear) }
     else if kind < 11.5 {
-        // where a lasting place ends: a thin line with gaps that wander
+        // where a lasting place ends. A foe's: one hard line on a dark bed. Any other (`much` below 0.6): thin, broken, wandering
+        let foe = step(0.6, v.tint.w)
         let a = atan2(q.x, q.y) / 6.2831853
-        let gap = ramp(0.02, 0.06, abs(fract(a * floor(far * 5.0 + 3.0) + t * 0.12) - 0.5))
-        let m = line(r - far + 0.03, 0.03, px) * gap * (1.0 - wear)
-        c = ink * m + core * (m * 0.25)
-        cover = m * 0.7 }
+        let gap = max(foe, ramp(0.10, 0.16, abs(fract(a * floor(far * 4.0 + 3.0) + t * 0.12) - 0.5)))
+        let m = line(r - far + 0.05, 0.024 + 0.022 * foe, px) * gap * (1.0 - wear)
+        let bed = foe * ramp(0.55, 0.06, far - r) * inside(r - far, px) * 0.34 * (1.0 - wear)
+        c = ink * (m + bed * 0.35) + core * (m * 0.30 * foe)
+        cover = m * 0.8 + bed }
     else if kind < 12.5 {
         let a = atan2(q.x, q.y) / 6.2831853
         let h = weave(sheet, soft, vec2(a * 5.0 + seed, r / far * 0.10 - t * 0.05))

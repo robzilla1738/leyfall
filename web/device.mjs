@@ -120,7 +120,7 @@ export function device(canvas, bundle) {
     const data = type === F ? new Float32Array(bytes.buffer, bytes.byteOffset, n / 4) : new Uint8Array(bytes.buffer, bytes.byteOffset, n)
     gl.texSubImage2D(T, 0, x, y, w, h, layout, type, data)
   }
-  function drop(t) { if (!t) return; gl.deleteFramebuffer(t.fb); if (t.many) { gl.deleteFramebuffer(t.many); for (const r of t.stores) gl.deleteRenderbuffer(r) } }
+  function drop(t) { if (!t) return; gl.deleteFramebuffer(t.fb); if (t.many && !t.of) { gl.deleteFramebuffer(t.many); for (const r of t.stores) gl.deleteRenderbuffer(r) } }
   function target(id, w, h, colors, depth, samples) {
     drop(targets[id])
     const t = {w, h, fb:gl.createFramebuffer(), stores:[], depth}
@@ -149,6 +149,16 @@ export function device(canvas, bundle) {
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { gl.deleteFramebuffer(t.many); t.many = null }
     }
     targets[id] = t
+  }
+  // A second picture on the samples and the depth of target `of`.
+  function again(id, of, color) {
+    drop(targets[id])
+    const o = targets[of], t = targets[id] = {of, w:o.w, h:o.h, fb:gl.createFramebuffer(), many:o.many, stores:[], depth:-1, points:[gl.COLOR_ATTACHMENT0]}
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, t.points[0], T, textures[color].gl, 0)
+    if (!t.many) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, T, textures[o.depth].gl, 0)
+    gl.drawBuffers(t.points)
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Cannot make render target ' + id)
   }
   let current, now
   function pass(id, wipe, color) {
@@ -283,6 +293,7 @@ export function device(canvas, bundle) {
           i += 4; break
         }
         case 14: if (canvas.width !== n(0) || canvas.height !== n(1)) { canvas.width = n(0); canvas.height = n(1) } i += 2; break
+        case 15: again(n(0), n(1), n(2)); i += 3; break
         default: i = other(op, i, tape, f, slab); if (!(i > 0)) throw Error('Unknown order ' + op)
       }
     }
