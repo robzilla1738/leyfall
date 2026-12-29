@@ -9,7 +9,7 @@ use crate.fx.surges.{rear}
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
 const GLOBE: f32 = 1.33        // how high the globe of a sentry sits
-const HEAT: f32 = 0.45         // how long before it strikes the great clock grows hot
+const HEAT: f32 = 0.40         // how long before it strikes the great clock grows hot
 const BRONZE: vec3 = vec3(0.052, 0.022, 0.014)
 const BRASS: vec3 = vec3(0.30, 0.17, 0.065)
 
@@ -29,7 +29,7 @@ fn his_sentry(w: World, i: i32, who: i32) -> bool { let u = w.units[i.to_usize()
 /// Gears and rivets thrown up, brass in the light; `big` 1 are those of a sentry.
 fn gears(mut x: Fx, at: vec3, n: i32, speed: f32, big: f32) {
     for _i in 0..n { let o = x.any_way()
-        let s = Speck { at: at + o * 0.2, go: vec3(o.x, abs(o.y) + 0.5, o.z) * speed, drag: 0.8, fall: 12.0, life: x.dice.span(0.6, 1.2), hold: 0.7, size: x.dice.span(0.10, 0.22) * big, grow: 0.10 * big, turn: x.dice.span(0.0, TAU), spin: x.dice.span(-9.0, 9.0), ink: brass() * x.dice.span(0.6, 1.0), core: hue(GOLD).core * 0.7, cover: 0.97, shape: SPR_GEAR, floor: 1, ..speck() }
+        let s = Speck { at: at + o * 0.2, go: vec3(o.x, abs(o.y) + 0.5, o.z) * speed, drag: 0.8, fall: 12.0, life: x.dice.span(0.6, 1.2), hold: 0.7, size: x.dice.span(0.10, 0.22) * big, grow: 0.10 * big, turn: x.dice.span(0.0, TAU), spin: x.dice.span(-9.0, 9.0), ink: brass() * x.dice.span(0.5, 0.9), core: hue(GOLD).core * (if big > 2.0 { 0.40 } else { 0.7 }), cover: 0.97, shape: SPR_GEAR, floor: 1, ..speck() }
         x.fling(s) }
 }
 /// A jet of steam that thins at once.
@@ -200,13 +200,13 @@ fn struck_hour(mut x: Fx, at: vec3, r: f32) {
     for i in 0..6 { let a = PI - (i.to_f32() * 2.0 + 1.0) / 12.0 * TAU
         cooling(mut x, mid + vec2(sine(a), cosine(a)) * (r * 0.70), r * 0.315, 0.18, 2.6) }
     blast(mut x, at, EMBER, r, 0.24)
-    for k in 0..12 { let a = k.to_f32() / 12.0 * TAU
+    for k in 0..10 { let a = (k.to_f32() + 0.5) / 10.0 * TAU
         let d = vec2(sine(a), cosine(a))
         let b = rear(x, d)
-        let high = if b > 0.2 { 3.6 + b } else if b > -0.3 { 2.0 } else { 0.7 }
+        let high = if b > 0.2 { 3.8 + b } else if b > -0.3 { 2.0 } else { 0.7 }
         let foot = over(mid + d * (r * 0.92), 0.0)
         x.wait = 0.02 * (k % 3).to_f32()
-        x.draw_zap(Zap { a: foot, b: foot + UP * high, life: 0.34, reach: 0.06, hold: 0.25, wide: if b > -0.3 { 1.15 } else { 0.7 }, ink: h.two * 1.5, cover: 0.45, style: R_FIRE, ..zap() })
+        x.draw_zap(Zap { a: foot, b: foot + UP * high, life: 0.34, reach: 0.06, hold: 0.25, wide: if b > -0.3 { 1.35 } else { 0.8 }, ink: h.ink * 1.6, cover: 0.45, style: R_FIRE, ..zap() })
         if b > -0.3 { spray(mut x, foot + UP * (high * 0.5), UP, EMBER, 1, 7.0, 0.42, 0.25) } }
     x.wait = 0.0
     let back = behind(x, at + UP * 0.6, 1.4)
@@ -270,18 +270,18 @@ fn clock(mut x: Fx, z: Zone, at: vec3, since: f32, life: f32) {
     let tick = k + fall * fall + (if k > 0.0 { sine(f * 38.0) * 0.10 * sat(1.0 - f * 3.2) } else { 0.0 })
     let turned = tick / 12.0 * TAU
     let heat = sat((since - life + HEAT) / HEAT)
-    x.lay(Print { at: at, radius: r * 1.06, life: 0.0, grow: 1.0, ink: vec3(0.02, 0.012, 0.02), much: 0.62 * up, drawing: D_SHADOW, layer: 0, ..print() })
+    x.lay(Print { at: at, radius: r * 1.5, life: 0.0, grow: 1.0, ink: vec3(0.02, 0.012, 0.02), much: 0.74 * up, drawing: D_SHADOW, layer: 0, ..print() })
     let half = clamp(turned * 0.5, 0.01, PI - 0.01)
     x.hollow = true
     warn_fan(mut x, at, from_heading(PI - half), r * up, half, z.team, 1.0)
     border(mut x, at, r, z.team)
     let glow = hue(if foe { DANGER } else { GOLD })
     let hot = hue(EMBER)
-    wheel(mut x, z.pos, r * 0.52 * up, 0.0 - turned, BRONZE * 1.1 + hot.ink * (heat * 0.9), blend3(BRASS, hot.core * 0.8, heat))
+    wheel(mut x, z.pos, r * 0.52 * up, 0.0 - turned, BRONZE * 1.1 + hot.ink * (heat * 0.28), blend3(BRASS, hot.core * 0.7, heat))
     for i in 0..6 { let hour = i.to_f32() * 2.0 + 1.0
         let a = PI - hour / 12.0 * TAU
         let lit = sat((tick - hour) * 1.5)
-        wheel(mut x, z.pos + vec2(sine(a), cosine(a)) * (r * 0.70), r * 0.315 * up, 0.18 + turned * 1.65, BRONZE + glow.ink * (0.13 * lit) + hot.ink * (heat * 0.7), blend3(BRASS * 0.8, glow.ink * 0.75, lit * 0.7) + hot.core * (heat * 0.5)) }
+        wheel(mut x, z.pos + vec2(sine(a), cosine(a)) * (r * 0.70), r * 0.315 * up, 0.18 + turned * 1.65, BRONZE + glow.ink * (0.13 * lit) + hot.ink * (heat * 0.18), blend3(blend3(BRASS * 0.8, glow.ink * 0.75, lit * 0.7), hot.core * 0.6, heat)) }
     for i in 1..13 { let n = i.to_f32()
         let a = PI - n / 12.0 * TAU
         let lit = tick > n - 0.04
