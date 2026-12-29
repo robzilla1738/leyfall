@@ -10,6 +10,8 @@ use crate.state.*
 use crate.fight.*
 use crate.bloom.*
 use crate.verbs.*
+use crate.walk.{halt}
+use crate.ground.{open_spot}
 
 const EYESPOT: f32 = 0.25      // more harm from behind
 const STILL: f32 = 2.0         // seconds the husk stands
@@ -24,7 +26,7 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
         0 => { let mut a = ability_new(aim(AIM_FAN, 4.6, 0.35), 30.0, per(rank, 6.5, -0.6), 0.10)
             a.aim.speed = 18.0
-            a.base = per(rank, 50.0, 30.0)
+            a.base = per(rank, 50.0, 25.0)
             a.by_attack = 0.38
             a.by_magic = 0.45
             a }
@@ -40,12 +42,12 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a }
         2 => { let mut a = ability_new(aim(AIM_DASH, 4.5, 0.9), 40.0, per(rank, 12.0, -1.0), 0.0)
             a.aim.moves = true
-            a.base = per(rank, 40.0, 22.0)
+            a.base = per(rank, 40.0, 20.0)
             a.by_attack = 0.28
             a.by_magic = 0.35
             a }
         _ => { let mut a = ability_new(aim(AIM_FOE, 4.2, 0.0), 100.0, per(rank, 95.0, -15.0), 0.12)
-            a.base = per(rank, 17.0, 8.0)       // each of five strikes, half as much again on the wounded
+            a.base = per(rank, 15.0, 8.0)       // each of five strikes, half as much again on the wounded
             a.by_attack = 0.14
             a.by_magic = 0.10
             a.show = 1.1
@@ -122,8 +124,11 @@ fn strike_from_the_dark(mut w: World, me: i32) {
     w.units[me].tag[1] = n + 1
     let d = turned(from_heading(w.units[foe].face), PI + (n - CUTS + 1).to_f32() * 2.5)
     let at = w.units[foe].pos
-    let beside = at + d * (w.units[foe].radius + 0.8)
-    blink(mut w, me, beside, 40.0)
+    let beside = open_spot(w, at + d * (w.units[foe].radius + 0.8), w.units[me].radius)
+    w.units[me].pos = beside
+    w.units[me].old = beside
+    halt(mut w, me)
+    regrid(mut w)
     face(mut w, me, d * -1.0)
     let a = ability(R, rank_of(w, me, R))
     let x = power(w, me, a) * (1.0 + 0.5 * (1.0 - w.units[foe].hp / w.units[foe].hp_max))
