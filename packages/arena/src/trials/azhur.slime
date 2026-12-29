@@ -1,4 +1,4 @@
-//! Does Azhur do what the bible says? Nothing is checked yet.
+//! Does Azhur do what the bible says?
 use kit.*
 use field.*
 use sim.*
@@ -12,4 +12,97 @@ use sim.growth.*
 use sim.shop.*
 use crate.bench.{ALL, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet, step_on, wait, well_placed}
 
-pub fn trial(mut w: World, mut t: Tally) {}
+const ME: i32 = 6
+const FOE: i32 = 2
+const OTHER: i32 = 3
+/// Everyone back to where they began, whole and ready, and nothing of his left on the field.
+fn afresh(mut w: World, foe: vec2, other: vec2) {
+    halt_all(mut w)
+    for k in 0..ZONES { w.zones[k].live = false }
+    for i in 4..12 { w.units[ME].own[i] = 0.0 }
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, FOE, foe)
+    put(mut w, OTHER, other)
+    for i in [ME, FOE, OTHER] { grown(mut w, i, 9)
+        free(mut w, i) }
+    wait(mut w, 0.1)
+}
+fn cloud_of(w: World) -> i32 { let mut found = -1
+    for k in 0..ZONES { if w.zones[k].live && w.zones[k].look == 63 { found = k } }
+    found }
+pub fn trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    let away = vec2(-20.0, 20.0)
+    // Forked Bolt: only after its moment, and only along the line
+    afresh(mut w, vec2(6.0, 0.0), vec2(4.0, 3.0))
+    let a = w.units[FOE].hp
+    let b = w.units[OTHER].hp
+    bid(mut w, ME, O_CAST, Q, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.25)
+    let early = w.units[FOE].hp
+    wait(mut w, 0.35)
+    let bare = a - w.units[FOE].hp
+    expect(mut t, early >= a - 0.1 && bare > 60.0 && w.units[OTHER].hp >= b - 0.1, "Forked Bolt strikes its line after a warning")
+    // Hailcloud: silence, then a slow for as long as one stays
+    afresh(mut w, vec2(5.0, 0.0), away)
+    bid(mut w, ME, O_CAST, W, -1, vec2(5.0, 0.0))
+    wait(mut w, 0.75)
+    expect(mut t, w.units[FOE].state[S_SILENCE] > 0.3 && w.units[FOE].state[S_SLOW] > 0.0, "Hailcloud silences where it lands")
+    wait(mut w, 1.6)
+    expect(mut t, w.units[FOE].state[S_SILENCE] <= 0.0 && close_to(w.units[FOE].amount[S_SLOW], 0.30, 0.01) && cloud_of(w) >= 0, "and goes on slowing")
+    // the bolt bursts it: more than the bolt alone, and out to the side of the line
+    let c = w.units[FOE].hp
+    put(mut w, OTHER, vec2(5.0, 2.6))
+    let c8 = w.units[OTHER].hp
+    bid(mut w, ME, O_CAST, Q, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.7)
+    expect(mut t, cloud_of(w) < 0 && c - w.units[FOE].hp > bare * 1.4 && w.units[OTHER].hp < c8 - 30.0, "a Forked Bolt through the cloud bursts it")
+    wait(mut w, 4.0)
+    // Thunderstep: 4.5 away, or on to a cloud within 9, and he need only point near it
+    afresh(mut w, vec2(4.5, 0.6), away)
+    let e = w.units[FOE].hp
+    bid(mut w, ME, O_CAST, E, -1, vec2(9.0, 0.0))
+    wait(mut w, 0.6)
+    expect(mut t, close_to(w.units[ME].pos.x, 4.5, 0.8) && w.units[FOE].hp < e - 50.0, "Thunderstep carries him 4.5 and strikes where he lands")
+    afresh(mut w, vec2(8.0, 0.0), away)
+    bid(mut w, ME, O_CAST, W, -1, vec2(7.4, 0.0))
+    wait(mut w, 0.8)
+    put(mut w, ME, vec2(-1.0, 0.0))
+    wait(mut w, 0.1)
+    bid(mut w, ME, O_CAST, E, -1, vec2(6.0, 1.6))
+    wait(mut w, 0.6)
+    expect(mut t, dist(w.units[ME].pos, vec2(7.4, 0.0)) < 1.6, "Thunderstep to a cloud goes further")
+    // Charged Air: whoever crosses his path takes 8% more from him, and nobody else does
+    afresh(mut w, vec2(6.0, 0.0), away)
+    let before = w.units[FOE].hp
+    bid(mut w, ME, O_CAST, Q, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.7)
+    let plain = before - w.units[FOE].hp
+    afresh(mut w, vec2(-9.0, 9.0), away)
+    bid(mut w, ME, O_MOVE, 0, -1, vec2(6.0, 0.0))
+    wait(mut w, 1.7)
+    let on = w.units[ME].own[4 + FOE % 5]
+    put(mut w, FOE, vec2(2.0, 0.0))
+    wait(mut w, 0.3)
+    expect(mut t, on <= 0.0 && w.units[ME].own[4 + FOE % 5] > 2.5, "his path charges whoever touches it")
+    put(mut w, ME, vec2(8.0, 0.0))
+    wait(mut w, 0.1)
+    let g = w.units[FOE].hp
+    bid(mut w, ME, O_CAST, Q, -1, vec2(2.0, 0.0))
+    wait(mut w, 0.7)
+    let more = (g - w.units[FOE].hp) / plain
+    expect(mut t, close_to(more, 1.08, 0.02), "a charged foe takes 8% more ({more})")
+    wait(mut w, 5.5)
+    expect(mut t, w.units[ME].own[4 + FOE % 5] <= 0.0 && w.units[ME].own[0] <= 0.0, "and it wears off")
+    // Eye of the Storm: heavy on who stays, a stun for who crosses the wall
+    afresh(mut w, vec2(6.0, 0.0), vec2(6.0, 3.4))
+    let h = w.units[FOE].hp
+    let h8 = w.units[OTHER].hp
+    bid(mut w, ME, O_CAST, R, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.5)
+    bid(mut w, OTHER, O_MOVE, 0, -1, vec2(6.0, 9.0))
+    wait(mut w, 0.6)
+    expect(mut t, w.units[OTHER].state[S_STUN] > 0.3 && w.units[FOE].state[S_STUN] <= 0.0 && w.units[FOE].hp >= h - 0.1, "the wall of the Eye stuns who crosses it")
+    wait(mut w, 0.9)
+    expect(mut t, w.units[FOE].hp < h - 200.0 && w.units[OTHER].hp >= h8 - 0.1, "and it closes on who stayed inside")
+}
