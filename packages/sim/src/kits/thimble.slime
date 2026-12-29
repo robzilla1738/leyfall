@@ -1,6 +1,8 @@
-//! Thimble, the Lantern Keeper. Support, Astral with Wild. A plain kit: right numbers, simple shapes.
-//! Looks: 50 attack, 51 the skipping star, 52 Hat Trick (zone), 53 Open the Lantern (zone).
-//! own 0-3: how ready the small star is 0..1; none; none; none.
+//! Thimble, the Lantern Keeper. Support, Astral with Wild.
+//! Looks: 50 attack, 51 the skipping star, 52 Hat Trick (zone: `a` 0 where he goes in, else where he comes out), 53 Open the Lantern (zone, beats three times),
+//! 54 the small star on its way to a friend, 55 Moss Cloak (zone, moves with who wears it), 56 an attack that carries the small star.
+//! For the animation, own 0-3: how ready the small star is 0..1; 1 while the great star is out of the lantern; none; none.
+//! Told (E_KIT): 0 the small star is ready, 1 a Moss Cloak was not used up and heals.
 use kit.*
 use crate.types.*
 use crate.magic.*
@@ -10,38 +12,54 @@ use crate.fight.*
 use crate.bloom.*
 use crate.verbs.*
 
-pub fn base() -> Base { Base { hp: 565.0, hp_up: 86.0, mana: 420.0, mana_up: 44.0, attack: 50.0, attack_up: 2.7, armor: 27.0, armor_up: 3.9, ward: 30.0, ward_up: 1.3, rate: 0.63, rate_up: 0.017,
+const EVERY: f32 = 8.0         // seconds from one small star to the next
+const NEAR: f32 = 8.0          // how far it goes to find somebody
+const HOP: f32 = 5.0           // how far the skipping star goes on
+const TENDER: f32 = 0.7        // share of its harm that it heals
+const UNDER: f32 = 0.36        // seconds he is in the hat, near or far
+const SHINE: f32 = 0.9         // from one light of the lantern to the next
+// the rest of `own`: 4 seconds the small star has gathered, 5 seconds the great star stays out
+pub fn base() -> Base { Base { hp: 565.0, hp_up: 86.0, mana: 420.0, mana_up: 44.0, attack: 51.0, attack_up: 2.8, armor: 27.0, armor_up: 3.9, ward: 30.0, ward_up: 1.3, rate: 0.63, rate_up: 0.017,
     regen: 0.9, regen_up: 0.1, mana_regen: 2.6, mana_regen_up: 0.18, reach: 5.4, speed: 3.85, radius: 0.42 } }
 pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
-        0 => { let mut a = ability_new(aim(AIM_ANY, 7.0, 0.0), 50.0, per(rank, 7.5, -0.4), 0.12)
+        0 => { let mut a = ability_new(aim(AIM_ANY, 7.0, 0.0), 50.0, per(rank, 7.5, -0.4), 0.18)
+            a.show = 0.55
             a.aim.speed = 14.0
             a.aim.heal = true
-            a.base = per(rank, 50.0, 30.0)
-            a.by_magic = 0.45
-            a.a = 4.0       // how many it meets
+            a.base = per(rank, 60.0, 30.0)
+            a.by_magic = 0.50
+            a.a = 4.0                       // how many it meets
+            a.b = TENDER
             a }
-        1 => { let mut a = ability_new(aim(AIM_FRIEND, 6.5, 0.0), 60.0, per(rank, 12.0, -0.8), 0.0)
+        1 => { let mut a = ability_new(aim(AIM_FRIEND, 6.5, 0.0), 60.0, per(rank, 12.0, -0.8), 0.12)
+            a.show = 0.55
             a.aim.heal = true
             a.aim.harm = false
             a.walk = true
             a.base = per(rank, 70.0, 45.0)
             a.by_magic = 0.60
-            a.a = 3.0
+            a.a = 3.0                       // seconds
+            a.b = 0.6                       // share of what is left that heals
             a }
         2 => { let mut a = ability_new(aim(AIM_DASH, 5.5, 1.6), 60.0, per(rank, 16.0, -1.2), 0.10)
+            a.show = 0.95
             a.aim.moves = true
-            a.base = per(rank, 50.0, 30.0)
-            a.by_magic = 0.40
+            a.base = per(rank, 60.0, 35.0)
+            a.by_magic = 0.45
+            a.a = 1.8                       // how far it knocks foes aside
+            a.b = 0.25                      // haste for friends on the way
+            a.c = 2.0                       // and its seconds
             a }
         _ => { let mut a = ability_new(aim(AIM_SPOT, 7.0, 3.6), 100.0, per(rank, 120.0, -15.0), 0.30)
             a.aim.delay = 0.40
             a.aim.holds = true
             a.aim.heal = true
-            a.base = per(rank, 120.0, 80.0)
-            a.by_magic = 0.55
-            a.a = 1.25      // stunned
+            a.base = per(rank, 130.0, 85.0)
+            a.by_magic = 0.60
+            a.a = 1.25                      // stunned
             a.b = per(rank, 60.0, 35.0)     // each of three times it heals
+            a.c = 0.25                      // and this share of his magic
             a }
     }
 }
@@ -55,63 +73,195 @@ pub fn cast(mut w: World, me: i32, c: Cast) {
         0 => { let x = if w.units[c.to].team == w.units[me].team { 0.0 } else { c.harm }
             let k = shoot_at(mut w, me, Q, 51, c.to, c.a.aim.speed, x)
             w.bolts[k].friends = true
-            w.bolts[k].pierce = 3
+            w.bolts[k].pierce = c.a.a.trunc_i32() - 1
             w.bolts[k].a = c.harm }
-        1 => { shield(mut w, me, c.to, c.harm, c.a.a) }
-        2 => { lay(mut w, me, E, 52, p, c.a.aim.width, 0.0, 0.4, 0.0)
-            let t = dash_to(mut w, me, c.at, c.a.aim.range, 14.0, D_OVER)
-            let f = pals(w, me, (p + c.at) * 0.5, c.a.aim.range * 0.5 + 1.0)
-            for i in 0..f.n { give(mut w, f.id[i], S_HASTE, 2.0, 0.25, me) }
-            let _ = lay(mut w, me, E, 52, c.at, c.a.aim.width, t, t + 0.4, c.harm) }
-        _ => { let k = lay(mut w, me, R, 53, c.at, c.a.aim.width, c.a.aim.delay, 3.5, c.harm)
-            w.zones[k].beat = 0.9
+        1 => { let had = much(w, c.to, S_SHIELD)
+            // it outlives the cloak by a moment, so that its end can see what is left
+            shield(mut w, me, c.to, c.harm, c.a.a + 0.15)
+            let q = w.units[c.to].pos
+            let k = lay(mut w, me, W, 55, q, 1.0, 0.0, c.a.a, 0.0)
+            w.zones[k].follow = c.to
+            w.zones[k].a = much(w, c.to, S_SHIELD) - had
+            w.zones[k].b = c.a.b }
+        2 => { let far = clamp(dist(p, c.at), 0.6, c.a.aim.range)
+            lay(mut w, me, E, 52, p, c.a.aim.width, 0.0, 0.5, 0.0)
+            let f = pals(w, me, (p + c.at) * 0.5, far * 0.5 + 1.2)
+            for i in 0..f.n { give(mut w, f.id[i], S_HASTE, c.a.c, c.a.b, me) }
+            give(mut w, me, S_SAFE, UNDER, 1.0, me)
+            let t = dash_to(mut w, me, c.at, c.a.aim.range, far / UNDER, D_OVER)
+            let k = lay(mut w, me, E, 52, c.at, c.a.aim.width, t, t + 0.5, c.harm)
+            w.zones[k].a = c.a.a }
+        _ => { let k = lay(mut w, me, R, 53, c.at, c.a.aim.width, c.a.aim.delay, c.a.aim.delay + SHINE * 3.0 + 0.4, c.harm)
+            w.zones[k].beat = SHINE
             w.zones[k].a = c.a.a
-            w.zones[k].b = c.a.b + 0.25 * w.units[me].magic
+            w.zones[k].b = c.a.b + c.a.c * w.units[me].magic
+            w.units[me].own[5] = c.a.aim.delay + SHINE * 3.0 + 0.5
             burst(mut w, me, c.at, 4.0, 0.6) }
     }
 }
 pub fn again(mut w: World, me: i32, c: Cast) {}
 pub fn tick(mut w: World, me: i32) {
-    w.units[me].own[4] = min(w.units[me].own[4] + DT, 8.0)
-    w.units[me].own[0] = w.units[me].own[4] / 8.0
+    if w.units[me].own[4] < EVERY { w.units[me].own[4] = min(w.units[me].own[4] + DT, EVERY)
+        if w.units[me].own[4] >= EVERY { let p = w.units[me].pos
+            tell(mut w, me, 0, p, vec2(0.0, 0.0)) } }
+    w.units[me].own[0] = w.units[me].own[4] / EVERY
+    w.units[me].own[5] = max(w.units[me].own[5] - DT, 0.0)
+    w.units[me].own[1] = flag(w.units[me].own[5] > 0.0)
 }
-pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {}
-pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {
-    if w.units[me].own[4] < 8.0 { return }
+/// The friend the small star would go to, or -1: it waits until somebody needs it.
+fn needy(w: World, me: i32) -> i32 { let p = w.units[me].pos
+    let j = frailest(w, pals(w, me, p, NEAR), -1)
+    if j >= 0 && w.units[j].hp < w.units[j].hp_max * 0.97 { j } else { -1 } }
+pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {
+    if w.units[me].own[4] < EVERY || needy(w, me) < 0 { return }
     w.units[me].own[4] = 0.0
-    let p = w.units[me].pos
-    let j = frailest(w, pals(w, me, p, 8.0), -1)
-    let a = 20.0 + 6.0 * w.seats[me].level.to_f32() + 0.2 * w.units[me].magic
-    if j >= 0 { heal(mut w, me, j, a) }
+    b.look = 56
+    b.mark = 1.0
+}
+pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {
+    if b.mark < 1.0 { return }
+    let j = needy(w, me)
+    if j < 0 { return }
+    let at = w.units[foe].pos
+    let k = shoot_at(mut w, me, ASIDE, 54, j, 13.0, 0.0)
+    w.bolts[k].friends = true
+    w.bolts[k].pos = at
+    w.bolts[k].old = at
+    w.bolts[k].a = 20.0 + 6.0 * w.seats[me].level.to_f32() + 0.2 * w.units[me].magic
+}
+/// Where the skipping star goes from `from`, or -1: to champions first, but to a friend only if it does him good.
+fn onward(w: World, team: i32, from: vec2, hit: [u32; 10]) -> i32 {
+    let mut next = -1
+    let mut low = 999.0
+    let f = around(w, from, HOP, 9, F_CHAMP + F_MINION + F_BEAST)
+    for i in 0..f.n { let j = f.id[i]
+        let friend = w.units[j].team == team
+        if marked(hit, j) || !shown(w, j, team) || friend && w.units[j].kind != K_CHAMP { continue }
+        let d = dist(w.units[j].pos, from) + if !is_champ(w, j) { 20.0 } else if friend && w.units[j].hp > w.units[j].hp_max * 0.95 { 40.0 } else { 0.0 }
+        if d < low { low = d
+            next = j } }
+    next
 }
 pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
     if foe < 0 { return }
     let b = w.bolts[k]
-    if w.units[foe].team == b.team { heal(mut w, me, foe, b.a * 0.7) }
-    // on to the next one it has not met, champions first
-    let mut next = -1
-    let mut low = 999.0
-    let f = around(w, b.pos, 5.0, 9, F_CHAMP + F_MINION + F_BEAST)
-    for i in 0..f.n { let j = f.id[i]
-        if marked(b.hit, j) || j == foe || j == me || !shown(w, j, b.team) || w.units[j].team == b.team && w.units[j].kind != K_CHAMP { continue }
-        let d = dist(w.units[j].pos, b.pos) + if is_champ(w, j) { 0.0 } else { 20.0 }
-        if d < low { low = d
-            next = j } }
+    if b.look == 54 { heal(mut w, me, foe, b.a)
+        return }
+    if w.units[foe].team == b.team { heal(mut w, me, foe, b.a * TENDER) }
+    let next = onward(w, b.team, b.pos, b.hit)
     if next >= 0 { w.bolts[k].target = next
         w.bolts[k].harm = if w.units[next].team == b.team { 0.0 } else { b.a } } else { w.bolts[k].pierce = 0 }
 }
+/// `n` is 0 when the zone goes off, 1, 2 ... for each beat after it, -1 when it is over.
 pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
     let z = w.zones[k]
-    let f = foes_in(w, k)
-    if z.look == 52 && n == 0 { for i in 0..f.n { let d = dir2(w.units[f.id[i]].pos - z.pos)
-        push(mut w, f.id[i], d, 1.6) } }
-    if z.look == 53 && n == 0 { give_all(mut w, me, f, S_STUN, z.a, 1.0) }
+    if z.look == 52 && n == 0 && z.a > 0.0 { let f = foes_in(w, k)
+        for i in 0..f.n { let d = dir2(w.units[f.id[i]].pos - z.pos)
+            push(mut w, f.id[i], d, z.a) } }
+    if z.look == 53 && n == 0 { let f = foes_in(w, k)
+        give_all(mut w, me, f, S_STUN, z.a, 1.0) }
     if z.look == 53 && n > 0 { let g = pals_in(w, k)
         for i in 0..g.n { heal(mut w, me, g.id[i], z.b) } }
+    if z.look == 55 && n < 0 && z.follow >= 0 { let i = z.follow
+        let left = min(much(w, i, S_SHIELD), z.a)
+        if left < 1.0 { return }
+        w.units[i].amount[S_SHIELD] -= left
+        w.units[i].shield = w.units[i].amount[S_SHIELD]
+        if w.units[i].shield < 1.0 { lose(mut w, i, S_SHIELD) }
+        heal(mut w, me, i, left * z.b)
+        tell(mut w, me, 1, z.pos, vec2(0.0, 0.0)) }
 }
 pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {}
 pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {}
 pub fn takedown(mut w: World, me: i32, foe: i32) {}
 pub fn fall(mut w: World, me: i32) -> bool { false }
+
+// ---------------------------------------------------------------- advice to bots
+fn health(w: World, i: i32) -> f32 { w.units[i].hp / max(w.units[i].hp_max, 1.0) }
+fn foes_by(w: World, me: i32, at: vec2, r: f32) -> i32 { champs_of(w, in_ring(w, me, at, r)).n }
+/// What a skipping star is worth that begins at `j`: a foe counts 1, a friend as much as he lacks, a minion little.
+fn worth(w: World, me: i32, j: i32) -> f32 {
+    let team = w.units[me].team
+    let mut hit = [0u32; 10]
+    let mut at = j
+    let mut sum = 0.0
+    for _ in 0..4 { if at < 0 { break }
+        sum += if !is_champ(w, at) { 0.15 } else if w.units[at].team == team { min((1.0 - health(w, at)) * 2.4, 1.6) } else { 1.0 }
+        mark(mut hit, at)
+        at = onward(w, team, w.units[at].pos, hit) }
+    sum
+}
+fn best_star(w: World, me: i32) -> Urge {
+    let p = w.units[me].pos
+    let team = w.units[me].team
+    let f = around(w, p, 7.0, 9, F_CHAMP + F_MINION + F_BEAST)
+    let mut best = -1
+    let mut most = if w.units[me].mana > w.units[me].mana_max * 0.55 { 1.15 } else { 1.9 }
+    for i in 0..f.n { let j = f.id[i]
+        if !shown(w, j, team) || w.units[j].team == team && !is_champ(w, j) { continue }
+        let v = worth(w, me, j)
+        if v > most { most = v
+            best = j } }
+    if best < 0 { return not_now() }
+    now_at(w.units[best].pos, best)
+}
+/// Whoever is being hit by somebody who matters, the weakest first.
+fn in_need(w: World, me: i32, r: f32) -> i32 {
+    let p = w.units[me].pos
+    let f = pals(w, me, p, r)
+    let mut best = -1
+    let mut low = 0.88
+    for i in 0..f.n { let j = f.id[i]
+        let h = health(w, j) + if j == me { 0.08 } else { 0.0 }
+        if w.units[j].struck < 0.7 && h < low && (foes_by(w, me, w.units[j].pos, 7.5) > 0 || h < 0.4) { low = h
+            best = j } }
+    best
+}
+/// The lantern goes where it holds two foes, or where a friend is about to fall, or where one foe can be finished with a friend beside him.
+fn best_place(w: World, me: i32) -> Urge {
+    let p = w.units[me].pos
+    let f = champs_of(w, in_ring(w, me, p, 9.0))
+    let mut best = vec2(0.0, 0.0)
+    let mut most = 1.95
+    for i in 0..f.n { let a = w.units[f.id[i]]
+        if !shown(w, f.id[i], w.units[me].team) { continue }
+        for k in i..f.n { let b = w.units[f.id[k]]
+            // where the middle between them will be when it opens
+            let to = (a.pos + b.pos) * 0.5 + (a.pos - a.old + b.pos - b.old) * 7.0
+            let d = to - p
+            let at = if len2(d) > 7.0 { p + dir2(d) * 7.0 } else { to }
+            let g = pals(w, me, at, 4.5)
+            let j = frailest(w, g, -1)
+            let low = if j >= 0 { health(w, j) } else { 1.0 }
+            let mut v = foes_by(w, me, at, 3.2).to_f32() * (if g.n > 0 { 1.0 } else { 0.8 })
+            if low < 0.35 { v += 1.1 }
+            if g.n > 1 && (health(w, f.id[i]) < 0.45 || health(w, f.id[k]) < 0.45) { v += 1.0 }
+            if v > most { most = v
+                best = at } } }
+    if most < 1.96 { return not_now() }
+    now_at(best, -1)
+}
+/// Into the hat to stand by a friend in trouble, between him and whoever is after him; or away from there himself.
+fn way_out(w: World, me: i32) -> Urge {
+    let p = w.units[me].pos
+    let j = in_need(w, me, 8.0)
+    if j >= 0 && j != me && health(w, j) < 0.5 && health(w, me) > 0.35 { let q = w.units[j].pos
+        let g = champs_of(w, in_ring(w, me, q, 3.5))
+        if g.n > 0 && dist(p, q) > 2.0 { let at = w.units[g.id[0]].pos
+            let mid = q + (at - q) * 0.6
+            if dist(p, mid) < 6.0 { return now_at(mid, -1) } } }
+    if health(w, me) < 0.4 && w.units[me].struck < 0.8 { let g = champs_of(w, in_ring(w, me, p, 4.0))
+        if g.n > 0 { let from = w.units[g.id[0]].pos
+            return now_at(p + dir2(p - from) * 5.5, -1) } }
+    not_now()
+}
 /// When bots should use this ability; `foe` is the champion they fight, or -1. See `Urge`.
-pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge { as_usual() }
+pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
+    match slot {
+        0 => best_star(w, me)
+        1 => { let j = in_need(w, me, 6.5)
+            if j >= 0 { now_at(w.units[j].pos, j) } else { not_now() } }
+        2 => way_out(w, me)
+        _ => best_place(w, me)
+    }
+}

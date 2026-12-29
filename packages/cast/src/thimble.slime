@@ -778,14 +778,15 @@ fn fallen(o: Doll, t: f32) -> Doll {
     low.x.eyes = -0.7
     low.x.squash = -0.26
     let mut d = o.toward(hit, ease_out(t / 0.10)).toward(low, ramp(0.12, 0.34, t))
-    let k = ease_in(sat((t - 0.30) / 0.16))
-    d.x.body = blend(1.0, 0.03, ramp(0.30, 0.44, t))
-    d.x.fall = ramp(0.26, 0.30, t)
-    // it drops, bounces once on its own brim, and lets out its air
-    d.x.ground = vec3(0.0, blend(0.80, 0.34, k) + 0.09 * sine(sat((t - 0.46) / 0.12) * PI) - 0.02 * ramp(0.56, 0.9, t), 0.0)
-    d.x.hat = blend3(d.x.hat, vec3(0.06, 0.12, 0.05), k)
-    d.x.brim = 0.60 * k + 0.35 * jolt(t, 0.46)
-    d.x.tip = blend3(d.x.tip, vec3(-0.55, 0.5, 0.0), ramp(0.46, 0.86, t))
+    // it presses him down as it comes, bounces once on its own brim, and lets out its air
+    let k = ease_in(sat((t - 0.26) / 0.20))
+    let high = blend(0.84, 0.27, k)
+    d.x.body = min(high * 1.10, 1.0) * (1.0 - ramp(0.42, 0.47, t))
+    d.x.fall = ramp(0.22, 0.27, t)
+    d.x.ground = vec3(0.0, high + 0.08 * sine(sat((t - 0.46) / 0.12) * PI) - 0.13 * ramp(0.58, 0.95, t), 0.0)
+    d.x.hat = blend3(d.x.hat, vec3(0.03, 0.10, 0.03), k)
+    d.x.brim = 0.30 * span(t, 0.30, 0.56, 0.10) + 0.25 * jolt(t, 0.46) - 0.06 * ramp(0.6, 0.9, t)
+    d.x.tip = blend3(d.x.tip, vec3(-0.45, 0.7, 0.0), ramp(0.46, 0.90, t))
     d.x.star = blend(d.x.star, 1.35, ramp(0.40, 0.52, t)) * (1.0 - ramp(0.90, 1.0, t))
     d }
 /// Going home: sits down with his boots stuck out, the hat comes down round him like the cap of a mushroom, and the star burns brighter and brighter.
@@ -934,7 +935,7 @@ fn settle(r: Rig, c: Cue, d: Doll, soft: Mood, slow: Mood, hung: Mood, calm: f32
     if x.fall > 0.0 { let on = r.stand(p, HAT)
         r.put(mut p, HAT, blend3(on.at, x.ground, x.fall))
         r.face(mut p, HAT, qmix(on.turn, qmul(turn(vec3(0.0, 1.0, 0.0), x.spin), euler(x.hat.x, x.hat.y, x.hat.z)), x.fall))
-        if c.act == A_DEATH { p.swell(HAT, vec3(1.0 + 0.05 * ramp(0.46, 0.9, c.t), 1.0 - 0.42 * ramp(0.46, 0.92, c.t), 1.0 + 0.05 * ramp(0.46, 0.9, c.t))) } }
+        if c.act == A_DEATH { p.swell(HAT, vec3(1.0 + 0.05 * ramp(0.46, 0.9, c.t), 1.0 - 0.45 * ramp(0.52, 0.95, c.t), 1.0 + 0.05 * ramp(0.46, 0.9, c.t))) } }
     // the brim flaps, the point swings after
     let beat = clamp(slow.at.y * 1.7 * calm, -0.45, 0.6) + x.brim + 0.03 * sine(c.time * 2.3)
     p.bend(PEAK, 0.0 - beat * 0.55 - 0.08 * c.pace, 0.0, 0.0)
