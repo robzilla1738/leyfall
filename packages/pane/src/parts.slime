@@ -105,7 +105,8 @@ impl Pen {
         self.vessel(bar, vec2(bar.h * 0.7, bar.h * 0.7), (r.h * 0.5 + long * v) / r.w, 0.0, 0.0, 0.0, 0.0, tint(0xffd48au32, 1.0), tint(0x9c4c3cu32, 1.0), GOLD_DEEP, 0.0)
         if k > 0.01 { self.glow(x0 + long * v, y, r.h * 2.0, r.h * 2.0, thin(tint(0xffc060u32, 1.0), 0.35 * k)) }
         self.gem(x0 + long * v, y, r.h * (0.62 + 0.10 * k), r.h * (0.86 + 0.12 * k), 0.95, tint(0xfff2d0u32, 1.0), tint(0xb06a3cu32, 1.0), GOLD_LIGHT, CLEAR)
-        self.spot(id, r)
+        let place = self.blunt(r)
+        self.spot(id, place)
         v
     }
     /// A switch. Returns how it should stand.
@@ -123,7 +124,8 @@ impl Pen {
         self.plate(r, e)
         let x = blend(r.x + r.h * 0.55, r.right() - r.h * 0.55, k)
         self.gem(x, r.mid_y(), r.h * 0.56, r.h * 0.74, 0.35 + 0.65 * k, mingle(QUIET, tint(0xfff2d0u32, 1.0), k), mingle(FAINT, tint(0xb06a3cu32, 1.0), k), mingle(GOLD_DEEP, GOLD_LIGHT, k), thin(tint(0xffc870u32, 1.0), 0.5 * k))
-        self.spot(id, r)
+        let place = self.blunt(r)
+        self.spot(id, place)
         now
     }
     /// A place in a list or a card to pick. Draws its ground and returns how warm it is, 0 to 1. Ask `clicked` yourself.
@@ -218,4 +220,49 @@ impl Pen {
         self.plate(r, e)
         self.text_in(r, l, label)
     }
+
+    // ------------------------------------------------------------ pages for fingers, see docs/TOUCH.md
+    /// Units to a point on such a page. A tablet lies further from the eye than a phone, so there everything is a little larger.
+    pub fn dot(self) -> f32 { if self.phone { self.thumb } else { min(self.thumb * 1.25, min(self.w / 800.0, self.h / 480.0)) } }
+    /// The ground of a page: all of a phone's screen, a panel in the middle of a tablet's. Gives the place where things may stand, clear of
+    /// notches: 552 by 304 points on the smallest phone, 740 by 374 on a tablet.
+    pub fn leaf(mut self, ink: vec4) -> Rect {
+        let t = self.dot()
+        let all = rect(0.0, 0.0, self.w, self.h)
+        if !self.phone { self.fill(all, 0.0, 0.0, vec4(0.03, 0.02, 0.07, 0.45), vec4(0.02, 0.01, 0.05, 0.65))
+            self.spot(-1, all)
+            let r = around(all.w * 0.5, all.h * 0.5, 776.0 * t, 410.0 * t)
+            self.panel(r, ink)
+            return r.inset(18.0 * t) }
+        self.fill(all, 0.0, 0.0, tint(0x221b3bu32, 1.0), tint(0x0b0818u32, 1.0))
+        self.glow(all.w * 0.5, 0.0, all.w * 0.9, 190.0 * t, thin(ink, 0.10))
+        self.spot(-1, all)
+        let e = self.edge
+        let x = max(e.x, 8.0 * t)
+        let y = max(e.y, 8.0 * t)
+        rect(x, y, self.w - x - max(e.z, 8.0 * t), self.h - y - max(e.w, 8.0 * t))
+    }
+    /// The place that answers for a small thing: for a finger never less than 40 points either way.
+    fn blunt(self, r: Rect) -> Rect { if !self.touch { return r }
+        around(r.mid_x(), r.mid_y(), max(r.w, 40.0 * self.thumb), max(r.h, 40.0 * self.thumb)) }
+    /// The way out of a page: a cross in a small cut plate. True when it was pressed.
+    pub fn way_out(mut self, id: i32, r: Rect) -> bool {
+        let k = self.heat(id, false)
+        let b = around(r.mid_x(), r.mid_y(), min(r.w, r.h) * 0.88, min(r.w, r.h) * 0.88)
+        let mut e = enamel()
+        e.radius = b.h * 0.28
+        e.look = all_corners(C_CUT)
+        e.head = mingle(ENAMEL_HIGH, tint(0x7a62c8u32, 0.96), 0.4 * k)
+        e.line = mingle(thin(GOLD, 0.75), GOLD_LIGHT, k)
+        self.plate(b, e)
+        let d = b.h * 0.19
+        let c = mingle(CREAM, WHITE, k)
+        self.rule(b.mid_x() - d, b.mid_y() - d, b.mid_x() + d, b.mid_y() + d, b.h * 0.07, c, c)
+        self.rule(b.mid_x() + d, b.mid_y() - d, b.mid_x() - d, b.mid_y() + d, b.h * 0.07, c, c)
+        self.spot(id, r)
+        self.clicked == id
+    }
+    /// Whether a finger that came down on `id` was lifted just now. A browser fills its screen or makes a sound only then.
+    pub fn lifted(self, id: i32) -> bool { for f in self.hand.fingers { if f.gone && f.on == id { return true } }
+        false }
 }

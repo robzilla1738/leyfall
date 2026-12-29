@@ -47,6 +47,7 @@ pub const KEY_SEED: usize = 9usize
 pub const KEY_NET: usize = 10usize    // 0 alone, 1 connecting, 2 in a room, 3 lost
 pub const KEY_TABS: usize = 11usize   // who can play together: 0 everyone over a relay, 1 only tabs of this browser, 2 nobody
 pub const KEY_TOUCH: usize = 12usize  // 1 when the last hand on the game was a finger
+pub const KEY_FILL: usize = 13usize   // 1 when the browser can give the page the whole screen
 pub const KEY_COUNT: usize = 15usize  // events
 pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 key up, 3 button down, 4 button up, 5 wheel, 6 letter, 7 focus lost, 8 finger down, 9 finger up), code, x, y
 pub const KEY_EDGES: usize = 900usize // pixels at the left, top, right and bottom that a notch or a bar takes
@@ -90,6 +91,7 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
         gallery.sheet(mut g.pen, g.scene - SHEETS)
         g.pen.send(mut g.deck)
         return }
+    g.desk.can_fill = keys[KEY_FILL] > 0.5
     g.front.ready = keys[KEY_READY]
     g.front.tabs = keys[KEY_TABS] >= 1.0
     g.front.sealed = keys[KEY_TABS] == 2.0
@@ -360,6 +362,10 @@ pub fn ordered(mut g: Game, i: i32, part: i32) -> f32 {
     let o = g.desk.queue[i.to_usize()]
     match part { 0 => o.kind.to_f32(), 1 => o.a.to_f32(), 2 => o.target.to_f32(), 3 => o.at.x, _ => o.at.y }
 }
+/// Opens a page of the match for tools that have no key for it: hud.PAGE_*, 3 the scores.
+@export("open_page")
+pub fn open_page(mut g: Game, n: i32) { g.desk.page = if n < 3 { n } else { PAGE_NONE }
+    g.desk.scores = n == 3 }
 /// How many leaves the glass of the last picture was made of (room for pane.QUADS), and which page is open.
 @export("leaves")
 pub fn leaves(mut g: Game) -> i32 { g.pen.n }
