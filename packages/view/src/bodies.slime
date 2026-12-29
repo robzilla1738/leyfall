@@ -12,6 +12,7 @@ use crate.frame.*
 const MELT: f32 = 0.13
 /// Figures posed in one picture, a row of the bone texture each.
 const ROWS: i32 = 192
+const WAKING: f32 = 3.2
 const THINGS: i32 = 420
 
 /// What is remembered of one unit.
@@ -30,6 +31,7 @@ pub struct Body {
     pub aim: vec3, pub look: vec3, pub point: vec3,
     pub act: i32, pub act_n: i32, pub since: f32,  // since: seconds in this act, for melting
     pub posed: bool,
+    pub heat: f32, pub lost: f32,   // Spires and Heartwells: anger (see `wrath`) and what has broken off so far, both on their way there
     pub coat: i32, pub coat_t: f32, pub coat_much: f32,    // magic that lies on it: 1 + magic, seconds left, how thick now
 }
 /// Something ready to draw.
@@ -68,9 +70,9 @@ pub fn team_ink(team: i32) -> vec3 { if team == 0 { hex(0xff8a34u32) } else if t
 /// Colour of a magic (sim.magic), for light.
 pub fn magic_glow(m: i32) -> vec3 { match m { 0 => hex(0xff5a24u32), 1 => hex(0x9fe8ffu32), 2 => hex(0xffe14au32), 3 => hex(0x6fdc4au32), 4 => hex(0xa77bffu32), _ => hex(0xe23b7au32) } }
 
-/// Waits before it comes apart, and how long that takes.
+/// Waits before it comes apart, and how long that takes. A Spire crumbles by itself, and a Heartwell stays as it broke.
 fn ending(kind: i32, form: i32) -> vec2 {
-    match kind { 1 => vec2(1.10, 1.20), 2 => vec2(0.38, 0.60), 3 => if form >= 4 { vec2(1.7, 2.0) } else { vec2(0.9, 0.9) }, 4 => vec2(1.0, 1.5), 5 => vec2(1.2, 2.6), _ => vec2(0.0, 0.5) }
+    match kind { 1 => vec2(1.10, 1.20), 2 => vec2(0.38, 0.60), 3 => if form >= 4 { vec2(1.7, 2.0) } else { vec2(0.9, 0.9) }, 4 => vec2(2.9, 0.3), 5 => vec2(9999.0, 1.0), _ => vec2(0.0, 0.5) }
 }
 fn spring3(mut x: vec3, mut v: vec3, goal: vec3, rate: f32, calm: f32, dt: f32) { v = v + ((goal - x) * (rate * rate) - v * (2.0 * calm * rate)) * dt
     x = x + v * dt }
@@ -120,7 +122,10 @@ pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f3
         let reach = tall(mesh) * b.size * 1.25 + 1.0
         if !air.sees(b.at + vec3(0.0, reach * 0.4, 0.0), reach) || t.row >= ROWS { t.body[i].posed = false
             continue }
-        let c = cue_of(b, u, air.time, i.to_i32())
+        let mut c = cue_of(b, u, air.time, i.to_i32())
+        // the match begins with every stone waking
+        if (u.kind == K_TOWER || u.kind == K_WELL) && w.clock < WAKING && u.act == A_IDLE { c.act = A_SPAWN
+            c.t = w.clock / WAKING }
         if u.act != b.act || u.act_n != b.act_n { keep(mut t.was[i], t.now[i])
             t.body[i].since = if b.posed { 0.0 } else { MELT }
             t.body[i].act = u.act
@@ -131,7 +136,33 @@ pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f3
         t.row += 1
     }
     for i in 0usize..40usize { if t.husk[i].live { crumble(mut t, i, air, mut d, bones, dt) } }
+    for team in 0..2 { ruins(mut t, w, team, air, mut d, bones) }
 }
+/// What stays of fallen Spires. The rules leave the fallen stones where they stood, so whoever joins late sees them too. All ruins of a side move alike.
+fn ruins(mut t: Troupe, w: World, team: i32, air: Air, mut d: Deck, bones: i32) {
+    let mesh = mesh_ruin(team)
+    let mut row = -1
+    for f in 0..8 { let u = w.units[tower_unit(team, f).to_usize()]
+        if u.kind != K_TOWER || u.act != A_DEATH || u.act_t < RISES || t.thing_n >= THINGS { continue }
+        let at = vec3(u.pos.x, height(u.pos) - 1.3 * (1.0 - ease((u.act_t - RISES) / 1.0)), u.pos.y)
+        if !air.sees(at, 3.0) { continue }
+        if row < 0 { if t.row >= ROWS { return }
+            row = t.row
+            t.row += 1
+            let mut c = cue()
+            c.time = air.time
+            let mut p = at_rest()
+            move_body(mesh, c, mut p)
+            let r = skeleton(mesh)
+            let mut out = [vec4(0.0); 120]
+            rows(r, p, mut out)
+            for j in 0..r.n * 3 { d.put4(bones + row * 480 + j * 4, out[j.to_usize()]) } }
+        t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: false, a: on(at, 1.0), b: vec4(sine(u.face), cosine(u.face), row.to_f32(), 0.0),
+            tint: on(team_ink(team), 0.99), fx: vec4(0.0, 0.0, 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, 1.5), ring: vec4(0.0) }
+        t.thing_n += 1 }
+}
+/// Seconds into its fall when a Spire's ruin comes up through the dust.
+const RISES: f32 = 1.4
 fn keep(mut to: Pose, from: Pose) { for j in 0usize..40usize { to.turn[j] = from.turn[j]
         to.move[j] = from.move[j]
         to.grow[j] = from.grow[j] } }
@@ -169,11 +200,18 @@ fn enter(mut b: Body, u: Unit, mesh: i32, clock: f32) {
     b.coat = 0
     b.coat_t = 0.0
     b.coat_much = 0.0
+    b.heat = 0.0
+    b.lost = lost_of(u)
     b.point = vec3(0.0)
     b.aim = vec3(0.0, 0.0, 1.0)
     b.look = vec3(0.0, 0.0, 1.0)
     still(mut b)
 }
+/// A Spire loses a piece at two thirds of its health and at a half, and the top of a claw below a third.
+fn lost_of(u: Unit) -> f32 { let hp = u.hp / max(u.hp_max, 1.0)
+    if hp > 0.68 { 0.0 } else if hp > 0.50 { 1.0 } else if hp > 0.32 { 2.0 } else { 3.0 } }
+/// How much stronger the next blow of a Spire will be, in steps: it grows with every blow in a row at one champion.
+pub fn wrath(u: Unit) -> i32 { if u.kind == K_TOWER && u.prey >= 0 && u.prey < 10 { min(u.blow_n + 1, 4) } else { 0 } }
 fn still(mut b: Body) { for j in 0usize..3usize { b.felt[j] = vec3(0.0)
         b.felt_v[j] = vec3(0.0) }
     b.whirl = vec3(0.0)
@@ -217,6 +255,8 @@ fn live(mut b: Body, u: Unit, w: World, team: i32, dt: f32, k: f32, me: bool) {
     let hp = sat(u.hp / max(u.hp_max, 1.0))
     let calm = (if u.act == A_R { 0.55 } else if u.act >= A_Q && u.act <= A_E { 0.35 } else if u.act == A_RETURN { 0.40 } else { 0.0 }) + (if u.wind > 0.0 && (u.kind == K_TOWER || u.kind == K_BEAST) { 0.8 } else { 0.0 }) - 0.30 * ramp(0.45, 0.10, hp)
     b.power = blend(b.power, calm, chase(5.0, dt))
+    if u.kind == K_TOWER || u.kind == K_WELL { b.heat = near(b.heat, wrath(u).to_f32(), dt * 5.0)
+        b.lost = near(b.lost, max(lost_of(u), b.lost), dt / 0.55) }
     // which magic lies on it
     let mut coat = 0
     let mut much = 0.0
@@ -280,6 +320,8 @@ fn cue_of(b: Body, u: Unit, time: f32, i: i32) -> Cue {
     c.hp = sat(u.hp / max(u.hp_max, 1.0))
     c.mana = sat(u.mana / max(u.mana_max, 1.0))
     for j in 0usize..4usize { c.charge[j] = u.own[j] }
+    if u.kind == K_TOWER || u.kind == K_WELL { c.charge[0] = b.heat
+        c.charge[1] = b.lost }
     c.lift = u.lift
     c
 }
@@ -321,6 +363,7 @@ fn leave(mut t: Troupe, i: usize) {
     c.hp = 0.0
     c.seed = hash1(i.to_i32(), 17u32)
     c.stride = b.walked / stride_of(b.mesh)
+    c.charge[1] = b.lost
     t.husk[j].cue = c
 }
 fn crumble(mut t: Troupe, i: usize, air: Air, mut d: Deck, bones: i32, dt: f32) {
