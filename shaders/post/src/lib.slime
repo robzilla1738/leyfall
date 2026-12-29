@@ -33,10 +33,16 @@ const VEIL: f32 = 0.20
 /// What the land is seen through when it steps back.
 const NIGHT: vec3 = vec3(0.010, 0.016, 0.036)
 
+/// The line around a foe, a friend of Dawn, a friend of Dusk, oneself: FOE_INK, DAWN_INK and DUSK_INK of packages/wire, a little brighter.
+const FOE_LINE: vec3 = vec3(1.35, 0.036, 0.125)
+const DAWN_LINE: vec3 = vec3(1.10, 0.62, 0.050)
+const DUSK_LINE: vec3 = vec3(0.066, 0.50, 1.15)
+const OWN_LINE: vec3 = vec3(1.45, 1.32, 1.02)
+
 /// Effects meet the scene: the one place where it is decided who gives way to whom. `air` is everything effects have drawn, `who` tells
 /// where champions are to be seen, and in its small copies how near the next one is. Where nobody stands light burns at full power; toward a
 /// champion it bends to its own colour and sinks into shade, so that he stands before it as if cut out; on him it is only a thin veil. Along
-/// his outline runs a line in the colour of his side. The land steps back by `world.w`, magic and champions do not.
+/// his outline runs a line that says whose he is, also where he stands before another; the player's own is the widest. The land steps back by `world.w`, magic and champions do not.
 @gpu(fragment)
 pub fn meet(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) air: texture2d<f32>, @binding(0, 6) who: texture2d<f32>,
     @binding(0, 7) tooth: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
@@ -88,12 +94,21 @@ pub fn meet(v: Screen, @binding(0, 0) @uniform f: Frame, @binding(0, 5) air: tex
     let brush = tooth.sample_level(soft, v.clip.xy * (0.011 * 720.0 / f.size.y), 0.0).z
     let band = ramp(0.0, 0.42, all.w) * ramp(0.88, 0.48, all.w)
     let line = band * outer * sat(told.z * (1.0 + 0.8 * ramp(0.15, 0.8, load))) * (0.74 + 0.26 * up) * (0.72 + 0.5 * brush)
-    let ink = mix3(mix3(vec3(1.10, 0.42, 0.12), vec3(0.10, 0.72, 1.15), told.x), vec3(1.15, 1.02, 0.74), told.y)
+    let friend = mix3(DAWN_LINE, DUSK_LINE, f.look.w)
+    // every champion has a number of his own: where it changes one stands before another
+    let own = mid.x / max(mid.w, 0.02)
+    let other = max(max(abs(a.x / max(a.w, 0.02) - own) * step(0.6, a.w), abs(b.x / max(b.w, 0.02) - own) * step(0.6, b.w)),
+        max(abs(c.x / max(c.w, 0.02) - own) * step(0.6, c.w), abs(d.x / max(d.w, 0.02) - own) * step(0.6, d.w)))
+    let seam = ramp(0.020, 0.035, other) * step(0.6, mid.w)
+    // oneself has a line twice as wide, outside the body
+    let me = who.sample_level(soft, v.uv, 1.6 + size).y
+    let wide = ramp(0.05, 0.24, me) * (1.0 - ramp(0.50, 0.85, all.y)) * sat(0.35 + outer)
+    let ink = mix3(mix3(friend, FOE_LINE, step(0.48, if inside > 0.5 { own } else { told.x })), OWN_LINE, max(ramp(0.3, 0.6, told.y), wide))
     let dark = 1.0 - (1.0 - shade * (0.22 + (0.46 + 0.16 * told.y) * ramp(0.2, 1.0, load)) * told.z) * (1.0 - halo * ramp(0.0, 0.5, load))
     let lit = light * (thin * (1.0 - dark))
     let far = back * (1.0 - inside)
     let hid = 1.0 - (1.0 - cover * thin) * (1.0 - dark * 0.7) * (1.0 - far)
-    let l = line * 0.90
+    let l = max(max(line, seam * 0.9 * (0.72 + 0.5 * brush)) * 0.90, wide * 0.95)
     vec4((lit + NIGHT * (far * (1.0 - hid))) * (1.0 - l) + ink * l, hid * (1.0 - l) + l)
 }
 

@@ -97,6 +97,7 @@ pub fn strip(@location(0) p: vec3, @location(1) ink: vec4, @location(2) uv: vec4
 /// Styles: 0 brush, 1 lightning, 2 fire, 3 shadow, 4 stardust, 5 vine, 6 ice, 7 wind, 8 beam.
 @gpu(fragment)
 pub fn ribbon(v: Trail, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
+    let thin_by = fwidth(v.uv.y) * 2.0
     let style = floor(v.uv.w + 0.004)
     let wear = sat(v.uv.w - style) * 1.01
     let x = v.uv.y * 2.0 - 1.0
@@ -174,7 +175,8 @@ pub fn ribbon(v: Trail, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet:
         c = ink * (body * 0.62) + (hot + vec3(most * 0.25)) * sat(core + sliver * 0.8)
         cover = max(cover, 0.45) * sat(body + core)
         m = ramp(0.0, 0.05, e) }
-    let edge = step(v.uv.z, 0.0) * step(0.001, m) * (1.0 - wear)
+    // not on a thread, which would be nothing but red
+    let edge = step(v.uv.z, 0.0) * step(0.001, m) * (1.0 - wear) * ramp(0.34, 0.16, thin_by)
     if edge > 0.0 && style != 3.0 && style != 7.0 { let at = if style > 0.5 && style < 1.5 { ramp(0.30, 0.38, abs(x)) * ramp(0.62, 0.52, abs(x)) } else { ramp(0.66, 0.78, abs(x)) * ramp(1.0, 0.94, abs(x)) }
         c = mix3(c, RED * (1.1 / max(abs(v.uv.z), 0.4)), at * edge * 0.9)
         cover = max(cover, at * edge * 0.75)
@@ -447,7 +449,7 @@ fn figure(magic: i32, p: vec2, px: f32, t: f32) -> vec2 {
     let thick = 0.05 * sin(k * 3.1415927)
     vec2(line(lid, w * 1.1, px) * step(abs(q.x), 0.62) + line(ball, w, px) + inside(slit, px) * step(abs(q.y), 0.21) + inside(abs(hook) - thick, px), inside(ball, px) * inside(0.0 - slit, px) * 0.7 + ramp(0.10, 0.0, abs(hook)) * 0.3)
 }
-/// What fills a warning: x how bright, y how thick. `magic` 0 to 5, 8 wheels of brass, else plain strokes.
+/// What fills a warning: x how bright, y how thick. `magic` 0 to 5, 8 wheels of brass, else earth that breaks.
 fn stuff(sheet: texture2d<f32>, soft: sampler, magic: f32, q: vec2, r: f32, t: f32, seed: f32) -> vec2 {
     if magic == 0.0 { // coals with fire crawling in their seams
         let s = shards(q * 1.25 + vec2(seed * 9.0, 0.0 - t * 0.15))
@@ -483,8 +485,9 @@ fn stuff(sheet: texture2d<f32>, soft: sampler, magic: f32, q: vec2, r: f32, t: f
         let tooth = abs(fract(a * (i + 1.0) * 9.0) - 0.5)
         let d = fract(r / 0.95) - 0.70 - 0.16 * ramp(0.22, 0.28, tooth)
         return vec2(ramp(0.05, 0.0, d) * (0.26 + 0.30 * ramp(-0.12, -0.02, d)) + ramp(0.05, 0.0, abs(d)) * 0.6, 0.9) }
-    let g = weave(sheet, soft, spun(q, 0.7) * vec2(0.42, 0.05) + vec2(seed, t * 0.03))
-    vec2(ramp(0.35, 0.75, g.z) * 0.55, 0.6)
+// earth that breaks
+    let s = shards(q * 0.85 + vec2(seed * 9.0))
+    vec2(ramp(0.12, 0.02, s.x) * 0.9 + s.y * 0.10, 0.6 + 0.3 * s.y)
 }
 /// Drawings: 0 disc, 1 lane, 2 fan (warnings), 3 shock ring, 4 magic circle, 5 cracks, 6 pool, 7 stain, 8 briar, 9 star map,
 /// 10 fissure (a lane), 11 border, 12 sheen, 13 gust, 14 rime, 15 blast, 16 shadow.
@@ -549,14 +552,14 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
     else if kind < 3.5 {
         // a front of pressure: rays driven outward from it, its edge bright while it is young. It never stands still as a hoop
         let a = atan2(q.x, q.y) / 6.2831853
-        let front = far * grow
         let thick = far * mix(0.50, 0.22, grow) + 0.05
         let h = weave(sheet, soft, vec2(a * 4.0 + seed, r * 0.05 + seed))
         let g = weave(sheet, soft, vec2(a * 9.0 + seed, r * 0.06))
         let hair = h.z * 0.55 + g.z * 0.45
+        let front = far * grow * (1.0 - 0.16 * g.x)
         let back = (front - r) / thick
         let young = 1.0 - grow * grow
-        let m = inside(r - front, px * 1.5) * ramp(1.0, 0.30, back + (1.0 - hair) * 0.8) * keep(sat(hair * 0.8 + 0.3 - back * 0.3), wear) * (0.35 + 0.65 * young)
+        let m = ramp(0.0, 0.0 - thick * 0.16, r - front) * ramp(1.0, 0.30, back + (1.0 - hair) * 0.8) * keep(sat(hair * 0.8 + 0.3 - back * 0.3), wear) * (0.35 + 0.65 * young)
         let edge = ramp(0.22, 0.0, back) * young
         c = (ink * (0.35 + hair * 0.7) + core * (edge * 0.6)) * m
         cover = m * (0.40 + edge * 0.40) }
@@ -681,37 +684,29 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
         c = (ink * (0.6 + hair * 0.5) + core * glow) * m
         cover = m * 0.60 }
     else if kind < 8.5 {
-        // canes in loops, thrown over each other, set with thorns
+        // roots as thick as an arm run out from the middle over torn earth, set with leaves in pairs
         let n = r / far
-        let bend = weave(sheet, soft, q * 0.045 + vec2(seed))
-        let p = q * (1.0 / far) + (bend.xy - vec2(0.5)) * 0.34
-        let mut top = vec4(0.0)
-        let mut high = -1.0
-        for i in 0..9 { let k = i.to_f32()
-            let b = k * 2.39996 + seed * 9.0
-            let out = 0.16 + 0.055 * k
-            let o = p - vec2(sin(b), cos(b)) * out
-            let big = 0.36 + 0.09 * hash21(vec2(k, 4.0)) - 0.012 * k
-            let d = (sqrt(dot(o, o)) - big) * far
-            if abs(d) > 0.32 { continue }
-            let a = atan2(o.x, o.y) / 6.2831853
-            // thorns lean the way the cane grows
-            let z = fract(a * floor(big * far * 9.0 + 3.0))
-            let side = if fract(floor(a * floor(big * far * 9.0 + 3.0)) * 0.5) > 0.25 { 1.0 } else { -1.0 }
-            let thorn = ramp(0.0, 0.05, z) * ramp(0.34, 0.05, z) * 0.17 * step(0.0, d * side)
-            let shown = ramp(0.0, 0.10, grow * 1.5 - 0.35 - fract(a + k * 0.31) * 0.6 - 0.05 * k)
-            let thick = (0.075 + 0.02 * hash21(vec2(k, 8.0))) * shown
-            let on = inside(abs(d) - thick - thorn * shown, px) * step(0.02, shown)
-            let over = sin(a * 25.0 + k * 1.7)
-            if on > 0.0 && over + on > high + 1.0 - on { let round = sat(1.0 - abs(d) / thick)
-                let tone = 0.22 + 0.85 * round + 0.45 * sat(0.0 - d / thick)
-                high = over
-                top = mix(top, vec4(ink * tone + core * (ramp(0.78, 1.0, round) * 0.16 + ramp(0.06, 0.14, thorn) * 0.25), 1.0), on) } }
+        if n > 1.0 { discard() }
         let h = weave(sheet, soft, q * 0.22 + vec2(seed))
-        let ground = ramp(1.0, 0.72, n + (h.x - 0.5) * 0.3) * 0.55 * grow
+        let sway = weave(sheet, soft, vec2(n * 0.35 + seed, seed * 3.0)).x - 0.5
+        let a = (atan2(q.x, q.y) / 6.2831853 + 0.5) * 8.0 + seed * 8.0 + sway * 2.6 * n
+        let i = floor(a) - floor(floor(a) / 8.0) * 8.0
+        let own = hash21(vec2(i, floor(seed * 70.0)))
+        let long = (0.70 + 0.30 * own) * sat(grow * 1.15)
+        let side = (fract(a) - 0.5 - 0.10 * sin(r * 3.1 + own * 30.0) * n) * r * 0.7853982
+        let left = sat(1.0 - n / max(long, 0.02))
+        let thick = (0.07 + 0.045 * far) * pow(left, 0.7) * min(1.0, 0.35 + n * 3.0)
+        let root = inside(abs(side) - thick, px) * step(0.001, left)
+        let round = sat(1.0 - abs(side) / max(thick, 0.01))
+        let k = r * 1.45 + own
+        let o = vec2(abs(side) - 0.19, (fract(k) - 0.5) / 1.45 - (abs(side) - 0.19) * 0.7)
+        let leaf = inside(sqrt(sq(o.x * 0.62) + sq(o.y * 1.7)) - 0.105 * ramp(0.02, 0.30, left), px) * step(0.03, left)
+        let ground = ramp(1.0, 0.55, n + (h.x - 0.5) * 0.4) * 0.55 * sat(grow * 1.5)
         let stays = keep(h.x, wear)
-        c = mix3(ink * 0.16 * ground, top.xyz, top.w) * stays
-        cover = max(ground, top.w) * stays }
+        let bark = ink * (0.18 + 0.75 * round + 0.35 * sat(side / max(thick, 0.01)) + 0.25 * h.z)
+        let green = ink * (1.1 + 0.9 * step(0.0, o.y)) + core * 0.05
+        c = mix3(mix3(ink * 0.14 * ground, green, leaf), bark, root) * stays
+        cover = max(ground, max(root, leaf)) * stays }
     else if kind < 9.5 {
         // a chart of the sky: rings, marks on them, and one figure of stars joined by lines
         let n = r / far

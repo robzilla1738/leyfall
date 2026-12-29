@@ -16,7 +16,8 @@ pub fn strike_home(mut x: Fx, w: World, e: Event) {
     let from = if e.who >= 0 { w.units[e.who.to_usize()].pos } else { e.at }
     let d = w.units[k].pos - from
     let way = if len2(d) > 0.05 { dir2(d) } else { vec2(0.0, 1.0) }
-    let hit = at - vec3(way.x, -0.2, way.y) * (w.units[k].radius * 0.7)
+    // at the edge of the body, on the side the blow comes from: on the body itself nobody would see it
+    let hit = at - vec3(way.x, -0.2, way.y) * (w.units[k].radius * 0.8 + head(w.units[k]) * 0.30) - x.front * 0.5
     let own = nature(w, e.who)
     let magic = if (e.b & 4) != 0 { GOLD } else if (e.b & 2) != 0 { own } else { PLAIN }
     if small { spray(mut x, hit, vec3(way.x, 0.5, way.y), own, 2, 4.0, 0.16, 0.6)
@@ -35,8 +36,8 @@ fn touch(mut x: Fx, at: vec3, way: vec2, magic: i32, size: f32) {
     let h = hue(magic)
     let ink = if magic == PLAIN { h.core * 0.8 } else { h.ink * 1.5 }
     let turn = x.dice.span(-0.5, 0.5)
-    x.fling(Speck { at: at, life: 0.18, hold: 0.25, size: 0.85 * size, grow: 0.20 * size, turn: turn, ink: ink, core: h.core, cover: 0.30, shape: SPR_STAR, traits: AFLOAT, ..speck() })
-    x.fling(Speck { at: at, life: 0.09, hold: 0.0, size: 0.35 * size, grow: 0.80 * size, turn: turn + 0.7854, ink: ink, core: h.core, cover: 0.0, shape: SPR_GLINT, traits: AFLOAT, ..speck() })
+    x.fling(Speck { at: at, life: 0.20, hold: 0.30, size: 1.15 * size, grow: 0.25 * size, turn: turn, ink: ink, core: h.core, cover: 0.30, shape: SPR_STAR, traits: AFLOAT, ..speck() })
+    x.fling(Speck { at: at, life: 0.10, hold: 0.0, size: 0.5 * size, grow: 1.10 * size, turn: turn + 0.7854, ink: ink, core: h.core, cover: 0.0, shape: SPR_GLINT, traits: AFLOAT, ..speck() })
     let chip = match magic { 0 => SPR_EMBER, 1 => SPR_SHARD, 2 => SPR_FORK, 3 => SPR_THORN, 4 => SPR_GLINT, 5 => SPR_CLAW, _ => SPR_SHARD }
     for i in 0..3 { let lean = (i.to_f32() - 1.0) * 0.7 + x.dice.span(-0.2, 0.2)
         let d = vec2(way.x * cosine(lean) + way.y * sine(lean), way.y * cosine(lean) - way.x * sine(lean))
@@ -63,13 +64,14 @@ pub fn singed(mut x: Fx, w: World, e: Event) { let at = part(x, w, e.target, 0.6
     let h = hue(EMBER)
     for i in 0..3 { let go = x.any_way() * 2.2 + UP * 2.0
         x.fling(Speck { at: at, go: go, drag: 1.5, fall: 8.0, life: 0.45, hold: 0.4, size: if i == 0 { 0.13 } else { 0.10 }, grow: 0.04, long: if i == 0 { 0.0 } else { 0.05 }, ink: h.ink * 1.4, core: h.core, cover: if i == 0 { 0.8 } else { 0.0 }, shape: if i == 0 { SPR_EMBER } else { SPR_SPARK }, floor: 1, ..speck() }) } }
-/// A blow that takes a third of somebody's health, whoever dealt it and with whatever.
+/// A blow that takes a third of somebody's health, or an ultimate that lands.
 pub fn heavy(mut x: Fx, w: World, e: Event) {
     let u = w.units[e.target.to_usize()]
-    if u.kind != K_CHAMP || e.amount < u.hp_max * 0.30 { return }
+    let ultimate = e.who < 10 && e.a == 3
+    if u.kind != K_CHAMP || e.amount < u.hp_max * (if ultimate { 0.12 } else { 0.30 }) { return }
     let at = part(x, w, e.target, 0.0)
     let magic = if e.who >= 0 && e.who < 10 { if e.a >= 0 && e.a < 4 { magic_of(w.units[e.who.to_usize()].form, e.a) } else { nature(w, e.who) } } else { PLAIN }
-    let _ = peak(mut x, at, magic, 0.35 + 0.5 * sat(e.amount / max(u.hp_max, 1.0))) }
+    let _ = peak(mut x, at, magic, (if ultimate { 0.55 } else { 0.35 }) + 0.5 * sat(e.amount / max(u.hp_max, 1.0))) }
 /// Something was parried or swallowed by a shield: a pane of light where it met.
 pub fn parried(mut x: Fx, w: World, e: Event) {
     let k = if e.target >= 0 { e.target } else { e.who }

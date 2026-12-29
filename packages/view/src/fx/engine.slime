@@ -674,9 +674,10 @@ impl Fx {
             let sway = hash1(i / 3, seed ^ 13u32) - 0.5
             let to = a + d * t + bow * (4.0 * t * (1.0 - t)) + p1 * (loose * ((hash1(i, seed) - 0.5) * 2.2 + sway * 1.6)) + p2 * (loose * (hash1(i, seed ^ 77u32) - 0.5) * 2.0)
             let way = dir3(cross3(to - from, self.front))
-            let taper = if look >= R_BEAM.to_f32() { 1.0 } else if wild > 0.0 { sqrt(sat((1.02 - t) * 6.0)) } else { sqrt(sat(4.4 * t * (1.02 - t))) }
+            // a beam is a needle: it comes to a point far off and ends blunt where it strikes
+            let taper = if look >= R_BEAM.to_f32() { min(0.10 + t * 1.6, 1.0) * min(1.0, 0.25 + (1.0 - t) * 14.0) } else if wild > 0.0 { sqrt(sat((1.02 - t) * 6.0)) } else { sqrt(sat(4.4 * t * (1.02 - t))) }
             let w1 = way * (wide * taper)
-            if i == 1 { w0 = way * (wide * (if look >= R_BEAM.to_f32() { 1.0 } else if wild > 0.0 { 0.8 } else { 0.05 })) }
+            if i == 1 { w0 = way * (wide * (if look >= R_BEAM.to_f32() { 0.10 } else if wild > 0.0 { 0.8 } else { 0.05 })) }
             self.piece(from, to, w0, w1, last_t * long, t * long, look, look, ink, bright)
             if limbs > 0 && i < n && hash1(i, seed ^ 991u32) < limbs.to_f32() / n.to_f32() * 1.2 {
                 let out = if hash1(i, seed ^ 5u32) < 0.5 { -0.8 } else { 0.8 }
@@ -736,13 +737,14 @@ pub fn motes(x: Fx, mut d: Deck) {
     for k in 0..SHAPES { d.draw(P_FXMESH, slot_mesh(k), B_GLOWS, (k * 2 + 1) * FORM_ROOM, x.glow_n[(k * 2 + 1).to_usize()]) }
     d.bare(P_SPARK, 6, B_SPARKS, PAINT_ROOM, x.spark_n[1usize])
 }
-/// What the pools hold, for tests and budgets: particles, marks, shapes, ribbon corners, and how full the picture is in hundredths.
-pub fn load_of(x: Fx) -> [i32; 5] {
+/// What the pools hold, for tests and budgets: particles, marks, shapes, ribbon corners, then in hundredths how full the picture is and how
+/// far the land has gone dark behind a great blow.
+pub fn load_of(x: Fx) -> [i32; 6] {
     let mut marks_n = 0
     for k in 0usize..6usize { marks_n += x.stamp_n[k] }
     let mut forms_n = 0
     for k in 0usize..20usize { forms_n += x.glow_n[k] }
-    [x.spark_n[0usize] + x.spark_n[1usize], marks_n, forms_n, x.strip_n, (x.full * 100.0).trunc_i32()]
+    [x.spark_n[0usize] + x.spark_n[1usize], marks_n, forms_n, x.strip_n, (x.full * 100.0).trunc_i32(), (x.hush * 100.0).trunc_i32()]
 }
 /// Hands the lamps to the frame, which has room for 24. Those of the match come first, then the newest.
 pub fn shine(mut x: Fx, mut air: Air) {

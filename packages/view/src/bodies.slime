@@ -40,7 +40,7 @@ pub struct Body {
 /// Something ready to draw.
 @copy
 pub struct Thing { pub mesh: i32, pub ghost: bool, pub a: vec4, pub b: vec4, pub tint: vec4, pub fx: vec4, pub foot: vec4, pub ring: vec4,
-    pub who: vec4 }         // champions: side, 1 for one's own, how loud the line around it is (0 none), how much effects give way to it
+    pub who: vec4 }         // champions: 0.5 for a foe plus a number of its own below that, 1 for one's own, how loud the line around it is (0 none), how much effects give way to it
 /// The last of something that left the world before it had come apart.
 @copy
 pub struct Husk { pub live: bool, pub body: Body, pub cue: Cue }
@@ -378,13 +378,15 @@ fn show(mut t: Troupe, i: usize, w: World, seat: i32) {
     let ring = if b.kind == K_CHAMP || hot && b.kind != K_TOWER && b.kind != K_WELL { wide * (if b.kind == K_CHAMP { 1.12 } else { 1.25 }) } else { 0.0 }
     // the ring itself says whose it is: 0 friend, 2 foe, 4 oneself, added to its strength
     let whose = if mine { 4.0 } else if b.kind == K_CHAMP && b.team != me { 2.0 } else { 0.0 }
-    let circle = if mine { blend3(ink, hex(0xfff0c8u32), 0.72) * 1.5 } else { ink * (if hot { 2.0 } else { 1.05 }) }
+    let foe = b.team != me
+    let told = if b.kind != K_CHAMP { ink } else if foe { hex(FOE_INK) } else if me == 0 { hex(DAWN_INK) } else { hex(DUSK_INK) }
+    let circle = if mine { hex(0xfff4d6u32) * 1.9 } else { told * (if hot { 2.0 } else if foe { 1.35 } else { 1.05 }) }
     if hot && b.show > 0.5 && b.dead <= 0.0 { t.edge = t.thing_n + 1 }
     t.thing[t.thing_n.to_usize()] = Thing { mesh: b.mesh, ghost: clear < 0.995 || b.gone > 0.0,
         a: on(b.at, b.size), b: vec4(sine(b.yaw), cosine(b.yaw), t.row.to_f32(), 0.0),
         tint: on(ink, coat + 0.99), fx: vec4(b.flash, b.gone, b.power, clear),
         foot: vec4(slope.x, slope.y, ring * u.grow, wide * u.grow), ring: on(circle, whose + 0.99 * live * b.show * (if mine { 1.0 } else { 1.0 - 0.5 * b.veil }) * (if me == b.team || b.team > 1 || hot || mine { 0.85 } else { 1.0 })),
-        who: if b.mesh < 10 && (b.kind == K_CHAMP || b.kind == K_CHILD) { vec4(b.team.to_f32(), if mine { 1.0 } else { 0.0 }, live * line_of(t, i, b.team != me), b.show) } else { vec4(0.0) } }
+        who: if b.mesh < 10 && (b.kind == K_CHAMP || b.kind == K_CHILD) { vec4((if foe { 0.5 } else { 0.0 }) + 0.05 * (i % 10usize).to_f32(), if mine { 1.0 } else { 0.0 }, live * line_of(t, i, foe), b.show) } else { vec4(0.0) } }
     t.thing_n += 1
 }
 
