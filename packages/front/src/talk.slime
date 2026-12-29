@@ -15,7 +15,7 @@ fn together(l: Link) -> bool { l.lobby.me >= 0 && l.wire != WIRE_NONE }
 pub fn listen(mut f: Front, mut pen: Pen, mut l: Link, mut d: Desk) {
     f.spoke_t += pen.dt
     f.copied += pen.dt
-    if f.field == FIELD_NONE && (f.page == AT_MATCH || f.page == AT_CHOOSE || f.page == AT_RESULT || f.page == AT_FACES) && together(l) && f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { f.field = FIELD_TALK
+    if f.field == FIELD_NONE && (f.page == AT_MATCH || f.page == AT_CHOOSE || f.page == AT_RESULT) && together(l) && f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { f.field = FIELD_TALK
         f.spoke_t = 0.0
         f.line.n = 0
         d.held = -1
@@ -86,15 +86,17 @@ pub fn lines(mut f: Front, mut pen: Pen, l: Link, r: Rect, size: f32, old: bool)
     let last = l.said_n - 1
     let mut n = 0
     let mut high = 0.0
+    let mut clear = 0.0
     while n < min(l.said_n, 24) { let i = ((last - n) % 24).to_usize()
         if shown(l.said[i], old) <= 0.0 { break }
         let h = said(mut pen, l.said[i], r.x, 0.0, r.w, size, false)
         if high + h > r.h { break }
         high += h
+        clear = max(clear, shown(l.said[i], old))
         n += 1 }
     if n == 0 { return }
     let mut y = r.foot() - high
-    if f.page != AT_CHOOSE { pen.fade = shown(l.said[(last % 24).to_usize()], old)
+    if f.page != AT_CHOOSE { pen.fade = clear
         pen.shadow(rect(r.x - 6.0, y - 2.0, r.w + 12.0, high + 6.0), 14.0, all_corners(C_ROUND), 30.0, vec4(0.045, 0.025, 0.10, 0.78)) }
     for k in 0..n { let i = ((last - n + 1 + k) % 24).to_usize()
         pen.fade = shown(l.said[i], old)

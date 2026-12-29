@@ -42,7 +42,7 @@ Units: the screen is about 1000 high and at least 1240 wide, whatever its size (
 - **Pictures**: `sign(r, SG_..., ink)` free, `sign_in` cut to a shape, `token` whichever of the two the sign needs, `face(r, champion, ...)`.
 - **Colours** are in `tones.slime`: `GOLD GOLD_LIGHT GOLD_DEEP CREAM QUIET FAINT COIN GOOD BAD`, `side_ink(team)`, `magic_ink(m)`, `magic_light`, `magic_deep`; `thin`, `deepen`, `mingle`, `tint(0xrrggbb, a)`.
 
-**Words.** Three hands, all drawn here: `carved` and `gilded` for titles, `plain` to read, `strong` for names and numbers. `.middle() .right() .edged() .lit(colour)`. `text(x, base, look, s)`, `text_in(rect, look, s)`, `fit` makes a look small enough, `prose(x, top, width, look, s)` breaks lines and returns the height; numbers and words such as *Surge*, *Bloom* or *heal* take their colour by themselves (`learn` in `draw.slime`). Put names of things through `text`, not `prose`, or "The Long Dusk" turns blue.
+**Words.** Three hands, all drawn here: `carved` and `gilded` for titles, `plain` to read, `strong` for names and numbers. `.middle() .right() .edged() .lit(colour)`. `text(x, base, look, s)`, `text_in(rect, look, s)`, `fit` makes a look small enough, `prose(x, top, width, look, s)` breaks lines (each in the middle with a `.middle()` look) and returns the height; numbers and words such as *Surge*, *Bloom* or *heal* take their colour by themselves (`learn` in `draw.slime`). Put names of things through `text`, not `prose`, or "The Long Dusk" turns blue.
 
 **Pieces** for menus (`parts.slime`, all to be seen on sheet 8):
 
