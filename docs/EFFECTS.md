@@ -12,9 +12,9 @@ Spells are the loudest thing in the picture. They are painted, not blurred: brus
 
     export SLIME=/path/to/slime; tools/build.sh fast
     node tools/fxsheet.mjs cast:0,0-3 at=0.05,0.2,0.4,0.8,1.5 cell=260      # Kessa's four abilities, time to the right
-    node tools/fxsheet.mjs cast:0,10-13 at=0.05,0.2,0.4,0.8,1.5             # the same as her foe sees them: slot + 10
     node tools/fxsheet.mjs surge:0-5,2 common:0-9 out=many load=1           # load=1 prints what it cost
     node tools/fxsheet.mjs wyrm:0-5,0 at=2.2 away=23                       # the Wyrm in six magics; ,1 attack ,2 breath ,3 dive ,4 wakes ,5 dies
+    node tools/fxsheet.mjs cast:7,3 foe=1 file=old.html                     # foe=1 through the eyes of the one it is done to; file= from another build
     node tools/fxsheet.mjs verb:3,0-5                                       # one verb in six magics
     node tools/fxsheet.mjs sprites                                          # every shape
 
@@ -96,7 +96,11 @@ So an effect cannot cover a champion, and need not try to avoid it. What it can 
 - A `flash` lasts a tenth of a second and belongs to a blow. Nothing that lasts begins with one.
 - A state is one small clear sign, at the feet or over the head, never on the chest.
 - Circles speak a language. **Red, filling, hard outer line**: it will hurt you. **Its own colour with a hard red line**: a foe owns it. **Thin and broken, hardly any fill**: a friend's.
-  Decoration comes last, under everything, and wears away fast. The number `much` of a warning or a `D_BORDER` decides: from 0.6 up the shader draws the foe's line, below it the friend's.
+  Decoration comes last, under everything, and wears away fast. Look at every effect from both sides (`foe=1`): they are two pictures. The number `much` of a warning or a `D_BORDER` decides: from 0.6 up the shader draws the foe's line, below it the friend's.
+
+- The danger is red, the magic keeps its own colour: Tock's clock is brass in a red circle, with a red stone for every hour that has passed.
+- What strikes many at once shows itself in full on champions; on a minion two sparks are enough (`kind != K_CHAMP`).
+- A ring that runs out is a `D_BORDER` whose `radius` grows, laid every picture and fading by `wear`. A `D_DISC` or a flat speck fills the ground or sinks into it.
 
 `node tools/clarity.mjs NAME` measures all this in twelve crowded moments of real matches, `node tools/clarity.mjs vs OLD NEW` puts the pictures side by side. Look at the pictures first.
 
@@ -112,7 +116,7 @@ All take `mut x: Fx` first. Places are `vec3`: `over(p, up)` is `up` above the g
 
 **On the ground** – `shock(at, magic, radius, secs)` a round stroke running out · `circle` a magic circle with the figure of its magic and turning runes · `crack` · `stain` scorch, frost, soot · `gust` · `sheen` (all: `at, magic, radius, secs`) · `fissure(at, dir, magic, long, wide, secs)`.
 
-**Lasting, every picture** – `lasting(drawing, number, at, magic, radius, age, life)` with D_POOL (`number` 0 lava, 1 ice, 2 storm, 3 moss, 4 night sky, 5 ink, 6 slime), D_BRIAR, D_CIRCLE, D_CHART or D_RIME · `border(at, radius, team)` · `shell(at, magic, radius, high, pattern, much)` · `show(at, shape, size, angle, ink, core, cover)` one sprite.
+**Lasting, every picture** – `lasting(drawing, number, at, magic, radius, age, life)` with D_POOL (`number` 0 lava, 1 ice, 2 storm, 3 moss, 4 night sky, 5 ink, 6 slime, a thin skin with a thick wet lip), D_BRIAR, D_CIRCLE, D_CHART or D_RIME · `border(at, radius, team)` · `shell(at, magic, radius, high, pattern, much)` · `show(at, shape, size, angle, ink, core, cover)` one sprite.
 
 **Shapes in the air** – `slash(at, dir, magic, size, tilt, secs)` · `dome(at, magic, radius, secs)` · `pillar(at, magic, radius, high, secs)` · `crown(at, magic, radius, high, secs)` a wall thrown outward · `whirl(at, magic, radius, high, secs)` · `spike(at, lean, magic, high, secs)` ice, root, stone or claw · `spikes(at, magic, radius, n, high, secs)` · `surf(at, dir, magic, wide, high, speed, secs)` a curling wave.
 
