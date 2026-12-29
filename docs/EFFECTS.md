@@ -13,6 +13,7 @@ Spells are the loudest thing in the picture. They are painted, not blurred: brus
     export SLIME=/path/to/slime; tools/build.sh fast
     node tools/fxsheet.mjs cast:0,0-3 at=0.05,0.2,0.4,0.8,1.5 cell=260      # Kessa's four abilities, time to the right
     node tools/fxsheet.mjs surge:0-5,2 common:0-9 out=many load=1           # load=1 prints what it cost
+    node tools/fxsheet.mjs wyrm:0-5,0 at=2.2 away=23                       # the Wyrm in six magics; ,1 attack ,2 breath ,3 dive ,4 wakes ,5 dies
     node tools/fxsheet.mjs verb:3,0-5                                       # one verb in six magics
     node tools/fxsheet.mjs sprites                                          # every shape
 

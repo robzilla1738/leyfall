@@ -322,9 +322,9 @@ fn poise(c: Cue) -> Stroke { let g = glance(c, 5.0)
 
 /// The line the body swims along, from the nape (0) past the tail (36), 0.4 apart. It is drawn like a letter: only its turning is given, so its
 /// bends are round and even, and they run down it from head to tail without end. When the Wyrm moves they stay where they are over the
-/// ground and it slides along its own track.
+/// ground and it slides along its own track. `backs` says where its back is on that line.
 const KNOTS: i32 = 46
-fn stream(c: Cue, a: Stroke, mut line: [vec3; 46]) {
+fn stream(c: Cue, a: Stroke, mut line: [vec3; 46], mut backs: [vec3; 46]) {
     let k = c.pace
     let flow = c.time * 0.85 + c.stride * WYRM_TALL * TAU / 9.9
     let step = LONG / 36.0
@@ -339,6 +339,7 @@ fn stream(c: Cue, a: Stroke, mut line: [vec3; 46]) {
             + 0.16 * ramp(0.25, 0.5, u) * sine(TAU * 1.6 * u - flow * 1.3)
         let turn = sine(TAU * 1.22 * u - flow) * blend(1.62, 0.80, k) * a.wide * ease(ramp(0.02, 0.26, u)) - c.whirl.z * u * 0.5
         let flat = cosine(climb) * step
+        backs[i.to_usize()] = vec3(0.0 - sine(turn) * sine(climb), cosine(climb), cosine(turn) * sine(climb))
         at = at + vec3(sine(turn) * flat, sine(climb) * step, 0.0 - cosine(turn) * flat) }
     // the middle of the bends hangs over the middle of the pool
     let back = mean - vec3(0.0, 1.45, blend(-1.35, -2.6, k))
@@ -356,17 +357,25 @@ fn along(line: [vec3; 46], u: f32) -> vec3 {
     let e = d - b
     b + m * f + (e * 3.0 - m * 2.0 - n) * (f * f) + (m + n - e * 2.0) * (f * f * f) }
 
-/// The way down: over in an arc, into the water, and round below it. `e` counts how far past the nape's place it has come.
+/// The way down is an arc over the edge of the pool and then three quarters of a round below it.
+const ARC: f32 = 9.6
+const ROUND: f32 = 2.3
+const DEPTH: f32 = ARC + ROUND * 1.5 * PI
+/// 0 to 1: gathers speed until `a` and keeps it.
+fn set_off(x: f32, a: f32) -> f32 { (if x < a { x * x / (2.0 * a) } else { x - a * 0.5 }) / (1.0 - a * 0.5) }
+/// The round it swims below the water. `e` is 0 where the way up leaves it, and less before that.
+fn deep(e: f32) -> vec3 { vec3(ROUND * sine(e / ROUND), -2.1, ROUND * cosine(e / ROUND)) }
+/// The way down. `e` counts how far past the nape's place it has come.
 fn plunge(e: f32) -> vec3 {
-    if e > 8.4 { let f = (e - 8.4) / 1.2
-        return vec3(1.2 * sine(f), -2.1, 1.2 * cosine(f)) }
-    let q = curve([vec4(3.05, 2.30, 0.0, 0.0), vec4(3.00, 3.35, 0.0, 0.0), vec4(2.35, 4.15, 0.0, 0.0), vec4(1.25, 4.35, 0.0, 0.0), vec4(0.10, 4.05, 0.0, 0.0), vec4(-0.95, 3.40, 0.0, 0.0), vec4(-1.75, 2.45, 0.0, 0.0), vec4(-2.10, 1.20, 0.0, 0.0)], e / 8.4)
-    vec3(0.0, q.x, q.y) }
+    if e > ARC { return deep(e - DEPTH) }
+    let q = curve([vec4(0.0, 3.05, 2.30, 0.0), vec4(0.0, 3.00, 3.35, 0.0), vec4(0.0, 2.35, 4.15, 0.0), vec4(0.0, 1.25, 4.35, 0.0), vec4(0.05, 0.10, 4.05, 0.0), vec4(0.35, -0.95, 3.40, 0.0), vec4(1.10, -1.70, 2.45, 0.0), vec4(1.95, -2.05, 1.30, 0.0), vec4(2.30, -2.10, 0.0, 0.0)], e / ARC)
+    vec3(q.x, q.y, q.z) }
 /// The way up: a winding column out of the middle of the pool. `e` is how far along it, 0 where it leaves the bottom.
-fn column(e: f32, steep: f32, wide: f32) -> vec3 { let f = e * 0.62
-    let k = ease(ramp(0.0, 2.0, e))
-    let r = blend(1.2, wide, k)
-    vec3(r * sine(f), -2.1 + max(e - 1.0, 0.0) * steep + 0.5 * k, r * cosine(f)) }
+fn column(e: f32, steep: f32, wide: f32, wind: f32) -> vec3 {
+    if e < 0.0 { return deep(e) }
+    let k = ease(ramp(0.0, 5.0, e))
+    let r = blend(ROUND, wide, k)
+    vec3(r * sine(e * wind), -2.1 + max(e - 1.0, 0.0) * steep + 0.5 * k, r * cosine(e * wind)) }
 
 pub fn wyrm_pose(c: Cue, mut p: Pose) { let r = wyrm_rig()
     let base = poise(c)
@@ -392,9 +401,10 @@ pub fn wyrm_pose(c: Cue, mut p: Pose) { let r = wyrm_rig()
             pulse_at = 1.05 - 1.1 * ramp(0.04, 0.47, c.t) }
         4 | 6 => { let up = ease(ramp(0.0, 0.14, c.t)) * (1.0 - ease(ramp(0.14, 0.34, c.t)))
             a = Stroke { pull: base.pull + vec3(0.0, 1.15, -0.75) * up, bow: base.bow + vec3(0.0, 0.1, -0.35) * up, frill: base.frill + 0.8 * up, head: base.head - vec3(0.25 * up, 0.0, 0.0), arms: up * -0.6, ..base }
-            if c.t < 0.49 { sink = 22.0 * ease(ramp(0.08, 0.49, c.t)) } else { rise = 9.6 * ease_out(ramp(0.49, 0.67, c.t)) + 1.4 * ramp(0.60, 0.9, c.t)
+            if c.t < 0.47 { sink = DEPTH * set_off(ramp(0.07, 0.47, c.t), 0.35) } else { let x = 1.0 - ramp(0.47, 0.70, c.t)
+                rise = 9.6 * (1.0 - x * x) + 1.4 * ease(ramp(0.64, 0.94, c.t))
                 free = ease(ramp(0.62, 1.0, c.t)) }
-            rear = ease(ramp(0.14, 0.24, c.t)) * (1.0 - ease(ramp(0.64, 0.90, c.t))) }
+            rear = ease(ramp(0.14, 0.24, c.t)) * (1.0 - ease(ramp(0.74, 0.97, c.t))) }
         7 => { let k = ease(c.since / 0.35)
             a = base.toward(Stroke { pull: vec3(0.10 * sine(c.time * 2.0), -0.85, -0.2), bow: vec3(0.0, -0.3, -0.3), wide: 0.85, head: vec3(0.45, 0.10 * sine(c.time * 1.7), 0.2), jaw: 0.4, frill: 0.0, arms: 0.5 }, k) }
         8 => { fall = c.since
@@ -406,25 +416,36 @@ pub fn wyrm_pose(c: Cue, mut p: Pose) { let r = wyrm_rig()
             a = base.toward(Stroke { pull: vec3(0.35 * sine(x), 0.45 + 0.25 * cosine(x * 2.0), -0.35), bow: vec3(-0.3 * sine(x), 0.2, -0.2), wide: 1.1, head: vec3(-0.35, 0.0, 0.25 * sine(x)), jaw: 0.6, frill: 0.8, arms: -0.4 }, k) }
         11 => { rise = 0.6 + 12.4 * ease(ramp(0.18, 0.84, c.t))
             free = ease(ramp(0.60, 1.0, c.t))
-            rear = 1.0 - ease(ramp(0.62, 0.90, c.t))
+            rear = 1.0 - ease(ramp(0.72, 0.97, c.t))
             let cry = pulse(ramp(0.64, 1.0, c.t), 0.40)
             a = base.toward(Stroke { pull: vec3(0.0, 0.7, -0.4), head: vec3(-0.5, 0.0, 0.0), jaw: 1.1, frill: 1.0, arms: -0.6, ..base }, cry) }
         _ => {} }
     let mut line = [vec3(0.0); 46]
-    stream(c, a, mut line)
+    let mut backs = [vec3(0.0); 46]
+    stream(c, a, mut line, mut backs)
     let gone = |u: f32| { ease(ramp(0.0, 0.65, fall - 0.55 - 1.35 * (1.0 - min(u, 1.0)))) }
     let way = |u: f32| { let own = if u * LONG >= sink { along(line, u - sink / LONG) } else { plunge(sink - u * LONG) + a.pull * ease(1.0 - (sink - u * LONG) / 1.5) }
         if fall > 0.0 { let d = ease_in(ramp(0.0, 1.0, fall - 0.30 - 1.15 * (1.0 - min(u, 1.0))))
             return vec3(own.x, blend(own.y, 0.12, d), own.z) }
         if rise < 0.0 { return own }
-        let up = column(rise - u * LONG, if c.act == 11 { 0.46 } else { 0.80 }, if c.act == 11 { 1.75 } else { 0.95 })
+        let e = rise - u * LONG
+        let up = if c.act == 11 { column(e, 0.46, 1.75, 0.62) * vec3(-1.0, 1.0, -1.0) } else if e > 0.0 { column(e, 0.80, 0.95, 0.47) } else { plunge(DEPTH + e) }
         blend3(up, own, free) }
+    // where its back is: going down it turns over like a diver, and it rolls upright again below the water
+    let back = |u: f32| { let upright = vec3(0.0, 1.0, 0.0)
+        let e = if rise >= 0.0 { if c.act == 11 || u * LONG < rise { DEPTH } else { DEPTH + rise - u * LONG } } else { sink - u * LONG }
+        let own = if rise < 0.0 && e >= 0.0 { upright } else { along(backs, u - sink / LONG) }
+        let over = if e < 0.0 || e >= DEPTH { upright } else { let t = dir3(plunge(e + 0.05) - plunge(max(e - 0.05, 0.0)))
+            if e < ARC - 1.0 { vec3(0.0, t.z, 0.0 - t.y) } else { qrot(turn(t, PI * ramp(ARC + 7.0, ARC - 1.0, e)), upright - t * t.y) } }
+        if rise >= 0.0 { blend3(over, own, free) } else if e >= 0.0 { over } else { blend3(own, upright, ease(fall)) } }
     // the head first: it looks at its prey, or along the body's own line
     let nape = way(0.0)
-    let seek = if c.act >= 2 && c.act <= 6 { c.aim } else { dir3(vec3(c.look.x * 0.6, c.look.y * 0.4 - 0.10, max(c.look.z, 0.35))) }
+    let near = dir3(vec3(c.look.x * 0.6, c.look.y * 0.4 - 0.10, max(c.look.z, 0.35)))
+    let seek = if c.act >= 2 && c.act <= 6 { blend3(near, c.aim, ease(ramp(0.0, 0.12, c.t)) * ease(ramp(1.0, 0.80, c.t))) } else { near }
     let ahead = dir3(nape - way(0.035))
     let face = dir3(blend3(vec3(seek.x, seek.y - 0.10, seek.z), ahead, rear))
-    let q0 = qmul(facing(face, vec3(0.0, 1.0, 0.0)), euler(a.head.x * (1.0 - rear), a.head.y * (1.0 - rear), a.head.z * (1.0 - rear)))
+    let crest = blend3(vec3(0.0, 1.0, 0.0), back(0.0), rear)
+    let q0 = qmul(facing(face, crest), euler(a.head.x * (1.0 - rear), a.head.y * (1.0 - rear), a.head.z * (1.0 - rear)))
     r.put(mut p, HEAD, nape)
     r.face(mut p, HEAD, q0)
     // then every link a fixed length behind the last, on the same line
@@ -446,10 +467,9 @@ pub fn wyrm_pose(c: Cue, mut p: Pose) { let r = wyrm_rig()
             u += fine
             on = next }
         let ahead_of = dir3(last - on)
-        // the back stays up, leans into the bends, and keeps its side where the body climbs or falls
-        let kept = dir3(up - ahead_of * dot3(up, ahead_of))
-        let want = vec3(0.0, 1.0, 0.0) + (before - ahead_of) * 0.7
-        up = dir3(kept + (want - ahead_of * dot3(want, ahead_of)) * (0.45 * (1.0 - ahead_of.y * ahead_of.y)))
+        // it leans into the bends
+        let want = back(u) + (before - ahead_of) * 0.7
+        up = dir3(up * 0.4 + dir3(want - ahead_of * dot3(want, ahead_of)))
         let j = SPINE + i
         r.put(mut p, j, last)
         r.face(mut p, j, facing(ahead_of, up))
