@@ -5,6 +5,7 @@ use wire.*
 use sim.*
 use crate.fx.engine.*
 use crate.fx.verbs.*
+use crate.fx.surges.{rear}
 use crate.fx.common.*
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
@@ -21,6 +22,22 @@ fn hand(x: Fx, w: World, i: i32) -> vec3 { let u = w.units[i.to_usize()]
 fn splash(mut x: Fx, at: vec3, r: f32, secs: f32) { let h = hue(SLIME)
     let m = Print { at: at, radius: r, life: secs, rise: 0.16, hold: 0.45, ink: h.ink * 0.55, core: h.core * 0.6, much: 0.72, drawing: D_POOL, number: 6.0, seed: x.pick(), layer: 0, ..print() }
     x.lay(m) }
+/// What something so heavy throws up where it lands: a wave of slime runs outward and stands up in points like a crown, as tall as he is behind the
+/// fight and ankle high before it; a gob flies off each point, and it falls back into itself.
+fn coronet(mut x: Fx, at: vec3, r: f32, high: f32, secs: f32) { let h = hue(SLIME)
+    let a0 = x.dice.span(0.0, 0.4)
+    for i in 0..9 { let a = a0 + i.to_f32() * TAU / 9.0
+        let d = vec2(sine(a), cosine(a))
+        let b = rear(x, d)
+        let tall = high * (if b > 0.2 { 1.0 } else if b > -0.3 { 0.62 } else { 0.24 }) * x.dice.span(0.85, 1.15)
+        let foot = over(flat(at) + d * (r * 0.62), 0.0)
+        let out = wayward(d, 0.0)
+        let f = Form { at: foot, go: out * (r * 1.4), drag: 3.6, face: turn(UP, a), wide: r * 0.34, wide_to: r * 0.46, high: tall, high_to: tall * 0.30, life: secs * x.dice.span(0.92, 1.08), rise: 0.09, hold: 0.76, ink: h.ink * 0.85, core: h.core * 0.75, cover: 2.0, mesh: MESH_SURF, pattern: G_ICE, seed: x.dice.unit(), ..form() }
+        x.conjure(f)
+        if b > -0.3 { x.wait += 0.05
+            let s = Speck { at: foot + UP * (tall * 0.9), go: out * (r * 1.5) + UP * x.dice.span(3.0, 6.0), drag: 0.6, fall: 13.0, life: x.dice.span(0.7, 1.0), hold: 0.75, size: x.dice.span(0.24, 0.42), grow: 0.10, long: 0.03, ink: h.ink, core: h.core, cover: 0.95, shape: SPR_DROP, floor: 2, ..speck() }
+            x.fling(s)
+            x.wait -= 0.05 } } }
 /// The same, darker than he is, for ground he stays on: he stands out on it.
 fn mire(at: vec3, r: f32) -> Print { let h = hue(SLIME)
     Print { at: at, radius: r, ink: h.two * 0.62, core: h.core * 0.55, much: 0.72, drawing: D_POOL, number: 6.0, seed: 0.4, layer: 0, ..print() } }
@@ -47,39 +64,41 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
             let p = mouth(x, w, e.who)
             flash(mut x, p, ASTRAL, 0.8)
             burst(mut x, p, ASTRAL, 4, 4.5, 0.34)
-            crown(mut x, at + wayward(d, 0.0) * 0.9, SLIME, 1.1, 0.5, 0.28)
-            spray(mut x, p, UP, SLIME, 5, 5.0, 0.36, 0.7) }
+            coronet(mut x, at + wayward(d, 0.0) * 0.9, 1.1, 1.0, 0.32)
+            spray(mut x, p, UP, SLIME, 4, 5.0, 0.40, 0.7) }
         2 => { // what held him back lets go
-            splash(mut x, at, 1.1, 0.7)
-            spray(mut x, at + UP * 0.3, wayward(d * -1.0, 0.5), SLIME, 6, 6.5, 0.38, 0.35)
-            let s = vec3(d.y, 0.0, 0.0 - d.x)
-            for i in 0..2 { let o = s * (if i == 0 { 0.7 } else { -0.7 })
-                streak(mut x, at + o + UP * 0.3, at + o * 0.6 + wayward(d, 0.0) * 2.4 + UP * 1.1, UP * 0.3, SLIME, 0.16, 0.35) } }
-        _ => { // one wave runs out as far as his ground will reach, and gold rises: a king
-            shock(mut x, at, SLIME, REIGN, 0.34)
-            crown(mut x, at, SLIME, 2.4, 0.8, 0.40)
-            burst(mut x, mid, SLIME, 9, 8.0, 0.50)
-            climb(mut x, at, 2.0, GOLD, 8, 3.0, 1.0)
-            glow(mut x, mid, SLIME, 7.0, 0.6) }
+            splash(mut x, at, 1.3, 0.8)
+            coronet(mut x, at, 1.2, 1.1, 0.34)
+            spray(mut x, at + UP * 0.3, wayward(d * -1.0, 0.5), SLIME, 5, 6.5, 0.44, 0.35) }
+        _ => { // the splash of a king: the crown stands up as wide as his ground will reach, and gold flies off its points
+            let _ = x.grave(at, 0.9)
+            shake(mut x, at, 0.22)
+            coronet(mut x, at, REIGN, 3.6, 0.62)
+            let back = behind(x, mid, 0.9)
+            burst(mut x, back, SLIME, 9, 9.5, 0.62)
+            burst(mut x, back + UP, GOLD, 8, 9.0, 0.34)
+            glow(mut x, back, SLIME, 11.0, 0.45) }
     }
 }
 pub fn hit(mut x: Fx, w: World, e: Event) {
     let at = part(x, w, e.target, 0.5)
     if e.a == 1 { struck(mut x, w, e, ASTRAL)
         return }
-    flash(mut x, at, SLIME, 0.7)
-    burst(mut x, at, SLIME, 5, 5.0, 0.42)
+    flash(mut x, at, SLIME, 0.8)
+    burst(mut x, at, SLIME, 6, 6.0, 0.50)
 }
-/// He comes down: a crown of slime stands up all round him and falls.
+/// He comes down like a dropped pond.
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     if e.a != 91 { return }
     let at = over(e.at, 0.0)
     let r = max(e.amount, 1.4)
-    shake(mut x, at, 0.12)
-    splash(mut x, at, r, 1.0)
-    crown(mut x, at, SLIME, r, 0.75, 0.34)
-    shock(mut x, at, SLIME, r, 0.20)
-    burst(mut x, at + UP * 0.2, SLIME, 8, 7.0, 0.50)
+    shake(mut x, at, 0.20)
+    splash(mut x, at, r, 1.2)
+    crack(mut x, at, EARTH, r * 0.9, 1.0)
+    coronet(mut x, at, r, 2.7, 0.52)
+    let back = behind(x, at + UP * 0.5, 0.7)
+    burst(mut x, back, SLIME, 8, 8.5, 0.62)
+    dust(mut x, at, 4, 5.0, 0.6)
 }
 /// 0 a droplet comes home, 1 he melts, 2 he rises, 3 he spits, 4 he sheds a droplet, 5 the hand has somebody.
 pub fn kit(mut x: Fx, w: World, e: Event) {
@@ -91,13 +110,12 @@ pub fn kit(mut x: Fx, w: World, e: Event) {
             shock(mut x, over(e.at, 0.0), LIFE, 0.8, 0.22) }
         1 => { // he is not dead: he lies there, and `body` shows how long
             x.lay(Print { life: 3.6, rise: 0.3, hold: 0.85, ..mire(at, 2.0) })
-            crown(mut x, at, SLIME, 1.7, 0.8, 0.40)
-            burst(mut x, mid, SLIME, 10, 7.0, 0.52) }
+            coronet(mut x, at, 1.8, 2.2, 0.50)
+            burst(mut x, mid, SLIME, 8, 7.5, 0.60) }
         2 => { splash(mut x, at, 1.6, 0.9)
-            crown(mut x, at, SLIME, 1.5, 0.9, 0.42)
-            flash(mut x, mid, GOLD, 1.0)
-            climb(mut x, at, 1.4, GOLD, 9, 3.2, 1.0)
-            shock(mut x, at, GOLD, 1.9, 0.28) }
+            coronet(mut x, at, 1.6, 2.4, 0.55)
+            blast(mut x, at, GOLD, 2.0, 0.28)
+            climb(mut x, at, 1.4, GOLD, 9, 3.2, 1.0) }
         3 => { let p = mouth(x, w, e.who)
             let d = wayward(dir2(e.dir), 0.25)
             flash(mut x, p, ASTRAL, 0.8)
@@ -114,8 +132,8 @@ pub fn kit(mut x: Fx, w: World, e: Event) {
             splash(mut x, over(e.at, 0.0), 0.42, 0.6) }
         _ => { let p = over(e.at, 0.8)
             flash(mut x, p, SLIME, 0.9)
-            burst(mut x, p, SLIME, 5, 5.0, 0.40)
-            shock(mut x, over(e.at, 0.0), SLIME, 1.2, 0.20) }
+            burst(mut x, p, SLIME, 5, 6.0, 0.50)
+            splash(mut x, over(e.at, 0.0), 1.2, 0.6) }
     }
 }
 /// The hand on its way: drops fall off all along the arm.

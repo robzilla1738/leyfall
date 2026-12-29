@@ -8,6 +8,7 @@ use cast.{cue}
 use cast.halvard.{blade}
 use crate.fx.engine.*
 use crate.fx.verbs.*
+use crate.fx.surges.{rear}
 use crate.fx.common.*
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
@@ -85,22 +86,22 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
 /// Winter's Reach: a line of light goes in, and ice stands up behind it. Low at first; in the last third, where it cuts deepest, as high as a man.
 fn thrust(mut x: Fx, at: vec3, d: vec2, long: f32) {
     let end = flat(at) + d * long
-    streak(mut x, at + UP * 0.8, over(end, 0.5), vec3(0.0), FROST, 0.36, 0.24)
+    beam(mut x, at + UP * 0.8, over(end, 0.5), FROST, 0.90, 0.22)
     fissure(mut x, at, d, FROST, long, 0.8, 0.9)
     // low teeth along both edges
     for k in 0..4 { let t = 0.20 + k.to_f32() * 0.14
         x.wait = 0.01 + t * 0.07
         let out = side(d) * (if k % 2 == 0 { 0.52 } else { -0.52 })
-        spike(mut x, over(flat(at) + d * (long * t) + out, 0.0), d, FROST, 0.40 + 0.2 * t, 0.42) }
+        spike(mut x, over(flat(at) + d * (long * t) + out, 0.0), d, FROST, 0.55 + 0.35 * t, 0.42) }
     for k in 0..5 { let t = 0.72 + k.to_f32() * 0.065
         x.wait = 0.05 + t * 0.05
         let way = side(d) * (if k == 4 { 0.0 } else if k % 2 == 0 { 0.42 } else { -0.42 })
-        let tall = (1.15 + 1.8 * (t - 0.7)) * (0.55 + 0.45 * clear_view(x, way))
-        spike(mut x, over(flat(at) + d * (long * t) + way, 0.0), d + way * 1.4, FROST, tall, 0.66) }
-    x.wait = 0.09
+        let tall = (1.55 + 2.6 * (t - 0.7)) * clear_view(x, way)
+        spike(mut x, over(flat(at) + d * (long * t) + way, 0.0), d + way * 1.4, FROST, tall, 0.60) }
+    x.wait = 0.07
     let tip = flat(at) + d * (long * 0.84)
-    flash(mut x, over(tip, 0.6), FROST, 1.0)
-    burst(mut x, over(tip, 0.6), FROST, 5, 6.5, 0.42)
+    blast(mut x, over(tip, 0.0), FROST, 1.7, 0.22)
+    chunks(mut x, over(tip, 0.6), FROST, 5, 6.0, 0.42)
     x.wait = 0.0
 }
 pub fn hit(mut x: Fx, w: World, e: Event) {
@@ -121,55 +122,69 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     match e.a {
         80 => { let from = if e.who >= 0 { part(x, w, e.who, 0.36) } else { at + UP }
             slash(mut x, from, d, FROST, r * 1.25, 0.18, 0.22)
-            shock(mut x, at, FROST, r, 0.18)
-            burst(mut x, at + UP * 0.4, FROST, 3, 5.0, 0.32) }
+            blast(mut x, at, FROST, r, 0.20)
+            burst(mut x, at + UP * 0.4, FROST, 4, 6.0, 0.42) }
         81 => { answered(mut x, at, d, r) }
         82 => { thrust(mut x, at, dir2(e.dir), if z.reach > 0.5 { z.reach } else { 4.6 }) }
-        83 => { // the king comes down, and a crown of ice stands up round all he struck: tall and short in turn
-            shake(mut x, at, 0.22)
-            flash(mut x, at + UP * 0.4, FROST, 1.4)
-            shock(mut x, at, FROST, r, 0.20)
-            crack(mut x, at, FROST, r * 0.75, 1.1)
-            let n = 14
-            for k in 0..n { let a = k.to_f32() / n.to_f32() * TAU
-                let out = vec2(sine(a), cosine(a))
-                x.wait = 0.05
-                let tall = (if k % 2 == 0 { 2.0 } else { 1.15 }) * clear_view(x, out)
-                spike(mut x, over(e.at + out * (r * 0.92), 0.0), out * 0.20, FROST, tall, 1.0) }
-            x.lay(Print { at: at, radius: r * 0.95, life: 0.9, rise: 0.15, hold: 0.3, ink: hue(FROST).two * 0.45, core: hue(FROST).core * 0.4, drawing: D_RIME, layer: 0, ..print() })
-            x.wait = 0.0
-            burst(mut x, at + UP * 0.2, EARTH, 5, 6.0, 0.34)
-            ghostfire(mut x, at + UP * 0.4, 7, 7.0, 0.48)
-            glow(mut x, at + UP, FROST, 9.0, 0.6) }
+        83 => { crowned(mut x, at, d, r) }
         85 => { // two-handed, from above
             shake(mut x, at, 0.05)
             fissure(mut x, in_front(at, d, 0.0 - r * 0.7), d, FROST, r * 1.6, 0.8, 0.8)
-            shock(mut x, at, FROST, r, 0.18)
-            flash(mut x, at + UP * 0.5, FROST, 0.8)
-            for k in 0..2 { x.wait = 0.02 * k.to_f32()
-                spike(mut x, in_front(at, d, k.to_f32() * 0.75), d, FROST, 0.7 + 0.3 * k.to_f32(), 0.4) }
+            blast(mut x, at, FROST, r * 1.1, 0.20)
+            for k in 0..3 { x.wait = 0.02 * k.to_f32()
+                let way = d * (k.to_f32() * 0.70) + side(d) * (if k == 1 { 0.45 } else { -0.25 })
+                let tall = (0.9 + 0.35 * k.to_f32()) * clear_view(x, way)
+                spike(mut x, over(flat(at) + way, 0.0), way, FROST, tall, 0.42) }
             x.wait = 0.0
-            burst(mut x, at + UP * 0.3, FROST, 4, 6.0, 0.38) }
+            chunks(mut x, at + UP * 0.3, FROST, 4, 6.0, 0.36) }
         86 => { // and wrenched out sideways
-            slash(mut x, in_front(at, d, 0.0 - r * 0.7) + UP * 0.9, d, FROST, r * 1.30, -0.12, 0.22)
-            shock(mut x, at, FROST, r, 0.18)
+            slash(mut x, in_front(at, d, 0.0 - r * 0.7) + UP * 0.9, d, FROST, r * 1.45, -0.12, 0.22)
             spray(mut x, at + UP * 0.6, vec3(d.y, 0.4, 0.0 - d.x), FROST, 4, 7.0, 0.38, 0.45) }
         _ => {}
     }
+}
+/// The king comes down with one cut out of the sky. The land breaks under him like a frozen lake, and the points of a crown stand up round all he struck:
+/// slabs of ice twice as high as a man behind the fight, knee high before it. They hold their breath, then all of them break.
+fn crowned(mut x: Fx, at: vec3, d: vec2, r: f32) {
+    x.foe = false
+    let _ = peak(mut x, at, FROST, 1.0)
+    shake(mut x, at, 0.30)
+    let h = hue(FROST)
+    let hold = 0.66
+    let cut = behind(x, at, 0.9)
+    slash(mut x, cut, d, FROST, r * 1.7, 1.30, 0.26)
+    x.lay(Print { at: at, radius: r * 1.05, life: 1.6, rise: 0.12, hold: 0.35, ink: h.ink * 0.8, core: h.core * 0.5, drawing: D_RIME, layer: 0, ..print() })
+    for k in 0..12 { let a = heading(d) + k.to_f32() * TAU / 12.0
+        let out = vec2(sine(a), cosine(a))
+        let b = rear(x, out)
+        let point = k % 2 == 0
+        let high = (if b > 0.2 { 3.3 + 0.8 * b } else if b > -0.3 { 2.0 } else { 0.62 }) * (if point { 1.0 } else { 0.55 })
+        x.wait = 0.04 + 0.025 * (1.0 - b)
+        let p = over(flat(at) + out * (r * 0.95), 0.0)
+        let f = Form { at: p - UP * (high * 0.10), face: qmul(qmul(turn(UP, a), turn(vec3(1.0, 0.0, 0.0), 0.16)), turn(UP, x.dice.span(0.0, TAU))), wide: high * 0.40 + 0.20, wide_to: high * 0.40 + 0.20, high: high, high_to: high,
+            life: hold - x.wait, rise: 0.07, hold: 0.99, ink: h.ink, core: h.core * 0.8, cover: 0.97, mesh: MESH_SHARD, pattern: G_ICE, seed: x.dice.unit(), ..form() }
+        x.conjure(f)
+        if point { x.wait = hold
+            chunks(mut x, p + UP * (high * 0.4), FROST, if b > 0.2 { 3 } else { 1 }, 4.6, 0.32 + high * 0.17) } }
+    x.wait = hold
+    shock(mut x, at, FROST, r, 0.20)
+    let back = behind(x, at + UP, 1.0)
+    burst(mut x, back, FROST, 6, 7.0, 0.44)
+    x.wait = 0.0
+    ghostfire(mut x, back, 7, 7.0, 0.55)
 }
 /// What the blade caught goes back out, all the way round.
 fn answered(mut x: Fx, at: vec3, d: vec2, r: f32) {
     shake(mut x, at, 0.12)
     for k in 0..2 { let a = heading(d) + k.to_f32() * PI
         x.wait = 0.05 * k.to_f32()
-        slash(mut x, at + UP * 0.5, from_heading(a), FROST, r * 0.92, 0.06, 0.22) }
+        slash(mut x, at + UP * 0.5, from_heading(a), FROST, r, 0.06, 0.24) }
     x.wait = 0.0
-    shock(mut x, at, FROST, r, 0.20)
-    crack(mut x, at, FROST, r * 0.5, 0.8)
+    blast(mut x, at, FROST, r, 0.24)
+    crack(mut x, at, FROST, r * 0.6, 0.8)
     // his guard flies apart, outward
-    for k in 0..7 { let o = from_heading(heading(d) + k.to_f32() * 0.8976)
-        spray(mut x, in_front(at, o, 1.2) + UP * 0.6, vec3(o.x, 0.25, o.y), FROST, 1, 8.0, 0.44, 0.15) }
-    glow(mut x, at + UP, FROST, 5.0, 0.35)
+    chunks(mut x, at + UP * 0.7, FROST, 8, 8.0, 0.50)
+    glow(mut x, at + UP, FROST, 6.0, 0.30)
 }
 pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {}
 pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {}
