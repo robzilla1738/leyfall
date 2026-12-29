@@ -1,5 +1,5 @@
 // Two real pages of the built game find each other and play: first two tabs of a page opened as a file, with no server at all, then a
-// page that the relay serves. Needs Playwright, as tools/harness.mjs does.     node tools/nettabs.mjs
+// page that the relay serves. Needs Playwright, as tools/harness.mjs does.     node tools/nettabs.mjs [http://localhost:8787/ or the live address]
 import {createRequire} from 'node:module'
 import {spawn} from 'node:child_process'
 import path from 'node:path'
@@ -57,10 +57,12 @@ async function evening(name, address, query) {
   await context.close()
 }
 try {
+  if (process.argv[2]) await evening('Two pages of ' + process.argv[2], process.argv[2], '')
+  else {
   await evening('Two tabs of a file, no server', 'file://' + path.resolve('dist/index.html'), '')
   const port = 20000 + process.pid % 20000
   const relay = spawn('build/relay/relay', ['--host', '127.0.0.1', '--port', String(port)], {env:{SLIME_GRANT_NET:`127.0.0.1:${port}`, SLIME_GRANT_FS_ROOT:'dist', SLIME_GRANT_FS_RO:'1'}, stdio:['ignore', 'pipe', 'inherit']})
   await new Promise(r => relay.stdout.once('data', r))
-  try { await evening('Two pages served by the relay', `http://127.0.0.1:${port}/`, '') } finally { relay.kill('SIGTERM') }
+  try { await evening('Two pages served by the relay', `http://127.0.0.1:${port}/`, '') } finally { relay.kill('SIGTERM') } }
 } finally { await browser.close() }
 process.exit(bad ? 1 : 0)

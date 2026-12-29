@@ -104,10 +104,10 @@ export function room({deliver, page = globalThis.location, program = id => bytes
   globalThis.addEventListener?.('pagehide', () => { if (want?.shown) note(want.shown, 1); line?.close(true) })
   globalThis.addEventListener?.('pageshow', e => { if (e.persisted && want) { line = null; call() } })
 
-  // ---------------------------------------------------------------- a relay over a WebSocket
+  // ---------------------------------------------------------------- a relay over a WebSocket. Its address names the room: on Cloudflare every room has a home of its own (cloud/worker.mjs).
   function socket({open, hear, closed}) {
     let ws
-    try { ws = new WebSocket(relay()) } catch { setTimeout(closed, 0, NO.RELAY); return {send() {}, close() {}} }
+    try { ws = new WebSocket(relay() + '?room=' + (want.code ? roomText(want.code) : 'new')) } catch { setTimeout(closed, 0, NO.RELAY); return {send() {}, close() {}} }
     ws.binaryType = 'arraybuffer'
     ws.onopen = open
     ws.onmessage = e => { if (typeof e.data !== 'string' && e.data.byteLength) hear(new Uint8Array(e.data)) }
