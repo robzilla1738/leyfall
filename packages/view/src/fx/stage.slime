@@ -312,21 +312,25 @@ fn common_show(mut w: World, a: i32, t: i32) {
 /// The small camps and the large minions, with the timing of packages/sim/src/wilds and folk.
 fn camp_show(mut w: World, a: i32, t: i32) {
     let k = (a - 31) % 6
+    let first = t == 0
+    // it stands for two ticks before it does anything, so that the effects know where
+    let t = t - 2
     let small = k > 3
     let from = SITE - ALONG * (if k == 1 { 3.0 } else if k == 2 || k == 4 { 3.6 } else { 1.7 })
-    if t == 0 { for i in 0usize..9216usize { w.sight[i] = 3 }
+    if first { for i in 0usize..9216usize { w.sight[i] = 3 }
         w.units[ME].kind = K_NONE
         stand(mut w, 20usize, if small { K_MINION } else { K_BEAST }, if small { k - 2 } else { k }, if small { 0 } else { 2 }, from)
         w.units[20usize].seen = [true, true]
         w.units[20usize].face = heading(ALONG)
         w.units[20usize].old_face = heading(ALONG)
-        w.units[20usize].radius = 0.9 }
+        w.units[20usize].radius = [1.05, 1.0, 0.45, 0.55, 0.45, 0.6][k.to_usize()] }
     if a > 36 { if t == 0 { act(mut w, 20usize, A_DEATH, 1.0)
             tell(mut w, E_DEATH, 20, 0, if small { K_MINION } else { K_BEAST }, k, 0.0, from) }
         return }
     if k > 1 { if t == 0 { act(mut w, 20usize, A_ATTACK, if small { 0.75 } else { 0.9 })
             tell(mut w, E_ATTACK, 20, 5, k, 0, if small { 0.28 } else { 0.35 }, from) }
-        if t == (if small { 8 } else { 10 }) { if k == 2 || k == 4 { loose(mut w, if k == 2 { L_BEAST } else { L_LOBBER }, -1, from + ALONG * 0.4, ALONG, 10.0, 6.0) } else { tell(mut w, E_HIT, 20, 5, -1, 0, 60.0, SITE) } }
+        if t == (if small { 8 } else { 10 }) { if k == 2 || k == 4 { loose(mut w, if k == 2 { L_BEAST } else { L_LOBBER }, -1, from + ALONG * 0.4, ALONG, 10.0, 6.0)
+                for i in 0usize..256usize { w.bolts[i].owner = 20 } } else { tell(mut w, E_HIT, 20, 5, -1, 0, 60.0, SITE) } }
         return }
     if t == 0 { act(mut w, 20usize, A_Q, if k == 0 { 1.45 } else { 1.35 })
         if k == 0 { place(mut w, L_BEAST, -1, from + ALONG * 1.2, 2.6, 0.0, 0.75, 1.2, 2) } else { place(mut w, L_BEAST, -1, from, 0.9, 5.5, 0.7, 1.1, 2) } }
