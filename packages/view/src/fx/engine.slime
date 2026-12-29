@@ -22,6 +22,26 @@ const PRINT_ROOM: i32 = 64              // of each mesh in each layer
 const FORM_ROOM: i32 = 40               // of each mesh, solid and light apart
 const STRIP_ROOM: i32 = 15600           // corners of all ribbons
 
+// ---------------------------------------------------------------- who comes first
+/// Everything thrown is worth as much to the player as who throws it at whom. In a quiet picture all speak at full voice; the fuller it gets,
+/// the more the lower ranks give way in light, size, number and time. `fx.slime` sets the rank before every hook, so effects need not think of it.
+pub const TO_ME: i32 = 0        // what threatens the player
+pub const BY_ME: i32 = 1        // what the player does
+pub const BY_FOES: i32 = 2      // what other champions do
+pub const BY_FRIENDS: i32 = 3
+pub const BY_SMALL: i32 = 4     // minions, beasts, towers
+pub const FOR_SHOW: i32 = 5     // the land
+fn voice_of(rank: i32, full: f32) -> f32 { blend(1.0, match rank { 0 => 1.0, 1 => 0.85, 2 => 0.70, 3 => 0.42, 4 => 0.30, _ => 0.25 }, full) }
+/// How full a picture is with `champs` champions in it and `din` asked for by effects in a second. Alone about 0, a duel 0.1 to 0.5, five at once 0.9.
+fn fullness(champs: f32, din: f32) -> f32 { sat(0.55 * ramp(2.5, 7.0, champs) + 0.75 * ramp(200.0, 1200.0, din)) }
+test "alone everybody is heard, in a crowd the player comes first" {
+    assert fullness(1.0, 100.0) == 0.0
+    assert voice_of(FOR_SHOW, 0.0) == 1.0
+    let full = fullness(8.0, 1500.0)
+    assert voice_of(TO_ME, full) == 1.0
+    for r in TO_ME..FOR_SHOW { assert voice_of(r, full) > voice_of(r + 1, full) }
+}
+
 // ---------------------------------------------------------------- traits of a speck, to add up
 pub const FLAT: i32 = 1        // lies on the ground
 pub const LICKS: i32 = 2       // sways like fire
@@ -147,6 +167,9 @@ pub struct Fx {
     pub wait: f32,                          // seconds until what is added next begins
     pub on: i32,                            // the unit it moves with, -1 none. Both go back to nothing after every hook
     pub team: i32, pub seat: i32,           // who is looking
+    pub full: f32,                          // how much is going on in the picture, 0 quiet .. 1 everybody at once
+    pub voice: f32,                         // how loud what is added next may be, 0..1: see `speaks`
+    heard: f32, din: f32,                   // what was added since the last picture, and that averaged over about a second
     pub shake: f32,                         // how far the camera shakes, in units; `drift` applies it and lets it fade
     pub swayed: vec3, pub put: vec3,        // what it has moved the camera by, and where to
     pub freeze: f32,                        // seconds of stillness wanted for a heavy blow; whoever keeps time may grant it
@@ -208,8 +231,23 @@ fn put_ink(c: vec3) -> f32 { let r = floor(sqrt(sat(c.x / 6.0)) * 255.0 + 0.5)
     r + g * 256.0 + b * 65536.0 }
 
 impl Fx {
+    // ------------------------------------------------------------ who comes first
+    /// Sets the voice for the hook that follows; `rest` gives it back.
+    pub fn speaks(mut self, rank: i32) { self.voice = voice_of(rank, self.full) }
+    /// Once a picture: how full it is. `champs` are near the middle of the picture. What is counted is what effects ask for, not what is left of
+    /// it after they gave way, so that the measure does not chase its own tail.
+    pub fn listen(mut self, champs: f32) {
+        self.din = blend(self.din, self.heard / max(self.dt, 0.001), chase(1.1, self.dt))
+        self.heard = 0.0
+        let goal = fullness(champs, self.din)
+        self.full = blend(self.full, goal, chase(if goal > self.full { 5.0 } else { 1.4 }, self.dt)) }
+
     // ------------------------------------------------------------ adding things
-    pub fn fling(mut self, s: Speck) { let mut i = self.speck_i
+    pub fn fling(mut self, s: Speck) { let v = self.voice
+        self.heard += max(s.life, self.dt)
+        // of many small ones some stay away
+        if v < 1.0 && s.life > 0.0 && s.size < 0.35 && self.dice.unit() > 0.35 + 0.65 * v { return }
+        let mut i = self.speck_i
         // the next free place; when all near are taken, the oldest goes
         for _k in 0..48 { i = (i + 1) % SPECKS
             if !self.specks[i.to_usize()].live { break } }
@@ -219,6 +257,13 @@ impl Fx {
         p.ground = height(flat(s.at))
         if p.on < 0 { p.on = self.on }
         if p.tail.x < 0.0 { p.tail = p.ink }
+        if v < 1.0 { let k = 0.40 + 0.60 * v
+            p.core = blend3(p.ink * 1.2, p.core, v) * k
+            p.ink = p.ink * k
+            p.tail = p.tail * k
+            p.size = p.size * (0.70 + 0.30 * v)
+            p.grow = p.grow * (0.70 + 0.30 * v)
+            p.life = p.life * (0.60 + 0.40 * v) }
         self.specks[i.to_usize()] = p }
     pub fn lay(mut self, m: Print) { let mut i = self.print_i
         for _k in 0..64 { i = (i + 1) % PRINTS
@@ -228,6 +273,13 @@ impl Fx {
         p.age = 0.0 - self.wait
         if p.on < 0 { p.on = self.on }
         if p.seed < 0.0 { p.seed = place_seed(m.at) }
+        let v = self.voice
+        self.heard += 8.0 * max(m.life, self.dt)
+        p.core = blend3(p.ink, p.core, v)
+        p.much = p.much * (0.35 + 0.65 * v)
+        // a magic circle that nobody has to heed is decoration, and the first to step back
+        if m.drawing == D_CIRCLE && m.life > 0.0 { p.much = p.much * (1.0 - 0.45 * self.full) }
+        p.life = p.life * (0.70 + 0.30 * v)
         self.prints[i.to_usize()] = p }
     pub fn conjure(mut self, m: Form) { let mut i = self.form_i
         for _k in 0..64 { i = (i + 1) % FORMS
@@ -237,6 +289,12 @@ impl Fx {
         p.age = 0.0 - self.wait
         if p.on < 0 { p.on = self.on }
         if p.seed < 0.0 { p.seed = place_seed(m.at) }
+        let v = self.voice
+        self.heard += 14.0 * max(m.life, self.dt)
+        p.core = blend3(p.ink, p.core, v) * (0.45 + 0.55 * v)
+        if p.cover < 0.75 { p.ink = p.ink * (0.40 + 0.60 * v)
+            p.wear = max(p.wear, 0.35 * (1.0 - v)) }
+        p.life = p.life * (0.70 + 0.30 * v)
         self.forms[i.to_usize()] = p }
     pub fn draw_zap(mut self, z: Zap) { let mut i = self.zap_i
         for _k in 0..ZAPS { i = (i + 1) % ZAPS
@@ -245,11 +303,15 @@ impl Fx {
         let mut p = z
         p.age = 0.0 - self.wait
         p.seed = self.dice.bits()
+        let v = self.voice
+        self.heard += 6.0 * max(z.life, self.dt)
+        p.ink = p.ink * (0.40 + 0.60 * v)
+        p.wide = p.wide * (0.65 + 0.35 * v)
         self.zaps[i.to_usize()] = p }
     /// A light on the things around: brightness fades over `secs`, 0 is this picture only.
     pub fn light(mut self, at: vec3, reach: f32, ink: vec3, secs: f32) { let i = (self.light_i + 1) % LIGHTS
         self.light_i = i
-        self.lights[i.to_usize()] = Glint { at: at, reach: reach, ink: ink, age: 0.0 - self.wait, life: secs, live: true } }
+        self.lights[i.to_usize()] = Glint { at: at, reach: reach, ink: ink * (self.voice * (1.0 - 0.35 * self.full)), age: 0.0 - self.wait, life: secs, live: true } }
     /// Shows a real shape for one picture: call it every picture.
     pub fn stand(mut self, p: Prop) { if self.prop_n < 64 && p.size > 0.01 { self.props[self.prop_n.to_usize()] = p
         self.prop_n += 1 } }
@@ -266,9 +328,9 @@ impl Fx {
             self.trails[k.to_usize()].key = key }
         let t = k.to_usize()
         self.trails[t].fed = true
-        self.trails[t].wide = wide
+        self.trails[t].wide = wide * (0.65 + 0.35 * self.voice)
         self.trails[t].secs = secs
-        self.trails[t].ink = ink
+        self.trails[t].ink = ink * (0.40 + 0.60 * self.voice)
         self.trails[t].cover = cover
         self.trails[t].style = style
         self.trails[t].flat = lies_flat
@@ -289,8 +351,9 @@ impl Fx {
         self.trails[t].far[j] = if n > 0 { self.trails[t].far[j - 1usize] + apart(self.trails[t].p[j - 1usize], at) } else { self.dice.unit() * 9.0 }
         self.trails[t].n = min(n + 1, 30)
     }
-    /// Forgets the delay and the unit to follow. The dispatcher does this after every hook.
+    /// Forgets the delay, the unit to follow and the voice. The dispatcher does this after every hook.
     pub fn rest(mut self) { self.wait = 0.0
+        self.voice = 1.0
         self.on = -1 }
     /// How many of `rate` a second fall into this picture.
     pub fn many(mut self, rate: f32) -> i32 { let n = rate * self.dt
@@ -596,13 +659,13 @@ pub fn motes(x: Fx, mut d: Deck) {
     for k in 0..SHAPES { d.draw(P_FXMESH, slot_mesh(k), B_GLOWS, (k * 2 + 1) * FORM_ROOM, x.glow_n[(k * 2 + 1).to_usize()]) }
     d.bare(P_SPARK, 6, B_SPARKS, PAINT_ROOM, x.spark_n[1usize])
 }
-/// What the pools hold, for tests and budgets: particles, marks, shapes, ribbon corners.
-pub fn load_of(x: Fx) -> [i32; 4] {
+/// What the pools hold, for tests and budgets: particles, marks, shapes, ribbon corners, and how full the picture is in hundredths.
+pub fn load_of(x: Fx) -> [i32; 5] {
     let mut marks_n = 0
     for k in 0usize..6usize { marks_n += x.stamp_n[k] }
     let mut forms_n = 0
     for k in 0usize..20usize { forms_n += x.glow_n[k] }
-    [x.spark_n[0usize] + x.spark_n[1usize], marks_n, forms_n, x.strip_n]
+    [x.spark_n[0usize] + x.spark_n[1usize], marks_n, forms_n, x.strip_n, (x.full * 100.0).trunc_i32()]
 }
 /// Hands the lamps to the frame, which has room for 24. Those of the match come first, then the newest.
 pub fn shine(mut x: Fx, mut air: Air) {
