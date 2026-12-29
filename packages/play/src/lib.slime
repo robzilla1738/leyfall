@@ -71,9 +71,9 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
         return }
     if g.scene == SHOW { g.debt += dt
         while g.debt >= DT { play_show(mut g.stage.fx, mut g.world, mut g.show)
-            notice(mut g.stage, g.world, 0, mut g.deck)
+            notice(mut g.stage, g.world, g.show.seat, mut g.deck)
             g.debt -= DT }
-        draw(mut g.stage, g.world, mut g.deck, dt, g.debt / DT, 0, wide, high)
+        draw(mut g.stage, g.world, mut g.deck, dt, g.debt / DT, g.show.seat, wide, high)
         return }
     let inputs = keys[KEY_COUNT].trunc_i32()
     let mut events = [0.0; 256]
@@ -240,15 +240,17 @@ pub fn charge(mut g: Game, i: i32, v: f32) { match i { 4 => { g.model.flash = v 
 
 // ---------------------------------------------------------------- for tools/fxsheet.mjs
 /// Shows one effect instead of the game (see view/src/fx/stage.slime for the numbers), looked at from `away`, `x` and `z` beside the stage.
+/// With `b` 10 higher a champion's ability is seen by the foe.
 @export("fx_try")
 pub fn fx_try(mut g: Game, what: i32, a: i32, b: i32, away: f32, pitch: f32, x: f32, z: f32) {
     g.scene = SHOW
     g.debt = 0.0
-    g.show = Show { what: what, a: a, b: b, tick: 0 }
+    let foe = what == 0 && b > 8
+    g.show = Show { what: what, a: a, b: if foe { b - 10 } else { b }, tick: 0, seat: if foe { 5 } else { 0 } }
     begin_show(mut g.stage.fx, mut g.world, g.show)
     g.stage.air.lens = Lens { focus: vec3(SITE.x + x, 0.0, SITE.y + z), yaw: 0.0, pitch: pitch, away: away, fov: 0.44 }
 }
-/// How much the last picture of effects held: 0 particles, 1 marks, 2 shapes, 3 corners of ribbon.
+/// How much the last picture of effects held: 0 particles, 1 marks, 2 shapes, 3 corners of ribbon, 4 how full of fighting it is in hundredths.
 @export("fx_load")
 pub fn fx_load(g: Game, i: i32) -> i32 { load_of(g.stage.fx)[i.to_usize()] }
 
@@ -270,6 +272,16 @@ pub fn begin(mut g: Game, champ: i32, bot: i32, seed: u32) {
 /// Leaves things out of the picture: 1 effects, 2 champions, 4 the glass.
 @export("bare")
 pub fn bare(mut g: Game, n: i32) { g.stage.bare = n }
+/// Lets the rules of a match alone run on by `secs`, with nobody watching: many times quicker than pictures. Whoever looks afterwards
+/// lets a few seconds pass in pictures first, so that lens and effects catch up.
+@export("rush")
+pub fn rush(mut g: Game, secs: f32) {
+    let mut left = secs
+    while left > 0.0 { left -= DT
+        for _ in 0..g.link.advance(DT, mut g.log) { let orders = g.link.turn()
+            step(mut g.world, orders)
+            g.front.past.note(g.world) } }
+}
 /// What is true of champion `i`, to hold a picture against. `part`: 0 who, 1 side, 2 health 0..1, 3 is it alive and seen by the player, 4 and 5 where its feet are in the picture,
 /// 6 and 7 the top of its head, 8 shield as a share of health, 9 how far from the player's own, 10 the magic it is primed with or -1, 11 may it act (0 when stunned, tossed or asleep).
 @export("spy")

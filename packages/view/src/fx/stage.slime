@@ -30,7 +30,7 @@ const WYRM_WAY: vec2 = vec2(-0.6, 0.8)                  // where it looks: the o
 const FIRST: i32 = 3              // the tick in which it begins
 
 @copy
-pub struct Show { pub what: i32, pub a: i32, pub b: i32, pub tick: i32 }
+pub struct Show { pub what: i32, pub a: i32, pub b: i32, pub tick: i32, pub seat: i32 }
 
 /// Clears the field and sets the stage: a caster, a foe, three of the foe's minions near by.
 pub fn begin_show(mut x: Fx, mut w: World, s: Show) {
@@ -208,26 +208,36 @@ fn cast_show(mut w: World, champ: i32, slot: i32, t: i32) {
             if reach_of(champ) > 3.0 { loose(mut w, champ * 10 + (if champ == 0 && strong { 1 } else { 0 }), -1, me + ALONG * 0.6, ALONG, 15.0, 6.0) }
             else { w.units[ME].act_n += 1
                 tell(mut w, E_HIT, 0, 5, -1, if strong { 1 } else { 0 }, if strong { 130.0 } else { 60.0 }, foe) } }
-        if champ == 0 { w.units[ME].own[0usize] = min(t.to_f32() * 0.25, 5.0) }
+        if champ == 0 { w.units[ME].own[0usize] = min(t.to_f32() * 0.05, 1.0) }
         return }
     match champ * 10 + slot {
         0 => { if t == 4 { loose(mut w, 2, 0, me + ALONG * 0.7, ALONG, 17.0, 9.0) } }
         1 => { if t == 3 { loose(mut w, 3, 1, me + ALONG * 0.7, ALONG, 12.0, 4.6) } }
-        2 => { dash(mut w, t, 0, ALONG * -1.0, 3.2, 0.36, 1.2) }
-        3 => { for k in 0..5 { if t == 4 + k * 15 { for j in 0..5 { let a = heading(ALONG) + (j - 2).to_f32() * 0.09
-                loose(mut w, 6, 3, me + ALONG * 0.7, from_heading(a), 17.0, 9.0) } } }
+        2 => { if t == 0 { tell_zone(mut w, 5, 2, me, 2.2) }
+            dash(mut w, t, 0, ALONG * -1.0, 3.2, 0.36, 1.2) }
+        3 => { for k in 0..5 { if t == 4 + k * 15 { for j in 0..7 { let a = heading(ALONG) + (j - 3).to_f32() * 0.133
+                loose(mut w, 6, 3, me + ALONG * 0.7, from_heading(a), 19.0, 10.3) }
+                tell(mut w, E_KIT, 0, -1, 1, 0, 0.0, me)
+                w.units[ME].tag[0usize] = k + 1
+                w.units[ME].own[7usize] = 0.5 } }
             if t == 2 { act(mut w, ME, A_R, 2.5) }
+            w.units[ME].own[2usize] = if t < 77 { 1.0 } else { 0.0 }
+            w.units[ME].own[7usize] -= DT
+            w.units[ME].own[8usize] = ALONG.x
+            w.units[ME].own[9usize] = ALONG.y
             if t == 76 { tell(mut w, E_FIRE, 0, -1, 7, 0, 1.6, SITE + ALONG * 5.0) } }
-        10 => { if t == 0 { place(mut w, 10, 0, me + ALONG * 0.8, 0.8, 8.0, 0.25, 0.7, 0) }
-            if t == 17 { tell(mut w, E_FIRE, 0, -1, 11, 0, 1.3, me + ALONG * 8.0) }
-            if t == 12 { tell(mut w, E_HIT, 0, 5, 0, 2, 80.0, foe) } }
-        11 => { if t == 0 { place(mut w, 12, 1, me, 2.0, 0.0, 0.0, 1.8, 0) }
-            if t == 55 { tell(mut w, E_FIRE, 0, -1, 13, 0, 3.0, me) } }
+        10 => { if t == 0 { place(mut w, 10, 0, me, 0.9, 8.0, 0.12, 0.8, 0)
+                place(mut w, 11, 0, me + ALONG * 7.4, 1.5, 0.0, 0.34, 1.1, 0) }
+            if t == 9 { tell(mut w, E_HIT, 0, 5, 0, 2, 80.0, foe) } }
+        11 => { if t == 0 { place(mut w, 12, 1, me, 1.4, 0.0, 1.8, 1.8, 0) }
+            if t == 54 { place(mut w, 13, 1, me, 3.2, 0.0, 0.08, 0.8, 0) } }
         12 => { dash(mut w, t, 3, ALONG, 6.0, 0.55, 0.0)
-            if t == 13 { tell(mut w, E_HIT, 0, 5, 2, 0, 90.0, foe) }
-            if t == 20 { tell(mut w, E_FIRE, 0, -1, 14, 0, 1.6, me) } }
-        13 => { if t == 0 { place(mut w, 15, 3, me + ALONG, 5.0, 0.0, 0.5, 4.5, 0) }
-            if t == 16 { w.units[FOE].state[8usize] = 0.8 } }
+            if t == 13 { tell(mut w, E_HIT, 0, 5, 2, 0, 90.0, foe)
+                tell(mut w, E_KIT, 0, -1, 1, 0, 0.0, foe) }
+            if t == 20 { tell(mut w, E_KIT, 0, -1, 2, 0, 0.0, me) } }
+        13 => { if t == 0 { place(mut w, 15, 3, foe, 5.0, 0.0, 0.3, 4.3, 0)
+                for i in 0..14 { place(mut w, 16, -2, foe + from_heading(i.to_f32() * TAU / 14.0) * 5.0, 0.55, 0.0, 0.3, 4.3, 0) } }
+            if t == 9 { w.units[FOE].state[8usize] = 0.8 } }
         20 => { if t == 0 { place(mut w, 25, -1, me, 2.4, 0.0, 0.0, 4.0, 0)
             for k in 0..3 { let s = k.to_f32()
                 place(mut w, if k == 0 { 21 } else { 25 + k }, 0, me + ALONG * [2.2, 4.9, 8.0][k.to_usize()], 1.25 + 0.35 * s, 0.0, 0.10 + 0.22 * s, 0.55 + 0.22 * s, 0) } } }
@@ -238,11 +248,12 @@ fn cast_show(mut w: World, champ: i32, slot: i32, t: i32) {
             place(mut w, 24, 3, foe, 3.4, 0.0, 1.2, 1.8, 0) }
             if t == 36 { place(mut w, 25, -1, foe, 3.4, 0.0, 0.0, 5.0, 0) } }
         30 => { if t == 4 { for j in 0..3 { loose(mut w, 30, 0, me + ALONG * 0.7, from_heading(heading(ALONG) + (j - 1).to_f32() * 0.3), 14.0, 4.5) } } }
-        31 => { if t == 40 { tell(mut w, E_FIRE, 0, -1, 31, 0, 2.0, me) }
+        31 => { if t == 40 { tell(mut w, E_FIRE, 0, -1, 31, 0, 2.2, me) }
             if t == 1 { w.units[ME].state[6usize] = 1.2 } }
         32 => { dash(mut w, t, 2, ALONG, 5.8, 0.28, 0.0)
             if t == 8 { tell(mut w, E_HIT, 0, 5, 2, 0, 80.0, foe) } }
-        33 => { for k in 0..5 { if t == 8 + k * 6 { tell(mut w, E_HIT, 0, 5, 3, 0, 60.0, foe) } } }
+        33 => { w.units[ME].own[2usize] = sat(1.0 - (t - 2).to_f32() / 30.0)
+            for k in 0..5 { if t == 8 + k * 6 { tell(mut w, E_HIT, 0, 5, 3, 0, 60.0, foe) } } }
         40 => { dash(mut w, t, 0, ALONG, 4.2, 0.34, 0.0)
             if t == 0 { act(mut w, ME, A_Q, 0.96) }
             if t == 11 { tell_zone(mut w, 40, 5, me, 1.5)

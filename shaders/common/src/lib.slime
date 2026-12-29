@@ -20,7 +20,7 @@ pub struct Frame {
     pub focus: vec4,       // the point looked at, distance to it
     pub look: vec4,        // exposure, saturation, vignette, side of the viewer (0 Dawn, 1 Dusk)
     pub mood: vec4,        // hurt 0..1, leyfall 0..1, white flash, grey (dead) 0..1
-    pub wind: vec4,        // direction xz, strength, gust
+    pub wind: vec4,        // direction xz, strength, how full of fighting the picture is 0..1
     pub world: vec4,       // half size of the bloom field, 0 in a match or how large the stage is, whose land the stage stands on (-1 Dusk .. 1 Dawn)
     pub lamps: [vec4; 48], // 24 lamps: place and reach, then colour
 }
@@ -144,7 +144,9 @@ pub fn lamps(f: Frame, p: vec3, n: vec3) -> vec3 {
             sum = sum + f.lamps[i * 2 + 1].xyz * (fall * fall * (0.35 + 0.65 * sat(dot(n, l))) / (0.6 + l2 * 0.35))
         }
     }
-    sum
+    // many together light no more than two or three would, or everybody in a fight turns white
+    let over = max(max(sum.x, max(sum.y, sum.z)) - 0.60, 0.0)
+    sum * ((0.60 + 0.70 * over / (over + 0.70)) / (0.60 + over))
 }
 /// What lies behind everything, along the direction `d` from the eye: hazy light over the Leylands, a far edge of old trees
 /// and standing stones, and above it slow curtains of wild magic. `world.z` says whose land it is (-1 Dusk .. 1 Dawn).

@@ -113,7 +113,7 @@ pub fn fallen(mut x: Fx, w: World, e: Event) {
     let tall = head(u)
     if u.kind == K_CHAMP || u.kind == K_BEAST {
         // first the light inside goes out
-        flash(mut x, mid, magic, 1.5)
+        flash(mut x, mid, magic, 1.3)
         shock(mut x, at, magic, 2.6, 0.45)
         burst(mut x, mid, magic, 9, 6.0, 0.42)
         crack(mut x, at, magic, 1.7, 2.4)
@@ -125,7 +125,7 @@ pub fn fallen(mut x: Fx, w: World, e: Event) {
                 ink: if i % 3 == 0 { h.two * 1.4 } else { h.ink * 1.6 }, core: h.core, cover: 0.15, shape: if i % 5 == 0 { SPR_RUNE + i % 8 } else if i % 2 == 0 { SPR_MOTE } else { SPR_GLINT }, ..speck() }
             x.fling(s) }
         x.wait = 0.25
-        pillar(mut x, at, magic, 0.85, 6.0, 1.5)
+        pillar(mut x, at, magic, 0.55, 5.0, 1.2)
         if u.kind == K_CHAMP && (e.who == x.seat || e.target == x.seat) { x.freeze = max(x.freeze, 0.07)
             shake(mut x, at, 0.14) } }
     else if u.kind == K_CHILD { burst(mut x, mid, nature(w, e.who), 6, 4.0, 0.34) }
@@ -184,6 +184,11 @@ pub fn arrive(mut x: Fx, at: vec3, magic: i32) {
     flash(mut x, at + UP, magic, 1.3)
     runes(mut x, at, magic, 1.2, 12, 3.4, 1.2)
     climb(mut x, at, 1.2, magic, 14, 3.2, 1.0)
+}
+/// A minion of a new wave. A dozen come at once, sometimes into the middle of a fight, so each has only a ring and a few sparks.
+pub fn mustered(mut x: Fx, at: vec3, magic: i32) {
+    shock(mut x, at, magic, 1.1, 0.35)
+    climb(mut x, at, 0.5, magic, 3, 1.8, 0.7)
 }
 
 // ---------------------------------------------------------------- signs
@@ -247,13 +252,13 @@ fn begins(mut x: Fx, w: World, i: i32, s: i32, at: vec3, mid: vec3, top: vec3, w
         1 => { x.on = -1
             for j in 0..5 { let a = j.to_f32() * 1.2566 + 0.3
                 let d = vec2(sine(a), cosine(a))
-                spike(mut x, over(flat(at) + d * (wide + 0.55), 0.0), d * -1.0, rooted_by(w, i), 1.1, clamp(w.units[i.to_usize()].state[1usize], 0.4, 3.0)) }
+                let high = 0.95 * clear_view(x, d)
+                spike(mut x, over(flat(at) + d * clear_of(w.units[i.to_usize()]), 0.0), d * -1.0, rooted_by(w, i), high, clamp(w.units[i.to_usize()].state[1usize], 0.4, 3.0)) }
             dust(mut x, at + UP * 0.1, 3, 2.0, 0.4) }
         2 => { x.fling(Speck { at: top + UP * 0.2, life: 0.25, size: 1.5, grow: 0.5, ink: hue(SHADE).ink, core: hue(SHADE).core, cover: 0.0, shape: SPR_HALO, traits: AFLOAT, ..speck() }) }
         4 => { gust(mut x, at, STORM, wide + 1.0, 0.45)
             shock(mut x, at, STORM, wide + 0.9, 0.28) }
         5 => { let m = shield_hue(w, i)
-            flash(mut x, mid, m, 0.7)
             shock(mut x, at, m, wide + 1.0, 0.3)
             spray(mut x, mid, UP, m, 5, 3.5, 0.28, 0.9) }
         6 => { x.on = -1
@@ -296,7 +301,7 @@ fn lasts(mut x: Fx, w: World, i: i32, s: i32, at: vec3, mid: vec3, top: vec3, wi
                 show(mut x, q, SPR_MOTE, 0.08, 0.0, h.two, h.core, 0.0) } }
         // what holds the feet
         1 => { let m = rooted_by(w, i)
-            lasting(mut x, if m == FROST { D_RIME } else { D_BRIAR }, 0, at, m, wide + 0.75, 1.0, 1.0 + left + 0.2) }
+            lasting(mut x, if m == FROST { D_RIME } else { D_BRIAR }, 0, at, m, clear_of(u) + 0.3, 1.0, 1.0 + left + 0.2) }
         // a band drawn across a ring: no words come out
         2 => { let h = hue(SHADE)
             let p = top + UP * 0.45
@@ -315,7 +320,7 @@ fn lasts(mut x: Fx, w: World, i: i32, s: i32, at: vec3, mid: vec3, top: vec3, wi
             let h = hue(STORM)
             x.wake(unit_key(i, 0), at + v + UP * 0.35, 0.16, 0.32, h.two * 1.1, 0.25, R_WIND, false)
             x.wake(unit_key(i, 1), at - v + UP * 0.35, 0.16, 0.32, h.two * 1.1, 0.25, R_WIND, false) }
-        // plates of light, as thick as the shield is strong
+        // a rim of plates, open in the middle, as thick as the shield is strong
         // (moss grows round whoever Thimble shields, see fx/thimble)
         5 => { if maker_form(w, i, 5) != 5 { shell(mut x, at + UP * 0.05, shield_hue(w, i), wide + 0.62, head(u) + 0.75, G_PLATES, 0.35 + sat(u.shield / max(u.hp_max * 0.25, 1.0)) * 0.65) } }
         // for friends only: a breath of dark round the feet
@@ -334,9 +339,11 @@ fn lasts(mut x: Fx, w: World, i: i32, s: i32, at: vec3, mid: vec3, top: vec3, wi
         10 => { let h = hue(EARTH)
             for j in 0..3 { let a = time * 1.8 + j.to_f32() * 2.0944
                 show(mut x, mid + vec3(sine(a), 0.1 * sine(a * 2.0), cosine(a)) * (wide + 0.5), SPR_PLATE, 0.24, sine(a) * 0.4, h.two, h.core, 0.9) } }
-        11 => { for _j in 0..x.many(13.0) { let p = x.somewhere(flat(at), wide * 0.8)
+        // flames lick up from the feet and stay below the chest
+        11 => { for _j in 0..x.many(12.0) { let a = x.dice.span(0.0, TAU)
+                let p = flat(at) + vec2(sine(a), cosine(a)) * (wide * x.dice.span(0.75, 1.05))
                 let h = hue(EMBER)
-                let y = x.dice.span(0.1, 0.8) * head(u)
+                let y = x.dice.span(0.02, 0.40) * head(u)
                 let q = Speck { at: vec3(p.x, at.y + y, p.y), go: UP * 1.2, fall: -1.5, life: 0.45, hold: 0.1, size: 0.30, grow: 0.12, turn: x.dice.span(-0.3, 0.3), ink: h.ink, tail: h.ink * 0.4, core: h.core, cover: 0.5, shape: if x.dice.luck(0.4) { SPR_FLAMES } else { SPR_FLAME }, traits: LICKS, ..speck() }
                 x.fling(q) }
             x.light(mid, 2.4, hue(EMBER).ink * 0.7, 0.0) }

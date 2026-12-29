@@ -9,28 +9,23 @@ use crate.fx.verbs.*
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
 
 pub fn cast(mut x: Fx, w: World, e: Event) {
-    let at = part(x, w, e.who, 0.0)
     let u = w.units[e.who.to_usize()]
     let d = if len2(e.dir) > 0.1 { dir2(e.dir) } else { from_heading(u.face) }
-    let bow = part(x, w, e.who, 0.62) + vec3(d.x, 0.0, d.y) * 0.8
+    let bow = part(x, w, e.who, 0.62) + vec3(d.x, 0.0, d.y)
     match e.a {
-        0 => { // the string lets go: a crack of light, wind thrown back
-            flash(mut x, bow, STORM, 1.1)
-            spray(mut x, bow, vec3(d.x, 0.1, d.y), STORM, 9, 9.0, 0.5, 0.35)
+        0 => { // the string lets go
             let s = vec3(d.y, 0.0, 0.0 - d.x)
+            flash(mut x, bow, STORM, 0.7)
+            spray(mut x, bow, vec3(d.x, 0.1, d.y), STORM, 6, 9.0, 0.42, 0.25)
             zigzag(mut x, bow + s * 0.2 + UP * 0.9, bow + s * 0.2 - UP * 0.7, STORM, 0.08, 1, 0.16)
-            gust(mut x, at, STORM, 1.8, 0.4)
-            feathers(mut x, bow, 3, 2.0) }
-        1 => { flash(mut x, bow, WILD_MAGIC, 0.7)
+            feathers(mut x, bow, 2, 2.0) }
+        1 => { flash(mut x, bow, WILD_MAGIC, 0.6)
             spray(mut x, bow, vec3(d.x, 0.7, d.y), WILD_MAGIC, 5, 5.0, 0.36, 0.4) }
-        2 => { downdraft(mut x, at) }
-        _ => { circle(mut x, at, STORM, 2.3, 2.9)
-            whirl(mut x, at, STORM, 1.7, 2.6, 0.9)
-            strike(mut x, at, STORM, 10.0, 0.16, 0.3)
-            burst(mut x, bow, STORM, 10, 8.0, 0.5)
-            shock(mut x, at, STORM, 3.0, 0.4)
-            feathers(mut x, bow, 9, 3.6)
-            glow(mut x, bow, STORM, 9.0, 0.8) }
+        2 => { let at = part(x, w, e.who, 0.4)
+            feathers(mut x, at, 5, 3.0) }
+        _ => { flash(mut x, bow, STORM, 0.8)
+            feathers(mut x, bow, 7, 3.4)
+            glow(mut x, bow, STORM, 7.0, 0.5) }
     }
 }
 fn feathers(mut x: Fx, at: vec3, n: i32, speed: f32) {
@@ -39,12 +34,15 @@ fn feathers(mut x: Fx, at: vec3, n: i32, speed: f32) {
             ink: if i % 2 == 0 { hex(0x4d7f8cu32) } else { hex(0x39465eu32) }, core: hex(0xffd98au32) * 1.5, cover: 0.96, shape: SPR_FEATHER, floor: 2, ..speck() }
         x.fling(s) }
 }
-fn downdraft(mut x: Fx, at: vec3) {
-    whirl(mut x, at, STORM, 1.7, 1.7, 0.55)
-    gust(mut x, at, STORM, 2.7, 0.55)
-    shock(mut x, at, PLAIN, 2.4, 0.26)
-    dust(mut x, at + UP * 0.1, 9, 5.5, 0.55)
-    feathers(mut x, at + UP * 0.8, 6, 3.0)
+/// One ring of wind that takes everybody next to her along.
+fn downdraft(mut x: Fx, at: vec3, r: f32) {
+    let h = hue(STORM)
+    let pale = h.two * 0.5 + vec3(0.35, 0.40, 0.50)
+    x.lay(Print { at: at, radius: r, life: 0.34, rise: 0.20, hold: 0.25, grow: 0.15, ink: h.two * 0.7, core: pale, drawing: D_SHOCK, ..print() })
+    x.conjure(Form { at: at, wide: r * 0.35, wide_to: r * 0.80, high: 0.9, high_to: 0.3, spin: 5.0, life: 0.32, hold: 0.1, ink: pale, core: pale * 1.6, cover: 0.15, mesh: MESH_RING, pattern: G_WIND, seed: 0.3, ..form() })
+    gust(mut x, at, STORM, r, 0.5)
+    for i in 0..6 { let a = i.to_f32() * 1.0472
+        dust(mut x, at + vec3(sine(a), 0.1, cosine(a)) * (r * 0.7), 1, 3.0, 0.45) }
 }
 
 pub fn hit(mut x: Fx, w: World, e: Event) {
@@ -52,12 +50,13 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
     let d = way(w, e)
     match e.a {
         0 => { // it goes on through: light bursts out behind
-            impact(mut x, at, d, STORM, 1.0)
-            zigzag(mut x, at, at + vec3(d.x, 0.1, d.y) * 2.2, STORM, 0.10, 2, 0.24) }
+            let on = vec3(d.x, 0.1, d.y)
+            let out = at + on * 0.7
+            flash(mut x, out, STORM, 0.7)
+            spray(mut x, out, on, STORM, 7, 7.0, 0.36, 0.45)
+            zigzag(mut x, out, out + on * 1.8, STORM, 0.09, 2, 0.20) }
         1 => { burst(mut x, at, WILD_MAGIC, 5, 4.0, 0.34) }
-        3 => { flash(mut x, at, STORM, 0.6)
-            burst(mut x, at, STORM, 3, 6.0, 0.34) }
-        _ => { burst(mut x, at, STORM, 4, 5.0, 0.32) }
+        _ => { burst(mut x, at, STORM, 2, 6.0, 0.32) }
     }
 }
 fn way(w: World, e: Event) -> vec2 { if e.who < 0 { return vec2(0.0, 1.0) }
@@ -68,37 +67,36 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     let at = over(e.at, 0.0)
     let r = if e.amount > 0.2 { e.amount } else { 2.6 }
     match e.a {
-        4 => { // the arrow bites, and the ground answers with thorns
-            flash(mut x, at + UP * 0.3, WILD_MAGIC, 1.0)
-            burst(mut x, at + UP * 0.4, WILD_MAGIC, 13, 7.0, 0.5)
-            burst(mut x, at + UP * 0.2, EARTH, 5, 4.0, 0.3)
-            shock(mut x, at, WILD_MAGIC, r * 1.05, 0.3)
-            for i in 0..9 { let a = i.to_f32() * 2.4
-                let o = vec2(sine(a), cosine(a)) * (r * (0.30 + 0.62 * sqrt(i.to_f32() / 9.0)))
-                x.wait = 0.03 * i.to_f32()
-                let high = x.dice.span(0.7, 1.25)
-                spike(mut x, over(e.at + o, 0.0), o * -0.4, WILD_MAGIC, high, 1.1) } }
-        5 => { downdraft(mut x, at) }
-        7 => { strike(mut x, at, STORM, 9.0, 0.20, 0.36)
-            shock(mut x, at, STORM, r * 1.1, 0.3)
-            crack(mut x, at, STORM, r, 1.1)
-            burst(mut x, at + UP * 0.4, STORM, 14, 9.0, 0.6)
-            flash(mut x, at + UP * 0.5, STORM, 1.7)
-            stain(mut x, at, STORM, r * 0.8, 1.8) }
-        _ => { flash(mut x, at + UP * 0.4, STORM, 0.8)
-            burst(mut x, at + UP * 0.4, STORM, 6, 6.0, 0.4) }
+        4 => { // the arrow bites, and thorns come up all round
+            flash(mut x, at + UP * 0.3, WILD_MAGIC, 0.7)
+            burst(mut x, at + UP * 0.3, WILD_MAGIC, 8, 7.0, 0.42)
+            shock(mut x, at, WILD_MAGIC, r, 0.26)
+            for i in 0..9 { let a = i.to_f32() * TAU / 9.0 + x.dice.span(-0.2, 0.2)
+                let d = vec2(sine(a), cosine(a))
+                x.wait = 0.10 + 0.015 * i.to_f32()
+                let high = x.dice.span(0.75, 1.1) * clear_view(x, d)
+                spike(mut x, over(e.at + d * (r * 0.84), 0.0), d * 0.4, WILD_MAGIC, high, 1.1) } }
+        5 => { downdraft(mut x, at, r) }
+        7 => { strike(mut x, at, STORM, 9.0, 0.17, 0.30)
+            shock(mut x, at, STORM, r, 0.26)
+            crack(mut x, at, STORM, r, 0.8)
+            burst(mut x, at + UP * 0.3, STORM, 9, 9.0, 0.5)
+            flash(mut x, at + UP * 0.4, STORM, 1.0) }
+        _ => { flash(mut x, at + UP * 0.4, STORM, 0.6)
+            burst(mut x, at + UP * 0.4, STORM, 5, 6.0, 0.36) }
     }
 }
-/// 1: the charge leaps on from `e.at` to the target. 2: she is fully charged.
+/// 0: the string is full. 1: a wave of the Volley: the storm strikes the bow, and what it gave flies on as arrows.
 pub fn kit(mut x: Fx, w: World, e: Event) {
-    if e.a == 1 && e.target >= 0 { let to = part(x, w, e.target, 0.5)
-        zigzag(mut x, over(e.at, 1.0), to, STORM, 0.12, 1, 0.26)
-        flash(mut x, to, STORM, 0.6)
-        burst(mut x, to, STORM, 5, 6.0, 0.36) }
-    else if e.a == 2 { let at = part(x, w, e.who, 0.6)
-        x.on = e.who
-        burst(mut x, at, STORM, 6, 5.0, 0.36)
-        flash(mut x, at, STORM, 0.6) }
+    let d = if len2(e.dir) > 0.1 { dir2(e.dir) } else { from_heading(w.units[e.who.to_usize()].face) }
+    let bow = part(x, w, e.who, 0.62) + vec3(d.x, 0.0, d.y)
+    if e.a == 0 { x.on = e.who
+        burst(mut x, bow, STORM, 5, 4.5, 0.34)
+        flash(mut x, bow, STORM, 0.45) }
+    else if e.a == 1 { let from = bow + vec3(x.dice.span(-1.4, 1.4), 7.0, -2.0)
+        zigzag(mut x, from, bow, STORM, 0.12, 2, 0.17)
+        flash(mut x, bow, STORM, 0.6)
+        spray(mut x, bow, vec3(d.x, 0.05, d.y), STORM, 4, 11.0, 0.38, 0.3) }
 }
 
 fn arrow(mut x: Fx, at: vec3, go: vec3, size: f32, ink: vec3, core: vec3) {
@@ -115,7 +113,7 @@ pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
             x.draw_zap(Zap { a: at - go * 1.7, b: at + go * 0.3, life: 0.0, wide: 0.10, wild: 1.0, limbs: 1, ink: h.ink * 1.8, style: R_BOLT, ..zap() })
             x.draw_zap(Zap { a: at - go * 1.3, b: at + go * 0.2, life: 0.0, wide: 0.07, wild: 1.5, ink: h.two * 1.8, style: R_BOLT, ..zap() })
             x.light(at, 3.4, h.ink * 1.3, 0.0) }
-        2 => { bird(mut x, i, at, go, s, b.age) }
+        2 => { bird(mut x, i, at, go, s, b.age, b.radius + 0.5) }
         3 => { let g = hue(WILD_MAGIC)
             arrow(mut x, at, go, 0.36, g.ink * 1.3, g.core)
             let a = b.age * 17.0
@@ -123,39 +121,38 @@ pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
             x.wake(bolt_key(i, 1), at - (s * sine(a) + UP * cosine(a)) * 0.24, 0.10, 0.34, g.two * 1.4, 0.65, R_BRUSH, false)
             if x.many(22.0) > 0 { burst(mut x, at, WILD_MAGIC, 1, 1.2, 0.26) } }
         6 => { arrow(mut x, at, go, 0.34, h.ink * 1.8, h.core)
-            x.wake(bolt_key(i, 0), at, 0.13, 0.15, if i % 2 == 0 { h.two * 2.0 } else { h.ink * 1.6 }, 0.25, R_BRUSH, false)
+            x.wake(bolt_key(i, 0), at, 0.10, 0.15, if i % 2 == 0 { h.two * 1.8 } else { h.ink * 1.5 }, 0.25, R_BRUSH, false)
             if i % 3 == 0 { x.draw_zap(Zap { a: at - go * 1.2, b: at, life: 0.0, wide: 0.07, wild: 1.0, ink: h.ink * 1.6, style: R_BOLT, ..zap() }) } }
         _ => { arrow(mut x, at, go, 0.36, h.ink * 1.6, h.core)
             x.wake(bolt_key(i, 0), at, 0.12, 0.2, h.two * 1.6, 0.25, R_BRUSH, false) }
     }
 }
-/// Skyshot: a hawk of lightning. Its wings are two strokes that beat once on the way, its tail a long torn wake.
-fn bird(mut x: Fx, i: i32, at: vec3, go: vec3, s: vec3, age: f32) {
+/// Skyshot: a falcon of lightning that stoops, its wings laid back. From tip to tip it is as wide as what it strikes, and the two lines it draws show how wide.
+fn bird(mut x: Fx, i: i32, at: vec3, go: vec3, s: vec3, age: f32, half: f32) {
     let h = hue(STORM)
-    let open = ease_over(age / 0.14)
-    let beat = sine(age * 15.0)
+    // folded until it is clear of her
+    let open = max(ease_over((age - 0.06) / 0.12), 0.05)
+    let beat = sine(age * 22.0)
     for k in 0..2 { let o = if k == 0 { s } else { s * -1.0 }
-        let tip = at + o * (1.55 * open) - go * (0.75 + 0.25 * beat) + UP * (0.45 * beat + 0.15)
-        let mid = o * 0.10 + go * 0.55 + UP * (0.35 + 0.15 * beat)
-        x.draw_zap(Zap { a: at + go * 0.35, b: tip, bow: mid, life: 0.0, wide: 0.34, ink: h.two * 1.2, cover: 0.45, style: R_BRUSH, ..zap() })
-        x.draw_zap(Zap { a: at + go * 0.40, b: tip, bow: mid + go * 0.12, life: 0.0, wide: 0.13, ink: h.ink * 2.0, cover: 0.2, style: R_BRUSH, ..zap() })
-        x.draw_zap(Zap { a: at, b: tip - go * 0.7, bow: mid * 0.6, life: 0.0, wide: 0.07, wild: 0.7, ink: h.two * 2.2, style: R_BOLT, ..zap() })
-        x.wake(bolt_key(i, k + 1), tip, 0.07, 0.24, h.two * 1.7, 0.15, R_BRUSH, false) }
+        let tip = at + o * (half * open) - go * (1.25 * open) + UP * (0.12 + 0.10 * beat)
+        let mid = o * (half * 0.40 * open) + go * (0.45 * open) + UP * 0.22
+        x.draw_zap(Zap { a: at + go * 0.45, b: tip, bow: mid, life: 0.0, wide: 0.34, ink: h.two * 1.2, cover: 0.50, style: R_BRUSH, ..zap() })
+        x.draw_zap(Zap { a: at + go * 0.55, b: tip, bow: mid + go * 0.12, life: 0.0, wide: 0.12, ink: h.ink * 2.0, cover: 0.2, style: R_BRUSH, ..zap() })
+        x.wake(bolt_key(i, k + 1), tip, 0.06, 0.22, h.two * 1.7, 0.15, R_BRUSH, false) }
     // the beak
-    x.fling(Speck { at: at + go * 0.35, go: go, life: 0.0, size: 0.34, long: 0.55, ink: h.ink * 1.8, core: h.core * 1.2, cover: 0.5, shape: SPR_SHARD, traits: AFLOAT, ..speck() })
-    x.wake(bolt_key(i, 0), at - go * 0.2, 0.30, 0.32, h.two * 1.4, 0.4, R_BRUSH, false)
-    x.draw_zap(Zap { a: at - go * 2.4, b: at + go * 0.2, life: 0.0, wide: 0.11, wild: 0.9, limbs: 2, ink: h.ink * 2.0, style: R_BOLT, ..zap() })
-    x.light(at, 5.0, h.ink * 1.5, 0.0)
-    for _k in 0..x.many(40.0) { let r = x.any_way()
-        let q = Speck { at: at - go * 0.5 + r * 0.3, go: r * 4.0 - go * 3.0, drag: 6.0, life: 0.26, size: 0.17, grow: 0.04, long: 0.05, ink: h.two * 1.9, core: h.core, cover: 0.0, shape: SPR_SPARK, ..speck() }
+    x.fling(Speck { at: at + go * 0.40, go: go, life: 0.0, size: 0.30, long: 0.60, ink: h.ink * 1.8, core: h.core * 1.2, cover: 0.5, shape: SPR_SHARD, traits: AFLOAT, ..speck() })
+    x.wake(bolt_key(i, 0), at - go * 0.2, 0.22, 0.24, h.two * 1.3, 0.4, R_BRUSH, false)
+    x.draw_zap(Zap { a: at - go * 2.2, b: at + go * 0.2, life: 0.0, wide: 0.10, wild: 0.8, limbs: 1, ink: h.ink * 2.0, style: R_BOLT, ..zap() })
+    x.light(at, 4.0, h.ink * 1.4, 0.0)
+    for _k in 0..x.many(18.0) { let r = x.any_way()
+        let q = Speck { at: at - go * 0.8 + r * 0.2, go: r * 3.0 - go * 3.0, drag: 6.0, life: 0.24, size: 0.15, grow: 0.04, long: 0.05, ink: h.two * 1.8, core: h.core, cover: 0.0, shape: SPR_SPARK, ..speck() }
         x.fling(q) }
 }
 pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
     match b.look {
         0 | 6 => { spray(mut x, at, go, STORM, 2, 5.0, 0.26, 0.6) }
-        1 => { flash(mut x, at, STORM, 0.8)
-            burst(mut x, at, STORM, 7, 7.0, 0.42)
-            shock(mut x, over(flat(at), 0.0), STORM, 1.2, 0.2) }
+        1 => { flash(mut x, at, STORM, 0.6)
+            burst(mut x, at, STORM, 6, 7.0, 0.40) }
         2 => { // the bird breaks up into sparks and feathers
             burst(mut x, at, STORM, 8, 7.0, 0.45)
             feathers(mut x, at, 4, 2.6) }
@@ -168,32 +165,40 @@ pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
     let life = z.life - z.fuse
     lasting(mut x, D_BRIAR, 0, at, WILD_MAGIC, z.radius, since, life)
     border(mut x, at, z.radius, z.team)
-    haunt(mut x, at, z.radius, WILD_MAGIC, 9.0)
-    // thorns that push up now and then, all over it
-    for _k in 0..x.many(5.0) { let p = x.somewhere(z.pos, z.radius * 0.85)
-        let lean = x.any_way()
-        let high = x.dice.span(0.45, 0.8)
-        spike(mut x, over(p, 0.0), vec2(lean.x, lean.z) * 0.5, WILD_MAGIC, high, 0.9) }
+    haunt(mut x, at, z.radius, WILD_MAGIC, 4.0)
+    // thorns that push up now and then along its edge
+    for _k in 0..x.many(3.0) { let a = x.dice.span(0.0, TAU)
+        let d = vec2(sine(a), cosine(a))
+        let far = z.radius * x.dice.span(0.6, 0.92)
+        let high = x.dice.span(0.4, 0.7) * clear_view(x, d)
+        spike(mut x, over(z.pos + d * far, 0.0), d * 0.5, WILD_MAGIC, high, 0.9) }
 }
-/// `own[0]` is her Static, 0..5: it crawls over the bow. During the Volley the storm feeds her.
+const VOLLEY_FAR: f32 = 11.0        // as in sim/kits/kessa
+const VOLLEY_HALF: f32 = 0.40
+const VOLLEY_BEAT: f32 = 0.5
+const VOLLEY_SPEED: f32 = 19.0
+/// `own[0]` is her Static, 0..1: it crawls over the bow. During the Volley its whole fan lies on the ground and fills as fast as the arrows fly, wave after wave.
 pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
     let u = w.units[i.to_usize()]
     let h = hue(STORM)
-    let charge = clamp(u.own[0usize], 0.0, 5.0)
+    let charge = clamp(u.own[0usize], 0.0, 1.0)
     let f = from_heading(u.face)
     let bow = part(x, w, i, 0.55) + vec3(f.x + f.y * 0.4, 0.0, f.y - f.x * 0.4) * 0.55
-    if u.act == A_R { let top = bow + UP * 5.5
-        for _k in 0..x.many(9.0) { let o = x.any_way()
-            zigzag(mut x, top + vec3(o.x, 0.0, o.z) * 1.6, bow, STORM, 0.07, 1, 0.12) }
-        for _k in 0..x.many(26.0) { let o = x.any_way()
-            let q = Speck { at: at + vec3(o.x * 1.7, 0.2, o.z * 1.7), hub: bow, swirl: 5.0, pull: 3.0, go: UP * 3.0, life: 0.5, hold: 0.6, size: 0.18, grow: 0.06, long: 0.05, ink: h.ink * 1.7, core: h.core, cover: 0.0, shape: SPR_SPARK, ..speck() }
+    if u.own[2usize] > 0.0 && u.act == A_R { let since = VOLLEY_BEAT - u.own[7usize] + (x.between - 1.0) * DT
+        let voice = x.voice
+        // what a foe announces is never quiet
+        if u.team != x.team { x.speaks(TO_ME) }
+        warn_fan(mut x, over(flat(at), 0.0), vec2(u.own[8usize], u.own[9usize]), VOLLEY_FAR, VOLLEY_HALF, u.team, if u.tag[0usize] == 0 { 0.0 } else { sat(since * VOLLEY_SPEED / VOLLEY_FAR) })
+        x.voice = voice
+        for _k in 0..x.many(14.0) { let o = x.any_way()
+            let q = Speck { at: at + vec3(o.x * 1.7, 0.2, o.z * 1.7), hub: bow, swirl: 5.0, pull: 3.0, go: UP * 3.0, life: 0.5, hold: 0.6, size: 0.16, grow: 0.06, long: 0.05, ink: h.two * 1.7, core: h.core, cover: 0.0, shape: SPR_SPARK, ..speck() }
             x.fling(q) }
-        x.light(bow, 6.0, h.ink * 1.6, 0.0)
+        x.light(bow, 4.0, h.ink * 1.2, 0.0)
         return }
-    if charge < 0.5 { return }
-    for _k in 0..x.many(charge * 2.2) { let o = x.any_way()
+    if charge < 0.1 { return }
+    for _k in 0..x.many(charge * 11.0) { let o = x.any_way()
         x.on = i
-        let q = Speck { at: bow + o * 0.45, life: 0.09, hold: 0.6, size: 0.16 + charge * 0.05, grow: 0.2, turn: x.dice.span(0.0, TAU), ink: if charge >= 5.0 { h.ink * 1.9 } else { h.two * 1.6 }, core: h.core, cover: 0.0, shape: SPR_FORK, ..speck() }
+        let q = Speck { at: bow + o * 0.45, life: 0.09, hold: 0.6, size: 0.14 + charge * 0.22, grow: 0.2, turn: x.dice.span(0.0, TAU), ink: if charge >= 1.0 { h.ink * 1.9 } else { h.two * 1.6 }, core: h.core, cover: 0.0, shape: SPR_FORK, ..speck() }
         x.fling(q) }
-    if charge >= 5.0 { x.light(bow, 2.6, h.ink * 0.9, 0.0) }
+    if charge >= 1.0 { x.light(bow, 2.6, h.ink * 0.9, 0.0) }
 }
