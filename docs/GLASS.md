@@ -38,13 +38,13 @@ In half a second one has to see: where am I, who is with me and who against me, 
 
 **When it steps back.** `desk.fighting()` is true while champions within 15 of the player have hurt each other in the last 2.5 seconds; `desk.clash` follows it softly from 0 to 1, and `desk.fought[seat]` is how long ago that champion last dealt or took a blow. Both come out of the events (`notice.slime`), nobody has to report anything. Whatever new thing comes over the world asks `clash` first.
 
-**Whose bar is whose** (`heads.slime`). A champion has a plate: head, health, mana, level, 168 by 46; the player's own is 206 by 52.
+**Whose bar is whose** (`heads.slime`). A champion has a plate: head, health, mana, level, 172 by 50; the player's own is 212 by 58 (`PLATE`, `OWN_PLATE`).
 
 | | the player | a friend | a foe |
 |---|---|---|---|
 | head | round, white and gold | round, in the colour of the side | cut, red (`FOE`), whichever side that is |
-| health | green, with a golden point below | colour of the side | colour of the side in a red frame |
-| under a quarter (`LOW`) | red | red | red, beating, light around it |
+| health | green, with a golden point below | colour of the side | colour of the side in a red case |
+| under a quarter (`LOW`) | red | throbs | red, beating, light around it |
 | one blow of mine is enough | | | gold |
 
 - **Never on each other** (`room.slime`). Every picture the glass clears a `Room` and takes the places that are fixed: panels, bars of great beasts. Then plates look for theirs in this order: the player, who never moves aside, foes, friends. `room.aside(r, was, held, lean)` gives the nearest free place; it changes to another one only for a clear gain (`stay`), so nothing flickers when two walk past each other. A `Slide` carries the plate there; one that has to pass another goes under it, faint. A plate more than about 24 away has a tail to its head. Faces are *spare*: covered only if there is no other way.

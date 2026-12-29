@@ -97,7 +97,7 @@ pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32, 
         if !body[j].on { d.plates[j].on = false
             continue }
         let q = above(st, pen, w.units[j], k, 0.36)
-        let size = if i == seat { vec2(206.0, 52.0) } else { vec2(168.0, 46.0) }
+        let size = if i == seat { OWN_PLATE } else { PLATE }
         let area = size.x * size.y
         let r = rect(clamp(q.x - size.x * 0.5, 6.0, pen.w - size.x - 6.0), clamp(q.y - size.y, 6.0, pen.h - size.y - 6.0), size.x, size.y)
         let was = d.plates[j]
@@ -212,8 +212,8 @@ fn tie(mut pen: Pen, ink: vec4, r: Rect, b: Body) {
 /// The golden point under the player's own bar.
 fn you(mut pen: Pen, r: Rect) { let x = r.mid_x()
     let y = r.foot() + 2.0 * sine(pen.time * 4.0)
-    pen.wire(x, y, x, y + 10.0, x, y + 22.0, 26.0, ENAMEL_PIT, ENAMEL_PIT, 0.0, 1.0)
-    pen.wire(x, y, x, y + 9.0, x, y + 19.0, 19.0, WHITE, COIN, 0.0, 1.0) }
+    pen.wire(x, y, x, y + 10.0, x, y + 23.0, 27.0, ENAMEL_PIT, ENAMEL_PIT, 0.0, 1.0)
+    pen.wire(x, y, x, y + 9.0, x, y + 19.0, 20.0, COIN, GOLD_LIGHT, 0.0, 1.0) }
 
 fn medallion(mut pen: Pen, champ: i32, team: i32, x: f32, y: f32, size: f32, own: bool, friend: bool, alarm: f32) {
     let r = around(x, y, size, size)
@@ -230,7 +230,7 @@ fn medallion(mut pen: Pen, champ: i32, team: i32, x: f32, y: f32, size: f32, own
         let red = mingle(FOE, WHITE, alarm * 0.7)
         pen.fill(r.inset(0.0 - 1.0), size * 0.32, look, ENAMEL_PIT, ENAMEL_PIT)
         pen.face_near(r.inset(1.5), champ, part, size * 0.30, look, behind, WHITE, 0.0, 0.04)
-        pen.frame(r.inset(0.0 - 0.5), size * 0.31, look, red, 3.0) }
+        pen.frame(r.inset(0.0 - 0.5), size * 0.31, look, red, 3.6) }
 }
 fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, r: Rect, was: f32, seat: i32) {
     let clear = pen.fade
@@ -249,8 +249,9 @@ fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, r: Rect, was: f32, se
     let thick = if own { 18.0 } else { 14.0 }
     // all of the bar is to be seen: it begins where the face ends
     let bar = rect(r.x + m - 1.0, r.foot() - 6.0 - thick, r.w - m + 1.0, thick)
-    let light = if ready { tint(0xfff3b0u32, 1.0) } else if low { mingle(tint(0xff6a5au32, 1.0), WHITE, if friend { 0.1 } else { 0.55 * beat }) } else if own { tint(0xb8f27au32, 1.0) } else { side_ink(team) }
-    let deep = if ready { tint(0xf0a030u32, 1.0) } else if low { tint(0xc01832u32, 1.0) } else if own { tint(0x1f7a48u32, 1.0) } else { side_deep(team) }
+    // red is for foes and for the player's own need; a friend in need only throbs
+    let light = if ready { tint(0xfff3b0u32, 1.0) } else if low && friend && !own { mingle(side_ink(team), WHITE, 0.6 * beat) } else if low { mingle(tint(0xff6a5au32, 1.0), WHITE, 0.55 * beat) } else if own { tint(0xb8f27au32, 1.0) } else { side_ink(team) }
+    let deep = if ready { tint(0xf0a030u32, 1.0) } else if low && (own || !friend) { tint(0xe02440u32, 1.0) } else if own { tint(0x1f7a48u32, 1.0) } else { side_deep(team) }
     let rim = if own { GOLD_LIGHT } else if friend { GOLD } else { FOE }
     let ends = if friend { vec2(0.0, thick * 0.5) } else { vec2(0.0, 0.0) }
     // a foe about to fall burns
@@ -262,9 +263,10 @@ fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, r: Rect, was: f32, se
     let all = max(u.hp_max, u.hp + u.shield)
     pen.vessel(bar, ends, u.hp / all, was * u.hp_max / all, u.shield / all, 100.0 / all, 10.0, light, deep, rim, if own { 1.0 } else { 0.0 })
     if low && !friend { let x = bar.x + bar.w * share
-        pen.fill(rect(x, bar.y + 2.0, bar.right() - x - 2.0, thick - 4.0), 0.0, 0.0, thin(tint(0xff2c44u32, 1.0), 0.40 + 0.35 * beat), thin(tint(0xff2c44u32, 1.0), 0.25 + 0.20 * beat)) }
+        pen.fill(rect(x, bar.y + 2.0, bar.right() - x - 2.0, thick - 4.0), 0.0, 0.0, thin(FOE, 0.12 + 0.16 * beat), thin(FOE, 0.05)) }
     if u.mana_max > 0.0 { let q = rect(bar.x, bar.foot() + 1.0, bar.w - (if friend { thick * 0.5 } else { 0.0 }), 5.0)
         pen.vessel(q, vec2(0.0, 2.0), sat(u.mana / u.mana_max), 0.0, 0.0, 0.0, 0.0, tint(0x9cccffu32, 1.0), tint(0x3050c8u32, 1.0), thin(ENAMEL_PIT, 1.0), 0.0) }
+    if !friend { pen.frame(rect(bar.x - 6.0, bar.y - 1.5, bar.w + 7.5, thick + 9.0), 3.0, all_corners(C_CUT), FOE, 2.4) }
     medallion(mut pen, u.form, team, r.x + m * 0.5, r.mid_y(), m, own, friend, if low && !friend { beat } else { 0.0 })
     // level in a small cut stone at its foot
     let q = around(r.x + 5.0, r.foot() - 5.0, if own { 23.0 } else { 20.0 }, if own { 18.0 } else { 16.0 })

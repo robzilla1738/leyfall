@@ -5,6 +5,9 @@ use pane.{Rect, rect, around}
 pub const HARDS: i32 = 96
 pub const SOFTS: i32 = 24
 const GAP: f32 = 4.0
+/// How large the bar of a champion is, and that of the player.
+pub const PLATE: vec2 = vec2(172.0, 50.0)
+pub const OWN_PLATE: vec2 = vec2(212.0, 58.0)
 
 /// The places taken in one picture. Nothing may lie on a hard one; on a soft one (a face, a body) only where it cannot be helped.
 pub struct Room { pub hard: [Rect; 96], pub n: i32, pub soft: [Rect; 24], pub soft_n: i32, pub w: f32, pub h: f32 }
@@ -66,7 +69,7 @@ fn toll(x: f32, y: f32, lean: f32) -> f32 { let a = abs(x) * if x * lean > 0.0 {
     sqrt(a * a + b * b) }
 
 /// What it costs to be somewhere else than a moment ago.
-fn stay(far: f32) -> f32 { min(far, 60.0) * 0.9 }
+fn stay(far: f32) -> f32 { min(far, 60.0) * 1.2 }
 
 /// A thing that follows its place softly: no jump, no swing past it, no trembling along.
 @copy
@@ -100,7 +103,7 @@ struct Crowd { room: Room, bar: [Slide; 10] }
 fn picture(mut c: Crowd, at: [vec2; 10], n: usize, dt: f32) {
     c.room.clear(1828.0, 1028.0)
     for i in 0usize..n { c.room.spare(around(at[i].x, at[i].y + 34.0, 60.0, 60.0)) }
-    for i in 0usize..n { let r = around(at[i].x, at[i].y, 160.0, 42.0)
+    for i in 0usize..n { let r = around(at[i].x, at[i].y, PLATE.x, PLATE.y)
         let b = c.bar[i]
         let goal = c.room.aside(r, b.goal, b.on, if i < 5usize { -1.0 } else { 1.0 })
         c.bar[i].go(goal, 14.0, dt)
@@ -138,7 +141,7 @@ test "bars of people who mill about part calmly" {
         assert overlaps(c) == 0
         if t > 0 { for i in 0usize..10usize { if dist(was[i].goal, c.bar[i].goal) > 30.0 { turns += 1 }
             away += len2(c.bar[i].at) / 18000.0
-            for j in 0usize..i { if common(around(at[i].x + c.bar[i].at.x, at[i].y + c.bar[i].at.y, 160.0, 42.0), around(at[j].x + c.bar[j].at.x, at[j].y + c.bar[j].at.y, 160.0, 42.0)) > 160.0 { touching += 1 } }
+            for j in 0usize..i { if common(around(at[i].x + c.bar[i].at.x, at[i].y + c.bar[i].at.y, PLATE.x, PLATE.y), around(at[j].x + c.bar[j].at.x, at[j].y + c.bar[j].at.y, PLATE.x, PLATE.y)) > PLATE.x * PLATE.y * 0.02 { touching += 1 } }
             fastest = max(fastest, dist(was[i].at, c.bar[i].at) * 60.0) } } }
     // half a minute of ten people walking through each other: how often a bar changes its side, and how fast it goes there at most
     let share = touching.to_f32() / 18000.0
