@@ -74,11 +74,14 @@ pub struct Slide { pub on: bool, pub goal: vec2, pub at: vec2, pub speed: vec2 }
 impl Slide {
     /// `k` is how much of a hurry it is in: within 4/k seconds it is as good as there.
     pub fn go(mut self, goal: vec2, k: f32, dt: f32) {
+        let step = goal - self.goal
         self.goal = goal
         if !self.on { self.on = true
             self.at = goal
             self.speed = vec2(0.0, 0.0)
             return }
+        // pushed along by another it keeps up at once; only a change of place is softened
+        if len2(step) < max(1500.0 * dt, 12.0) { self.at = self.at + step }
         let e = exp(0.0 - k * dt)
         let a = self.at - goal
         let b = self.speed + a * k
@@ -120,6 +123,7 @@ test "bars of people who mill about part calmly" {
     let mut turns = 0
     let mut fastest = 0.0
     let mut away = 0.0
+    let mut touching = 0
     for t in 0..1800 { let s = t.to_f32() / 60.0
         let mut at = [vec2(900.0, 450.0); 10]
         for i in 1usize..10usize { let k = i.to_f32()
@@ -129,8 +133,10 @@ test "bars of people who mill about part calmly" {
         assert overlaps(c) == 0
         if t > 0 { for i in 0usize..10usize { if dist(was[i].goal, c.bar[i].goal) > 30.0 { turns += 1 }
             away += len2(c.bar[i].at) / 18000.0
+            for j in 0usize..i { if common(around(at[i].x + c.bar[i].at.x, at[i].y + c.bar[i].at.y, 160.0, 42.0), around(at[j].x + c.bar[j].at.x, at[j].y + c.bar[j].at.y, 160.0, 42.0)) > 160.0 { touching += 1 } }
             fastest = max(fastest, dist(was[i].at, c.bar[i].at) * 60.0) } } }
     // half a minute of ten people walking through each other: how often a bar changes its side, and how fast it goes there at most
-    println("changes {turns}, away {away}, fastest {fastest} units a second")
+    let share = touching.to_f32() / 18000.0
+    println("changes {turns}, away {away}, fastest {fastest} units a second, touching {share}")
     assert turns < 130
 }
