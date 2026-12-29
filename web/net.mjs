@@ -14,7 +14,7 @@ export const roomNumber = text => /^[bcdfghjklmnpqrstvwxz]{5}$/i.test(text) ? [.
 
 export function room({deliver, page = globalThis.location, program = id => bytes(id), boxes = globalThis}) {
   const query = new URLSearchParams(page.search)
-  let state = WIRE.ALONE, want = null, line = null, tries = 0, since = 0, again = 0, heard = 0, rtt = 0, build = 0
+  let state = WIRE.ALONE, want = null, line = null, tries = 0, since = 0, again = 0, quiet = 0, words = 0, rtt = 0, build = 0
 
   // ---------------------------------------------------------------- who I am: a secret made up here, the same after a reload, so the relay gives the same seat back
   const keep = (box, name, value) => { try { const b = boxes[box]; if (value === undefined) return b?.getItem(name); value === null ? b?.removeItem(name) : b?.setItem(name, value) } catch {} }
@@ -34,8 +34,7 @@ export function room({deliver, page = globalThis.location, program = id => bytes
   function call() {
     clearTimeout(again)
     say(WIRE.CALLING)
-    told = 0
-    heard = performance.now()
+    told = quiet = 0
     const mine = line = (relay() ? socket : tabs)({
       open() {
         if (line !== mine) return
@@ -49,7 +48,7 @@ export function room({deliver, page = globalThis.location, program = id => bytes
     })
   }
   function hear(b) {
-    heard = performance.now()
+    quiet = 0; words++
     if (b[0] === FROM.BEAT) { const v = new DataView(b.buffer, b.byteOffset); rtt = Math.min(9999, Math.round(performance.now() - v.getUint32(1, true) + .5)); say(state); return }
     if (b[0] === FROM.NO && b[1] !== NO.READY) return end(WIRE.ALONE, b[1])
     if (b[0] === FROM.ROOM) {
@@ -66,8 +65,9 @@ export function room({deliver, page = globalThis.location, program = id => bytes
     line = null
     if (!want) return
     if (why) return end(WIRE.ALONE, why)
-    since ||= performance.now()
-    const joined = want.shown, passed = performance.now() - since
+    // a page out of sight gives up nothing: it may be in a pocket without any net, and the match waits for it
+    if (away()) since = 0; else since ||= performance.now()
+    const joined = want.shown, passed = since && performance.now() - since
     if (joined ? passed > 180000 : tries >= 3) return end(WIRE.LOST, joined ? NO.LINE : NO.RELAY)
     if (state !== WIRE.CALLING) say(WIRE.CALLING)
     again = setTimeout(call, Math.min(4000, 250 * 2 ** tries++) * (.75 + Math.random() * .5))
@@ -92,15 +92,34 @@ export function room({deliver, page = globalThis.location, program = id => bytes
   /// Which game this is: people with different builds would soon see different matches.
   function mark() { if (!build) { build = 2166136261; for (const v of program('play')) build = Math.imul(build ^ v, 16777619); build >>>= 0 } return build }
 
-  const pulse = setInterval(() => {
-    if (!line || state !== WIRE.ROOM) { if (line && performance.now() - heard > 10000) { line.close(); broke() } return }
-    if (performance.now() - heard > 9000) { line.close(); return broke() }
-    if (Date.now() - told > 5000) { told = Date.now(); note(want.shown) }
+  const away = () => globalThis.document?.hidden === true
+  const drop = () => { line.close(); broke() }
+  function beat() {
     const b = new DataView(new ArrayBuffer(7))
     b.setUint8(0, TO.BEAT); b.setUint16(1, rtt, true); b.setUint32(3, performance.now() >>> 0, true)
     line.send(new Uint8Array(b.buffer))
+  }
+  // Every beat is answered, so silence means that the way is gone: a phone that goes from the house to the street is told nothing of it. Beats
+  // are counted, not seconds: while a page is busy or asleep neither counts, and what has come in is heard before the next one.
+  const pulse = setInterval(() => {
+    if (!line) return
+    if (++quiet > (line.own ? 30 : state === WIRE.ROOM ? 4 : 10)) return drop()
+    if (state !== WIRE.ROOM) return
+    if (Date.now() - told > 5000) { told = Date.now(); note(want.shown) }
+    beat()
   }, 1000)
-  globalThis.addEventListener?.('online', () => { if (want && !line) call() })
+  // Back in sight, or on another net: is the line still there? Whoever waits for the next try waits no longer.
+  function knock() {
+    if (!want || away()) return
+    if (!line) { tries = 0; return call() }
+    if (state !== WIRE.ROOM || line.own) return
+    const mine = line, was = words
+    beat()
+    setTimeout(() => { if (line === mine && words === was) drop() }, 1500)
+  }
+  globalThis.addEventListener?.('online', knock)
+  globalThis.document?.addEventListener?.('visibilitychange', knock)
+  globalThis.navigator?.connection?.addEventListener?.('change', knock)
   globalThis.addEventListener?.('pagehide', () => { if (want?.shown) note(want.shown, 1); line?.close(true) })
   globalThis.addEventListener?.('pageshow', e => { if (e.persisted && want) { line = null; call() } })
 
@@ -141,6 +160,7 @@ export function room({deliver, page = globalThis.location, program = id => bytes
       else if (d.to === id) { if (d.here) { found = true; open() } else d.b ? hear(d.b) : shut(NO.CLOSED) }
     }
     return {
+      own:!!kept,       // the room lies in this very page and goes with it
       send(b) { const d = {code, from:id, b:b.slice()}; kept ? kept.postMessage(d) : air.postMessage(d) },
       close() { if (over) return; over = true; if (kept) { air.postMessage({code, gone:true}); kept.terminate() } else air.postMessage({code, from:id, left:true}); air.close() },
     }

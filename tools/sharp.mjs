@@ -55,4 +55,16 @@ for (const [hz, rests, want, shake = .6] of [[60, false, 60], [60, false, 60, 3]
   if (!ok) failed++
   console.log(ok ? 'ok  ' : 'FAIL', `a phone of ${hz} Hz${rests ? ' at rest in a menu' : ''} gets ${want} a second, evenly`.padEnd(58), `${uneven} uneven`)
 }
+// In a match, on a phone that needs `cost` ms for a picture; it hears of a beat only when it is done with that. How many pictures a second, and how many stand longer or shorter than the one before?
+for (const [hz, cost, want, most, what] of [[60, 9, 60, 2, 'keeps up'], [90, 7, 90, 2, 'keeps up'], [90, 14, 45, 40, 'is too slow for all'], [90, t => t < 60 ? 8 : 14, 45, 40, 'grows hot after a minute'],
+  [90, t => t < 10 || t > 40 ? 8 : 14, 90, 60, 'is busy for half a minute'], [120, 5, 60, 2, 'keeps up'], [144, 6, 72, 2, 'keeps up'], [90, () => 7 + (dice() < .03 ? 12 : 0), 90, 1e9, 'stutters now and then']]) {
+  const due = pulse(), beat = 1000 / hz, times = []
+  let uneven = 0, was, gap = 0
+  for (let n = 0; n * beat < 180000;) { const now = n * beat, stands = due(now, false, true)
+    if (stands) { if (now > 5000 && Math.abs(now - was - gap) > beat / 2) uneven++; gap = now - was; was = now; times.push(now) }
+    n += Math.max(1, Math.ceil(stands ? (cost.call ? cost(now / 1000) : cost) / beat - .02 : 1)) }
+  const pace = times.filter(t => t > 150000).length / 30, ok = Math.abs(pace - want) < want * .04 && uneven <= most
+  if (!ok) failed++
+  console.log(ok ? 'ok  ' : 'FAIL', `a phone of ${hz} Hz in a match that ${what}`.padEnd(58), `${Math.round(pace)} a second at the end, ${uneven} uneven in three minutes`)
+}
 process.exit(failed ? 1 : 0)

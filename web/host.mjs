@@ -3,7 +3,10 @@
 const view = document.getElementById('view'), word = document.getElementById('word'), edge = document.getElementById('edge')
 const query = new URLSearchParams(location.search)
 const harness = bundle.harness = query.has('harness')
-function fail(error) { console.error(error); word.textContent = String(error?.message ?? error); word.hidden = false; api.error = String(error?.stack ?? error) }
+// The name stands there from the first line of the page on, because the rest of it may take a phone a while to fetch.
+let soon = document.getElementById('soon')
+const begun = () => { soon?.remove(); soon = null }
+function fail(error) { begun(); console.error(error); word.textContent = String(error?.message ?? error); word.hidden = false; api.error = String(error?.stack ?? error) }
 const api = globalThis.leyfall = {ready:false, error:null}
 // A phone or a tablet gets the light picture: `light` in packages/view, see docs/LIGHT.md. ?light=0 and ?light=1 decide it by hand.
 const light = bundle.light = query.has('light') ? query.get('light') !== '0' : harness ? query.has('touch') : matchMedia('(pointer:coarse)').matches
@@ -62,19 +65,25 @@ const smith = `onmessage = async ({data:{module, jobs}}) => {
 // A page may have no such place, or one that never answers: then everything is made anew, as if it were the first visit.
 async function past() {
   if (!light || harness && !query.has('keep')) return null
-  const soon = (r, ms = 3000) => new Promise((yes, no) => { r.onsuccess = () => yes(r.result); r.onerror = r.onblocked = () => no(r.error); setTimeout(no, ms, 'late') })
+  // Waits so many quarters of a second. They are counted one by one, because a phone that is busy with something else for a while is not late.
+  const soon = (r, most = 12) => new Promise((yes, no) => { const late = setInterval(() => { if (--most < 0) end(no, 'late') }, 250), end = (f, v) => { clearInterval(late); f(v) }
+    r.onsuccess = () => end(yes, r.result); r.onerror = r.onblocked = () => end(no, r.error) })
   try {
     const open = indexedDB.open('leyfall', 1)
     open.onupgradeneeded = () => open.result.createObjectStore('made')
-    const db = await soon(open), box = how => db.transaction('made', how).objectStore('made')
+    const db = await soon(open), box = () => db.transaction('made').objectStore('made')
+    // Each result by itself, and done with at once: what waits for this page to have time again is lost when the page is closed or opened anew.
+    // The browser may stop it at the very end too, when the phone is full; then there is no use in trying the rest.
+    const write = act => { const t = db.transaction('made', 'readwrite', {durability:'relaxed'}); t.onerror = e => e.preventDefault(); t.onabort = () => { full = true }; act(t.objectStore('made')); t.commit?.() }
     db.onversionchange = () => db.close()
-    const there = new Set(await soon(box('readonly').getAllKeys())), name = id => bundle.forge + '/' + id
+    const there = new Set(await soon(box().getAllKeys())), name = id => bundle.forge + '/' + id
     let full = false
-    for (const old of there) if (!String(old).startsWith(bundle.forge)) box('readwrite').delete(old)
+    const old = [...there].filter(k => !String(k).startsWith(bundle.forge))
+    if (old.length) write(s => old.forEach(k => s.delete(k)))
     return {
       has:id => there.has(name(id)),
-      get:id => soon(box('readonly').get(name(id)), 20000).catch(() => null),
-      put(id, made) { if (full) return; try { const t = box('readwrite'); t.put(made, name(id)).onerror = e => { e.preventDefault(); full = true } } catch { full = true } },
+      get:id => soon(box().get(name(id)), 80).catch(() => null),
+      put(id, made) { if (full) return; try { write(s => s.put(made, name(id))) } catch { full = true } },
     }
   } catch { return null }
 }
@@ -101,7 +110,13 @@ async function forge(gpu, share) {
     }
     share(++done / total)
   }
-  if (kept) for (const j of [...jobs].reverse().filter(kept.has)) { const d = await kept.get(j); if (d?.id !== j) break; take(d); jobs.splice(jobs.indexOf(j), 1) }
+  // Several are asked for at once: between two pictures a busy phone hears of all that have come.
+  if (kept) for (const list = [...jobs].reverse().filter(kept.has), ahead = []; list.length || ahead.length;) {
+    while (list.length && ahead.length < 6) { const j = list.shift(); ahead.push(kept.get(j).then(d => [j, d])) }
+    const [j, d] = await ahead.shift()
+    if (d === null) break        // no answer: there will be none for the others either
+    if (d?.id === j) { take(d); jobs.splice(jobs.indexOf(j), 1) }
+  }
   if (jobs.length) await new Promise((resolve, reject) => {
     // Each of the crew holds up to 60 MB, and a phone closes pages that grow too large.
     const cores = (navigator.hardwareConcurrency || 4) - 1, most = light ? (navigator.deviceMemory ?? 3) < 3 ? 2 : (navigator.deviceMemory ?? 3) < 6 ? 3 : 4 : 8
@@ -126,8 +141,10 @@ async function forge(gpu, share) {
 // ------------------------------------------------------------------ how the page is held
 // `touch` is true as long as the last hand on the game was a finger. `lies`: a phone that is held upright gets the picture lying on its
 // side, so that turning the phone is all it takes, whether or not it is allowed to turn its pages. Its top is then at the right edge.
+// A computer with a screen one can touch cannot be turned, however narrow its window is.
+const inHand = query.has('touch') || !query.has('harness') && matchMedia('(pointer:coarse)').matches
 const hold = {
-  touch:query.has('touch') || !query.has('harness') && matchMedia('(pointer:coarse)').matches, lies:false, w:0, h:0, edges:[0, 0, 0, 0],
+  touch:inHand, lies:false, w:0, h:0, edges:[0, 0, 0, 0],
   // Until then a page that got lower did so for a keyboard, and the picture stays as it is behind it.
   still:0, wide:0,
   /// Looks at the page anew: how large the picture is in points, and how much of each side (left, top, right, bottom) a notch or a bar takes.
@@ -135,7 +152,7 @@ const hold = {
     const r = edge.getBoundingClientRect(), c = getComputedStyle(edge), [l, t, right, b] = ['Left', 'Top', 'Right', 'Bottom'].map(s => parseFloat(c['padding' + s]) || 0)
     if (performance.now() < hold.still && r.width === hold.wide) return
     hold.wide = r.width
-    hold.lies = hold.touch && r.height > r.width
+    hold.lies = inHand && hold.touch && r.height > r.width
     // what the page itself writes lies the same way
     document.documentElement.classList.toggle('lies', hold.lies)
     hold.w = hold.lies ? r.height : r.width; hold.h = hold.lies ? r.width : r.height
@@ -371,7 +388,7 @@ let stopped = false
 async function launch() {
   // While nothing is drawn yet, the times between pictures show how quick the screen is.
   const sharp = sharpness()
-  const due = light ? pulse() : () => true
+  const due = light ? pulse() : () => 1
   let last = 0, opening = !harness
   function idle(now) { if (!opening) return; if (due(now, false)) { if (last) sharp(now - last, 1, true); last = now } requestAnimationFrame(idle) }
   idle(0)
@@ -446,7 +463,7 @@ async function launch() {
   Object.assign(api, {x, state, slice, gpu, hand, hold, frame, net, audio})
   if (harness) { // `only=none` makes nothing at all, for tools that never look at a picture
     if (query.get('only') === 'none') gpu.early = true; else await forge(gpu, v => { ready = v })
-    ready = 1; api.ready = true; return
+    begun(); ready = 1; api.ready = true; return
   }
   gpu.early = true
   forge(gpu, v => { ready = v }).then(() => { gpu.early = false }, e => { if (!gpu.lost()) fail(e) })
@@ -456,13 +473,14 @@ async function launch() {
     if (stopped) return
     // In the menus a phone draws half as often once nobody has touched it for a while: that keeps it cool.
     if (hand.events.length || hand.fingers.some(f => f.id >= 0)) touched = now
-    const rests = light && now - touched > 2500 && x.at_page(state) !== MATCH
-    if (!due(now, rests)) { requestAnimationFrame(loop); return }
+    const fights = light && x.at_page(state) === MATCH, rests = light && now - touched > 2500 && !fights, stands = due(now, rests, fights)
+    if (!stands) { requestAnimationFrame(loop); return }
     const gone = now - last, dt = Math.min(.1, Math.max(0, gone / 1000))
     last = now
     try {
       const real = devicePixelRatio || 1, most = Math.min(real, light ? 3 : 2)
-      quality = sharp(gone, light ? .56 : most < 2 ? .64 : .5, ready < 1 || rests || document.hidden)
+      // Beats that are left out on purpose are no slowness.
+      quality = sharp(gone * Math.min(1, 16.7 / stands), light ? .56 : most < 2 ? .64 : .5, ready < 1 || rests || document.hidden)
       hold.look()
       // In the light picture only the world loses points; where even that is not enough the glass gets two to a point of the page.
       const dpr = light ? quality < .7 ? Math.min(most, 2) : most : most * quality, was = grain
@@ -470,6 +488,7 @@ async function launch() {
       grain = dpr / real
       if (was && grain !== was) hand.fit(grain / was)
       frame(dt, Math.max(2, Math.round(hold.w * dpr)), Math.max(2, Math.round(hold.h * dpr)), dpr)
+      begun()
       pace.beat(gone, now, quality)
       requestAnimationFrame(loop)
     } catch (e) { fail(e) }

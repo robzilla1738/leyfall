@@ -85,8 +85,9 @@ All places are functions at the head of `packages/hud/src/room.slime`: `score_at
 
 - The page chooses the light picture (`keys[13]`, see LIGHT.md) where the pointer is coarse. The world is drawn with at most 1.75 pixels to a point, the glass with up to 3.
   `web/sharp.mjs` takes pixels from the world first; the glass falls to 2 only when that has not been enough.
-- Never more than 60 pictures a second (`pulse` in `web/sharp.mjs`), and 30 in the menus once nobody has touched them for 2.5 seconds.
-- What the forge made stays on the phone (IndexedDB) until there is another forge. Where that is not allowed everything is made anew.
+- A match shows 60 pictures a second on a screen of 60 or 120 Hz, 90 on one of 90 for as long as the phone keeps up, else an even 45 (`pulse` in `web/sharp.mjs`); 30 in the menus once nobody has touched them for 2.5 seconds.
+- What the forge made stays on the phone (IndexedDB) until there is another forge, each result from the moment it is done. Where that is not allowed everything is made anew.
+- A page that comes back into sight, or onto another network, asks the relay at once whether the line still lives, and calls again if no word comes within 1.5 seconds. Messages without an answer are counted, not timed: a page that slept has not lost its line.
 - Phones take the graphics card away from pages out of sight. Then everything is made again and the match goes on; if the card does not come back, one tap opens the page again.
 - The sound starts with the first finger lifted, rests while the page is hidden, and is begun again after a call. Long sounds keep half their moments.
 

@@ -143,14 +143,15 @@ If a new kind of `Order` is added to `sim`, or an `a` may be larger, say so in `
 | What happens | What follows |
 | --- | --- |
 | A connection breaks for less than 2.5 s | Nothing. The page comes back by itself and catches up |
-| It breaks for longer | A bot of strength 3 plays for them, from the same tick on every page. The page keeps trying for three minutes |
+| It breaks for longer | A bot of strength 3 plays for them, from the same tick on every page. The page keeps trying for three minutes, and for as long as it is out of sight |
 | The page is out of sight or its machine sleeps | The same after 8 s |
-| They come back | They get the match so far, run through it quickly, and have their seat again once they are within 1.5 s of the present. Reloading the page or opening the link again in the same browser is enough; with several tabs in one room, a new tab gets the seat of the one closed last |
+| They come back | They get the match so far, run through it quickly, and have their seat again once they are within 1.5 s of the present. A page that comes back into sight, or hears of another net, asks at once whether its line still holds and calls anew after 1.5 s of silence; without such a sign after 4 s. Reloading the page or opening the link again in the same browser is enough; with several tabs in one room, a new tab gets the seat of the one closed last |
 | They leave on purpose | The bot stays. When they come back while the match runs, it hands the champion back |
 | Someone new comes while a match runs | They take over the first champion that a bot leads. When people lead all ten, they watch |
 | The match is over | Chairs that were open before it are open again |
 | The host goes | After 8 s whoever has been there longest is host |
-| Everyone goes | The match stands still and the room closes after five minutes; before a match, after one |
+| Somebody goes before a match | Their place waits two minutes, and nobody has to wait for them: the match can begin, with a bot for them |
+| Everyone goes | The match stands still. The room waits ten minutes for people whose line broke (a phone that shows the messenger has none), five when all have left a match on purpose, one when all have left before it |
 
 ## Limits
 

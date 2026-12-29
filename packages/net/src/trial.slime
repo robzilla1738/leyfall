@@ -380,3 +380,25 @@ test "a bot that the host asked for stays a bot after the match, and an eleventh
     hear(mut r, 0, [C_AGAIN.to_u8()], 4800.0f64, mut mail)
     assert r.lobby.phase == PHASE_LOBBY && r.lobby.chairs[4usize].bot == 3 && r.lobby.chairs[4usize].owner == -1
 }
+test "a host who leaves the page to send the five letters finds the room again, and one who stays away holds nobody up" {
+    let mut r = new_room()
+    let mut log = [0u32; 4096]
+    let mut mail: Vec<u8> = Vec.new()
+    open_room(mut r, 5, 3u32, 1, 1.0f64, 0.0f64)
+    let _ = enter(mut r, [1u32, 1u32], [0u32, 0u32], 0.0f64)
+    hear(mut r, 0, [C_CHAMP.to_u8(), 0u8, 7u8], 1.0f64, mut mail)
+    cut(mut r, 0, 1000.0f64)
+    turn_room(mut r, 1008.0f64, mut log, mut mail)
+    turn_room(mut r, 400000.0f64, mut log, mut mail)
+    assert r.waits() && enter(mut r, [1u32, 1u32], [0u32, 0u32], 400100.0f64) == 0 && r.lobby.chairs[0usize].champ == 7 && r.lobby.host == 0
+    // a friend comes, goes away for a minute and is still expected; the match can begin all the same, with a bot in their place
+    let _ = enter(mut r, [1u32, 2u32], [0u32, 0u32], 400200.0f64)
+    turn_room(mut r, 400300.0f64, mut log, mut mail)
+    assert !r.lobby.can_start()
+    cut(mut r, 1, 400400.0f64)
+    turn_room(mut r, 460000.0f64, mut log, mut mail)
+    assert r.lobby.chairs[1usize].owner == 1 && r.lobby.can_start()
+    hear(mut r, 0, [C_START.to_u8()], 460100.0f64, mut mail)
+    turn_room(mut r, 466000.0f64, mut log, mut mail)
+    assert r.lobby.phase == PHASE_PLAY && r.lobby.chairs[1usize].held
+}

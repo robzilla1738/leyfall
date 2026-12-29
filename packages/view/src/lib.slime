@@ -54,6 +54,7 @@ pub struct Stage {
     pub light: bool,        // the light picture, for phones: see docs/LIGHT.md
     pub share: f32,         // in it, how many pixels of the world there are for one of the screen, each way
     pub tw: i32, pub th: i32,    // the size of the world's picture
+    pub land_tick: i32, pub land_old: bool,     // of which tick the land in the picture is, and whether the last picture made do with it
 }
 /// Fills a stage that starts out as zeros.
 pub fn open_stage(mut s: Stage) {
@@ -65,6 +66,7 @@ pub fn open_stage(mut s: Stage) {
 fn tables(mut s: Stage, mut d: Deck, w: i32, h: i32) {
     if !s.made {
         s.made = true
+        s.land_old = true
         d.texture(X_WHITE, F_RGBA8, 1, 1, 1, 0)
         let at = d.room(4)
         d.word(at, 0xffffffffu32)
@@ -140,8 +142,10 @@ fn walkers(t: Troupe, focus: vec3, mut d: Deck) {
 fn field_map(w: World, recent: [f32; 9216], mut d: Deck, team: i32) {
     let at = d.room(LAND * LAND)
     let bit = if team == 1 { 2 } else { 1 }
+    // red is Dawn's, green Dusk's, blue what changes hands, and the last says who is seen
     for i in 0usize..9216usize { let v = w.land[i]
-        d.word(at + i.to_i32(), pack4(v, 0.0 - v, recent[i], if (w.sight[i].to_i32() & bit) != 0 { 1.0 } else { 0.0 })) }
+        let held = byte(abs(v))
+        d.word(at + i.to_i32(), (if v > 0.0 { held } else { held << 8u32 }) | byte(recent[i]) << 16u32 | if (w.sight[i].to_i32() & bit) != 0 { 4278190080u32 } else { 0u32 }) }
     d.pixels(X_BLOOM_FIELD, 0, 0, LAND, LAND, at)
 }
 
@@ -234,7 +238,10 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     if s.bare & 8 != 0 { s.fx.freeze = 0.0
         return }
     stir(mut s.yard, w.land, dt)
-    field_map(w, s.yard.recent, mut d, team)
+    // the land changes once a tick, and a phone saves the way of nine thousand squares where a picture shows the same tick again
+    s.land_old = s.light && !s.land_old && w.tick == s.land_tick
+    if !s.land_old { field_map(w, s.yard.recent, mut d, team) }
+    s.land_tick = w.tick
     // everything alive, posed and sorted
     s.troupe.hover = s.hover
     let bones = d.room(480 * 192)

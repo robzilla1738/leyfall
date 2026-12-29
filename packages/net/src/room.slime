@@ -58,7 +58,7 @@ const COUNT_MS: f64 = 3000.0f64    // from the start to the first tick
 const GRACE_MS: f64 = 2500.0f64    // a broken connection may come back before a bot steps in
 const AWAY_MS: f64 = 8000.0f64     // connected but not playing along
 const BACK_MS: f64 = 1500.0f64     // this close to the present is close enough to play again
-const KEEP_MS: f64 = 15000.0f64    // a place in the lobby waits this long
+const KEEP_MS: f64 = 120000.0f64   // a place in the lobby waits this long: on a phone, whoever sends the five letters to a friend leaves the page for it
 const HOST_MS: f64 = 8000.0f64
 const WINDOW: usize = 16384usize   // so much of the log may be on its way to one player
 const PIECE: usize = 2000usize
@@ -94,6 +94,9 @@ pub struct Room {
 impl Room {
     /// How far into the next tick the match is, 0..1.
     pub fn between(self, now: f64) -> f32 { sat(((now - self.began) / (TICK_MS / self.pace) - self.ticks.to_f64()).to_f32()) }
+    /// Does it keep a place for anybody?
+    pub fn waits(self) -> bool { for m in self.lobby.members { if m.here != GONE { return true } }
+        false }
 }
 fn no_guest() -> Guest { Guest { key: [0u32; 2], linked: false, since: 0.0f64, joined: 0, fed: 0usize, acked: 0usize, fed_tick: 0, ack_tick: 0, streaming: false, fresh: 0.0f64, tokens: 40.0, manners: 20.0, spoke: 5.0, last: 0.0f64, over: -2 } }
 fn no_row() -> Row { Row { tick: -1, at: 0.0f64, got: 0u32, v: [0u32; 16], settled: true, truth: 0u32 } }
@@ -563,7 +566,8 @@ pub fn turn_room(mut r: Room, now: f64, mut log: [u32], mut mail: Vec<u8>) {
         if r.guests[k].linked { anyone = true
             continue }
         let gone = now - r.guests[k].since
-        if gone > KEEP_MS && (r.lobby.phase != PHASE_PLAY || r.lobby.members[k].seat < 0) { remove(mut r, i)
+        // in an empty room every place waits as long as the room does
+        if gone > KEEP_MS && r.lonely < 0.0f64 && (r.lobby.phase != PHASE_PLAY || r.lobby.members[k].seat < 0) { remove(mut r, i)
             continue }
         if gone > HOST_MS && r.lobby.host == i { let h = r.lobby.host
             next_host(mut r)
