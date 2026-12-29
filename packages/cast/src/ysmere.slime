@@ -72,7 +72,7 @@ pub fn body(mut s: Shape) {
 }
 /// Six great petals, six narrower ones behind the gaps, a ruff of short ones at the waist, and the star they hide.
 fn gown(mut s: Shape) {
-    let outer = glaze(INDIGO, M_ICE, PETALS).fade(PALE, 0.22, 0.80)
+    let outer = glaze(INDIGO, M_ICE, PETALS).fade(PALE, 0.30, 0.88)
     let inner = glaze(0x4f6ad8u32, M_ICE, PETALS).fade(0xbfeaffu32, 0.2, 0.9).lit(0.8)
     let under = glaze(NIGHT, M_CRYSTAL, PETALS).fade(0x5a78ffu32, 0.3, 1.0).lit(0.35)
     let rib = glaze(INDIGO, M_CRYSTAL, PETALS).fade(0x8f9cffu32, 0.5, 1.0).lit(0.4)
@@ -189,7 +189,7 @@ fn crown(mut s: Shape) {
 /// A left hand with its fingers up and its palm forward, the wrist at `at`. `add` picks its joints.
 fn hand(mut s: Shape, at: vec3, add: i32) {
     let from = s.mark()
-    let ice = glaze(INDIGO, M_ICE, PALM + add).fade(0x9cc4f4u32, 0.1, 1.0)
+    let ice = glaze(0x8a7af0u32, M_ICE, PALM + add).fade(0xe0f0ffu32, 0.15, 0.9)
     let flat = [vec2(1.0, 0.0), vec2(0.55, 0.36), vec2(-0.55, 0.36), vec2(-1.0, 0.0), vec2(-0.55, -0.42), vec2(0.55, -0.42)]
     s.sweep([vec4(0.0, 0.0, 0.0, 0.036), vec4(0.0, 0.075, 0.0, 0.062), vec4(0.0, 0.165, 0.0, 0.088), vec4(0.0, 0.215, 0.0, 0.078)], vec3(0.0, 0.0, 1.0), flat, true, 0.0, ice, 4)
     let cut = [vec2(1.0, 0.0), vec2(0.31, 0.95), vec2(-0.81, 0.59), vec2(-0.81, -0.59), vec2(0.31, -0.95)]
@@ -199,9 +199,9 @@ fn hand(mut s: Shape, at: vec3, add: i32) {
         let l = [0.265, 0.310, 0.235][i.to_usize()]
         let lean = -0.18 + 0.18 * k
         let on = |u: f32, z: f32, r: f32| vec4(x + lean * l * u, y + l * u, z, r)
-        let g = glaze(0x86a8f0u32, M_ICE, (if i == 0 { INDEX } else { FINGERS }) + add).fade(0xf4fbffu32, 0.2, 0.9)
+        let g = glaze(0xbcd4fcu32, M_ICE, (if i == 0 { INDEX } else { FINGERS }) + add).fade(0xf8fdffu32, 0.2, 0.8)
         s.sweep([on(-0.10, 0.0, 0.028), on(0.16, 0.010, 0.0275), on(0.42, 0.016, 0.0195), on(0.52, 0.016, 0.0225), on(0.78, 0.014, 0.0145), on(1.0, 0.024, 0.001)], vec3(0.0, 0.0, 1.0), cut, true, 0.0, if i == 0 { g } else { g.chained(2, 2) }, 7) }
-    s.sweep([vec4(-0.040, 0.050, 0.010, 0.030), vec4(-0.095, 0.110, 0.030, 0.028), vec4(-0.128, 0.165, 0.045, 0.021), vec4(-0.140, 0.255, 0.052, 0.001)], vec3(0.0, 0.0, 1.0), cut, true, 0.0, glaze(0x86a8f0u32, M_ICE, THUMB + add).fade(0xf4fbffu32, 0.2, 0.9), 5)
+    s.sweep([vec4(-0.040, 0.050, 0.010, 0.030), vec4(-0.095, 0.110, 0.030, 0.028), vec4(-0.128, 0.165, 0.045, 0.021), vec4(-0.140, 0.255, 0.052, 0.001)], vec3(0.0, 0.0, 1.0), cut, true, 0.0, glaze(0xbcd4fcu32, M_ICE, THUMB + add).fade(0xf8fdffu32, 0.2, 0.8), 5)
     // the wrist opens like a small flower of the same kind as the gown
     for i in 0..5 { let a = i.to_f32() / 5.0 * TAU + 0.3
         let d = vec3(sine(a), 0.0, cosine(a))
@@ -297,21 +297,33 @@ fn stand(c: Cue) -> Oracle {
         a.hand[i.to_usize()] = grasp(HIGH_AT + vec3(0.02 * b, 0.13 * w * x, 0.0), vec3(0.30, 1.0, 0.10 - 0.25 * w * x), vec3(-0.75, 0.0, 0.70), 0.12, 0.32 + 0.10 * w * x)
         a.hand[(i + 2).to_usize()] = grasp(LOW_AT + vec3(0.0, -0.08 * w * x, 0.0), vec3(0.55, 0.25, 0.80), vec3(-0.35, 1.0, 0.0), 0.10, 0.42 - 0.08 * b) }
     a }
-/// Everything hangs behind her: she is pulled along by the breast, hands stream like weeds in water.
+/// She swims: the petals open slowly and snap shut, and each stroke carries her on. The hands row with it, the lower pair a little later.
 fn glide(base: Oracle, c: Cue) -> Oracle { let k = c.pace
     if k <= 0.001 { return base }
-    let s = sine(c.stride * TALL / 3.4 * TAU)
+    let phase = c.stride * TALL / 3.6
+    let shut = stroke(phase)
+    let f = phase - floor(phase)
+    let push = sine(sat((f - 0.52) / 0.48) * PI)
+    let s = sine(phase * PI)
     let mut b = base
-    b.body = base.body + vec3(0.0, 0.05 * s, 0.0)
-    b.lean = vec3(0.06, 0.05 * s, 0.03 * s)
-    b.neck = vec3(-0.12, 0.0, 0.0)
-    b.head = vec3(-0.14, 0.0, 0.0)
-    b.open = 0.18 + 0.10 * s
-    b.halo = -0.12
-    for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
-        b.hand[i.to_usize()] = grasp(vec3(0.92, 1.72 + 0.05 * s * x, -0.30 + 0.12 * s * x), vec3(0.45, 0.10 + 0.15 * s * x, -0.9), vec3(-0.25, -1.0, 0.0), 0.05, 0.12 - 0.10 * s * x)
-        b.hand[(i + 2).to_usize()] = grasp(vec3(0.88, 1.12 - 0.05 * s * x, -0.10 - 0.14 * s * x), vec3(0.35, -0.35, -0.9), vec3(-0.6, -0.8, 0.2), 0.10, 0.20 + 0.10 * s * x) }
+    b.body = vec3(0.0, 0.16 * push - 0.04, 0.12 * push)
+    b.lean = vec3(0.14 * push - 0.04, 0.06 * s, 0.07 * s)
+    b.gown = vec3(0.10 - 0.22 * push, 0.0, 0.0)
+    b.neck = vec3(-0.10, 0.0, 0.0)
+    b.head = vec3(-0.10 - 0.08 * push, 0.0, -0.05 * s)
+    b.open = blend(0.95, -0.50, shut)
+    b.halo = -0.20 + 0.25 * push
+    b.star = 1.0 + 0.35 * push
+    for i in 0..2 { let back = stroke(phase - 0.16 * i.to_f32())
+        let wide = sine(back * PI)
+        let low = i.to_f32() * 0.62
+        let front = grasp(vec3(0.58, 1.78 - low, 0.88), vec3(0.35, 0.15, 0.9), vec3(0.7, -0.6, -0.2), 0.05, 0.10)
+        let far = grasp(vec3(0.84, 1.62 - low, -0.66), vec3(0.55, -0.15, -0.85), vec3(-0.6, -0.5, -0.3), 0.10, 0.28)
+        b.both(i, front.toward(far, back).moved(vec3(0.42 * wide, 0.10 * wide, 0.0))) }
     base.toward(b, k) }
+/// 0 with everything spread, 1 folded back: slow to open, quick to shut.
+fn stroke(phase: f32) -> f32 { let f = phase - floor(phase)
+    if f < 0.55 { 1.0 - ease(f / 0.55) } else { ease((f - 0.55) / 0.22) } }
 /// One hand after the other flicks a splinter off its fingertips: over the shoulder with the upper two, from the hip with the lower.
 fn flick(base: Oracle, c: Cue) -> Oracle {
     let i = c.n % 4
@@ -328,8 +340,8 @@ fn flick(base: Oracle, c: Cue) -> Oracle {
     struck.open = 0.45
     struck.halo = 0.22
     struck.star = 1.25
-    if i < 2 { wound.hand[k] = grasp(vec3(0.58, 2.12, -0.42), vec3(0.10, 1.0, -0.55), vec3(0.0, 0.3, 1.0), 1.25, 0.95)
-        struck.hand[k] = grasp(vec3(0.10, 1.66, 1.02), vec3(0.0, 0.05, 1.0), vec3(-0.35, -1.0, 0.0), -0.10, 0.50) } else {
+    if i < 2 { wound.hand[k] = grasp(vec3(0.82, 2.16, -0.34), vec3(0.15, 1.0, -0.50), vec3(0.0, 0.3, 1.0), 1.25, 0.95)
+        struck.hand[k] = grasp(vec3(0.16, 1.92, 0.98), vec3(-0.05, 0.12, 1.0), vec3(-0.35, -1.0, 0.0), -0.10, 0.50) } else {
         wound.hand[k] = grasp(vec3(0.92, 1.02, -0.48), vec3(0.35, -0.25, -1.0), vec3(0.0, 0.8, -0.5), 1.25, 0.95)
         struck.hand[k] = grasp(vec3(0.18, 1.30, 1.05), vec3(-0.05, 0.25, 1.0), vec3(-0.3, 1.0, 0.0), -0.10, 0.50) }
     // the others give way

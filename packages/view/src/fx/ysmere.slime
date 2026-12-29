@@ -1,5 +1,5 @@
 //! Ysmere, the Winter Oracle: ice that grows in stars, and a sky that bends.
-//! Looks: 20 a splinter from her fingers, 21 a burst of Shatterstar, 22 Starwell, 23 Glacier Crest, 24 Falling Moon, 25 ice on the ground.
+//! Looks: 20 a splinter from her fingers, 21, 26 and 27 the bursts of Shatterstar, 22 Starwell, 23 Glacier Crest, 24 Falling Moon, 25 ice on the ground.
 use kit.*
 use wire.*
 use sim.*
@@ -55,14 +55,12 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
         _ => { struck(mut x, w, e, FROST) }
     }
 }
-/// Which of the three skips a burst is, by its size.
-fn skip_of(r: f32) -> i32 { if r < 1.4 { 0 } else if r < 1.75 { 1 } else { 2 } }
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     let at = over(e.at, 0.0)
     let r = max(e.amount, 0.8)
     match e.a {
-        21 => { // six arms of ice, each time longer
-            let k = skip_of(r).to_f32()
+        21 | 26 | 27 => { // six arms of ice, each time longer
+            let k = max(e.a - 25, 0).to_f32()
             flash(mut x, at + UP * 0.4, FROST, 0.9 + 0.6 * k)
             shock(mut x, at, FROST, r * 1.08, 0.24 + 0.05 * k)
             stain(mut x, at, FROST, r, 1.4)
@@ -127,7 +125,7 @@ pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
     let since = age - z.fuse
     let life = z.life - z.fuse
     match z.look {
-        21 => { if since < 0.0 { star_skips(mut x, z, age) } }
+        21 | 26 | 27 => { if since < 0.0 { star_skips(mut x, z, age) } }
         22 => { if since < 0.0 { well_opens(mut x, z, at, age / z.fuse) } else { well_turns(mut x, at, z.radius, since / life) } }
         24 => { if since < 0.0 { moon_hangs(mut x, z.owner, at, z.radius, age, z.fuse) } }
         _ => { ice(mut x, z, at, since, life) }
@@ -135,7 +133,7 @@ pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
 }
 /// The star between two skips: up, over, and down where it bursts next.
 fn star_skips(mut x: Fx, z: Zone, age: f32) {
-    let k = skip_of(z.radius)
+    let k = max(z.look - 25, 0)
     let span = min(z.fuse, 0.22)
     let t = (age - z.fuse + span) / span
     if t < 0.0 { return }
