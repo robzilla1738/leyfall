@@ -218,6 +218,8 @@ A star falls, freezes the ground, and leaves ice standing.
 
 Room for 4000 particles, 256 marks, 256 shapes (40 of one mesh, light and paint apart), 96 strokes, 80 trails, 48 lamps. When a pool is full the oldest goes. In one picture an ability should stay under 150 particles, 6 marks and 25 shapes, a Surge under the same; `common:30` peaks at about 900 particles, 41 marks and 74 shapes.
 
+`fx_load(state, k)` tells what is there: 0 particles, 1 marks, 2 shapes, 3 ribbon corners, 4 how full the picture is, 5 how far the land is dark behind a peak, both in hundredths.
+
 What costs is area, not number: every layer of a big mark is paid for each pixel. So: one large circle, not three. Short lives. No quad larger than a champion that lives longer than half a second, unless it is the place itself. Lamps with `reach` above 10 only for ultimates.
 
 `x.shake` moves the camera by itself and dies away within a third of a second. `x.freeze` is only a wish, in seconds: whoever keeps time may run slower while it is above 0.
