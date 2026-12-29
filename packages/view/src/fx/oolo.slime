@@ -20,7 +20,10 @@ fn hand(x: Fx, w: World, i: i32) -> vec3 { let u = w.units[i.to_usize()]
 fn splash(mut x: Fx, at: vec3, r: f32, secs: f32) { let h = hue(SLIME)
     let m = Print { at: at, radius: r, life: secs, rise: 0.16, hold: 0.45, ink: h.ink, core: h.core * 0.7, much: 0.95, drawing: D_POOL, number: 6.0, seed: x.pick(), layer: 0, ..print() }
     x.lay(m) }
-/// Drops that hang on where he was. `rate` a second.
+/// The same, darker than he is, for ground he stays on: he stands out on it.
+fn mire(at: vec3, r: f32) -> Print { let h = hue(SLIME)
+    Print { at: at, radius: r, ink: h.two * 0.42, core: h.ink * 0.9, much: 0.72, drawing: D_POOL, number: 6.0, seed: 0.4, layer: 0, ..print() } }
+/// Drops that fall where he was. `rate` a second.
 fn drip(mut x: Fx, at: vec3, rate: f32, size: f32) { let h = hue(SLIME)
     for _k in 0..x.many(rate) { let o = x.any_way()
         let s = Speck { at: at + vec3(o.x, 0.0, o.z) * 0.22, go: vec3(o.x * 0.5, 0.2, o.z * 0.5), fall: 11.0, life: x.dice.span(0.7, 1.1), hold: 0.75, size: size * x.dice.span(0.6, 1.0), grow: size * 0.8, long: 0.05, ink: h.ink * 0.9, core: h.core, cover: 0.93, shape: SPR_SPLAT, floor: 2, ..speck() }
@@ -47,14 +50,13 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
             crown(mut x, at + wayward(d, 0.0) * 0.9, SLIME, 1.5, 0.7, 0.35)
             spray(mut x, p, UP, SLIME, 8, 5.0, 0.40, 0.7) }
         2 => { // what held him back lets go
-            splash(mut x, at, 1.7, 1.3)
+            splash(mut x, at, 1.3, 1.0)
             shock(mut x, at, SLIME, 2.0, 0.28)
             spray(mut x, at + UP * 0.4, wayward(d * -1.0, 0.5), SLIME, 10, 6.5, 0.42, 0.35)
             let s = vec3(d.y, 0.0, 0.0 - d.x)
             for i in 0..2 { let o = s * (if i == 0 { 0.7 } else { -0.7 })
                 streak(mut x, at + o + UP * 0.3, at + o * 0.6 + wayward(d, 0.0) * 2.4 + UP * 1.1, UP * 0.3, SLIME, 0.16, 0.35) } }
-        _ => { splash(mut x, at, 3.6, 2.2)
-            circle(mut x, at, WILD_MAGIC, 3.2, 1.6)
+        _ => { circle(mut x, at, WILD_MAGIC, 3.2, 1.6)
             shock(mut x, at, SLIME, 4.0, 0.45)
             crown(mut x, at, SLIME, 2.9, 1.5, 0.55)
             burst(mut x, mid, SLIME, 20, 8.0, 0.55)
@@ -77,7 +79,7 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     let at = over(e.at, 0.0)
     let r = max(e.amount, 1.4)
     shake(mut x, at, 0.12)
-    splash(mut x, at, r * 1.2, 1.8)
+    splash(mut x, at, r, 1.2)
     crown(mut x, at, SLIME, r * 1.1, 1.1, 0.45)
     shock(mut x, at, SLIME, r * 1.4, 0.34)
     burst(mut x, at + UP * 0.3, SLIME, 16, 7.0, 0.55)
@@ -94,7 +96,7 @@ pub fn kit(mut x: Fx, w: World, e: Event) {
             x.on = e.who
             x.wait = 0.25
             burst(mut x, mid, LIFE, 4, 2.6, 0.30) }
-        1 => { splash(mut x, at, 2.7, 3.4)
+        1 => { x.lay(Print { life: 3.6, rise: 0.3, hold: 0.85, ..mire(at, 2.5) })
             crown(mut x, at, SLIME, 1.9, 1.3, 0.5)
             burst(mut x, mid, SLIME, 22, 7.5, 0.6)
             shock(mut x, at, SLIME, 3.0, 0.4)
@@ -118,7 +120,7 @@ pub fn kit(mut x: Fx, w: World, e: Event) {
         4 => { let o = wayward(dir2(e.dir), 0.6)
             spray(mut x, mid, o, SLIME, 4, 6.0, 0.36, 0.3)
             x.wait = 0.3
-            splash(mut x, over(e.at, 0.0), 0.65, 0.8) }
+            splash(mut x, over(e.at, 0.0), 0.42, 0.6) }
         _ => { let p = over(e.at, 0.8)
             flash(mut x, p, SLIME, 1.2)
             burst(mut x, p, SLIME, 9, 5.0, 0.44)
@@ -131,7 +133,6 @@ pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
     let from = part(x, w, b.owner, 0.42)
     let p = from + (at - from) * x.dice.span(0.3, 1.0)
     drip(mut x, p, 34.0, 0.17)
-    x.wake(bolt_key(i, 0), at + UP * 0.25, 0.16, 0.14, hue(SLIME).core * 0.7, 0.2, R_BRUSH, false)
     x.light(at, 3.0, hue(SLIME).ink, 0.0)
 }
 /// It met nobody.
@@ -140,7 +141,7 @@ pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { burst(mut x, at,
 /// The ground of Royal Jelly.
 pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
     if z.look != 92 { return }
-    lasting(mut x, D_POOL, 6, at, SLIME, z.radius, age, z.life)
+    x.lay(Print { life: 0.0, grow: max(ease_out(age / 0.5), 0.02), wear: sat(1.0 - (z.life - age) / 0.7), ..mire(at, z.radius) })
     border(mut x, at, z.radius, z.team)
     bubbles(mut x, at, z.radius, 9.0)
 }
@@ -151,7 +152,8 @@ pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
     let went = dist(u.pos, u.old) > 0.03
     if u.dash_t > 0.0 || u.lift > 0.3 { let mid = part(x, w, i, 0.35)
         drip(mut x, mid, 30.0, 0.24)
-        x.wake(unit_key(i, 0), mid, 0.55, 0.22, h.ink * 0.8, 0.5, R_BRUSH, false) }
+        let behind = mid - wayward(from_heading(u.face), 0.0) * 0.9
+        x.wake(unit_key(i, 0), behind, 0.34, 0.24, h.two, 0.5, R_BRUSH, false) }
     else if went { let low = part(x, w, i, 0.10) - wayward(from_heading(u.face), 0.0) * 0.6
         drip(mut x, low, 5.0, 0.15)
         for _k in 0..x.many(3.4) { splash(mut x, at, 0.62 * u.grow, 1.3) } }
