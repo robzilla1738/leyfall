@@ -24,7 +24,8 @@ function memory(x) {
 const smith = `onmessage = async ({data:{module, jobs}}) => {
   const {exports:x} = await WebAssembly.instantiate(module)
   const slice = (n, T) => { const at = x.__slime_bump_alloc(n * 4, 16), ref = x.__slime_bump_alloc(8, 8); new Uint32Array(x.memory.buffer, ref, 2).set([at, n]); return {at, ref, n, get data() { return new T(x.memory.buffer, at, n) }} }
-  const corners = slice(8 * 400000, Uint32Array), indices = slice(2400000, Uint32Array), told = slice(16, Int32Array)
+  // room for the largest model, and for the largest picture: the signs, 2048 by 1664
+  const corners = slice(8 * 430000, Uint32Array), indices = slice(2400000, Uint32Array), told = slice(16, Int32Array)
   const next = () => postMessage({next:true})
   onmessage = ({data:id}) => {
     try {
