@@ -6,6 +6,7 @@
 //       N may be a range, as in verb:0-5,2 or verb:0,0-5
 // keys: out=NAME  from=0  to=1.2 (seconds after the start)  cols=8  cell=280  away=14 (36 is the match camera; 14 in a cell of 300 has its scale)
 //       pitch=0.96  x=0 z=0 (what is looked at, beside the stage)  at=0.1,0.3 (exact times instead)  load=1 (prints what it cost)
+//       foe=1 (seen by the one it is done to)
 import fs from 'node:fs'
 import zlib from 'node:zlib'
 const KINDS = {cast:0, common:1, surge:2, state:3, bolt:4, zone:5, verb:6, land:7, wyrm:8}
@@ -30,7 +31,7 @@ async function sheet() {
   await g.page.evaluate(([w, h]) => { const c = globalThis.sheet = document.createElement('canvas'); c.width = w; c.height = h; globalThis.pen = c.getContext('2d') }, [o.cell * times.length, o.cell * rows.length])
   const most = [0, 0, 0, 0]
   for (const [j, [what, a, b]] of rows.entries()) {
-    await g.call('fx_try', what, a, b, o.away, o.pitch, o.x, o.z)
+    await g.call('fx_try', what + (o.foe ? 100 : 0), a, b, o.away, o.pitch, o.x, o.z)
     let now = 0
     for (const [i, t] of times.entries()) {
       // sixty pictures a second, as in play; only the wanted one is drawn
