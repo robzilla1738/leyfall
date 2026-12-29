@@ -228,13 +228,14 @@ pub fn fall(mut w: World, me: i32) -> bool { w.units[me].own[4] = 0.0
 /// Leave a double, pounce in, ring, attack, and when it gets hot or late change places with the double and let it burst among them.
 pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
     let p = w.units[me].pos
+    let team = w.units[me].team
     let life = w.units[me].hp / w.units[me].hp_max
     let armed = w.seats[me].armed[E]
     if slot == E && armed > 0.0 {
         let f = children(w, me, CHILD_DOUBLE)
         if f.n == 0 { return not_now() }
-        let met = champs_of(w, in_ring(w, me, p, 2.0))
-        let there = champs_of(w, in_ring(w, me, w.units[f.id[0]].pos, 2.5))
+        let met = seen_near(w, team, p, 2.0)
+        let there = seen_near(w, team, w.units[f.id[0]].pos, 2.5)
         // teeth and tails have had their turn: now the burst
         let spent = w.seats[me].cool[W] > 0.5 && w.seats[me].cool[Q] > 0.5 && armed < 3.2 || armed < 1.4
         if met.n > 0 && spent && there.n <= met.n { return now_at(p, -1) }
@@ -251,10 +252,10 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
             // the leap takes a moment: to where they will be
             let v = (w.units[foe].pos - w.units[foe].old) * (1.0 / DT)
             if life > 0.3 && d > 1.8 && d < 3.6 && w.units[me].own[7] >= 1.0 && w.units[me].struck < 3.0 { now_at(w.units[foe].pos + (if len2(v) < 8.0 { v * 0.25 } else { vec2(0.0, 0.0) }), foe) } else { as_usual() } }
-        1 => { if champs_of(w, in_ring(w, me, p, 2.6)).n > 0 { now_at(p, -1) } else { as_usual() } }
+        1 => { if seen_near(w, team, p, 2.6).n > 0 { now_at(p, -1) } else { as_usual() } }
         2 => { let close = d < 2.4 && w.seats[me].cool[Q] > 1.0
             if feints(w, me, d, life) || close || life < 0.4 && d < 4.0 && w.units[me].struck < 1.0 { now_at(p, -1) } else { not_now() } }
-        _ => { let near = champs_near(w, 1 - w.units[me].team, p, 5.0).n
+        _ => { let near = seen_near(w, team, p, 5.0).n
             if d < 4.0 && life > 0.2 && (near > 1 || weak > 0.2) && (w.units[me].struck < 2.0 || weak < 0.75) { now_at(p, -1) } else { not_now() } }
     }
 }

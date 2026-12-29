@@ -314,9 +314,9 @@ fn share(w: World, i: i32) -> f32 { w.units[i].hp / w.units[i].hp_max }
 /// Where it will be in `secs` if it goes on like this.
 fn ahead(w: World, i: i32, secs: f32) -> vec2 { let v = (w.units[i].pos - w.units[i].old) * (1.0 / DT)
     w.units[i].pos + (if len2(v) < 9.0 { v * secs } else { vec2(0.0, 0.0) }) }
-/// Nobody else stands between the hand and this one.
+/// Nobody else it knows of stands between the hand and this one.
 fn way_free(w: World, me: i32, at: vec2, j: i32) -> bool { let p = w.units[me].pos
-    let f = in_line(w, me, p, dir2(at - p), dist(p, at), 0.6)
+    let f = seen_of(w, in_line(w, me, p, dir2(at - p), dist(p, at), 0.6), w.units[me].team)
     for k in 0..f.n { if f.id[k] != j && dist(w.units[f.id[k]].pos, p) < dist(w.units[j].pos, p) { return false } }
     clear(w, p, at, 0.2) }
 fn under_tower(w: World, team: i32, at: vec2) -> bool { for k in 0..8 { let t = tower_unit(1 - team, k)
@@ -330,18 +330,19 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
     if w.units[me].own[10] > 0.0 { return not_now() }
     // out with them at the last moment: a friend toward safety, a foe toward our side
     if slot == W && w.units[me].own[4] > 0.0 { return if w.units[me].own[4] < BREATH + 0.2 { now_at(p + home * 5.0, -1) } else { not_now() } }
-    let foes_here = champs_near(w, 1 - team, p, 8.0)
+    let foes_here = seen_near(w, team, p, 8.0)
     let pals_here = champs_near(w, team, p, 9.0)
     if slot == W { for k in 0..pals_here.n { let j = pals_here.id[k]
             if j != me && share(w, j) < 0.38 && w.units[j].struck < 1.0 && within(w, me, j, 4.2) && foes_here.n > 0 { return now_at(w.units[j].pos, j) } }
         if foe >= 0 && within(w, me, foe, 2.1) { return now_at(w.units[foe].pos, foe) }
         return not_now() }
-    if slot == Q { let mut best = not_now()
+    if slot == Q { let a = ability(Q, 1)
+        let mut best = not_now()
         let mut low = 1.0e9
         for k in 0..foes_here.n { let j = foes_here.id[k]
             let far = dist(w.units[j].pos, p)
-            if !shown(w, j, team) || !movable(w, j) || far < 2.6 { continue }
-            let at = ahead(w, j, 0.38 + far / 17.0)
+            if !movable(w, j) || far < 2.6 { continue }
+            let at = ahead(w, j, a.wind + far / a.aim.speed)
             let v = w.units[j].hp / through(w.units[j].armor)
             if v >= low || dist(at, p) > LONG || !way_free(w, me, at, j) { continue }
             if pals_here.n < 2 && share(w, j) > share(w, me) + 0.1 { continue }
@@ -353,8 +354,8 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
         for k in 0..foes_here.n { let j = foes_here.id[k]
             let at = ahead(w, j, 0.7)
             let far = dist(at, p)
-            if !shown(w, j, team) || far > 7.0 { continue }
-            let n = champs_near(w, 1 - team, at, 2.0).n
+            if far > 7.0 { continue }
+            let n = seen_near(w, team, at, 2.0).n
             // whoever is slowed, or busy with somebody, is still there when he comes down
             let slow = has(w, j, S_SLOW) || has(w, j, S_ROOT) || w.units[j].act == A_ATTACK
             let v = n.to_f32() + (if slow { 0.5 } else { -0.3 }) + (if share(w, j) < 0.35 { 1.5 } else { 0.0 }) + (if far > 3.0 { 0.4 } else { 0.0 }) + 0.3 * (pals_here.n - foes_here.n).to_f32()
@@ -362,6 +363,6 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
             top = v
             best = now_at(at, j) }
         return best }
-    let close = champs_near(w, 1 - team, p, 5.0).n
+    let close = seen_near(w, team, p, 5.0).n
     if close >= 2 && share(w, me) < 0.85 || close >= 1 && share(w, me) < 0.55 && pals_here.n >= foes_here.n { now_at(p, -1) } else { not_now() }
 }

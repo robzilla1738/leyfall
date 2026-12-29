@@ -188,7 +188,7 @@ pub fn fall(mut w: World, me: i32) -> bool { false }
 
 // ---------------------------------------------------------------- advice to bots
 fn health(w: World, i: i32) -> f32 { w.units[i].hp / max(w.units[i].hp_max, 1.0) }
-fn foes_by(w: World, me: i32, at: vec2, r: f32) -> i32 { champs_of(w, in_ring(w, me, at, r)).n }
+fn foes_by(w: World, me: i32, at: vec2, r: f32) -> Found { seen_near(w, w.units[me].team, at, r) }
 /// What a skipping star is worth that begins at `j`: a foe counts 1, a friend as much as he lacks, a minion little.
 fn worth(w: World, me: i32, j: i32) -> f32 {
     let team = w.units[me].team
@@ -223,16 +223,15 @@ fn in_need(w: World, me: i32, r: f32) -> i32 {
     let mut low = 0.88
     for i in 0..f.n { let j = f.id[i]
         let h = health(w, j) + if j == me { 0.08 } else { 0.0 }
-        if w.units[j].struck < 0.7 && h < low && (foes_by(w, me, w.units[j].pos, 7.5) > 0 || h < 0.4) { low = h
+        if w.units[j].struck < 0.7 && h < low && (foes_by(w, me, w.units[j].pos, 7.5).n > 0 || h < 0.4) { low = h
             best = j } }
     best
 }
 /// How many foes the lantern would hold at `at`: whole who stands in it now and will when it opens, less who runs in or out.
 fn held_at(w: World, me: i32, at: vec2) -> f32 {
-    let f = champs_of(w, in_ring(w, me, at, 6.5))
+    let f = foes_by(w, me, at, 6.5)
     let mut sum = 0.0
     for i in 0..f.n { let u = w.units[f.id[i]]
-        if !shown(w, f.id[i], w.units[me].team) || u.state[S_SAFE] > 0.0 { continue }
         let then = dist(u.pos + (u.pos - u.old) * 18.0, at)
         sum += 0.5 * flag(dist(u.pos, at) < 3.4) + 0.5 * flag(then < 3.2) }
     sum
@@ -240,11 +239,10 @@ fn held_at(w: World, me: i32, at: vec2) -> f32 {
 /// The lantern goes where it holds two foes, or saves a friend who is about to fall, or holds one weak foe with friends beside him.
 fn best_place(w: World, me: i32) -> Urge {
     let p = w.units[me].pos
-    let f = champs_of(w, in_ring(w, me, p, 9.0))
+    let f = foes_by(w, me, p, 9.0)
     let mut best = vec2(0.0, 0.0)
     let mut most = 1.9
     for i in 0..f.n { let a = w.units[f.id[i]]
-        if !shown(w, f.id[i], w.units[me].team) { continue }
         for k in i..f.n { let b = w.units[f.id[k]]
             let to = (a.pos + b.pos) * 0.5 + (a.pos - a.old + b.pos - b.old) * 5.0
             let d = to - p
@@ -266,11 +264,11 @@ fn way_out(w: World, me: i32) -> Urge {
     let p = w.units[me].pos
     let j = in_need(w, me, 8.0)
     if j >= 0 && j != me && health(w, j) < 0.5 && health(w, me) > 0.35 { let q = w.units[j].pos
-        let g = champs_of(w, in_ring(w, me, q, 3.5))
+        let g = foes_by(w, me, q, 3.5)
         if g.n > 0 && dist(p, q) > 2.0 { let at = w.units[g.id[0]].pos
             let mid = q + (at - q) * 0.6
             if dist(p, mid) < 6.0 { return now_at(mid, -1) } } }
-    if health(w, me) < 0.4 && w.units[me].struck < 0.8 { let g = champs_of(w, in_ring(w, me, p, 4.0))
+    if health(w, me) < 0.4 && w.units[me].struck < 0.8 { let g = foes_by(w, me, p, 4.0)
         if g.n > 0 { let from = w.units[g.id[0]].pos
             return now_at(p + dir2(p - from) * 5.5, -1) } }
     not_now()

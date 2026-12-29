@@ -99,8 +99,8 @@ pub fn tick(mut w: World, me: i32) {
 }
 /// Is she at the back of a champion she sees, close enough to use it?
 fn sneaking(w: World, me: i32) -> bool {
-    let f = foes(w, w.units[me].team, w.units[me].pos, 4.5, F_CHAMP)
-    for k in 0..f.n { if shown(w, f.id[k], w.units[me].team) && behind(w, me, f.id[k]) { return true } }
+    let f = seen_near(w, w.units[me].team, w.units[me].pos, 4.5)
+    for k in 0..f.n { if behind(w, me, f.id[k]) { return true } }
     false }
 fn shatter(mut w: World, me: i32) {
     let at = vec2(w.units[me].own[6], w.units[me].own[7])
@@ -178,7 +178,7 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
     let p = w.units[me].pos
     let mine = w.units[me].team
     let part = w.units[me].hp / w.units[me].hp_max
-    let against = foes(w, mine, p, 6.0, F_CHAMP).n
+    let against = seen_near(w, mine, p, 6.0).n
     let beside = friends(w, mine, p, 6.0, F_CHAMP).n
     let pressed = w.units[me].struck < 0.8 && (part < 0.35 || part < 0.6 && against > beside || against > beside + 1)
     if foe < 0 || !shown(w, foe, mine) { return if slot == W && w.units[me].struck < 0.8 && part < 0.5 && against > 0 { now_at(p, me) } else { as_usual() } }
@@ -200,7 +200,7 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
     }
 }
 /// Where the foes around `p` are, taken together.
-fn middle(w: World, team: i32, p: vec2) -> vec2 { let f = foes(w, team, p, 7.0, F_CHAMP)
+fn middle(w: World, team: i32, p: vec2) -> vec2 { let f = seen_near(w, team, p, 7.0)
     let mut m = vec2(0.0, 0.0)
     for k in 0..f.n { m = m + w.units[f.id[k]].pos }
     if f.n > 0 { m * (1.0 / f.n.to_f32()) } else { p - vec2(0.0, 1.0) } }

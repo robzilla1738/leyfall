@@ -178,8 +178,7 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
         0 => { if mine < 0.24 && his > 0.25 && d < 5.0 { return now_at(p + dir2(p - q) * 2.6, -1) }
             if d > w.units[me].reach + 0.8 || between { as_usual() } else { not_now() } }
         2 => { if d > 2.7 || held(w, foe) || between && his < 0.5 { as_usual() } else { not_now() } }
-        _ => { let mut n = 0
-            for j in 0..SEATS { if w.units[j].team != w.units[me].team && live(w, j) && dist(w.units[j].pos, q) < 2.8 { n += 1 } }
+        _ => { let n = seen_near(w, w.units[me].team, q, 2.8 - w.units[foe].radius).n
             // he is in the air for a while: ahead of the one who runs, and best on one who cannot
             let caught = held(w, foe) || has(w, foe, S_SLOW)
             if d < 6.0 && (n >= 2 && mine > 0.3 || mine > 0.2 && his < (if caught { 0.75 } else { 0.5 })) { now_at(q + (q - w.units[foe].old) * (0.45 / DT), -1) } else { not_now() } }
@@ -200,7 +199,7 @@ fn coming(w: World, me: i32) -> f32 {
     for k in 0..ZONES { let z = w.zones[k]
         if !z.live || z.done || z.team == team || z.harm <= 0.0 || z.fuse - z.age > 0.40 || z.fuse - z.age < 0.04 { continue }
         if inside(w, k, me) { sum += 1.0 } }
-    for j in 0..SEATS { if w.units[j].team == team || !live(w, j) || dist(w.units[j].pos, p) > 7.0 { continue }
+    for j in 0..SEATS { if w.units[j].team == team || !shown(w, j, team) || dist(w.units[j].pos, p) > 7.0 { continue }
         if w.units[j].wind > 0.0 && w.units[j].target == me { sum += 0.45 }
         // what someone does to himself is not meant for him
         let at = w.units[j].job_at
