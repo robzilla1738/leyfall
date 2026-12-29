@@ -13,7 +13,7 @@ use crate.fight.*
 use crate.bloom.*
 use crate.verbs.*
 
-pub fn base() -> Base { Base { hp: 575.0, hp_up: 89.0, mana: 430.0, mana_up: 43.0, attack: 53.0, attack_up: 2.8, armor: 21.0, armor_up: 3.7, ward: 28.0, ward_up: 1.1, rate: 0.62, rate_up: 0.016,
+pub fn base() -> Base { Base { hp: 610.0, hp_up: 89.0, mana: 430.0, mana_up: 43.0, attack: 53.0, attack_up: 2.8, armor: 21.0, armor_up: 3.7, ward: 28.0, ward_up: 1.1, rate: 0.62, rate_up: 0.016,
     regen: 0.8, regen_up: 0.09, mana_regen: 2.4, mana_regen_up: 0.16, reach: 5.4, speed: 3.8, radius: 0.65 } }
 pub const CHARGE: f32 = 0.08       // more harm from him
 pub const CHARGE_T: f32 = 3.0      // for so long, and so long the path stays
@@ -23,10 +23,11 @@ const CLOUD: f32 = 2.4         // how wide a hailcloud is
 const BURST: f32 = 2.8         // and how far it bursts
 const BURST_SHARE: f32 = 0.5   // of the bolt's harm
 const STEP_SPEED: f32 = 38.0
+const LONG: f32 = 7.8          // the bolt
 
 pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
-        0 => { let mut a = ability_new(aim(AIM_LINE, 7.0, 0.7), 50.0, per(rank, 6.5, -0.5), 0.10)
+        0 => { let mut a = ability_new(aim(AIM_LINE, LONG, 0.7), 50.0, per(rank, 6.0, -0.5), 0.10)
             a.aim.delay = 0.30
             a.base = per(rank, 65.0, 35.0)
             a.by_magic = 0.55
@@ -53,7 +54,7 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.aim.delay = 1.40
             a.aim.holds = true
             a.base = per(rank, 190.0, 100.0)
-            a.by_magic = 0.70
+            a.by_magic = 0.58
             a.a = 0.9       // stun of the wall
             a }
     }
@@ -195,12 +196,12 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
     let stuck = u.state[S_STUN] > 0.0 || u.state[S_ROOT] > 0.0 || u.state[S_TOSS] > 0.0
     match slot {
         0 => { let k = cloud_near(w, me, u.pos, BURST)
-            if k >= 0 && dist(p, w.zones[k].pos) < 7.0 + CLOUD * 0.8 { // through both if they lie in one line, else the cloud alone
+            if k >= 0 && dist(p, w.zones[k].pos) < LONG + CLOUD * 0.8 { // through both if they lie in one line, else the cloud alone
                 let at = u.pos + v * 0.35
                 let way = dir2(at - p)
-                if d < 7.0 && seg_dist(w.zones[k].pos, p, p + way * 7.0) < CLOUD - 0.2 { return now_at(at, foe) }
+                if d < LONG && seg_dist(w.zones[k].pos, p, p + way * LONG) < CLOUD - 0.2 { return now_at(at, foe) }
                 return now_at(w.zones[k].pos, foe) }
-            if d < 7.3 && cloud_first(w, me) { not_now() } else { as_usual() } }
+            if d < LONG + 0.3 && cloud_first(w, me) { not_now() } else { as_usual() } }
         1 => { let at = u.pos + v * 0.5
             if dist(p, at) < 7.5 && (cloud_first(w, me) || u.job >= 0) { now_at(at, foe) } else { as_usual() } }
         2 => { if mine < 0.38 && d < 4.5 && w.units[me].struck < 1.5 { // away: to a cloud on the far side if there is one
