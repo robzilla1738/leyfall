@@ -41,7 +41,7 @@ fn edge(x: Fx, u: Unit, at: vec3, ago: f32) -> [vec3; 2] {
 /// Whether the blade cuts at this moment of an act.
 fn cuts(u: Unit) -> bool { let t = u.act_t / max(u.act_len, 0.01)
     match u.act {
-        A_ATTACK => t > 0.22 && t < 0.48 || u.act_n % 3 == 0 && t >= 0.48 && t < 0.64,
+        A_ATTACK => t > 0.22 && t < 0.42 || u.act_n % 3 == 0 && t >= 0.48 && t < 0.64,
         A_Q => t > 0.22 && t < 0.50,
         A_W => u.own[3] > 0.0 && t > 0.08 && t < 0.40,
         A_E => t > 0.26 && t < 0.42,
@@ -51,11 +51,13 @@ fn cuts(u: Unit) -> bool { let t = u.act_t / max(u.act_len, 0.01)
 fn swath(mut x: Fx, i: i32, u: Unit, at: vec3) {
     let h = hue(FROST)
     let much = if u.act == A_ATTACK && u.act_n % 3 != 0 { 0.8 } else { 1.15 }
+    // the second cleave draws a stroke of its own
+    let own = if u.act == A_ATTACK && u.act_t > 0.45 * u.act_len { 2 } else { 0 }
     // the blow itself takes less than two pictures: what lies between them is filled in
     for k in 0..8 { let ago = x.dt * (7 - k).to_f32() / 8.0
         let b = edge(x, u, at, ago)
-        x.wake(unit_key(i, 0), b[1], 0.30 * much, 0.24, h.ink * (1.5 * much), 0.30, R_BRUSH, false)
-        x.wake(unit_key(i, 1), b[0] + (b[1] - b[0]) * 0.5, 0.42 * much, 0.17, h.two * (0.7 * much), 0.10, R_BRUSH, false) }
+        x.wake(unit_key(i, own), b[1], 0.30 * much, 0.24, h.ink * (1.5 * much), 0.30, R_BRUSH, false)
+        x.wake(unit_key(i, own + 1), b[0] + (b[1] - b[0]) * 0.5, 0.42 * much, 0.17, h.two * (0.7 * much), 0.10, R_BRUSH, false) }
 }
 
 // ---------------------------------------------------------------- what he does
