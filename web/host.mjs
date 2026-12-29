@@ -139,9 +139,8 @@ const hold = {
     hold.w = hold.lies ? r.height : r.width; hold.h = hold.lies ? r.width : r.height
     hold.edges = hold.lies ? [t, right, b, l] : [l, t, right, b]
     const s = view.style, w = hold.w + 'px', h = hold.h + 'px', turn = hold.lies ? `translateX(${r.width}px) rotate(90deg)` : ''
-    if (s.width !== w) s.width = w
-    if (s.height !== h) s.height = h
-    if (s.transform !== turn) s.transform = turn
+    // a browser writes these down in its own way, so they are compared with what was asked for
+    if (hold.said !== w + h + turn) { hold.said = w + h + turn; Object.assign(s, {width:w, height:h, transform:turn}) }
   },
   /// Where on the picture an event lies, in points.
   spot(e) { return hold.lies ? [e.clientY, hold.h - e.clientX] : [e.clientX, e.clientY] },
@@ -153,7 +152,7 @@ const FINGERS = 5
 function input() {
   const events = [], at = {x:0, y:0, buttons:0, inside:0}
   // Each finger keeps its number while it is down. The first one is also the pointer, so whatever a mouse can press a finger can.
-  const fingers = Array.from({length:FINGERS}, () => ({id:-1, x:0, y:0}))
+  const fingers = Array.from({length:FINGERS}, () => ({id:-1, key:0, x:0, y:0}))
   let lead = -1
   // On a Mac, Control and a click is the right button, and stays it until it is let go.
   const mac = /Mac/.test(navigator.platform)
@@ -163,47 +162,65 @@ function input() {
   const put = (kind, code, x = at.x, y = at.y) => { if (events.length < 250) events.push([kind, code, x, y]) }
   const pixels = e => { const k = view.width / hold.w; return hold.spot(e).map(v => v * k) }
   const place = e => { [at.x, at.y] = pixels(e); at.inside = 1; hold.touch = false }
-  const byFinger = e => e.pointerType === 'touch'
-  function finger(e, down) {
+  // A pen on a phone is a finger too.
+  const byFinger = e => e.pointerType !== 'mouse'
+  // Phones tell of fingers by touch events, and each of those names every finger there is. So whatever happens between two of them (the page around
+  // this one takes the focus, an event is lost), the next one puts it right. Where there are none, as with a pen on a desk, pointer events do it.
+  const touchy = 'ontouchstart' in globalThis
+  const busy = () => fingers.some(f => f.id >= 0)
+  function finger(key, e, down) {
     hold.touch = true
-    let n = fingers.findIndex(f => f.id === e.pointerId)
-    if (n < 0 && down) { n = fingers.findIndex(f => f.id < 0); if (n < 0) return; fingers[n].id = e.pointerId; if (lead < 0) lead = n }
+    let n = fingers.findIndex(f => f.id >= 0 && f.key === key)
+    const fresh = n < 0 && down
+    if (fresh) { n = fingers.findIndex(f => f.id < 0); if (n < 0) return; fingers[n].id = n; fingers[n].key = key; if (lead < 0) lead = n }
     if (n < 0) return
     const f = fingers[n]
     ;[f.x, f.y] = pixels(e)
     if (n === lead) { at.x = f.x; at.y = f.y; at.inside = at.buttons = 1 }
-    if (down) put(8, n, f.x, f.y)
-    return n
+    if (fresh) put(8, n, f.x, f.y)
   }
-  function lift(e) {
-    const n = finger(e, false)
-    if (n === undefined) return
-    put(9, n, fingers[n].x, fingers[n].y)
+  // `lost`: the phone took it away for a swipe or a call of its own. Nothing was meant by that.
+  function lift(n, lost) {
+    if (fingers[n].id < 0) return
+    put(lost ? 10 : 9, n, fingers[n].x, fingers[n].y)
     fingers[n].id = -1
     if (n === lead) { lead = -1; at.buttons = at.inside = 0 }
   }
+  const drop = () => { lead = -1; at.inside = at.buttons = 0; for (const f of fingers) f.id = -1 }
+  const touches = e => {
+    if (e.cancelable) e.preventDefault()
+    const all = [...e.touches].filter(t => t.target === view || t.target.className === 'line'), last = [...e.changedTouches]
+    for (const [n, f] of fingers.entries()) if (f.id >= 0 && !all.some(t => t.identifier === f.key)) {
+      const t = last.find(t => t.identifier === f.key)
+      if (t) finger(f.key, t)
+      lift(n, e.type === 'touchcancel') }
+    for (const t of all) finger(t.identifier, t, true)
+  }
+  const pointers = (e, down) => { if (!touchy) { if (down) try { view.setPointerCapture(e.pointerId) } catch {} finger(e.pointerId, e, down) } }
+  const gone = (e, lost) => { if (!touchy) { const n = fingers.findIndex(f => f.id >= 0 && f.key === e.pointerId); if (n >= 0) { finger(e.pointerId, e); lift(n, lost) } } }
   // Fingers on something that lies on the picture are fingers on the picture.
   const share = e => {
-    for (const kind of ['touchstart', 'touchmove', 'touchend']) e.addEventListener(kind, v => { if (v.cancelable) v.preventDefault() }, {passive:false})
-    for (const [kind, act] of [['pointerdown', v => finger(v, true)], ['pointermove', v => finger(v, false)], ['pointerup', lift], ['pointercancel', lift]]) e.addEventListener(kind, v => byFinger(v) ? act(v) : place(v))
+    for (const kind of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) e.addEventListener(kind, touches, {passive:false})
+    for (const [kind, act] of [['pointerdown', v => pointers(v, true)], ['pointermove', v => pointers(v)], ['pointerup', v => gone(v)], ['pointercancel', v => gone(v, true)]]) e.addEventListener(kind, v => byFinger(v) ? act(v) : place(v))
   }
   view.addEventListener('contextmenu', e => e.preventDefault())
   // Safari on a phone enlarges the page with two fingers, whatever the page asks for.
-  for (const kind of ['gesturestart', 'gesturechange', 'touchstart', 'touchmove']) view.addEventListener(kind, e => { if (e.cancelable) e.preventDefault() }, {passive:false})
-  view.addEventListener('pointercancel', e => { if (byFinger(e)) lift(e) })
+  for (const kind of ['gesturestart', 'gesturechange']) view.addEventListener(kind, e => { if (e.cancelable) e.preventDefault() }, {passive:false})
+  for (const kind of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) view.addEventListener(kind, touches, {passive:false})
+  view.addEventListener('pointercancel', e => { if (byFinger(e)) gone(e, true) })
   // A browser lets a page make sounds, or fill the screen, only after a finger was lifted.
-  view.addEventListener('touchend', () => api.touched?.())
+  view.addEventListener('touchend', () => { const e = document.activeElement; if (e !== view && e?.className !== 'line') view.focus({preventScroll:true}); api.touched?.() })
   view.addEventListener('pointermove', e => {
-    if (byFinger(e)) { finger(e, false); return }
+    if (byFinger(e)) { pointers(e); return }
     place(e)
     // While one button is down, the browser tells of the others only here.
     const was = at.buttons, b = button(e), bit = [1, 4, 2][b]
     at.buttons = held(e)
     if ((was ^ at.buttons) & bit) put(at.buttons & bit ? 3 : 4, b)
   })
-  view.addEventListener('pointerdown', e => { if (byFinger(e)) { if (document.activeElement?.className !== 'line') view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} finger(e, true); e.preventDefault(); return }
+  view.addEventListener('pointerdown', e => { if (byFinger(e)) { pointers(e, true); e.preventDefault(); return }
     view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} turned = mac && e.ctrlKey && e.button === 0; place(e); at.buttons = held(e); put(3, button(e)); e.preventDefault(); api.touched?.() })
-  view.addEventListener('pointerup', e => { if (byFinger(e)) { lift(e); api.touched?.(); return }
+  view.addEventListener('pointerup', e => { if (byFinger(e)) { gone(e); api.touched?.(); return }
     place(e); at.buttons = held(e); put(4, button(e)); turned = false })
   view.addEventListener('pointerleave', e => { if (!byFinger(e)) at.inside = 0 })
   // A mouse sends one event a notch, a trackpad a stream of small ones: those add up, a hundred pixels to a notch, ten when two fingers spread.
@@ -232,7 +249,8 @@ function input() {
   })
   addEventListener('paste', e => { for (const c of (e.clipboardData?.getData('text') ?? '').slice(0, 120)) put(6, c.codePointAt(0)) })
   addEventListener('keyup', e => put(2, e.keyCode))
-  addEventListener('blur', () => { put(7, 0); at.inside = 0; at.buttons = 0; lead = -1; fingers.forEach(f => { f.id = -1 }) })
+  // A page around this one may take the focus while a thumb walks: that thumb is still there.
+  addEventListener('blur', () => { if (busy() && !document.hidden) return; put(7, 0); drop() })
   // The picture now has `k` pixels where it had one: what lies in pixels moves along.
   const fit = k => { at.x *= k; at.y *= k; for (const e of events) { e[2] *= k; e[3] *= k } for (const f of fingers) { f.x *= k; f.y *= k } }
   return {events, at, put, fit, fingers, share}

@@ -8,7 +8,9 @@ const KEYS = {enter:13, esc:27, tab:9, space:32, shift:16, alt:18, ctrl:17, back
 export const keyCode = k => KEYS[k.toLowerCase()] ?? k.toUpperCase().charCodeAt(0)
 
 // How phones and tablets hold the page, lying: points, pixels to a point, and what a notch or a bar takes at the left, top, right and bottom.
-export const HELD = {phone:[844, 390, 2, [47, 0, 47, 21]], small:[667, 331, 2, [0, 0, 0, 0]], tall:[640, 360, 2, [0, 0, 0, 0]], tablet:[1024, 768, 1.5, [0, 0, 0, 20]]}
+export const HELD = {phone:[844, 390, 2, [47, 0, 47, 21]], small:[667, 331, 2, [0, 0, 0, 0]], tall:[640, 360, 2, [0, 0, 0, 0]], tablet:[1024, 768, 1.5, [0, 0, 0, 20]],
+  // what is left of a phone inside another page, or under the bars of its browser
+  low:[750, 250, 2, [0, 0, 0, 0]], bars:[734, 300, 2, [47, 0, 47, 21]]}
 
 /// `held`, a name from HELD, opens it as that phone does, played with fingers.
 export async function open({file = 'dist/index.html', width = 1280, height = 720, scale = 1, query = '', quiet = false, held, before} = {}) {

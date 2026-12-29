@@ -1,6 +1,6 @@
 // Takes pictures of the game from the command line. Steps are carried out in order:
-//   node tools/shoot.mjs [WIDTHxHEIGHT | phone | small | tall | tablet] [only=0,3,70] [query=a=b] STEP...
-//   phone 844x390 with a notch, small 667x331, tall 640x360, tablet 1024x768: played with fingers, places are in points
+//   node tools/shoot.mjs [WIDTHxHEIGHT | phone | small | tall | tablet | low | bars] [only=0,3,70] [query=a=b] STEP...
+//   phone 844x390 with a notch, small 667x331, tall 640x360, tablet 1024x768, low 750x250, bars 734x300 with a notch: played with fingers, places are in points
 //     run:SECONDS          moves on without drawing
 //     shot:NAME            saves shots/NAME.png
 //     key:Q  hold:tab  free:tab   presses, holds down, lets go

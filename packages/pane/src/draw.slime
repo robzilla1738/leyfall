@@ -143,6 +143,10 @@ fn learn(mut p: Pen) {
 struct Spot { id: i32, x: f32, y: f32, w: f32, h: f32, round: bool }
 pub const SPOTS: i32 = 512
 
+/// What the thumbs press is laid out for 640 by 350 points that are free. Inside another page, or under the bars of a browser, a phone has less:
+/// then all of it gets smaller together, instead of lying on top of each other.
+pub fn shrunk(wide: f32, high: f32) -> f32 { clamp(min(wide / 640.0, high / 350.0), 0.45, 1.0) }
+
 pub struct Pen {
     q: [u32; 180000], pub n: i32,
     pub u: f32,                         // pixels to a unit
@@ -150,7 +154,7 @@ pub struct Pen {
     pub px: f32,                        // one pixel in units
     pub touch: bool,                    // played with fingers: see docs/TOUCH.md
     pub phone: bool,                    // and on a screen that fits a hand: the glass is about 1000 by 470 units then, not 1240 by 710
-    pub thumb: f32,                     // units to a point of the page. A finger needs 44 points, a thumb in a fight 52: `48.0 * pen.thumb`
+    pub thumb: f32,                     // units to a point of the page (less where a phone leaves little room, see `shrunk`). A finger needs 44 points, a thumb in a fight 52: `48.0 * pen.thumb`
     pub big: f32,                       // the player's wish: how large the buttons under the thumbs are, 1 as they were drawn
     pub edge: vec4,                     // units at the left, top, right and bottom that a notch or a bar of the phone takes
     pub time: f32, pub dt: f32,
@@ -185,8 +189,8 @@ impl Pen {
         self.big = if self.touch { size } else { 1.0 }
         let all = if self.touch { 1.0 } else { size }
         self.u = if self.phone { min(0.72 * scale, min(w / 1000.0, h / 470.0)) } else { min(min(max(h / 1080.0, 0.70 * scale) * all, w / 1240.0), h / 710.0) }
-        self.thumb = scale / self.u
         self.edge = self.hand.edges * (1.0 / self.u)
+        self.thumb = scale / self.u * if self.phone { shrunk((w - self.hand.edges.x - self.hand.edges.z) / scale, (h - self.hand.edges.y - self.hand.edges.w) / scale) } else { 1.0 }
         self.w = w / self.u
         self.h = h / self.u
         self.px = 1.0 / self.u
