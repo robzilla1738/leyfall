@@ -2,7 +2,7 @@
 // here only the first message, the heartbeat and the few answers that end a connection are looked into.
 //
 //   page served by the relay, or ?relay=wss://...   a WebSocket to the relay
-//   page opened as a file, or ?relay=tabs           other tabs of this browser; the page that opens the room keeps it, in a worker
+//   page opened as a file or inside another page, or ?relay=tabs   other tabs of this browser; the page that opens the room keeps it, in a worker
 //   ?room=BCDFG                                     joins at once; ?room=new opens a room at once
 const PROTOCOL = 1
 const TO = {HELLO:1, BEAT:16}, FROM = {ROOM:1, NO:5, BEAT:6, WIRE:8}
@@ -79,6 +79,8 @@ export function room({deliver, page = globalThis.location, program = id => bytes
     const given = query.get('relay')
     if (given === 'tabs') return null
     if (given) return given.replace(/^http/, 'ws').replace(/\/+$/, '') + (/\/ws$/.test(given) ? '' : '/ws')
+    // a page shown inside another one comes from a place that keeps pages, not from a relay
+    if (globalThis.top && globalThis.top !== globalThis.self) return null
     return /^https?:$/.test(page.protocol) ? page.origin.replace(/^http/, 'ws') + '/ws' : null
   }
   /// Which game this is: people with different builds would soon see different matches.
