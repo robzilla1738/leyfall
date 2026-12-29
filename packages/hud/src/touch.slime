@@ -1,11 +1,455 @@
 //! What the player's fingers mean in a match: orders, aim and camera. See docs/TOUCH.md.
+//! What a finger is about is settled when it comes down (`begin`) and stays until it is lifted, wherever it goes meanwhile.
+//! Places and ways of fingers are in points of the page here, those of the world in its units.
 use kit.*
 use sim.*
+use sim.body.{foes, within, F_ALL}
+use sim.deeds.{reach_to}
 use pane.*
-use view.{Stage}
+use view.{Stage, hands}
 use crate.desk.*
+use crate.facts.*
+use crate.plan.*
+use crate.stride.*
+use crate.guess.*
+use crate.pick.{hindrance, refuse, unit_under, NO_TARGET}
+
+/// What a finger is about.
+pub const R_STICK: i32 = 1
+pub const R_HIT: i32 = 2           // `a` 1 the attack, 2 the small one
+pub const R_SLOT: i32 = 3          // `a` the slot
+pub const R_USE: i32 = 4           // `a` the place of the relic
+pub const R_WORLD: i32 = 5         // a tap on it, or looking about; `a` 1 while two of them change the distance
+pub const R_MAP: i32 = 6
+pub const R_PING: i32 = 7
+pub const R_TAP: i32 = 8           // `a` the place on the glass: something happens when it is lifted there
+
+const DEAD: f32 = 8.0              // the stick is drawn this far before it leads
+const TRAIL: f32 = 62.0            // drawn further, its middle comes along, so that turning back is as quick as ever
+const AIMS: f32 = 10.0             // a finger drawn less far is a tap
+pub const FULL: f32 = 60.0         // drawn this far an aim has all its reach
+const SHAKE: f32 = 1.6             // trembling of a thumb that no mark on the ground shows
+const ROLL: f32 = 8.0              // how far a thumb rolls while it is lifted: a longer way was meant
+const READ: f32 = 0.45             // held so long without drawing, an ability shows its words
+const READING: f32 = 1.2           // and from then on it was held to read them: lifting casts nothing
+const AGAIN: f32 = 0.25            // seconds between two orders to walk the same way
+const CROSS: f32 = 42.0            // this near its middle the cross counts
+const PINGING: f32 = 4.0           // seconds in which a tap is a ping after the button was tapped
 
 /// Reads the fingers and moves the camera; the counterpart of `control` for whoever plays without a mouse.
 pub fn touch(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, k: f32, alone: bool) {
+    let dt = pen.dt
+    let me = w.units[seat.to_usize()]
+    let alive = me.act != A_DEATH && w.seats[seat.to_usize()].back_in <= 0.0
+    let px = pen.thumb * pen.u          // pixels to a point
+    if pen.hand.takes(KY_ESC) { d.page = if d.page != PAGE_NONE { PAGE_NONE } else { PAGE_MENU } }
     d.paused = alone && d.page == PAGE_MENU
+    if d.watching && d.page == PAGE_SHOP { d.page = PAGE_NONE }
+    d.chosen = -1
+    d.prowl = false
+    d.thumb.from = me.old + (me.pos - me.old) * if dist(me.pos, me.old) > 1.6 { 1.0 } else { k }
+    d.thumb.told_t += dt
+    d.thumb.hit_t += dt
+    d.thumb.tell_t += dt
+    d.thumb.wait = max(d.thumb.wait - dt, 0.0)
+    d.thumb.ping = max(d.thumb.ping - dt, 0.0)
+    d.ground = d.thumb.from
+    let mut h = hands()
+    h.small = pen.phone
+    let busy = d.page == PAGE_MENU || w.winner >= 0
+    let mut stick = false
+    let mut hits = 0
+    let mut aims = -1
+    let mut pings = false
+    let mut spread = [-1; 2]
+    for i in 0usize..5usize {
+        let f = pen.hand.fingers[i]
+        let x = f.x / px
+        let y = f.y / px
+        // one that is gone without having been lifted, because the page went away, ends in nothing
+        if !f.down && !f.gone || busy { d.grips[i] = no_grip()
+            continue }
+        if f.fresh { let g = begin(mut d, w, st, pen, seat, i, f)
+            d.grips[i] = g }
+        let mut g = d.grips[i]
+        if g.role == 0 { continue }
+        g.t += dt
+        let raw = vec2(x - g.x0, y - g.y0)
+        let gap = raw - g.draw
+        let l = len2(gap)
+        if l > SHAKE { g.draw = g.draw + gap * ((l - SHAKE) / l * chase(38.0, dt)) }
+        // a flick is over before the drawn way has caught up with it
+        if f.gone && dist(raw, g.draw) > ROLL { g.draw = raw }
+        g.far = max(g.far, len2(if f.gone { g.draw } else { raw }))
+        match g.role {
+            R_STICK => { stick = !f.gone
+                lead(mut d, mut g, raw, st) }
+            R_HIT => { hits = if f.gone { hits } else { g.a } }
+            R_SLOT | R_USE => { if !alive || d.page != PAGE_NONE || d.watching { g = no_grip() } else { let c = button(pen, B_CROSS)
+                    let mx = c.mid_x() / pen.thumb
+                    let my = c.mid_y() / pen.thumb
+                    g.off = g.far >= AIMS && (len2(vec2(x - mx, y - my)) < CROSS || len2(g.draw) < DEAD) || g.far < AIMS && g.t > READING
+                    if f.gone { d.thumb.fresh = true }
+                    aim(mut d, w, st, seat, g)
+                    if f.gone { if !g.off { let_fly(mut d, w, seat, g) } } else { aims = i.to_i32() } } }
+            R_WORLD => { if g.a == 1 || f.gone && g.far < AIMS { if f.gone && g.a == 0 && g.t < 0.5 { tap(mut d, w, st, pen, seat, f.x, f.y) } } else if g.far >= AIMS { // the ground goes along with the finger, and further than it, because the glass is small
+                    h.jump = true
+                    h.to = d.thumb.look - over(st, raw * px) * 1.9 }
+                if !f.gone { if spread[0] < 0 { spread[0] = i.to_i32() } else if spread[1] < 0 { spread[1] = i.to_i32() } } }
+            R_MAP => { if !f.gone { h.jump = true
+                h.to = map_at(pen, f.x, f.y) } }
+            R_PING => { pings = !f.gone
+                wheel(mut d, st, pen, g, raw, f) }
+            R_TAP => { if f.gone && g.far < 26.0 { press(mut d, w, seat, g.a) } }
+            _ => {}
+        }
+        d.grips[i] = if f.gone { no_grip() } else { g }
+    }
+    if !pings { d.wheel = false
+        d.thumb.pick = -1 }
+    // two fingers on the world: the distance follows how far they are from each other
+    if spread[1] >= 0 { let a = spread[0].to_usize()
+        let b = spread[1].to_usize()
+        let fa = pen.hand.fingers[a]
+        let fb = pen.hand.fingers[b]
+        let wide = max(len2(vec2(fa.x - fb.x, fa.y - fb.y)) / px, 24.0)
+        if d.grips[a].a == 1 && d.grips[b].a == 1 { h.zoom = clamp(d.thumb.pinch / wide, 0.8, 1.25)
+            h.jump = false }
+        d.grips[a].a = 1
+        d.grips[b].a = 1
+        d.thumb.pinch = wide }
+    if !stick { d.thumb.way = vec2(0.0, 0.0) }
+    if !alive || busy || d.watching { d.thumb.going = false
+        d.thumb.stop = false
+        d.thumb.sent = false
+        d.thumb.hit = 0
+        d.thumb.prey = -1
+        d.held = -1
+        d.under = -1 } else {
+        if hits != 0 && d.thumb.hit != 3 { d.thumb.hit = hits }
+        fight(mut d, w, seat, hits != 0, dt)
+        walk(mut d, w, seat, stick) }
+    // ---- what is aimed
+    if aims >= 0 { let g = d.grips[aims.to_usize()]
+        d.held = if g.role == R_SLOT { g.a } else { HELD_RELIC + g.a }
+        d.under = if g.off { -1 } else { d.thumb.aim_to }
+        d.ground = d.thumb.from + d.thumb.aim
+        if d.thumb.drawn && !g.off { h.lean = lean(st, d.thumb.aim) } } else { d.held = -1
+        d.thumb.fresh = true
+        d.under = d.thumb.prey }
+    d.thumb.read_t = near(d.thumb.read_t, flag(aims >= 0 && d.grips[max(aims, 0).to_usize()].far < AIMS && d.grips[max(aims, 0).to_usize()].t > READ), dt * 7.0)
+    if aims >= 0 && d.grips[aims.to_usize()].t > READ { d.thumb.read = d.held }
+    // lifted, one sees the champion again; the fallen may stay where they look
+    h.free = !alive || h.jump
+    d.hands = h
+    st.calm = !d.wish.shake
 }
+/// `d.held` of a relic that is being aimed: this and its place.
+pub const HELD_RELIC: i32 = 10
+
+// ---------------------------------------------------------------- what a finger is about
+fn begin(mut d: Desk, w: World, st: Stage, pen: Pen, seat: i32, i: usize, f: Finger) -> Grip {
+    let px = pen.thumb * pen.u
+    let x = f.x / px
+    let y = f.y / px
+    let mut g = no_grip()
+    g.x0 = f.x0 / px
+    g.y0 = f.y0 / px
+    let on = f.on
+    if on >= ID_THUMB && on < ID_THUMB + 50 { let b = on - ID_THUMB
+        if d.watching { return g }
+        g.role = match b { B_HIT => R_HIT, B_LAST => R_HIT, B_PING => R_PING, _ => R_TAP }
+        g.a = match b { B_HIT => 1, B_LAST => 2, _ => on }
+        if g.role == R_HIT { d.thumb.hit = g.a
+            d.thumb.hit_t = 0.0
+            d.thumb.sent = false }
+        return g }
+    if on >= ID_SLOT && on < ID_SLOT + 7 { g.role = R_SLOT
+        g.a = on - ID_SLOT
+        d.thumb.fresh = true
+        return g }
+    if on >= ID_RELIC && on < ID_RELIC + 6 { g.role = R_USE
+        g.a = on - ID_RELIC
+        d.thumb.fresh = true
+        return g }
+    if on >= ID_PLUS && on < ID_PLUS + 4 || on == ID_GOLD { g.role = R_TAP
+        g.a = on
+        return g }
+    if on == ID_MAP { if d.thumb.ping > 0.0 { d.thumb.ping = 0.0
+            let at = map_at(pen, f.x, f.y)
+            d.order_at(O_PING, 0, -1, at) } else { g.role = R_MAP }
+        return g }
+    // a slip of words that happens to lie there does not stop a thumb
+    let bare = on == 0 || on == ID_BLOCK && d.page == PAGE_NONE
+    if bare && for_stick(pen, x, y) && !d.watching && d.thumb.ping <= 0.0 {
+        for j in 0usize..5usize { if j == i { continue }
+            let o = d.grips[j]
+            if o.role == R_STICK { return g }
+            // two fingers that come down together want another distance
+            if o.role == R_WORLD && o.t < 0.12 && o.far < DEAD { g.role = R_WORLD } }
+        if g.role == 0 { g.role = R_STICK }
+        return g }
+    if on == 0 { g.role = R_WORLD
+        d.thumb.look = st.air.under(st.air.w * 0.5, st.air.h * 0.5)
+        for j in 0usize..5usize { if j != i && d.grips[j].role == R_STICK && d.grips[j].t < 0.2 && d.grips[j].far < DEAD { d.grips[j].role = R_WORLD } } }
+    g
+}
+/// What lies under a finger's way across the glass, in pixels: how far that is on the ground.
+fn over(st: Stage, v: vec2) -> vec2 { let l = st.air.lens
+    let one = 2.0 * l.away * tan(l.fov * 0.5) / st.air.h
+    vec2(v.x * one, v.y * one / sine(l.pitch)) }
+/// The way on the ground that looks like `v` on the glass, length 1.
+fn way_of(st: Stage, v: vec2) -> vec2 { dir2(vec2(v.x, v.y / sine(st.air.lens.pitch))) }
+fn map_at(pen: Pen, x: f32, y: f32) -> vec2 { let r = plan(pen).map
+    vec2((sat((x / pen.u - r.x) / r.w) - 0.5) * 120.0, (sat((y / pen.u - r.y) / r.h) - 0.5) * 120.0) }
+/// How much further the lens has to look so that the end of an aim stands clear of the rim and of the right thumb.
+fn lean(st: Stage, aim: vec2) -> vec2 { let l = st.air.lens
+    let high = l.away * tan(l.fov * 0.5) / sine(l.pitch)
+    let wide = l.away * tan(l.fov * 0.5) * st.air.w / st.air.h
+    let x = max(abs(aim.x) + 2.0 - wide * if aim.x > 0.0 { 0.55 } else { 0.8 }, 0.0)
+    let y = max(abs(aim.y) + 2.0 - high * 0.8, 0.0)
+    vec2(if aim.x < 0.0 { 0.0 - x } else { x }, if aim.y < 0.0 { 0.0 - y } else { y }) }
+/// A button that does one thing.
+fn press(mut d: Desk, w: World, seat: i32, on: i32) {
+    if on >= ID_PLUS && on < ID_PLUS + 4 { if can_rank(w, seat, on - ID_PLUS) { d.order(O_RANK, on - ID_PLUS) }
+        return }
+    if on == ID_GOLD { d.page = if d.page == PAGE_SHOP { PAGE_NONE } else { PAGE_SHOP }
+        return }
+    if on == ID_THUMB + B_HOME { let p = w.units[seat.to_usize()].pos
+        d.order_at(if w.seats[seat.to_usize()].going_home > 0.0 { O_STOP } else { O_HOME }, 0, -1, p)
+        return }
+    if on == ID_THUMB + B_BUY { let i = advised(w, seat)
+        if i >= 0 { d.order(O_BUY, i)
+            d.bought_t = 0.0 } }
+}
+/// The relic that one tap buys at the spring, -1 when there is none to be had.
+pub fn advised(w: World, seat: i32) -> i32 { if at_spring(w, seat) { affordable_step(w, seat, next_wish(w.seats[seat.to_usize()])) } else { -1 } }
+/// A tap on the world: a foe is attacked, the ground walked to, and after the button for it either is a ping.
+fn tap(mut d: Desk, w: World, st: Stage, pen: Pen, seat: i32, x: f32, y: f32) {
+    let at = st.air.under(x, y)
+    if d.thumb.ping > 0.0 { d.thumb.ping = 0.0
+        d.order_at(O_PING, 0, -1, at)
+        return }
+    if d.watching || w.units[seat.to_usize()].act == A_DEATH { return }
+    let mut foe = unit_under(w, st, x, y, seat, 1)
+    // a fingertip is wider than a runeling
+    if foe < 0 { let mut low = 1.1
+        let f = foes(w, w.units[seat.to_usize()].team, at, 1.2, F_ALL)
+        for k in 0..f.n { let i = f.id[k.to_usize()]
+            let far = dist(w.units[i.to_usize()].pos, at) - w.units[i.to_usize()].radius
+            if shown(w, i, w.units[seat.to_usize()].team) && far < low { low = far
+                foe = i } } }
+    d.mark_at = if foe >= 0 { w.units[foe.to_usize()].pos } else { at }
+    d.mark_t = 0.0
+    d.mark_foe = foe >= 0
+    d.thumb.going = false
+    d.thumb.stop = false
+    d.thumb.sent = false
+    d.thumb.leash = -1
+    if foe >= 0 { d.thumb.hit = 3
+        d.thumb.hit_t = 0.0
+        d.thumb.prey = foe } else { d.thumb.hit = 0
+        d.order_at(O_MOVE, 0, -1, at) }
+}
+fn wheel(mut d: Desk, st: Stage, pen: Pen, g: Grip, raw: vec2, f: Finger) {
+    let far = len2(raw)
+    d.thumb.pick = if far < 24.0 { 0 } else if abs(raw.x) > abs(raw.y) { if raw.x > 0.0 { 2 } else { 4 } } else if raw.y < 0.0 { 1 } else { 3 }
+    if !d.wheel && (g.t > 0.20 || far > DEAD) { d.wheel = true
+        d.wheel_t = 0.0
+        let r = button(pen, B_PING)
+        d.wheel_x = (r.mid_x() + 26.0 * pen.thumb) * pen.u
+        d.wheel_y = (r.mid_y() + 20.0 * pen.thumb) * pen.u
+        // what one looks at is what one talks about
+        d.wheel_at = st.air.under(st.air.w * 0.5, st.air.h * 0.5) }
+    if d.wheel { d.wheel_t += pen.dt }
+    if !f.gone { return }
+    if d.thumb.pick > 0 { let at = d.wheel_at
+        let which = d.thumb.pick
+        d.order_at(O_PING, which, -1, at)
+        d.thumb.ping = 0.0 } else { d.thumb.ping = if d.thumb.ping > 0.0 { 0.0 } else { PINGING } }
+}
+
+// ---------------------------------------------------------------- walking
+/// Where the stick points. Back in its middle it keeps the way it had, so that a turn on the spot is no stop.
+fn lead(mut d: Desk, mut g: Grip, raw: vec2, st: Stage) {
+    let l = len2(raw)
+    if l > TRAIL { let more = raw * ((l - TRAIL) / l)
+        g.x0 += more.x
+        g.y0 += more.y
+        g.draw = g.draw - more }
+    if l > DEAD { d.thumb.way = way_of(st, raw) }
+}
+/// Orders a walk. Several that no step of the rules has taken yet are one.
+fn go(mut d: Desk, to: vec2) {
+    if d.queue_n > 0 && d.queue[(d.queue_n - 1).to_usize()].kind == O_MOVE { d.queue[(d.queue_n - 1).to_usize()].at = to } else { d.order_at(O_MOVE, 0, -1, to) }
+}
+fn walk(mut d: Desk, w: World, seat: i32, held: bool) {
+    let u = w.units[seat.to_usize()]
+    let mut m = d.thumb
+    let led = dot2(m.way, m.way) > 0.0
+    // a press that waits for its moment, and an attack that is not let go yet, would be called off by a step
+    let still = m.wait > 0.0 || m.sent || u.next >= 0 && u.want != W_CAST || u.wind > 0.0 && (m.hit != 0 || u.target == m.leash)
+    if led { m.stop = false
+        if still { m.told_t = 9.0 } else {
+            let turned = dot2(m.told, m.way) < 0.9985
+            let other = u.want != W_GO && m.told_t > 0.10 + m.lag
+            if !m.going || turned && (m.told_t > 0.03 || dot2(m.told, m.way) < 0.94) || other || m.told_t > AGAIN || m.told_t > 0.06 && dist(u.pos, m.goal) < 0.7 {
+                let s = stride(w, seat, m.way, if dot2(m.told, m.way) > 0.5 { m.bend } else { 0.0 })
+                m.bend = s.bend
+                m.told = m.way
+                m.told_t = 0.0
+                if s.gain > 0.0 && dist(s.to, u.pos) > 0.15 { m.goal = s.to
+                    m.going = true
+                    let to = s.to
+                    go(mut d, to) } } } } else if m.going { m.going = false
+        m.stop = true }
+    // lifted: one stands, as soon as nothing is lost by it
+    if m.stop && !still { m.stop = false
+        if m.hit == 0 || m.prey < 0 { let p = u.pos
+            d.order_at(O_STOP, 0, -1, p) } }
+    // whoever was struck by a tap on the button and runs is not run after
+    if m.leash >= 0 { if u.want != W_HIT || u.target != m.leash { if m.tell_t > 0.3 + m.lag { m.leash = -1 } } else if u.act_n != m.hit_n && u.wind <= 0.0 && !within(w, seat, m.leash, reach_to(w, seat, m.leash) + 0.8) { m.leash = -1
+        let p = u.pos
+        d.order_at(O_STOP, 0, -1, p) } }
+    d.thumb = m
+}
+
+// ---------------------------------------------------------------- attacking
+/// Whom an attack means. `now` is the one it meant a moment ago; `small`: runelings and Spires only; `far` how much further than one reaches to look.
+fn prey_of(w: World, seat: i32, small: bool, now: i32, far: f32) -> i32 {
+    let me = w.units[seat.to_usize()]
+    let f = foes(w, me.team, me.pos, me.reach + far + 0.6, F_ALL)
+    let mut best = -1
+    let mut most = 0.0
+    for k in 0..f.n { let i = f.id[k.to_usize()]
+        let v = w.units[i.to_usize()]
+        if !shown(w, i, me.team) || guarded(w, i) || small && v.kind == K_CHAMP { continue }
+        let gap = max(dist(v.pos, me.pos) - v.radius - reach_to(w, seat, i), 0.0)
+        if gap > far { continue }
+        let falls = strike(me, v) >= v.hp
+        let stone = v.kind == K_TOWER || v.kind == K_WELL
+        // a class of its own for each sort, and within it whoever falls, whoever it was, whoever is close
+        let mut s = 0.0
+        if gap <= 0.0 { s = if v.kind == K_CHAMP { 1000.0 } else if stone { 300.0 } else if v.kind == K_BEAST && v.quiet > 6.0 { 350.0 } else { 500.0 }
+            s += if falls { 90.0 } else { 0.0 } + if i == now { 40.0 } else { 0.0 }
+            // among runelings the weakest falls next
+            s += if v.kind == K_CHAMP { 0.0 } else { 20.0 * (1.0 - v.hp / max(v.hp_max, 1.0)) } } else { s = if v.kind == K_CHAMP { 180.0 } else if stone { 90.0 } else { 100.0 }
+            s += if i == now { 12.0 } else { 0.0 } - gap * 9.0 }
+        s += 8.0 - min(dist(v.pos, me.pos), 8.0)
+        if s > most { most = s
+            best = i } }
+    best
+}
+/// The attack: held it goes on, a tap is one attack. With the stick held too, one strikes whenever one can and walks between: `sent` keeps the feet still for as long as the blow needs.
+fn fight(mut d: Desk, w: World, seat: i32, held: bool, dt: f32) {
+    let u = w.units[seat.to_usize()]
+    let mut m = d.thumb
+    let led = dot2(m.way, m.way) > 0.0
+    if m.hit == 0 { // whom it would be: only champions are worth a line round them
+        let i = prey_of(w, seat, false, m.prey, 0.0)
+        m.prey = if i >= 0 && w.units[i.to_usize()].kind == K_CHAMP { i } else { -1 }
+        d.thumb = m
+        return }
+    m.prey = if m.hit == 3 { if shown(w, m.prey, u.team) { m.prey } else { -1 } } else { prey_of(w, seat, m.hit == 2, m.prey, if led { 0.0 } else { 6.0 }) }
+    if m.sent { m.sent_t += dt
+        if u.act_n != m.hit_n { if u.wind <= 0.0 { // let go: now one may walk on
+                m.sent = false
+                m.told_t = 9.0
+                if !held { m.hit = 0 } } else if m.sent_t < 0.3 { m.lag = min(m.lag, max(m.sent_t - 0.07, 0.0)) } } else if m.sent_t > 0.5 { m.sent = false
+            m.lag = min(m.lag + 0.03, 0.2)
+            m.told_t = 9.0
+            if !held { m.hit = 0 } }
+        d.thumb = m
+        return }
+    if m.prey < 0 { // nobody there: a tap has come to nothing
+        if !held && m.hit_t > 0.15 { m.hit = 0 }
+        d.thumb = m
+        return }
+    let near = within(w, seat, m.prey, reach_to(w, seat, m.prey))
+    let free = u.next < 0 && u.job < 0 && u.busy <= 0.0 && u.dash_t <= 0.0
+    let prey = m.prey
+    let p = w.units[prey.to_usize()].pos
+    if led { if near && free && u.wind <= 0.0 && u.cool <= 0.034 + m.lag { m.sent = true
+            m.sent_t = 0.0
+            m.hit_n = u.act_n
+            d.order_at(O_HIT, 0, prey, p) } else if !held && m.hit_t > 0.6 { m.hit = 0 } } else {
+        // standing: the rules walk up to it and go on striking; they are told once, and again when they are at something else
+        if (u.want != W_HIT || u.target != prey) && u.wind <= 0.0 && u.next < 0 && m.wait <= 0.0 && (m.hit_t < 0.02 || m.tell_t > 0.12 + m.lag) { m.tell_t = 0.0
+            m.hit_n = u.act_n
+            m.leash = if held || m.hit == 3 { -1 } else { prey }
+            d.order_at(O_HIT, 0, prey, p) }
+        if held { m.leash = -1 } else if u.want == W_HIT && u.target == prey { if m.hit != 3 { m.leash = prey }
+            m.hit = 0 } }
+    d.thumb = m
+}
+
+// ---------------------------------------------------------------- aiming
+/// The aim of a finger on an ability, for the marks on the ground and for the cast.
+fn aim(mut d: Desk, w: World, st: Stage, seat: i32, g: Grip) {
+    let u = w.units[seat.to_usize()]
+    d.thumb.drawn = g.far >= AIMS
+    let o = meant(w, st, seat, g, d.thumb.way, d.thumb.prey)
+    let to = o.at - u.pos
+    // the marks of a guess do not jump about
+    let now = d.thumb.aim
+    d.thumb.aim = if d.thumb.fresh || d.thumb.drawn { to } else { now + (to - now) * chase(16.0, 0.016) }
+    d.thumb.fresh = false
+    d.thumb.aim_to = o.to
+    d.thumb.sure = o.sure
+}
+fn meant(w: World, st: Stage, seat: i32, g: Grip, way: vec2, prey: i32) -> Guess {
+    let l = len2(g.draw)
+    let v = way_of(st, g.draw)
+    let much = sat((l - DEAD) / (FULL - DEAD))
+    if g.role == R_SLOT { return if g.far < AIMS { guess(w, seat, g.a, way, prey) } else { pointed(w, seat, g.a, v, much) } }
+    // of the relics only the storm needs a place
+    let p = w.units[seat.to_usize()].pos
+    if g.far >= AIMS { return Guess { at: p + v * (STORM * much), to: -1, sure: true } }
+    let f = foes(w, w.units[seat.to_usize()].team, p, STORM + 2.0, 2)
+    let mut at = p + from_heading(w.units[seat.to_usize()].face) * 4.0
+    let mut low = 99.0
+    for k in 0..f.n { let q = w.units[f.id[k.to_usize()].to_usize()].pos
+        if dist(q, p) < low && shown(w, f.id[k.to_usize()], w.units[seat.to_usize()].team) { low = dist(q, p)
+            at = q } }
+    Guess { at: at, to: -1, sure: true }
+}
+const STORM: f32 = 7.0             // reach and width of the only relic that is meant for a place: see sim.shop.use_relic
+const STORM_WIDE: f32 = 4.0
+pub fn storm(i: i32) -> bool { i >= 0 && relic(i).power == 20 }
+/// Lifted: the aim becomes an order, or the button says why not.
+fn let_fly(mut d: Desk, w: World, seat: i32, g: Grip) {
+    let s = w.seats[seat.to_usize()]
+    let p = w.units[seat.to_usize()].pos
+    let at = p + d.thumb.aim
+    let to = d.thumb.aim_to
+    if g.role == R_USE { let i = s.relics[g.a.to_usize()]
+        if i >= 0 && relic(i).usable && s.relic_cool[g.a.to_usize()] <= 0.0 { d.order_at(O_USE, g.a, to, at) }
+        return }
+    let slot = g.a
+    let no = hindrance(w, seat, slot)
+    // soon enough is good enough: the rules keep a press for a moment
+    let soon = no == 2 && s.cool[slot.to_usize()] < 0.3 && ability_of(w, seat, slot).charges <= 1
+    if no != 0 && !soon { refuse(mut d, slot, no)
+        return }
+    let shape = aim_of(w, seat, slot).shape
+    let again = slot < 4 && s.armed[slot.to_usize()] > 0.0
+    if to < 0 && !again && (shape == AIM_FOE || shape == AIM_ANY) { refuse(mut d, slot, NO_TARGET)
+        return }
+    d.thumb.wait = 0.12
+    d.thumb.sent = false
+    d.order_at(O_CAST, slot, to, at)
+}
+/// What is being aimed, for the marks on the ground.
+pub fn aimed(d: Desk, w: World, seat: i32) -> Aiming {
+    let at = d.thumb.from + d.thumb.aim
+    let mut on = d.held >= 0
+    for g in d.grips { if (g.role == R_SLOT || g.role == R_USE) && g.off { on = false } }
+    if d.held >= HELD_RELIC { let i = w.seats[seat.to_usize()].relics[min(d.held - HELD_RELIC, 5).to_usize()]
+        let mut a = aim_of(w, seat, S_WATCHER)
+        a.range = STORM
+        a.width = STORM_WIDE
+        return Aiming { on: on && storm(i), slot: -1, aim: a, at: at, target: -1, ready: true, prowl: false } }
+    let slot = clamp_i(d.held, 0, 6)
+    Aiming { on: on, slot: d.held, aim: aim_of(w, seat, slot), at: at, target: d.thumb.aim_to, ready: hindrance(w, seat, slot) == 0, prowl: false }
+}
+fn clamp_i(x: i32, lo: i32, hi: i32) -> i32 { max(lo, min(hi, x)) }

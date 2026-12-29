@@ -2,11 +2,11 @@
 use kit.*
 use sim.*
 use pane.*
-use view.{Stage, mesh_of, hands}
-use cast.{tall}
+use view.{Stage, hands}
 use crate.desk.*
 use crate.facts.*
-use crate.touch.{touch}
+use crate.touch.{touch, aimed}
+pub use crate.pick.*
 
 const KEY_A: i32 = 65
 const KEY_B: i32 = 66
@@ -25,53 +25,6 @@ fn slot_key(slot: i32) -> i32 { match slot { 0 => KEY_Q, 1 => KEY_W, 2 => KEY_E,
 /// Keys of the six relic places.
 pub fn relic_key(i: i32) -> i32 { match i { 0 => 49, 1 => 50, 2 => 51, 3 => 53, 4 => 54, _ => 55 } }
 
-/// Whether a slot could be used right now; the reasons are told apart for the glass: 0 yes, 1 not learnt, 2 resting, 3 no mana, 4 held or silenced, 5 fallen, 6 rooted.
-pub fn hindrance(w: World, seat: i32, slot: i32) -> i32 {
-    let s = w.seats[seat.to_usize()]
-    let u = w.units[seat.to_usize()]
-    let k = slot.to_usize()
-    if s.back_in > 0.0 || u.act == A_DEATH { return 5 }
-    if slot < 4 && s.rank[k] == 0 { return 1 }
-    let bound = u.state[0] > 0.0 || u.state[8] > 0.0 || slot < 4 && u.state[2] > 0.0
-    if slot < 4 && s.armed[k] > 0.0 { return if bound { 4 } else { 0 } }
-    if ready_uses(w, seat, slot) <= 0 { return 2 }
-    if slot < 4 && u.mana < cost(w, seat, slot) { return 3 }
-    if bound { return 4 }
-    if u.state[1] > 0.0 && slot < 5 && aim_of(w, seat, slot).moves { return 6 }
-    0
-}
-pub const NO_TARGET: i32 = 7        // another reason: nobody is there whom it could be meant for
-/// A press that cannot work: its cell says no.
-pub fn refuse(mut d: Desk, slot: i32, why: i32) { d.denied = slot
-    d.denied_t = 0.0
-    d.denied_why = why }
-/// What the cell says of it, where its look does not.
-pub fn why_not(why: i32) -> str { match why { 6 => "Rooted", NO_TARGET => "No target", _ => "" } }
-/// The unit under the pointer: the one whose body it is nearest to. `side` 1 foes only, 2 friends only, 0 anyone.
-fn unit_under(w: World, s: Stage, x: f32, y: f32, seat: i32, side: i32) -> i32 {
-    let mine = seat / 5
-    let mut best = -1
-    let mut least = 1.0
-    for i in 0..UNITS { let u = w.units[i.to_usize()]
-        if u.kind == K_NONE || u.act == A_DEATH || !u.seen[mine.to_usize()] || u.state[9] > 0.0 { continue }
-        if side == 1 && u.team == mine || side == 2 && (u.team != mine || u.kind != K_CHAMP) { continue }
-        if u.kind == K_CHILD && u.form != CHILD_SENTRY && u.form != CHILD_HUSK && u.form != CHILD_DOUBLE && u.form != CHILD_EYE && u.form != CHILD_PUDDLE { continue }
-        let high = if u.kind == K_WELL { 5.0 } else { tall(mesh_of(u)) * u.grow }
-        let a = s.air.onto(vec3(u.pos.x, 0.0, u.pos.y))
-        let b = s.air.onto(vec3(u.pos.x, high, u.pos.y))
-        // partly behind the eye: nowhere in the picture
-        if a.z < 0.0 || b.z < 0.0 { continue }
-        let tall_px = max(a.y - b.y, 12.0)
-        let r = max(u.radius * tall_px / max(high, 0.5) * 1.15, 13.0)
-        // nearest point of the line from foot to head
-        let t = sat((a.y - y) / tall_px)
-        let dx = (x - blend(a.x, b.x, t)) / r
-        let dy = (y - (a.y - tall_px * t)) / r
-        let d = sqrt(dx * dx + dy * dy) * if u.kind == K_CHAMP { 0.75 } else { 1.0 }
-        if d < least { least = d
-            best = i } }
-    best
-}
 /// Whom an ability for a single unit can be meant for, as the rules have it.
 fn suits(u: Unit, mine: i32, shape: i32) -> bool {
     if u.team == mine { return shape != AIM_FOE && u.kind == K_CHAMP }
@@ -243,6 +196,7 @@ fn cast(mut d: Desk, w: World, st: Stage, seat: i32, slot: i32, a: Aim, x: f32, 
 }
 /// What is being aimed, for the marks on the ground.
 pub fn aiming(d: Desk, w: World, st: Stage, pen: Pen, seat: i32) -> Aiming {
+    if pen.touch { return aimed(d, w, seat) }
     let s = w.seats[seat.to_usize()]
     let slot = if d.held >= 0 { d.held } else if pen.hot >= ID_SLOT && pen.hot < ID_SLOT + 7 { pen.hot - ID_SLOT } else { -1 }
     if slot < 0 { return Aiming { on: d.prowl, slot: -1, aim: aim_of(w, seat, 6), at: d.ground, target: d.under, ready: true, prowl: d.prowl } }

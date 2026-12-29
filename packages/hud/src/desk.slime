@@ -22,6 +22,7 @@ pub const ID_STATE: i32 = 1070     // + state, 40 the crown, 41 and 42 the runes
 pub const ID_TARGET: i32 = 1120    // + relic place of the unit picked out
 pub const ID_OFFER: i32 = 1130     // + card
 pub const ID_OFFER_FOLD: i32 = 1135
+pub const ID_THUMB: i32 = 1140     // + button of plan.slime, what only thumbs press
 pub const ID_SHOP: i32 = 2000
 pub const ID_SCORE: i32 = 3000
 pub const ID_MENU: i32 = 4000
@@ -124,7 +125,35 @@ pub struct Desk {
     pub save: bool,                             // wishes or hints changed
     // the tooltip asked for this picture
     pub tip_t: f32, pub tip_id: i32,
+    // the thumbs: see touch.slime
+    pub grips: [Grip; 5], pub thumb: Thumb,
 }
+/// What a finger is about, from the moment it comes down until it is lifted. Places are in points of the page.
+@copy
+pub struct Grip {
+    pub role: i32, pub a: i32,          // one of touch.R_*, and which ability
+    pub x0: f32, pub y0: f32,           // where it is drawn from
+    pub draw: vec2, pub far: f32,       // how far it is drawn, with the trembling taken out, and the furthest it ever was
+    pub t: f32,
+    pub off: bool,                      // an aim that will be let go if the finger is lifted here
+}
+pub fn no_grip() -> Grip { Grip { role: 0, a: 0, x0: 0.0, y0: 0.0, draw: vec2(0.0, 0.0), far: 0.0, t: 0.0, off: false } }
+@copy
+pub struct Thumb {
+    pub way: vec2,                      // where the stick points on the ground, length 1, or 0 while it leads nowhere
+    pub told: vec2, pub told_t: f32, pub goal: vec2, pub bend: f32,        // the last walk that was ordered: which way, since when, how far, and round which side of the rock
+    pub going: bool, pub stop: bool,    // that walk is still the stick's; it was let go, and one is to stand
+    pub wait: f32, pub lag: f32,        // no steps are ordered for so long; seconds from an order to its effect
+    pub hit: i32, pub prey: i32, pub hit_t: f32,        // 0 nothing, 1 attack whoever is meant, 2 runelings and Spires, 3 whoever was tapped; whom; since when
+    pub sent: bool, pub sent_t: f32, pub hit_n: i32, pub tell_t: f32, pub leash: i32,      // a blow between two steps is under way, since when; `act_n` before it; since the last order to attack; who is struck but not run after
+    pub from: vec2, pub aim: vec2, pub aim_to: i32,     // the player's feet in this picture; from there to where the held ability goes; whom it is meant for
+    pub drawn: bool, pub sure: bool, pub fresh: bool,   // by hand, not guessed; it meets somebody; nothing was aimed in the picture before
+    pub read: i32, pub read_t: f32,     // the ability whose words stand in the picture, and how much of them
+    pub pick: i32, pub ping: f32,       // the ping a finger is drawn toward, -1 when none is open; seconds in which the next tap is a ping
+    pub look: vec2, pub pinch: f32,     // what one looked at when a finger began to move the ground; how far apart two of them are
+}
+pub fn no_thumb() -> Thumb { Thumb { way: vec2(0.0, 0.0), told: vec2(0.0, 0.0), told_t: 9.0, goal: vec2(0.0, 0.0), bend: 0.0, going: false, stop: false, wait: 0.0, lag: 0.0, hit: 0, prey: -1, hit_t: 0.0, sent: false, sent_t: 0.0, hit_n: 0, tell_t: 9.0, leash: -1,
+    from: vec2(0.0, 0.0), aim: vec2(0.0, 0.0), aim_to: -1, drawn: false, sure: false, fresh: true, read: -1, read_t: 0.0, pick: -1, ping: 0.0, look: vec2(0.0, 0.0), pinch: 100.0 } }
 /// Fills a desk that starts out as zeros. Do it again for every match; wishes and hints stay.
 pub fn open_desk(mut d: Desk) {
     if d.wish.size == 0.0 { d.wish = wishes() }
@@ -136,6 +165,8 @@ pub fn let_go(mut d: Desk) {
     d.prowl = false
     d.under = -1
     d.wheel = false
+    d.grips = [no_grip(); 5]
+    d.thumb = no_thumb()
 }
 pub fn clear_desk(mut d: Desk) {
     let_go(mut d)
@@ -260,8 +291,8 @@ pub fn wait_text(t: f32) -> String { if t >= 60.0 { return clock_text(t + 0.99) 
 
 test "no two places on the glass share a number" {
     // first number and how many
-    let all = [(ID_SLOT, 8), (ID_PLUS, 4), (ID_RELIC, 6), (ID_GOLD, 1), (ID_FACE, 1), (ID_MAP, 1), (ID_GEAR, 1), (ID_LAND, 1), (ID_ALLY, 5), (ID_GIFT, 12), (ID_STATE, 45), (ID_TARGET, 6), (ID_OFFER, 3), (ID_OFFER_FOLD, 1), (ID_SHOP, 902), (ID_SCORE, 400), (ID_MENU, 1000)]
-    for i in 0usize..17usize { for j in 0usize..17usize { let a = all[i]
+    let all = [(ID_SLOT, 8), (ID_PLUS, 4), (ID_RELIC, 6), (ID_GOLD, 1), (ID_FACE, 1), (ID_MAP, 1), (ID_GEAR, 1), (ID_LAND, 1), (ID_ALLY, 5), (ID_GIFT, 12), (ID_STATE, 45), (ID_TARGET, 6), (ID_OFFER, 3), (ID_OFFER_FOLD, 1), (ID_THUMB, 50), (ID_SHOP, 902), (ID_SCORE, 400), (ID_MENU, 1000)]
+    for i in 0usize..18usize { for j in 0usize..18usize { let a = all[i]
         let b = all[j]
         assert i == j || a.0 + a.1 <= b.0 || b.0 + b.1 <= a.0 } }
 }

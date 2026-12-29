@@ -5,6 +5,7 @@ use kit.*
 use wire.*
 use field.*
 use sim.*
+use sim.ground.{room_at, seek}
 use view.*
 use pane.*
 use hud.*
@@ -360,6 +361,44 @@ pub fn ordered(mut g: Game, i: i32, part: i32) -> f32 {
     let o = g.desk.queue[i.to_usize()]
     match part { 0 => o.kind.to_f32(), 1 => o.a.to_f32(), 2 => o.target.to_f32(), 3 => o.at.x, _ => o.at.y }
 }
+/// Numbers of unit `i` for tools/fingers.mjs: 0 and 1 where it stands, 2 its health, 3 its kind, 4 its side, 5 what it wants, 6 how many blows it began, 7 its wait for the next,
+/// 8 the ability that waits, 9 how far the nearest rock is, 10 its radius, 11 whom it goes for, 12 runelings felled, 13 its gold, 14 its mana, 15 and 16 where it walks to, 17 in how many bends; from 20 on the waits of its seven slots, from 30 on how many uses each has left.
+@export("probe")
+pub fn probe(g: Game, i: i32, part: i32) -> f32 {
+    let u = g.world.units[i.to_usize()]
+    let s = g.world.seats[(i % 10).to_usize()]
+    if part >= 30 { return ready_uses(g.world, i, part - 30).to_f32() }
+    if part >= 20 { return s.cool[(part - 20).to_usize()] }
+    match part { 0 => u.pos.x, 1 => u.pos.y, 2 => u.hp, 3 => u.kind.to_f32(), 4 => u.team.to_f32(), 5 => u.want.to_f32(), 6 => u.act_n.to_f32(), 7 => u.cool, 8 => u.next.to_f32(), 9 => room_at(g.world, u.pos), 10 => u.radius,
+        11 => u.target.to_f32(), 12 => s.hits.to_f32(), 13 => s.gold, 14 => u.mana, 15 => u.goal.x, 16 => u.goal.y, _ => u.path_n.to_f32() } }
+/// Sets the stage for them: 0 puts unit `i` at a place, 1 gives it `x` of its health, 2 makes all that seat `i` can do ready, at rank `x`, and its plain attack harmless when `y` is not 0,
+/// 3 stuns it for `x` seconds, 4 sends seat `i` to a place with nobody leading it.
+@export("arrange")
+pub fn arrange(mut g: Game, what: i32, i: i32, x: f32, y: f32) { let k = i.to_usize()
+    let mut u = g.world.units[k]
+    if what == 0 { u.pos = vec2(x, y)
+        u.old = u.pos
+        u.path_n = 0
+        u.path_i = 0
+        u.want = W_NONE
+        u.goal = u.pos
+        u.seen = [true; 2] }
+    if what == 1 { u.hp = u.hp_max * x }
+    if what == 2 { let n = x.trunc_i32()
+        g.world.seats[k].rank = [n, n, n, min(n, 3)]
+        g.world.seats[k].points = 0
+        g.world.seats[k].cool = [0.0; 7]
+        g.world.seats[k].armed = [0.0; 4]
+        g.world.seats[k].charges = [3, 3, 3, 3, 0, 0, 2]
+        u.mana_max = max(u.mana_max, 900.0)
+        u.mana = u.mana_max
+        u.state = [0.0; 23]
+        if y != 0.0 { u.attack = 0.01 } }
+    if what == 3 { u.state[S_STUN.to_usize()] = x }
+    g.world.units[k] = u
+    if what == 4 { g.world.seats[k].bot = 0
+        g.world.units[k].want = W_GO
+        g.world.units[k].goal = seek(mut g.world, i, vec2(x, y)) } }
 /// How many leaves the glass of the last picture was made of (room for pane.QUADS), and which page is open.
 @export("leaves")
 pub fn leaves(mut g: Game) -> i32 { g.pen.n }

@@ -1,9 +1,432 @@
 //! What the thumbs press in a match: the stick, the attack, the abilities, the small buttons, and one's own bars between them. See docs/TOUCH.md.
+//! What pressing does is in touch.slime; here it only shows. Sizes are in points, `t` is units to a point.
 use kit.*
 use sim.*
 use pane.*
+use lore.*
 use crate.desk.*
+use crate.facts.*
+use crate.pick.*
+use crate.touch.*
+use crate.board.{group_ink, HOME_LONG}
+use crate.heads.{heart, state_at, state_sign, is_bane, LOW, STATES_SHOWN}
+use crate.tips.{ability_words}
 use crate.plan.*
 
 pub fn thumbs(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    let s = w.seats[seat.to_usize()]
+    let u = w.units[seat.to_usize()]
+    let t = pen.thumb
+    let fallen = u.act == A_DEATH || s.back_in > 0.0
+    d.denied_t += pen.dt
+    stick(d, mut pen, t, fallen)
+    attack(d, w, mut pen, u, t, fallen)
+    // while one aims, whatever is not aimed steps back
+    let aims = d.held >= 0
+    for slot in 0..7 { ability(mut d, w, mut pen, seat, slot, t, fallen) }
+    let mut n = 0
+    for i in 0..6 { let k = s.relics[i.to_usize()]
+        if k >= 0 && relic(k).usable && n < 5 { usable(d, mut pen, s, i, n, t, fallen)
+            n += 1 } }
+    for slot in 0..4 { raise(d, w, mut pen, seat, slot, t, aims) }
+    beside_map(mut d, w, mut pen, seat, t, fallen)
+    bars(mut d, mut pen, s, u, p, t, fallen)
+    states(w, mut pen, seat, p, t)
+    if s.going_home > 0.0 && !fallen { homeward(mut pen, s, p, t) }
+    if aims { aim(d, mut pen, t) }
+    words(d, w, mut pen, seat, t)
+}
+/// Whether a finger is on it.
+fn pressed(d: Desk, role: i32, a: i32) -> bool { for g in d.grips { if g.role == role && g.a == a { return true } }
+    false }
+/// A round stone of enamel in gold wire: what every button that is not an ability lies on.
+fn disc(mut pen: Pen, r: Rect, warm: f32, line: vec4, light: vec4) {
+    let x = r.mid_x()
+    let y = r.mid_y()
+    let round = all_corners(C_ROUND)
+    pen.shadow(r.shift(0.0, 3.0), r.w * 0.5, round, 9.0, vec4(0.01, 0.005, 0.03, 0.62))
+    if warm > 0.01 { pen.shine(r, r.w * 0.5, round, 20.0, thin(light, 0.75 * warm)) }
+    pen.fill(r, r.w * 0.5, round, thin(mingle(ENAMEL_HIGH, light, 0.10 + 0.25 * warm), 0.88), thin(ENAMEL_PIT, 0.92))
+    pen.hoop(x, y, r.w * 0.5, 2.4, 0.0, 1.0, mingle(line, GOLD_LIGHT, warm), mingle(line, GOLD_DEEP, 0.6), CLEAR, CLEAR)
+    pen.hoop(x, y, r.w * 0.5 - 5.0, 1.0, 0.0, 1.0, thin(line, 0.35), thin(line, 0.12), CLEAR, CLEAR)
+}
+
+// ---------------------------------------------------------------- left: the stick
+fn stick(d: Desk, mut pen: Pen, t: f32, fallen: bool) {
+    let rest = button(pen, B_STICK)
+    let mut x = rest.mid_x()
+    let mut y = rest.mid_y()
+    let r = rest.w * 0.5
+    let mut on = false
+    let mut v = vec2(0.0, 0.0)
+    for g in d.grips { if g.role == R_STICK { on = true
+        x = g.x0 * t
+        y = g.y0 * t
+        v = g.draw * t } }
+    let held = pen.warm(ID_THUMB + B_STICK, on, 14.0)
+    if fallen && !on { return }
+    pen.fade = 0.62 + 0.38 * held
+    let l = len2(v)
+    let k = if l > r { v * (r / l) } else { v }
+    let ink = tint(0xb8a4ffu32, 1.0)
+    pen.fill(around(x, y, r * 2.0, r * 2.0), r, all_corners(C_ROUND), thin(ENAMEL_LOW, 0.30), thin(ENAMEL_PIT, 0.46))
+    pen.hoop(x, y, r, 1.8, 0.0, 1.0, thin(GOLD_LIGHT, 0.75), thin(GOLD_DEEP, 0.75), CLEAR, CLEAR)
+    pen.hoop(x, y, r - 5.0, 1.0, 0.0, 1.0, thin(GOLD, 0.30), thin(GOLD, 0.10), CLEAR, CLEAR)
+    // four beads mark the ways, and an arc of light the one that is held
+    for i in 0..4 { let a = 1.5707964 * i.to_f32()
+        pen.gem(x + sine(a) * r, y - cosine(a) * r, 9.0, 9.0, 0.6, GOLD_LIGHT, GOLD_DEEP, ENAMEL_PIT, CLEAR) }
+    if dot2(d.thumb.way, d.thumb.way) > 0.0 && on && l > 0.5 { let a = atan2(v.x, 0.0 - v.y) / 6.2831855
+        let from = a - 0.085
+        pen.hoop(x, y, r + 1.0, 4.0, from - floor(from), 0.17, tint(0xf0e8ffu32, 1.0), ink, CLEAR, thin(ink, 0.8)) }
+    let q = around(x + k.x, y + k.y, r * 0.86, r * 0.86)
+    disc(mut pen, q, 0.6 * held, GOLD, ink)
+    pen.gem(q.mid_x(), q.mid_y(), r * 0.26, r * 0.26, 0.35 + 0.65 * held, tint(0xe8deffu32, 1.0), tint(0x5a42b8u32, 1.0), GOLD, thin(ink, 0.2 + 0.4 * held))
+    pen.fade = 1.0
+}
+
+// ---------------------------------------------------------------- right: attack and abilities
+fn attack(d: Desk, w: World, mut pen: Pen, u: Unit, t: f32, fallen: bool) {
+    let who = if d.thumb.prey >= 0 { w.units[d.thumb.prey.to_usize()].kind } else { 0 }
+    for i in 0..2 { let b = if i == 0 { B_HIT } else { B_LAST }
+        let id = ID_THUMB + b
+        let r0 = button(pen, b)
+        pen.round_spot(id, r0)
+        let on = pressed(d, R_HIT, i + 1)
+        let warm = pen.warm(id + 1000000, on, 16.0)
+        let r = r0.inset(r0.w * 0.035 * warm)
+        // somebody to strike is in reach: the rim says so before the thumb does
+        let near = pen.warm(id + 2000000, i == 0 && who == K_CHAMP && !fallen, 8.0)
+        let ink = mingle(tint(0xffb070u32, 1.0), FOE, 0.55 * near)
+        pen.fade = if fallen { 0.5 } else { 1.0 }
+        disc(mut pen, r, max(warm, 0.35 * near), mingle(GOLD, ink, 0.5 * near), ink)
+        let x = r.mid_x()
+        let y = r.mid_y()
+        let big = r.w * if i == 0 { 0.64 } else { 0.66 }
+        pen.sign(around(x, y, big, big), if i == 0 { SG_STAT + ST_ATTACK } else { SG_MINION }, if fallen { vec4(0.6, 0.6, 0.7, 0.8) } else { WHITE })
+        if i == 0 { // what is left of the wait for the next blow runs back round the rim
+            let wait = if fallen { 0.0 } else { sat(u.cool * u.rate) }
+            if wait > 0.0 { pen.hoop(x, y, r.w * 0.5 - 2.0, 5.0, 0.0, 1.0 - wait, GOLD_LIGHT, ink, thin(ENAMEL_PIT, 0.75), thin(ink, 0.35)) } }
+        pen.fade = 1.0 }
+}
+fn ability(mut d: Desk, w: World, mut pen: Pen, seat: i32, slot: i32, t: f32, fallen: bool) {
+    let s = w.seats[seat.to_usize()]
+    let k = slot.to_usize()
+    let big = slot < 4
+    let id = ID_SLOT + slot
+    let no = hindrance(w, seat, slot)
+    let m = if big { magic_of(s.champ, slot) } else { -1 }
+    let ink = if m >= 0 { magic_ink(m) } else { GOLD }
+    let light = if m >= 0 { magic_light(m) } else { GOLD_LIGHT }
+    let place = button(pen, slot)
+    let look = if m >= 0 { magic_corners(m) } else { all_corners(C_ROUND) }
+    let round = place.w * if big { 0.25 } else { 0.5 }
+    let held = d.held == slot
+    let lit = pen.warm(id + 1000000, held || !fallen && w.units[seat.to_usize()].next == slot, 18.0)
+    let back = pen.warm(id + 3000000, d.held >= 0 && !held, 10.0)
+    let cool = s.cool[k]
+    if d.was_cool[k] > 0.0 && cool <= 0.0 && !fallen { d.flare[k] = 0.0 }
+    d.was_cool[k] = cool
+    d.flare[k] += pen.dt
+    let flare = 1.0 - ease_out(sat(d.flare[k] / 0.55))
+    let mut r = place.inset(0.0 - place.w * 0.04 * lit)
+    let shakes = d.denied == slot && d.denied_t < 0.30
+    if shakes { r = r.shift(sine(d.denied_t * 58.0) * 5.0 * (1.0 - d.denied_t / 0.30), 0.0) }
+    pen.fade = 1.0 - 0.45 * back
+    pen.shadow(r.shift(0.0, 3.0), round, look, 9.0, vec4(0.0, 0.0, 0.02, 0.75))
+    if lit > 0.01 { pen.shine(r, round, look, 26.0, thin(ink, 0.75 * lit)) }
+    if flare > 0.01 { pen.shine(r, round, look, 38.0, thin(light, 0.9 * flare)) }
+    let armed = big && s.armed[k] > 0.0
+    let sign = if big { SG_ABILITY + s.champ * 5 + slot } else if slot == S_BLINK { SG_BLINK } else if slot == S_SPELL { SG_SPELL + s.spell } else { SG_WATCHER }
+    pen.sign_in(r, sign, round, look, shade_of(no), grey_of(no), 0.18 * lit + 0.75 * flare)
+    if no == 2 { pen.sweep(r, round, look, sat(cool / max(max(s.cool_max[k], cool), 0.01)), thin(light, 0.95)) }
+    let line = if shakes { BAD } else if no == 0 { mingle(mingle(ink, GOLD_LIGHT, 0.25), light, lit) } else if no == 3 { mingle(MANA_INK, GOLD_DEEP, 0.45) } else { GOLD_DEEP }
+    if big { pen.frame(r, round, look, ENAMEL_PIT, 5.0)
+        pen.frame(r.inset(-1.0), round + 1.0, look, line, 3.0)
+        pen.frame(r.inset(5.0), round - 4.0, look, thin(line, 0.28), 1.0) } else { pen.hoop(r.mid_x(), r.mid_y(), r.w * 0.5, 5.0, 0.0, 1.0, ENAMEL_PIT, ENAMEL_PIT, CLEAR, CLEAR)
+        pen.hoop(r.mid_x(), r.mid_y(), r.w * 0.5 + 1.0, 2.4, 0.0, 1.0, line, mingle(line, GOLD_DEEP, 0.5), CLEAR, CLEAR) }
+    if armed { // it can be pressed once more, and time runs
+        let beat = 0.6 + 0.4 * sine(pen.time * 9.0)
+        pen.shine(r, round, look, 30.0, thin(light, 0.8 * beat))
+        pen.vessel(rect(r.x + 10.0, r.foot() - 18.0, r.w - 20.0, 7.0), vec2(3.5, 3.5), sat(s.armed[k] / 4.0), 0.0, 0.0, 0.0, 0.0, light, ink, thin(ENAMEL_PIT, 1.0), 0.0) }
+    if no == 2 { let l = strong(if big { 20.0 * t } else { 16.0 * t }, WHITE).middle().edged()
+        pen.text(r.mid_x(), r.mid_y() + l.size * CAP_HALF, l, wait_text(cool)) }
+    if no == 1 { pen.sign(around(r.mid_x(), r.mid_y(), 20.0 * t, 20.0 * t), SG_LOCK, vec4(1.0, 1.0, 1.0, 0.8)) }
+    if ability_of(w, seat, slot).charges > 1 && s.charges[k] > 0 { let n = s.charges[k]
+        let x = r.x + 5.0 * t
+        let y = r.foot() - 6.0 * t
+        pen.fill(around(x, y, 15.0 * t, 15.0 * t), 7.5 * t, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+        pen.hoop(x, y, 7.5 * t, 1.4, 0.0, 1.0, line, GOLD_DEEP, CLEAR, CLEAR)
+        let l = strong(11.5 * t, CREAM).middle()
+        pen.text(x, y + l.size * CAP_HALF, l, "{n}") }
+    if big && no != 1 { let n = most_rank(slot)
+        for i in 0..n { let on = i < s.rank[k]
+            let x = r.mid_x() + (i.to_f32() - (n - 1).to_f32() * 0.5) * 6.6 * t
+            pen.gem(x, r.foot() + 0.5, 5.4 * t, 5.4 * t, if on { 1.0 } else { 0.0 }, if on { light } else { tint(0x3a3354u32, 1.0) }, if on { ink } else { tint(0x15112au32, 1.0) }, if on { GOLD_LIGHT } else { GOLD_DEEP }, CLEAR) } }
+    pen.fade = 1.0
+    if big { pen.spot(id, place) } else { pen.round_spot(id, place) }
+    if d.denied == slot && d.denied_t < 1.1 { pen.fade = sat((1.1 - d.denied_t) / 0.25)
+        let l = strong(13.0 * t, CREAM).middle().edged()
+        let x = min(r.mid_x(), pen.w - pen.edge.z - 34.0 * t)
+        pen.text(x, r.y - 7.0 * t, l, why_not(d.denied_why))
+        pen.fade = 1.0 }
+}
+/// A relic that can be used, the `n`th of them.
+fn usable(d: Desk, mut pen: Pen, s: Seat, i: i32, n: i32, t: f32, fallen: bool) {
+    let k = i.to_usize()
+    let r = button(pen, B_USE + n)
+    let have = s.relics[k]
+    let ink = group_ink(relic(have).group)
+    let rest = s.relic_cool[k]
+    let round = r.w * 0.24
+    let look = corners(C_CUT, C_NICK, C_CUT, C_NICK)
+    let warm = pen.warm(ID_RELIC + i + 1000000, pressed(d, R_USE, i), 16.0)
+    pen.fade = if d.held >= 0 && d.held != HELD_RELIC + i { 0.5 } else { 1.0 }
+    pen.shadow(r.shift(0.0, 3.0), round, look, 9.0, vec4(0.0, 0.0, 0.02, 0.75))
+    let breath = 0.30 + 0.12 * sine(pen.time * 3.0) + 0.5 * warm
+    if rest <= 0.0 && !fallen { pen.shine(r, round, look, 14.0, thin(ink, breath)) }
+    pen.sign_in(r, SG_RELIC + have, round, look, WHITE, if rest > 0.0 || fallen { 0.7 } else { 0.0 }, 0.15 * warm)
+    if rest > 0.0 { pen.sweep(r, round, look, sat(rest / max(60.0, rest)), GOLD_LIGHT)
+        let l = strong(15.0 * t, WHITE).middle().edged()
+        pen.text(r.mid_x(), r.mid_y() + l.size * CAP_HALF, l, wait_text(rest)) }
+    pen.frame(r, round, look, ENAMEL_PIT, 4.0)
+    pen.frame(r.inset(-1.0), round + 1.0, look, mingle(mingle(ink, GOLD, 0.45), GOLD_LIGHT, warm), 2.2)
+    let many = s.relic_n[k]
+    if many > 1 { pen.text(r.right() - 4.0 * t, r.foot() - 4.0 * t, strong(12.0 * t, CREAM).right().edged(), "{many}") }
+    pen.fade = 1.0
+    pen.spot(ID_RELIC + i, r)
+}
+/// A stone for a new rank, out of the way of the fight: the ability itself, and a plus.
+fn raise(d: Desk, w: World, mut pen: Pen, seat: i32, slot: i32, t: f32, aims: bool) {
+    let id = ID_PLUS + slot
+    let up = pen.warm(id + 1000000, can_rank(w, seat, slot) && !aims, 9.0)
+    if up < 0.02 { return }
+    let s = w.seats[seat.to_usize()]
+    let hot = pen.warm(id + 2000000, pressed(d, R_TAP, id), 16.0)
+    let beat = 0.5 + 0.5 * sine(pen.time * 4.0 + slot.to_f32() * 0.6)
+    let r = button(pen, B_PLUS + slot).inset((1.0 - ease_out(up)) * 8.0 * t - 1.0 * t * hot)
+    let x = r.mid_x()
+    let y = r.mid_y()
+    let c = tint(0xffd98au32, 1.0)
+    pen.fade = up
+    pen.glow(x, y, r.w * 2.1, r.w * 2.1, thin(tint(0xffa838u32, 1.0), 0.34 + 0.22 * beat + 0.25 * hot))
+    pen.sign_in(r, SG_ABILITY + s.champ * 5 + slot, r.w * 0.5, all_corners(C_ROUND), WHITE, 0.0, 0.10 * beat + 0.2 * hot)
+    pen.hoop(x, y, r.w * 0.5, 5.0, 0.0, 1.0, ENAMEL_PIT, ENAMEL_PIT, CLEAR, CLEAR)
+    pen.hoop(x, y, r.w * 0.5 + 1.0, 2.6, 0.0, 1.0, tint(0xfff2ccu32, 1.0), c, CLEAR, thin(c, 0.5 * beat))
+    let q = around(x + r.w * 0.32, y + r.w * 0.32, 19.0 * t, 19.0 * t)
+    pen.fill(q, q.w * 0.5, all_corners(C_ROUND), mingle(tint(0xffd888u32, 1.0), WHITE, 0.25 * beat), tint(0xd07a30u32, 1.0))
+    pen.hoop(q.mid_x(), q.mid_y(), q.w * 0.5, 1.6, 0.0, 1.0, tint(0xfff2ccu32, 1.0), tint(0x7a3c14u32, 1.0), CLEAR, CLEAR)
+    pen.sign(q.inset(2.5 * t), SG_PLUS, tint(0x4a1c10u32, 1.0))
+    pen.fade = 1.0
+    if can_rank(w, seat, slot) && !aims { let place = button(pen, B_PLUS + slot)
+        pen.round_spot(id, place) }
+}
+
+// ---------------------------------------------------------------- under the map: gold, the way home, pings
+fn beside_map(mut d: Desk, w: World, mut pen: Pen, seat: i32, t: f32, fallen: bool) {
+    let s = w.seats[seat.to_usize()]
+    let gain = s.gold - d.shown_gold
+    d.shown_gold = if abs(gain) < 1.0 { s.gold } else { d.shown_gold + gain * chase(9.0, pen.dt) }
+    if gain > 12.0 { d.gain_t = 0.0 }
+    d.gain_t += pen.dt
+    d.bought_t += pen.dt
+    let can = affordable_step(w, seat, next_wish(s)) >= 0
+    let r = button(pen, B_GOLD)
+    let warm = pen.warm(ID_GOLD + 1000000, pressed(d, R_TAP, ID_GOLD) || d.page == PAGE_SHOP, 16.0)
+    let beat = 0.5 + 0.5 * sine(pen.time * 2.6)
+    let mut e = enamel()
+    e.radius = 11.0
+    e.look = all_corners(C_CUT)
+    e.head = mingle(tint(0x3b2c30u32, 0.95), tint(0x7a5430u32, 1.0), warm)
+    e.foot = mingle(tint(0x1a1220u32, 0.95), tint(0x3c2230u32, 1.0), warm)
+    e.line = mingle(GOLD, GOLD_LIGHT, warm)
+    e.wide = 1.8
+    e.glow = thin(COIN, 0.18 + 0.25 * warm)
+    e.deep = 12.0
+    if can { pen.shine(r, 11.0, e.look, 16.0, thin(COIN, 0.18 + 0.22 * beat)) }
+    pen.plate(r, e)
+    let pop = 1.0 + 0.25 * (1.0 - ease_out(sat(d.gain_t / 0.35)))
+    pen.sign(around(r.x + 15.0 * t, r.mid_y(), 21.0 * t * pop, 21.0 * t * pop), SG_GOLD, WHITE)
+    let l = strong(15.0 * t, COIN).edged()
+    pen.tight(r.x + 28.0 * t, r.mid_y() + l.size * CAP_HALF, l, grouped(d.shown_gold.trunc_i32()), r.w - 33.0 * t)
+    pen.spot(ID_GOLD, r)
+    // the way home
+    let h = button(pen, B_HOME)
+    let hid = ID_THUMB + B_HOME
+    let home = pen.warm(hid + 1000000, pressed(d, R_TAP, hid), 16.0)
+    let goes = s.going_home > 0.0 && !fallen
+    let blue = tint(0xbfe8ffu32, 1.0)
+    disc(mut pen, h, max(home, if goes { 0.6 } else { 0.0 }), GOLD, blue)
+    let idle = fallen || at_spring(w, seat)
+    pen.sign_in(h.inset(5.0 * t), SG_HOME, h.w * 0.5 - 5.0 * t, all_corners(C_ROUND), if idle { vec4(0.6, 0.6, 0.72, 1.0) } else { WHITE }, if idle { 0.7 } else { 0.0 }, 0.15 * home)
+    if goes { pen.hoop(h.mid_x(), h.mid_y(), h.w * 0.5, 5.0, 0.0, sat(1.0 - s.going_home / max(HOME_LONG, s.going_home)), WHITE, blue, thin(ENAMEL_PIT, 0.8), thin(blue, 0.6)) }
+    pen.round_spot(hid, h)
+    // pings
+    let g = button(pen, B_PING)
+    let gid = ID_THUMB + B_PING
+    let ping = pen.warm(gid + 1000000, pressed(d, R_PING, gid) || d.thumb.ping > 0.0, 16.0)
+    let c = tint(0x8fe0ffu32, 1.0)
+    disc(mut pen, g, ping, GOLD, c)
+    pen.sign(g.inset(8.0 * t), SG_PING, WHITE)
+    if d.thumb.ping > 0.0 { pen.hoop(g.mid_x(), g.mid_y(), g.w * 0.5 + 3.0 + 4.0 * beat, 2.0, 0.0, 1.0, thin(c, 0.9), thin(c, 0.4), CLEAR, thin(c, 0.6))
+        let l = strong(13.0 * t, CREAM).edged()
+        pen.text(g.right() + 8.0 * t, g.mid_y() + l.size * CAP_HALF, l, "Tap the map or the ground") }
+    pen.round_spot(gid, g)
+    // at the spring: the part that is advised, for one tap
+    let next = advised(w, seat)
+    let up = pen.warm(ID_THUMB + B_BUY + 1000000, next >= 0 && d.page == PAGE_NONE && d.thumb.ping <= 0.0, 9.0)
+    if up > 0.02 && next >= 0 { let b = button(pen, B_BUY)
+        let id = ID_THUMB + B_BUY
+        let hot = pen.warm(id + 2000000, pressed(d, R_TAP, id), 16.0)
+        pen.fade = up
+        pen.shine(b, 11.0, all_corners(C_CUT), 24.0, thin(COIN, 0.30 + 0.30 * beat + 0.3 * hot))
+        let mut q = e
+        q.head = mingle(tint(0x4a3a68u32, 0.97), tint(0x8a6a48u32, 1.0), hot)
+        q.foot = tint(0x1c142cu32, 0.97)
+        q.line = GOLD_LIGHT
+        pen.plate(b, q)
+        pen.token(b.x + 21.0 * t, b.mid_y(), 33.0 * t, SG_RELIC + next, group_ink(relic(next).group))
+        let price = price_for(w, seat, next)
+        pen.text(b.x + 42.0 * t, b.mid_y() - 3.0 * t, strong(12.0 * t, CREAM), "Buy")
+        let n = strong(13.0 * t, COIN)
+        pen.tight(b.x + 42.0 * t, b.mid_y() + 12.0 * t, n, grouped(price), b.w - 46.0 * t)
+        pen.fade = 1.0
+        if next >= 0 && d.page == PAGE_NONE { pen.spot(id, b) } }
+}
+
+// ---------------------------------------------------------------- between the thumbs: oneself
+fn bars(mut d: Desk, mut pen: Pen, s: Seat, u: Unit, p: Plan, t: f32, fallen: bool) {
+    let r = rect(p.hand.x, p.hand.y, p.hand.w, 17.0 * t)
+    let all = max(u.hp_max, u.hp + u.shield)
+    let hp = if fallen { 0.0 } else { max(u.hp, 0.0) }
+    let part = hp / max(all, 1.0)
+    let was = pen.toward(ID_FACE + 2000000, part, 5.0)
+    let low = u.hp < u.hp_max * LOW && !fallen
+    let beat = if low { heart(pen.time) } else { 0.0 }
+    pen.shadow(p.hand, 10.0, all_corners(C_CUT), 14.0, vec4(0.01, 0.005, 0.03, 0.55))
+    if low { let c = tint(0xfffbe8u32, 1.0)
+        pen.shine(r, 11.0, all_corners(C_CUT), 34.0, thin(c, 0.25 + 0.75 * beat))
+        pen.fill(r.inset(-3.0), 13.0, all_corners(C_CUT), thin(c, beat), thin(c, beat)) }
+    let light = mingle(tint(0xb6f27eu32, 1.0), WHITE, 0.9 * beat)
+    let deep = mingle(tint(0x157a56u32, 1.0), tint(0xb6f27eu32, 1.0), beat)
+    pen.vessel(r, vec2(8.5 * t, 8.5 * t), part, max(was, part), if fallen { 0.0 } else { u.shield / max(all, 1.0) }, 100.0 / max(all, 1.0), 10.0, light, deep, GOLD, 1.0)
+    let a = whole(max(hp, if hp > 0.0 { 1.0 } else { 0.0 }))
+    let b = whole(u.hp_max)
+    pen.text_in(r, strong(12.0 * t, WHITE).middle().edged(), if fallen { "Fallen".to_string() } else { "{a} / {b}" })
+    let m = rect(r.x + 8.0 * t, r.foot() + 2.0 * t, r.w - 16.0 * t, 8.0 * t)
+    let mana = sat(u.mana / max(u.mana_max, 1.0))
+    let gone = pen.toward(ID_FACE + 2000001, mana, 5.0)
+    pen.vessel(m, vec2(4.0 * t, 4.0 * t), mana, gone, 0.0, 0.0, 0.0, tint(0x9fd4ffu32, 1.0), tint(0x2c49cau32, 1.0), thin(GOLD, 0.8), 1.0)
+    // one's face with the level, and experience round it
+    let x = p.face.x
+    let y = p.face.y
+    let q = 18.0 * t
+    let team = side_ink(u.team)
+    pen.shadow(around(x, y + 3.0, q * 2.0, q * 2.0), q, all_corners(C_ROUND), 14.0, vec4(0.01, 0.005, 0.03, 0.7))
+    pen.head(around(x, y, q * 2.0, q * 2.0), s.champ, q, all_corners(C_ROUND), WHITE, if fallen { 1.0 } else { 0.0 }, 0.0)
+    let share = if s.level >= TOP_LEVEL { 1.0 } else { sat(s.xp / xp_need(s.level)) }
+    let xp = pen.toward(ID_FACE + 2000002, share, 4.0)
+    pen.hoop(x, y, q + 2.0 * t, 3.0 * t, 0.0, if share < xp - 0.05 { share } else { xp }, tint(0xf6e4ffu32, 1.0), tint(0x9a6ae8u32, 1.0), thin(ENAMEL_PIT, 0.95), tint(0xa070ffu32, 0.35))
+    pen.hoop(x, y, q + 3.4 * t, 1.8, 0.0, 1.0, GOLD_LIGHT, GOLD_DEEP, CLEAR, CLEAR)
+    d.level_t += pen.dt
+    if d.level_t < 1.4 { let f = d.level_t / 1.4
+        pen.hoop(x, y, q * (1.1 + 1.0 * ease_out(f)), 4.0 * (1.0 - f) + 0.5, 0.0, 1.0, thin(GOLD_LIGHT, 1.0 - f), thin(COIN, 1.0 - f), CLEAR, thin(COIN, 0.6 * (1.0 - f)))
+        pen.glow(x, y, q * 6.0, q * 6.0, thin(tint(0xffd070u32, 1.0), 0.6 * (1.0 - f))) }
+    if fallen { let l = strong(19.0 * t, WHITE).middle().edged()
+        pen.text(x, y + l.size * CAP_HALF, l, wait_text(s.back_in)) } else { let gx = x + 14.0 * t
+        let gy = y + 13.0 * t
+        pen.gem(gx, gy, 19.0 * t, 19.0 * t, 0.25, mingle(team, WHITE, 0.1), deepen(side_deep(u.team), 0.55), GOLD_LIGHT, thin(team, 0.4))
+        let level = s.level
+        let l = strong(11.5 * t, WHITE).middle().edged()
+        pen.text(gx, gy + l.size * CAP_HALF, l, "{level}") }
+}
+/// What one is under, over the bars: its sign, and round it the time that is left.
+fn states(w: World, mut pen: Pen, seat: i32, p: Plan, t: f32) {
+    let u = w.units[seat.to_usize()]
+    let s = w.seats[seat.to_usize()]
+    if u.act == A_DEATH { return }
+    let y = states_row(w, seat, p)
+    let mut x = p.hand.x + 12.0 * t
+    let most = p.hand.right()
+    if w.crown[u.team.to_usize()] > 0.0 { x = badge(mut pen, x, y, SG_CROWN, w.crown[u.team.to_usize()] / 120.0, false, t) }
+    for i in 0..2 { if s.runes[i.to_usize()] > 0.0 { x = badge(mut pen, x, y, SG_RUNE_STONE + i, s.runes[i.to_usize()] / 90.0, false, t) } }
+    if u.shield > 0.5 && u.state[S_SHIELD.to_usize()] > 0.0 { x = badge(mut pen, x, y, SG_STATE + GS_SHIELD, u.state[S_SHIELD.to_usize()] / 3.0, false, t) }
+    // what holds one back is told first: there is not room for everything
+    for pass in 0..2 { for n in 0..STATES_SHOWN { let which = state_at(n)
+        let bad = is_bane(which)
+        let left = u.state[which.to_usize()]
+        if left > 0.0 && bad == (pass == 0) && x < most { x = badge(mut pen, x, y, SG_STATE + state_sign(which), left / 3.0, bad, t) } } }
+}
+fn badge(mut pen: Pen, x: f32, y: f32, sign: i32, left: f32, bad: bool, t: f32) -> f32 {
+    let c = if bad { BAD } else { tint(0x9cf0d8u32, 1.0) }
+    let q = 23.0 * t
+    pen.shadow(around(x, y, q, q), q * 0.5, all_corners(C_ROUND), 8.0, vec4(0.01, 0.005, 0.03, 0.6))
+    pen.fill(around(x, y, q, q), q * 0.5, all_corners(C_ROUND), ENAMEL_HIGH, ENAMEL_PIT)
+    pen.sign(around(x, y, q * 0.78, q * 0.78), sign, WHITE)
+    pen.hoop(x, y, q * 0.5 + 0.5, 2.8, 0.0, sat(left), mingle(c, WHITE, 0.3), c, thin(ENAMEL_PIT, 0.9), CLEAR)
+    x + q + 4.0 * t
+}
+fn homeward(mut pen: Pen, s: Seat, p: Plan, t: f32) {
+    let y = p.hand.y - 40.0 * t
+    let r = around(p.mid, y, 150.0 * t, 9.0 * t)
+    let c = tint(0xbfe8ffu32, 1.0)
+    pen.shadow(r, 6.0, all_corners(C_CUT), 18.0, vec4(0.01, 0.005, 0.03, 0.6))
+    pen.vessel(r, vec2(4.5 * t, 4.5 * t), sat(1.0 - s.going_home / max(HOME_LONG, s.going_home)), 0.0, 0.0, 0.0, 0.0, c, tint(0x4a5ae0u32, 1.0), GOLD, 1.0)
+    let left = wait_text(s.going_home)
+    pen.text(p.mid, y - 9.0 * t, plain(13.0 * t, CREAM).middle().edged(), "Going home  {left}")
+}
+
+// ---------------------------------------------------------------- while one aims
+/// Round the thumb how far an aim can be drawn, and away from it the cross that lets go.
+fn aim(d: Desk, mut pen: Pen, t: f32) {
+    let mut g = no_grip()
+    for q in d.grips { if q.role == R_SLOT || q.role == R_USE { g = q } }
+    let by_hand = pen.warm(ID_THUMB + B_CROSS + 1000000, g.far > 6.0, 14.0)
+    if by_hand < 0.02 { return }
+    let ink = if g.off { BAD } else { tint(0xe8dcffu32, 1.0) }
+    let x = g.x0 * t
+    let y = g.y0 * t
+    pen.fade = by_hand
+    pen.hoop(x, y, FULL * t, 1.6, 0.0, 1.0, thin(ink, 0.55), thin(ink, 0.25), CLEAR, CLEAR)
+    let l = len2(g.draw)
+    if l > 2.0 { let v = g.draw * (min(l, FULL) / l * t)
+        pen.wire(x, y, x + v.x * 0.5, y + v.y * 0.5, x + v.x, y + v.y, 5.0, thin(ink, 0.15), thin(ink, 0.9), 1.0, 0.0)
+        pen.gem(x + v.x, y + v.y, 13.0 * t, 13.0 * t, 1.0, WHITE, ink, GOLD, thin(ink, 0.5)) }
+    let r = button(pen, B_CROSS)
+    let hot = pen.warm(ID_THUMB + B_CROSS + 2000000, g.off, 16.0)
+    let q = r.inset(0.0 - r.w * 0.10 * hot)
+    disc(mut pen, q, hot, mingle(GOLD, BAD, 0.45 + 0.5 * hot), BAD)
+    let s = q.w * 0.17
+    let c = mingle(tint(0xffb0a8u32, 1.0), WHITE, hot)
+    pen.rule(q.mid_x() - s, q.mid_y() - s, q.mid_x() + s, q.mid_y() + s, 6.0, c, c)
+    pen.rule(q.mid_x() + s, q.mid_y() - s, q.mid_x() - s, q.mid_y() + s, 6.0, c, c)
+    pen.fade = 1.0
+}
+/// The words of an ability that is held without being drawn, at the top in the middle: nowhere else would no thumb cover them.
+fn words(d: Desk, w: World, mut pen: Pen, seat: i32, t: f32) {
+    let up = d.thumb.read_t
+    let slot = d.thumb.read
+    if up <= 0.01 || slot < 0 || slot >= HELD_RELIC + 6 { return }
+    let s = w.seats[seat.to_usize()]
+    let big = slot < 4
+    let ink = if big { magic_ink(magic_of(s.champ, slot)) } else { GOLD }
+    let i = if slot >= HELD_RELIC { max(s.relics[(slot - HELD_RELIC).to_usize()], 0) } else { 0 }
+    let sign = if big { SG_ABILITY + s.champ * 5 + slot } else if slot == S_BLINK { SG_BLINK } else if slot == S_SPELL { SG_SPELL + s.spell } else if slot == S_WATCHER { SG_WATCHER } else { SG_RELIC + i }
+    let name = if big { ability_name(s.champ, slot).to_string() } else if slot == S_BLINK { "Blink".to_string() } else if slot == S_SPELL { spell_name(s.spell) } else if slot == S_WATCHER { "Watcher".to_string() } else { relic_name(i) }
+    let say = if big { ability_words(w, seat, slot) } else if slot == S_BLINK { "Jumps the way of the stick at once, over walls too. Draw it to choose the way.".to_string() } else if slot == S_SPELL { spell_text(s.spell) } else if slot == S_WATCHER { "Plants a small stone eye that sees around it for 90 s. Two can stand at a time.".to_string() } else { relic_text(i).to_string() }
+    let wide = 372.0 * t
+    let body = plain(13.0 * t, CREAM)
+    let high = pen.prose_high(wide - 28.0 * t, body, say) + 58.0 * t
+    // at the very top, over the score: one's champion and what comes at it stay in sight
+    let r = rect(pen.w * 0.5 - wide * 0.5, 5.0 * t - 14.0 * t * (1.0 - up), wide, high)
+    pen.fade = up
+    pen.note(r, ink)
+    pen.token(r.x + 31.0 * t, r.y + 27.0 * t, 36.0 * t, sign, ink)
+    pen.tight(r.x + 56.0 * t, r.y + 24.0 * t, strong(16.0 * t, CREAM), name, wide - 70.0 * t)
+    let m = if big { let c = whole(cost(w, seat, slot))
+        let long = rest_of(w, seat, slot)
+        "{c} mana, rests {long:.1} s" } else if slot < 7 { let n = whole(rest_of(w, seat, slot))
+        "Rests {n} s" } else { "Tap to use".to_string() }
+    pen.text(r.x + 56.0 * t, r.y + 40.0 * t, plain(12.0 * t, mingle(ink, CREAM, 0.35)), m)
+    pen.prose(r.x + 14.0 * t, r.y + 48.0 * t, wide - 28.0 * t, body, say)
+    pen.fade = 1.0
 }

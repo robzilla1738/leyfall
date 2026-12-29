@@ -9,6 +9,12 @@ pub const NEAREST: f32 = 26.0
 pub const FARTHEST: f32 = 44.0
 /// The hand of abilities covers the foot of the screen, so what matters stands a little higher: share of the distance.
 const LOW: f32 = 0.03
+/// On a phone everything is drawn small, so the lens stands nearer, and nothing covers the foot of the picture.
+const NEAREST_PHONE: f32 = 21.0
+const FARTHEST_PHONE: f32 = 36.0
+const LOW_PHONE: f32 = 0.004
+/// How far away it stands until the player says otherwise.
+fn usual(small: bool) -> f32 { if small { 27.0 } else { 34.0 } }
 
 /// What the player's hands want this picture. Everything zero means: just follow.
 @copy
@@ -19,13 +25,16 @@ pub struct Hands {
     pub free: bool,        // the camera stays where it was put; otherwise it follows
     pub home: bool,        // held: back to one's champion
     pub jump: bool, pub to: vec2,      // the map was clicked: look there
+    pub small: bool,       // the picture is as small as a hand
+    pub zoom: f32,         // two fingers spread: the distance becomes this many times what it was
+    pub lean: vec2,        // looks this much further, to where something is aimed
 }
-pub fn hands() -> Hands { Hands { pan: vec2(0.0), wheel: 0.0, point: vec2(0.0), free: false, home: false, jump: false, to: vec2(0.0) } }
+pub fn hands() -> Hands { Hands { pan: vec2(0.0), wheel: 0.0, point: vec2(0.0), free: false, home: false, jump: false, to: vec2(0.0), small: false, zoom: 1.0, lean: vec2(0.0) } }
 
 pub struct Camera {
     pub open: bool,
     pub at: vec2, pub slide: vec2, pub lean: vec2,      // where it looks, how fast it is sliding, the push toward the pointer
-    pub away: f32, pub want: f32,
+    pub away: f32, pub want: f32, pub small: bool,
     pub kick: vec3, pub kick_v: vec3,
 }
 /// Moves the lens of `air` on by `dt`. `k` is how far between the last two ticks we are.
@@ -35,10 +44,15 @@ pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32
     let me = if jumped { u.pos } else { u.old + (u.pos - u.old) * k }
     if !c.open { c.open = true
         c.at = me
-        if c.want == 0.0 { c.want = 34.0 }
+        if c.want == 0.0 { c.want = usual(h.small)
+            c.small = h.small }
         c.away = c.want }
+    if c.small != h.small { c.small = h.small
+        c.want = usual(h.small) }
     // each notch is a tenth of the distance, and the glass takes a moment to follow
-    c.want = clamp(c.want * (1.0 + 0.1 * clamp(h.wheel, -4.0, 4.0)), NEAREST, FARTHEST)
+    let least = if h.small { NEAREST_PHONE } else { NEAREST }
+    let most = if h.small { FARTHEST_PHONE } else { FARTHEST }
+    c.want = clamp(c.want * (1.0 + 0.1 * clamp(h.wheel, -4.0, 4.0)) * h.zoom, least, most)
     c.away = blend(c.away, if w.winner >= 0 { 30.0 } else { c.want }, chase(9.0, dt))
     if h.jump { c.at = h.to
         c.slide = vec2(0.0) }
@@ -58,11 +72,11 @@ pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32
         let gap = dist(c.at, me)
         c.at = if h.home || gap < 0.02 { me } else { c.at + (me - c.at) * chase(if gap > 6.0 { 26.0 } else { 16.0 }, dt) }
         let push = vec2(clamp(h.point.x, -1.0, 1.0), clamp(h.point.y, -1.0, 1.0))
-        c.lean = c.lean + (push * (c.away * 0.035) - c.lean) * chase(3.5, dt)
+        c.lean = c.lean + (push * (c.away * 0.035) + h.lean - c.lean) * chase(if h.small { 7.0 } else { 3.5 }, dt)
     }
     let side = HALF - c.away * 0.24
     c.at = vec2(clamp(c.at.x, 0.0 - side, side), clamp(c.at.y, 0.0 - HALF + c.away * 0.16, HALF - c.away * 0.12))
-    air.lens = Lens { focus: vec3(c.at.x + c.lean.x, 0.0, c.at.y + c.lean.y + c.away * LOW), yaw: 0.0, pitch: 0.95 - 0.07 * ramp(FARTHEST, NEAREST, c.away), away: c.away, fov: 0.44 }
+    air.lens = Lens { focus: vec3(c.at.x + c.lean.x, 0.0, c.at.y + c.lean.y + c.away * if h.small { LOW_PHONE } else { LOW }), yaw: 0.0, pitch: 0.95 - 0.07 * ramp(most, least, c.away), away: c.away, fov: 0.44 }
 }
 /// Something struck: the picture jerks along `way` and swings back. `much` 1 is as hard as it gets.
 pub fn jerk(mut c: Camera, way: vec2, much: f32) { let l = dir2(way) * (much * 13.0)
@@ -78,7 +92,7 @@ pub fn settle(mut c: Camera, dt: f32) -> vec3 {
 }
 
 test "a blow dies away" {
-    let mut c = Camera { open: true, at: vec2(0.0), slide: vec2(0.0), lean: vec2(0.0), away: 34.0, want: 34.0, kick: vec3(0.0), kick_v: vec3(0.0) }
+    let mut c = Camera { open: true, at: vec2(0.0), slide: vec2(0.0), lean: vec2(0.0), away: 34.0, want: 34.0, small: false, kick: vec3(0.0), kick_v: vec3(0.0) }
     jerk(mut c, vec2(1.0, 0.0), 1.0)
     let first = settle(mut c, 0.03)
     assert first.x > 0.05 && first.x < 0.8

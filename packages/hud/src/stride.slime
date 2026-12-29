@@ -1,0 +1,49 @@
+//! Where the stick leads: the way the thumb points, and along the rock where rock is in the way.
+use kit.*
+use sim.*
+use sim.ground.{room_at, slope_at, clear}
+
+/// The place to walk to; round which side of a rock (1 or -1, 0 straight on); how much nearer it comes to where the thumb points.
+@copy
+pub struct Stride { pub to: vec2, pub bend: f32, pub gain: f32 }
+const PACE: f32 = 0.25
+const PACES: i32 = 22
+/// Goes along `way` from where the champion stands, turned aside by `turn`, and slides along whatever it meets.
+fn feel(w: World, p: vec2, r: f32, way: vec2, turn: f32) -> Stride {
+    let s = sine(turn)
+    let c = cosine(turn)
+    let step = vec2(way.x * c - way.y * s, way.x * s + way.y * c) * PACE
+    let mut q = p
+    let mut to = p
+    for i in 0..PACES {
+        let mut n = q + step
+        for j in 0..3 { let here = room_at(w, n)
+            if here >= r { break }
+            let up = slope_at(w, n)
+            let g = sqrt(dot2(up, up))
+            if g < 0.1 { break }
+            n = n + up * (min(r - here + 0.01, 0.6) / g) }
+        if abs(n.x) > 59.0 || abs(n.y) > 59.0 || room_at(w, n) < r - 0.05 || dist(n, q) < 0.03 || dist(n, q) > 0.6 { break }
+        q = n
+        // the walk itself is a straight one to where there is room, so that the rules look for no way of their own
+        if room_at(w, q) >= r - 0.005 && clear(w, p, q, r) { to = q } }
+    Stride { to: to, bend: if turn > 0.0 { 1.0 } else if turn < 0.0 { -1.0 } else { 0.0 }, gain: dot2(q - p, way) }
+}
+/// The best way on for champion `i` whose thumb points along `way` (length 1). `bend` is the side it went round a moment ago, which it keeps to.
+/// `gain` is 0 when there is no way on: in a corner one stands, and never runs back.
+pub fn stride(w: World, i: i32, way: vec2, bend: f32) -> Stride {
+    let p = w.units[i.to_usize()].pos
+    // as wide as `sim.ground.seek` takes it: what is clear for it is walked straight, anything else it looks for a way round
+    let r = w.units[i.to_usize()].radius + 0.01
+    let on = feel(w, p, r, way, 0.0)
+    if on.gain > 2.2 && dist(on.to, p) > 1.0 { return on }
+    let mut best = Stride { to: p, bend: bend, gain: 0.0 }
+    let mut most = 0.12
+    for k in 0..11 { let a = ((k + 1) / 2).to_f32() * 0.29 * if k % 2 == 1 { 1.0 } else { -1.0 }
+        let s = if k == 0 { on } else { feel(w, p, r, way, a) }
+        if dist(s.to, p) < 0.2 || dot2(s.to - p, way) < -0.05 { continue }
+        let good = s.gain * if s.bend != 0.0 && s.bend == bend { 1.4 } else { 1.0 }
+        if good > most { most = good
+            best = s } }
+    best
+}
