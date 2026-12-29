@@ -32,7 +32,7 @@ fn new_link() -> Link {
     Link { wire: 0, trouble: 0, lobby: no_lobby(), said: [Said { what: 0, seat: 0, name: no_name(), n: 0, text: [0u32; 120], age: 0.0 }; 24], said_n: 0, playing: false, tick: 0, have: 0, between: 0.0,
         stalled: 0.0, hurry: false, rtt: 0, lead: 0.0, drifts: 0, paused: false, own: no_name(), seed: 7u32, out: [0u32; 3072], out_n: 0, asks: [0; 16], ask_n: 0, home: new_room(), at_home: false, match_id: 0u32,
         opening: false, resume: false, over_told: false, held: [0u32; 10240], from: 0usize, to: 0usize, off: 0usize, time: 0.0f64, debt: 0.0f64, early: 0.0f64, late: 0.0f64, timed: false, burst: 0.0, dry: false,
-        acked: 0, acked_off: 0usize, ack_time: 0.0f64, resume_time: 0.0f64, digest: 0u32, sum_tick: 0, sum_v: 0u32, sum_new: false, slip: [Order { seat: 0, kind: 0, a: 0, target: -1, at: vec2(0.0, 0.0) }; 24],
+        acked: 0, acked_off: 0usize, ack_time: 0.0f64, resume_time: 0.0f64, news: 0.0f64, digest: 0u32, sum_tick: 0, sum_v: 0u32, sum_new: false, slip: [Order { seat: 0, kind: 0, a: 0, target: -1, at: vec2(0.0, 0.0) }; 24],
         slip_n: 0, slip_time: 0.0f64, delay: 0, asked: 0.0f64, asked_at: -1, given: 0, seen: 0 }
 }
 fn table(people: i32, seed: u32, lag: f32, shake: f32) -> Table {
@@ -288,4 +288,95 @@ test "a name said once is known in every room" {
     t.run(0.5)
     assert t.links[0usize].lobby.members[1usize].name.n == 5 && t.links[0usize].lobby.members[1usize].name.c[0usize] == 82u32
     assert t.links[0usize].lobby.members[0usize].name.n == 6
+}
+/// Someone alone in a room of their own, at so many pictures a second.
+struct Lone { link: Link, log: Vec<u32>, dt: f32 }
+fn lone(hz: i32) -> Lone { let mut a = Lone { link: new_link(), log: Vec.new(), dt: 1.0 / hz.to_f32() }
+    for _ in 0..5000 { a.log.push(0u32) }
+    a.link.alone()
+    a.link.name(name_of("You"))
+    a }
+impl Lone {
+    fn pictures(mut self, n: i32) { for _ in 0..n { let ticks = self.link.advance(self.dt, mut self.log.as_mut_slice())
+        for _ in 0..ticks { let _ = self.link.turn() } } }
+}
+test "alone, a match runs whenever one presses start, as the champion chosen last" {
+    for hz in [60, 144] { for at in 0..hz { let mut a = lone(hz)
+        a.pictures(hz * 3)
+        a.link.champ(0, 3)
+        a.pictures(at / 2)
+        a.link.champ(0, 7)
+        a.pictures(at)
+        a.link.start()
+        a.pictures(hz * 4)
+        assert a.link.playing && a.link.tick > 20 && a.link.lobby.setup.champs[0usize] == 7 } }
+}
+test "a match runs even when the first call for it was not heard" {
+    let mut a = lone(60)
+    a.pictures(180)
+    // the last wish that is still heard is the start; what asks for the ticks comes after it
+    for _ in 0..19 { a.link.spell(0, 1) }
+    a.link.start()
+    a.pictures(1)
+    a.pictures(360)
+    assert a.link.playing && a.link.tick > 60
+}
+/// Brings everyone but the host to say that they are ready, and starts.
+fn begin_all(mut t: Table) { for i in 1usize..t.links.len() { t.links[i].ready(true) }
+    t.run(0.3)
+    t.links[0usize].start() }
+test "whoever comes while a match runs leads a champion at once, and their own when they come back" {
+    let mut t = table(2, 13u32, 30.0, 10.0)
+    t.run(0.3)
+    t.links[1usize].sit(6)
+    t.run(0.3)
+    begin_all(mut t)
+    t.run(10.0)
+    // a third friend opens the link now
+    t.links.push(new_link())
+    t.toys.push(toy(setup()))
+    t.sums.push(Vec.new())
+    t.plug(2)
+    t.run(4.0)
+    assert t.links[2usize].lobby.seat() == 1 && !t.room.lobby.chairs[1usize].held && t.toys[0usize].bot[1usize] == 0 && t.agree() && t.links[2usize].tick > t.room.ticks - 12
+    // the second leaves by the menu; a bot plays on until they are back
+    t.links[1usize].leave()
+    t.run(3.0)
+    assert t.room.lobby.chairs[6usize].owner == -1 && t.toys[0usize].bot[6usize] == 3 && t.toys[2usize].bot[6usize] == 3
+    t.wire(1, 0u32)
+    t.plug(1)
+    t.run(4.0)
+    assert t.links[1usize].lobby.seat() == 6 && t.toys[0usize].bot[6usize] == 0 && t.agree() && t.links[1usize].tick > t.room.ticks - 12
+    // afterwards the chairs that were open are open again, so a fourth can sit down
+    for i in 0usize..3usize { t.links[i].over(0) }
+    t.run(0.5)
+    t.links[0usize].again()
+    t.run(0.5)
+    assert t.room.lobby.phase == PHASE_LOBBY && t.room.lobby.chairs[2usize].bot == 0
+    t.links.push(new_link())
+    t.toys.push(toy(setup()))
+    t.sums.push(Vec.new())
+    t.plug(3)
+    t.run(0.3)
+    assert t.links[3usize].lobby.seat() == 2
+}
+test "a bot that the host asked for stays a bot after the match, and an eleventh watches" {
+    let mut r = new_room()
+    let mut log = [0u32; 4096]
+    let mut mail: Vec<u8> = Vec.new()
+    open_room(mut r, 5, 3u32, 1, 1.0f64, 0.0f64)
+    let _ = enter(mut r, [1u32, 1u32], [0u32, 0u32], 0.0f64)
+    hear(mut r, 0, [C_BOT.to_u8(), 4u8, 3u8], 1.0f64, mut mail)
+    hear(mut r, 0, [C_START.to_u8()], 2.0f64, mut mail)
+    turn_room(mut r, 4000.0f64, mut log, mut mail)
+    for i in 1..10 { assert enter(mut r, [1u32, 1u32 + i.to_u32()], [0u32, 0u32], 4100.0f64) == i && r.lobby.members[i.to_usize()].seat == i }
+    assert enter(mut r, [1u32, 90u32], [0u32, 0u32], 4200.0f64) == 10 && r.lobby.members[10usize].seat == -1
+    // one leaves, and the watcher who opens the page again takes over
+    hear(mut r, 4, [C_LEAVE.to_u8()], 4300.0f64, mut mail)
+    cut(mut r, 10, 4400.0f64)
+    assert enter(mut r, [1u32, 90u32], [0u32, 0u32], 4500.0f64) == 10 && r.lobby.members[10usize].seat == 4
+    hear(mut r, 10, [C_LEAVE.to_u8()], 4600.0f64, mut mail)
+    for i in 0..10 { hear(mut r, i, [C_OVER.to_u8(), 0u8], 4700.0f64, mut mail) }
+    hear(mut r, 0, [C_AGAIN.to_u8()], 4800.0f64, mut mail)
+    assert r.lobby.phase == PHASE_LOBBY && r.lobby.chairs[4usize].bot == 3 && r.lobby.chairs[4usize].owner == -1
 }

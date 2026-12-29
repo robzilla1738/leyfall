@@ -40,6 +40,7 @@ const LEAD_LEAST: f64 = 0.8f64
 const SUM_EVERY: i32 = 150         // ticks between two sums of the world
 const OUT: usize = 3072usize
 const DT64: f64 = 0.033333333333f64
+const QUIET: f64 = 1.5f64          // after so many seconds without a tick the match is asked for again
 
 pub struct Link {
     pub wire: i32,
@@ -64,7 +65,7 @@ pub struct Link {
     match_id: u32, opening: bool, resume: bool, over_told: bool,
     held: [u32; 10240], from: usize, to: usize, off: usize,     // bytes from..to wait; `off` is where `to` is in the log
     time: f64, debt: f64, early: f64, late: f64, timed: bool, burst: f32, dry: bool,
-    acked: i32, acked_off: usize, ack_time: f64, resume_time: f64,
+    acked: i32, acked_off: usize, ack_time: f64, resume_time: f64, news: f64,      // `news`: when ticks last came
     digest: u32, sum_tick: i32, sum_v: u32, sum_new: bool,
     slip: [Order; 24], slip_n: i32, slip_time: f64,
     asked: f64, asked_at: i32, given: i32, seen: i32,           // for `delay`: when an order was given, which one, and how many were given and came back
@@ -161,8 +162,11 @@ impl Link {
         for i in 0usize..SAIDS { self.said[i].age += dt }
         self.send_orders()
         if self.at_home { self.settle_home(mut log) }
-        if self.lobby.count > 0 { self.lobby.count = max(self.lobby.count - (dt * 1000.0).trunc_i32(), 0) }
+        if self.lobby.count > 0 { self.lobby.count = max(self.lobby.count - (dt * 1000.0).trunc_i32(), 0)
+            self.news = self.time }
         if !self.playing { return 0 }
+        // the relay drops what is said too fast, and then nobody would ever feed this copy
+        if self.lobby.phase == PHASE_PLAY && self.time - max(self.news, self.resume_time) > QUIET { self.ask_for_more() }
         let ready = self.have - self.tick
         let n = if self.at_home { self.between = self.home.between(self.now())
             self.hurry = false
@@ -380,7 +384,10 @@ impl Link {
     fn see_room(mut self, l: Lobby) {
         let old = self.lobby
         self.lobby = l
-        if old.code == l.code && old.me == l.me && !self.at_home { for i in 0usize..16usize { let a = old.members[i]
+        // the name is said once: every name is answered with the whole room again
+        if old.code != l.code || old.me != l.me { self.said_n = 0
+            if self.own.n > 0 { let n = self.own
+                self.name(n) } } else if !self.at_home { for i in 0usize..16usize { let a = old.members[i]
             let b = l.members[i]
             if a.here == GONE && b.here != GONE { self.tell(SAY_CAME, b) }
             if a.here != GONE && b.here == GONE { self.tell(SAY_LEFT, a) }
@@ -388,9 +395,7 @@ impl Link {
             if a.here != GONE && b.here != GONE && i.to_i32() != l.me && a.seat >= 0 && a.seat == b.seat { let was = old.chairs[a.seat.to_usize()].held
                 let is = l.chairs[b.seat.to_usize()].held
                 if is && !was { self.tell(SAY_BOT, b) }
-                if was && !is { self.tell(SAY_BACK, b) } } } } else { self.said_n = 0
-            if self.own.n > 0 { let n = self.own
-                self.name(n) } }
+                if was && !is && !self.new_here(b) { self.tell(SAY_BACK, b) } } } }
         if l.phase == PHASE_LOBBY { self.playing = false
             self.match_id = 0u32
             self.resume = false } else if l.match_id != self.match_id { self.match_id = l.match_id
@@ -425,6 +430,7 @@ impl Link {
         for i in 0usize..size { set_byte(mut self.held, self.to + i, b[start + i].to_u32()) }
         self.to += size
         self.off += size
+        self.news = self.time
         // when could the first of these have been played?
         let x = self.time - (self.have + 1).to_f64() * DT64
         self.have += n
@@ -441,6 +447,12 @@ impl Link {
     fn renamed(mut self, a: Name, b: Name) { if same(a, b) { return }
         for i in 0usize..SAIDS { if self.said[i].what == SAY_CAME && self.said[i].age < 20.0 && same(self.said[i].name, a) { self.said[i].name = b
             return } } }
+    /// Was the last news of them that they came in? A bot leads their champion until they have caught up with the match.
+    fn new_here(self, m: Member) -> bool { let mut i = self.said_n - 1
+        while i >= 0 && i > self.said_n - 25 { let s = self.said[(i % 24).to_usize()]
+            if s.what >= SAY_CAME && same(s.name, m.name) { return s.what == SAY_CAME }
+            i -= 1 }
+        false }
     fn note(mut self, s: Said) { self.said[(self.said_n % 24).to_usize()] = s
         self.said_n += 1 }
 }

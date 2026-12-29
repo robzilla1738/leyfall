@@ -12,7 +12,7 @@ use net.*
 use crate.state.*
 use crate.bits.*
 use crate.words.{who, hard, hard_name, strength, lacks, whole}
-use crate.talk.{lines, writing}
+use crate.talk.{lines, writing, ask_name}
 
 const SORTS: i32 = 7
 fn sort_name(k: i32) -> String { if k == 6 { "Specialist".to_string() } else { type_name(k) } }
@@ -50,7 +50,7 @@ pub fn choose(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck) {
     main_button(mut f, mut pen, mut l, mut deck, alone, small)
     card(mut f, mut pen, mut l, small)
     ability_slip(mut f, mut pen, left + if small { 334.0 } else { 470.0 })
-    if !alone && (f.name.n == 0 || f.field == FIELD_NAME) { ask_name(mut f, mut pen, mut l) }
+    if !alone && (f.name.n == 0 || f.field == FIELD_NAME) { ask_name(mut f, mut pen) }
     f.sure = max(f.sure - pen.dt, 0.0)
     if f.sure > 0.0 { pen.glow(130.0, 55.0, 420.0, 170.0, thin(tint(0xd8405au32, 1.0), 0.6 * sat(f.sure * 2.0))) }
     if back(mut pen, ID_CHOOSE + 39, if alone { "Back" } else if f.sure > 0.0 { "Really leave?" } else { "Leave the room" }, f.field == FIELD_NONE && f.sheet == SHEET_NONE && f.place < 0 && f.aim < 0) {
@@ -373,7 +373,7 @@ fn room(mut f: Front, mut pen: Pen, mut l: Link, small: bool) {
     if pen.button(ID_CHOOSE + 41, rect(x + letters + 24.0, y + size * 0.42 - 20.0, 186.0, 40.0), if fresh { "Copied" } else { "Copy the link" }, if fresh { B_QUIET } else { B_MAIN }, true) { l.copy_link()
         f.copied = 0.0 }
     let watching = watchers(l.lobby)
-    pen.text(mid, y + size * 0.8 + 26.0, plain(16.0, tint(0xd8d0e8u32, 1.0)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), if watching > 0 { "{watching} more are watching" } else if f.tabs { "Friends type these letters in another tab of this browser".to_string() } else { "Friends type these letters, or open the link".to_string() })
+    pen.text(mid, y + size * 0.8 + 26.0, plain(16.0, tint(0xd8d0e8u32, 1.0)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), if watching == 1 { "1 more is watching".to_string() } else if watching > 0 { "{watching} more are watching" } else if f.tabs { "Friends type these letters in another tab of this browser".to_string() } else { "Friends type these letters, or open the link".to_string() })
 }
 /// Is anyone in the room but oneself?
 fn others_in(l: Lobby) -> bool { for i in 0..16 { if i != l.me && l.members[i.to_usize()].here != GONE { return true } }
@@ -389,17 +389,4 @@ fn said(mut f: Front, mut pen: Pen, l: Link, x: f32, small: bool) {
     let r = rect(x, sh - 262.0, wide, 190.0)
     lines(mut f, mut pen, l, r, 16.0, true)
     writing(mut f, mut pen, rect(x, r.foot() + 8.0, wide, 38.0), true)
-}
-/// One who came by a link has not said yet who they are.
-fn ask_name(mut f: Front, mut pen: Pen, mut l: Link) {
-    let sw = pen.w
-    let sh = pen.h
-    if f.field == FIELD_NONE { f.field = FIELD_NAME }
-    shade(mut pen, 0.6, ID_BLOCK)
-    let r = around(sw * 0.5, sh * 0.45, 520.0, 254.0)
-    pen.panel(r, tint(0xa890ffu32, 1.0))
-    pen.text(r.mid_x(), r.y + 62.0, carved(27.0, CREAM).middle(), "What should they call you?")
-    pen.field(ID_NAME, rect(r.x + 60.0, r.y + 92.0, r.w - 120.0, 56.0), strong(24.0, CREAM).middle(), f.name, true, "Your name");
-    // the pen is put down by whoever presses anything but the field, and the question goes once there is a name
-    pen.button(ID_NAME + 1, rect(r.mid_x() - 90.0, r.foot() - 78.0, 180.0, 46.0), "That is me", B_MAIN, f.name.n > 0);
 }

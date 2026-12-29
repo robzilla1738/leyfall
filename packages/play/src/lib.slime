@@ -8,7 +8,7 @@ use sim.*
 use view.*
 use pane.*
 use hud.*
-use net.{Link, WIRE_NONE, PHASE_OVER}
+use net.{Link, Lobby, WIRE_NONE, PHASE_OVER}
 use front.*
 use audio.names.{N_OPEN, N_CLOSE}
 pub mod gallery
@@ -45,7 +45,7 @@ pub const KEY_INSIDE: usize = 7usize  // 1 while the pointer is over the page an
 pub const KEY_READY: usize = 8usize   // 0..1, how much the forge has finished
 pub const KEY_SEED: usize = 9usize
 pub const KEY_NET: usize = 10usize    // 0 alone, 1 connecting, 2 in a room, 3 lost
-pub const KEY_TABS: usize = 11usize   // 1 when only tabs of this browser can play together
+pub const KEY_TABS: usize = 11usize   // who can play together: 0 everyone over a relay, 1 only tabs of this browser, 2 nobody
 pub const KEY_COUNT: usize = 15usize  // events
 pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 key up, 3 button down, 4 button up, 5 wheel, 6 letter, 7 focus lost), code, x, y
 
@@ -85,7 +85,8 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
         g.pen.send(mut g.deck)
         return }
     g.front.ready = keys[KEY_READY]
-    g.front.tabs = keys[KEY_TABS] == 1.0
+    g.front.tabs = keys[KEY_TABS] >= 1.0
+    g.front.sealed = keys[KEY_TABS] == 2.0
     game_frame(mut g, post, dt, wide, high)
 }
 fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
@@ -93,6 +94,7 @@ fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
     let alone = g.link.wire == WIRE_NONE
     listen(mut g.front, mut g.pen, mut g.link, mut g.desk)
     let playing = g.front.page == AT_MATCH
+    introduce(mut g.desk, g.link.lobby, alone)
     let page = g.desk.page
     if playing && g.front.sheet == SHEET_NONE { control(mut g.desk, g.world, mut g.stage, mut g.pen, g.seat, g.link.between, alone) } else { let_go(mut g.desk) }
     // while a made-up moment stands still, orders wait where tools/hands.mjs reads them
@@ -148,6 +150,15 @@ fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
     if g.desk.denied >= 0 && g.desk.denied_t <= 0.0 { glass_refused(mut g.deck, hindrance(g.world, g.seat, g.desk.denied) == 3) }
     sound_levels(mut g.stage.ear, g.desk.wish.loud, g.desk.wish.under, g.desk.wish.effects, mut g.deck)
 }
+/// Tells the glass who the others are, and whether one leads anybody at all.
+fn introduce(mut d: Desk, l: Lobby, alone: bool) {
+    d.watching = !alone && l.seat() < 0
+    for i in 0usize..10usize { let c = l.chairs[i]
+        d.names_n[i] = 0
+        if alone || c.owner < 0 || c.owner == l.me || c.held { continue }
+        let n = l.members[c.owner.to_usize()].name
+        d.names_n[i] = n.n
+        d.names[i] = n.c } }
 /// Once a match is won no more ticks come; the land itself goes on a little, so that the Heartwell can break.
 fn afterwards(mut g: Game, dt: f32) {
     if g.world.winner < 0 || g.world.over_t > 12.0 { return }
