@@ -49,7 +49,7 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
             for k in 0..2 { let o = 1.0 - 2.0 * k.to_f32()
                 flash(mut x, mid + side * (0.75 * o) + on * 0.3, SHADE, 0.6)
                 streak(mut x, mid - side * (0.2 * o), mid + side * (1.1 * o) + on * 0.5, on * 0.5, SHADE, 0.30, 0.22) }
-            slash(mut x, mid + on * 0.2, d, SHADE, 1.7, 0.12, 0.20)
+            cut(mut x, mid + on * 0.2, d, 1.7, 0.12, 0.20)
             powder(mut x, mid, on * 3.0, 14, 2.4)
             gust(mut x, at, ASTRAL, 1.7, 0.35) }
         1 => { // a seam of light down the skin, and she is out of it
@@ -64,18 +64,22 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
         _ => { eclipse(mut x, w, e, at) }
     }
 }
-/// The sun over the victim goes black: a dark disc with a burning rim, night on the ground.
+/// The ground round the victim goes black like a covered sun, with fire all round its rim.
 fn eclipse(mut x: Fx, w: World, e: Event, at: vec3) {
     let on = if e.target >= 0 { e.target } else { e.who }
     let g = part(x, w, on, 0.0)
     let h = hue(SHADE)
     moths(mut x, at + UP, 10, 4.0)
     x.on = on
-    let sun = part(x, w, on, 1.0) + UP * 1.9
-    x.lay(Print { at: g, radius: 3.0, life: 1.35, rise: 0.20, hold: 0.7, ink: h.ink, core: h.core * 0.7, much: 0.8, drawing: D_POOL, number: 5.0, seed: 0.4, layer: 0, ..print() })
-    x.fling(Speck { at: sun, life: 1.2, hold: 0.8, size: 0.3, grow: 1.7, spin: 0.5, ink: h.ink * 1.5, core: h.core, cover: 0.0, shape: SPR_BURST, traits: AFLOAT, ..speck() })
-    x.fling(Speck { at: sun, life: 1.2, hold: 0.8, size: 0.2, grow: 0.92, ink: h.ink * 2.0, core: h.core * 1.2, cover: 0.1, shape: SPR_RING, traits: AFLOAT, ..speck() })
-    x.fling(Speck { at: sun + UP * 0.01, life: 1.2, hold: 0.8, size: 0.2, grow: 0.84, ink: vec3(0.02, 0.004, 0.02), core: vec3(0.02, 0.004, 0.02), cover: 1.0, shape: SPR_BUBBLE, traits: AFLOAT + LATE, ..speck() })
+    x.fling(Speck { at: g + UP * 0.12, life: 1.3, hold: 0.75, size: 1.4, grow: 3.2, spin: 0.35, ink: h.ink * 0.9, core: h.core * 0.6, cover: 0.0, shape: SPR_HALO, traits: FLAT + AFLOAT, ..speck() })
+    x.fling(Speck { at: g + UP * 0.12, life: 1.3, hold: 0.75, size: 1.4, grow: 4.2, turn: 0.3, spin: 0.35, ink: h.ink * 0.32, core: h.core * 0.2, cover: 0.0, shape: SPR_BURST, traits: FLAT + AFLOAT, ..speck() })
+    x.lay(Print { at: g, radius: 2.6, life: 1.35, rise: 0.20, hold: 0.7, ink: h.ink, core: h.core * 0.7, much: 0.85, drawing: D_POOL, number: 5.0, seed: 0.4, layer: 1, ..print() })
+}
+/// A thin crescent of pale metal with a crimson edge, across `d`.
+fn cut(mut x: Fx, at: vec3, d: vec2, size: f32, lean: f32, secs: f32) {
+    let turned = qmul(turn(UP, heading(d)), turn(vec3(0.0, 0.0, 1.0), if lean < 0.0 { PI + lean } else { lean }))
+    for k in 0..2 { let wide = size * (0.95 - 0.10 * k.to_f32())
+        x.conjure(Form { at: at, face: turned, wide: wide * 0.8, wide_to: wide * 1.1, high: size * (0.42 - 0.24 * k.to_f32()), high_to: size * (0.30 - 0.18 * k.to_f32()), life: secs, ink: if k == 0 { hue(SHADE).ink * 1.2 } else { PALE * 1.7 }, core: if k == 0 { hue(SHADE).core } else { vec3(2.6) }, cover: 0.3, mesh: MESH_CRESCENT, pattern: G_BLADE, ..form() }) }
 }
 pub fn hit(mut x: Fx, w: World, e: Event) {
     let at = part(x, w, e.target, 0.5)
@@ -87,12 +91,12 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
             flash(mut x, at, ASTRAL, 0.7) }
         2 => { // she went through: the cut runs on behind it
             streak(mut x, at - through * 1.5, at + through * 1.9, UP * 0.25, SHADE, 0.26, 0.24)
-            slash(mut x, at, d, SHADE, 1.3, lean, 0.20)
+            cut(mut x, at, d, 1.3, lean, 0.20)
             burst(mut x, at, SHADE, 5, 5.0, 0.36) }
         3 => { // from the side she stands on, right through
             let up = lean * 0.7
             streak(mut x, at - through * 2.0 - UP * up, at + through * 2.4 + UP * up, UP * 0.2, SHADE, 0.32, 0.26)
-            slash(mut x, at, d, SHADE, 1.8, lean, 0.22)
+            cut(mut x, at, d, 1.8, lean, 0.22)
             flash(mut x, at, SHADE, 0.8)
             burst(mut x, at, SHADE, 5, 6.0, 0.4)
             powder(mut x, at - through * 1.2, through * 2.0, 6, 2.0)
@@ -100,7 +104,7 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
             if w.units[e.who.to_usize()].own[2usize] < 0.25 { shock(mut x, over(flat(at), 0.0), SHADE, 2.6, 0.28)
                 moths(mut x, at, 7, 4.5)
                 if e.who == x.seat || e.target == x.seat { shake(mut x, at, 0.10) } } }
-        _ => { slash(mut x, at, d, SHADE, 1.1, lean, 0.20)
+        _ => { cut(mut x, at, d, 1.1, lean, 0.20)
             burst(mut x, at, SHADE, 5, 5.0, 0.36)
             powder(mut x, at, through * 2.5, 5, 1.5) }
     }
