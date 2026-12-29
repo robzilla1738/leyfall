@@ -57,7 +57,7 @@ Left thumb walks, right thumb fights. The middle of the picture stays free.
 
 **Shop**: the gold is the button. At the spring the part that is advised can be bought with one tap beside it.
 
-It has no second button and no double tap: tapping a relic shows it at the right, with one button there that buys it, and tapping one of one's own turns that button into the one that sells it and says for how much. The one that is advised stands first, with a button of its own. Away from the spring that one says "Go home". Nothing scrolls.
+It has no second button and no double tap: tapping a relic shows it at the right, with one button there that buys it, and tapping one of one's own turns that button into the one that sells it and says for how much. The one that is advised stands first, with a button of its own. Away from the spring that one says "Go home" as soon as there is gold enough for it. Nothing scrolls.
 
 **Scores**: a tap opens them, another one anywhere closes them. A phone shows one side in each half and a champion in two lines.
 
