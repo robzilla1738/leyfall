@@ -1,5 +1,6 @@
 //! How everything moves: along its way, in dashes, and past each other.
-//! Feel: TURN is how fast a body faces where it goes (it walks there at once), ELBOW how firmly bodies part, SIDESTEP how readily they walk around each other.
+//! Feel: TURN is how fast a body faces where it goes (it walks there at once), ELBOW how firmly bodies part, SIDESTEP how readily they walk around each other,
+//! AIR and MANNERS how far and how gently champions of one side keep apart.
 use kit.*
 use crate.types.*
 use crate.body.*
@@ -10,6 +11,9 @@ pub const TURN: f32 = 15.0         // radians a second
 const ELBOW: f32 = 0.38            // share of an overlap undone in a tick
 const TOUCH: f32 = 0.92            // bodies may overlap this little without minding
 const SIDESTEP: f32 = 0.75
+const AIR: f32 = 0.9               // champions are drawn wider than they are: friends leave this much between them, so that each can be seen
+const MANNERS: f32 = 0.10          // share of that undone in a tick
+const STROLL: f32 = 0.045          // and never faster than this
 const SLOWEST: f32 = 0.9
 const FASTEST: f32 = 9.5
 
@@ -127,18 +131,22 @@ fn bodily(w: World, i: i32) -> bool {
     (k == K_CHAMP || k == K_MINION || k == K_BEAST || k == K_CHILD && w.units[i].form != CHILD_EYE) && w.units[i].hp > 0.0 && w.units[i].dash_t <= 0.0 && w.units[i].lift < 0.4 &&
         w.units[i].state[S_SAFE] <= 0.0 && w.units[i].state[S_GHOST] <= 0.0
 }
+fn person(w: World, i: i32) -> bool { i < SEATS && w.seats[i].bot == 0 }
 /// Parts all bodies a little. Everyone looks first, then all move, so the order does not matter.
 pub fn elbow(mut w: World) {
     let mut push = [vec2(0.0, 0.0); 300]
     for i in 0..UNITS { if !bodily(w, i) { continue }
         let p = w.units[i].pos
         let r = w.units[i].radius
-        let f = around(w, p, r + 0.3, 9, F_BODIES)
+        // whoever is slowed, rooted or stunned does not step aside: what was dragged together stays together
+        let champ = w.units[i].kind == K_CHAMP && w.units[i].state[S_ROOT] <= 0.0 && w.units[i].state[S_STUN] <= 0.0 && w.units[i].state[S_SLOW] <= 0.0
+        let f = around(w, p, r + (if champ { AIR } else { 0.3 }), 9, F_BODIES)
         if f.n < 2 { continue }
         let mine = weight(w, i)
         let went = p - w.units[i].old
         let moved = len2(went)
         let mut s = vec2(0.0, 0.0)
+        let mut give = vec2(0.0, 0.0)
         for k in 0..f.n { let j = f.id[k]
             if j == i || !bodily(w, j) { continue }
             let mut d = p - w.units[j].pos
@@ -150,13 +158,17 @@ pub fn elbow(mut w: World) {
             let deep = room * TOUCH - l
             if deep > 0.0 { let theirs = weight(w, j)
                 s = s + d * (deep * ELBOW * theirs / (mine + theirs)) }
+            // friends make room for each other, and bots for people
+            if champ && w.units[j].kind == K_CHAMP && w.units[j].team == w.units[i].team && l < room + AIR && !(person(w, i) && !person(w, j)) {
+                give = give + d * ((room + AIR - l) * MANNERS * (if person(w, j) && !person(w, i) { 1.0 } else { 0.5 })) }
             // on the move and somebody is right ahead: go around on the freer side
             if moved > 0.02 && l < room + 0.2 && j != w.units[i].target { let m = went * (1.0 / moved)
                 if dot2(m, d) < -0.35 { let c = cross2(m, d)
                     s = s + side(m) * ((if c > 0.05 { -1.0 } else { 1.0 }) * moved * SIDESTEP) } } }
         let l = len2(s)
         let most = max(moved, 0.09)
-        push[i] = if l > most { s * (most / l) } else { s } }
+        let g = len2(give)
+        push[i] = (if l > most { s * (most / l) } else { s }) + (if g > STROLL { give * (STROLL / g) } else { give }) }
     for i in 0..UNITS { if push[i].x != 0.0 || push[i].y != 0.0 { let q = fit(w, w.units[i].pos + push[i], girth(w, i))
         if dist_sq(q, w.units[i].pos) < 0.5 { w.units[i].pos = q } } }
 }

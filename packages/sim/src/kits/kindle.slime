@@ -247,11 +247,15 @@ pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
     let weak = w.units[foe].hp / w.units[foe].hp_max
     match slot {
         0 => { // the double first, while there is still room for it
-            if feints(w, me, d, life) || life < 0.3 && weak > life { not_now() } else { as_usual() } }
+            if feints(w, me, d, life) || life < 0.3 && weak > life || d > 6.0 { return not_now() }
+            // the leap takes a moment: to where they will be
+            let v = (w.units[foe].pos - w.units[foe].old) * (1.0 / DT)
+            if life > 0.3 && d > 1.8 && d < 3.6 && w.units[me].own[7] >= 1.0 && w.units[me].struck < 3.0 { now_at(w.units[foe].pos + (if len2(v) < 8.0 { v * 0.25 } else { vec2(0.0, 0.0) }), foe) } else { as_usual() } }
         1 => { if champs_of(w, in_ring(w, me, p, 2.6)).n > 0 { now_at(p, -1) } else { as_usual() } }
         2 => { let close = d < 2.4 && w.seats[me].cool[Q] > 1.0
             if feints(w, me, d, life) || close || life < 0.4 && d < 4.0 && w.units[me].struck < 1.0 { now_at(p, -1) } else { not_now() } }
-        _ => { if d < 3.2 && life > 0.3 && weak > 0.25 && (w.units[me].struck < 2.0 || weak < 0.75) { now_at(p, -1) } else { not_now() } }
+        _ => { let near = champs_near(w, 1 - w.units[me].team, p, 5.0).n
+            if d < 4.0 && life > 0.2 && (near > 1 || weak > 0.2) && (w.units[me].struck < 2.0 || weak < 0.75) { now_at(p, -1) } else { not_now() } }
     }
 }
 /// Is this the moment to leave a double behind before going in?
