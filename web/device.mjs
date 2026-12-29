@@ -3,15 +3,16 @@
 export function device(canvas, bundle) {
   const gl = canvas.getContext('webgl2', {alpha:false, depth:false, antialias:false, powerPreference:'high-performance', preserveDrawingBuffer:bundle.harness})
   if (!gl) throw Error('Leyfall needs WebGL 2. Turn on hardware acceleration and open this page again.')
-  if (!gl.getExtension('EXT_color_buffer_float')) throw Error('This graphics card cannot draw Leyfall. Try another browser or another computer.')
-  gl.getExtension('OES_texture_float_linear')
+  // Many phones can draw into half floats but not into the small format with eleven bits: it then gets the next larger one. Whole floats are only read, to the nearest.
+  const small = gl.getExtension('EXT_color_buffer_float')
+  if (!small && !gl.getExtension('EXT_color_buffer_half_float')) throw Error('This graphics card cannot draw Leyfall. Try another browser or another ' + (bundle.light ? 'device.' : 'computer.'))
   const crisp = gl.getExtension('EXT_texture_filter_anisotropic')
   const {programs, layouts, pipes} = bundle
   const F = gl.FLOAT, B = gl.UNSIGNED_BYTE, S = gl.BYTE
   const kinds = {f:[F,4,false,false], n:[B,1,true,false], s:[S,1,true,false], i:[B,1,false,true]}
   const T = gl.TEXTURE_2D
   const formats = [
-    [gl.RGBA8, gl.RGBA, B, 4], [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, 8], [gl.R11F_G11F_B10F, gl.RGB, gl.HALF_FLOAT, 4],
+    [gl.RGBA8, gl.RGBA, B, 4], [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, 8], small ? [gl.R11F_G11F_B10F, gl.RGB, gl.HALF_FLOAT, 4] : [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, 8],
     [gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, 4], [gl.RGBA32F, gl.RGBA, F, 16], [gl.R8, gl.RED, B, 1],
     [gl.SRGB8_ALPHA8, gl.RGBA, B, 4], [gl.R32F, gl.RED, F, 4], [gl.RG16F, gl.RG, gl.HALF_FLOAT, 4],
   ]
@@ -108,7 +109,7 @@ export function device(canvas, bundle) {
     gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, smooth ? gl.LINEAR : gl.NEAREST)
     gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, n > 1 ? gl.LINEAR_MIPMAP_LINEAR : smooth ? gl.LINEAR : gl.NEAREST)
     if (traits & 4) { gl.texParameteri(T, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(T, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL) }
-    if (traits & 8 && crisp) gl.texParameterf(T, crisp.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(crisp.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
+    if (traits & 8 && crisp) gl.texParameterf(T, crisp.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(bundle.light ? 2 : 4, gl.getParameter(crisp.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
     textures[id] = t
     taps.fill(-1)
     return t
@@ -134,7 +135,7 @@ export function device(canvas, bundle) {
     gl.drawBuffers(t.points.length ? t.points : [gl.NONE])
     if (!t.points.length) gl.readBuffer(gl.NONE)
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Cannot make render target ' + id)
-    samples = Math.min(samples, gl.getParameter(gl.MAX_SAMPLES))
+    samples = Math.min(samples, gl.getParameter(gl.MAX_SAMPLES), ...colors.map(c => gl.getInternalformatParameter(gl.RENDERBUFFER, formats[textures[c].format][0], gl.SAMPLES)?.[0] ?? 0))
     if (samples > 1) {
       t.many = gl.createFramebuffer()
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.many)
@@ -155,6 +156,7 @@ export function device(canvas, bundle) {
   // A second picture on the samples and the depth of target `of`.
   function again(id, of, color) {
     drop(targets[id])
+    targets[of].shared = true
     const o = targets[of], t = targets[id] = {of, w:o.w, h:o.h, fb:gl.createFramebuffer(), many:o.many, stores:[], depth:-1, points:[gl.COLOR_ATTACHMENT0]}
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, t.points[0], T, textures[color].gl, 0)
@@ -170,6 +172,8 @@ export function device(canvas, bundle) {
     gl.disable(gl.SCISSOR_TEST)
     gl.depthMask(true)
     now = null
+    // Phones draw in tiles and first fetch what stood there, unless they are told that nobody needs it.
+    if (wipe & 4) gl.invalidateFramebuffer(gl.FRAMEBUFFER, id ? t.points : [gl.COLOR])
     if (wipe & 1) t.points.forEach((_, i) => gl.clearBufferfv(gl.COLOR, i, i ? [0, 0, 0, 0] : color))
     if (wipe & 2 && (id === 0 ? false : t.depth >= 0)) gl.clearBufferfv(gl.DEPTH, 0, [1])
   }
@@ -185,6 +189,8 @@ export function device(canvas, bundle) {
     })
     if (what & 2) gl.blitFramebuffer(0, 0, t.w, t.h, 0, 0, t.w, t.h, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
     if (t.points.length) { gl.drawBuffers(t.points); gl.readBuffer(t.points[0]) }
+    // The samples have served, so they never have to leave the tiles of a phone. Only the depth waits for the second picture on the same samples.
+    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, t.shared ? t.points : [...t.points, gl.DEPTH_ATTACHMENT])
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.many)
   }
   function use(p) {
@@ -227,7 +233,7 @@ export function device(canvas, bundle) {
     const f = new Float32Array(tape.buffer, tape.byteOffset, tape.length)
     const slab = (at, words) => new Uint8Array(pool.buffer, pool.byteOffset + at * 4, words * 4)
     // `dry` carries out everything but the drawing, so tests can run through a match quickly.
-    let skip = dry ? {6:6, 7:2, 8:3, 10:5, 11:5, 12:4, 13:4} : null
+    let skip = dry ? {6:6, 7:2, 8:3, 10:5, 11:5, 12:4, 13:4, 16:1} : null
     let i = 0
     while (i < count) {
       const op = tape[i++], n = k => tape[i + k] | 0
@@ -294,6 +300,7 @@ export function device(canvas, bundle) {
           i += 4; break
         }
         case 14: if (canvas.width !== n(0) || canvas.height !== n(1)) { canvas.width = n(0); canvas.height = n(1) } i += 2; break
+        case 16: gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]); i += 1; break
         case 15: again(n(0), n(1), n(2)); i += 3; break
         default: i = other(op, i, tape, f, slab); if (!(i > 0)) throw Error('Unknown order ' + op)
       }

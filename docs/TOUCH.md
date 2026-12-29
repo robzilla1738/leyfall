@@ -59,6 +59,15 @@ Left thumb walks, right thumb fights. The middle of the picture stays free.
 
 **Words**: whatever names a key on the desktop names what to touch here ("Tap the gold"), never a key. Ask `pen.touch`.
 
+## The machine
+
+- The page chooses the light picture (`keys[13]`, see LIGHT.md) where the pointer is coarse. The world is drawn with at most 1.75 pixels to a point, the glass with up to 3.
+  `web/sharp.mjs` takes pixels from the world first; the glass falls to 2 only when that has not been enough.
+- Never more than 60 pictures a second (`pulse` in `web/sharp.mjs`), and 30 in the menus once nobody has touched them for 2.5 seconds.
+- What the forge made stays on the phone (IndexedDB) until there is another forge. Where that is not allowed everything is made anew.
+- Phones take the graphics card away from pages out of sight. Then everything is made again and the match goes on; if the card does not come back, one tap opens the page again.
+- The sound starts with the first finger lifted, rests while the page is hidden, and is begun again after a call. Long sounds keep half their moments.
+
 ## Who owns what
 
 | file | |
@@ -66,6 +75,7 @@ Left thumb walks, right thumb fights. The middle of the picture stays free.
 | `packages/hud/src/touch.slime` | what the fingers mean in a match: orders, aim, camera |
 | `packages/hud/src/thumbs.slime` | the stick, the attack, the abilities, small buttons, own bars |
 | `packages/hud/src/plan.slime` | `plan(pen)` gives the places for both ways of playing |
+| `web/device.mjs`, `web/sharp.mjs`, `web/audio.mjs`, the rest of `web/host.mjs` | the picture, its size and pace, the sound, loading |
 | `web/host.mjs` `hold`, `input` | the page, fingers, edges, the field for a phone's keyboard |
 
 ## Trying it

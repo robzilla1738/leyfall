@@ -136,6 +136,24 @@ Champions have a third one (`P_WHO`): their shape alone, `tint` side, one's own,
 5. **Finish**: slight blur at the far top and near bottom, glow, exposure, a tone curve that keeps hue in the lights, saturation, a red frame when hurt, grey while dead, white flash,
    vignette, dither.
 
+### The light picture of a phone
+
+`stage.light`, which the page decides (`keys[13]`; `?light=0` and `?light=1` by hand). A phone draws in small tiles inside its own chip, and what costs time, heat and battery is
+carrying whole pictures to memory and back. So the light picture is the same land with fewer such trips (`light_easel`, `light_magic`, `light_finish` in `packages/view`):
+
+1. **Shadow map** 1024x1024.
+2. **Scene** in the format with eleven bits, four samples, with the rings under feet. The samples are dropped as soon as they have been put together and never reach memory.
+3. **Effects** with a quarter of the pixels and four samples, and the **shapes of the champions** the same way. `sift` gives each the depth of the scene to begin with, the farthest
+   of four, so nothing eats into an effect, and nobody has to store it.
+4. **Glow** begins at a quarter of the size at once (`skim`), four steps instead of six.
+5. `join` does what `meet` and `finish` do, in one pass and straight onto the screen. That pass has all pixels of the screen; the world before it has fewer (`keys[14]`, at most 1.75
+   to a point of the page), the glass after it is as crisp as letters need.
+
+Stones and trunks are never drawn finer than their middle level, and far ones coarser. Champions, runelings and beasts stay as they are.
+`node tools/weigh.mjs fight:0-11 phone=1 save=NAME` counts passes and bytes, `light=0` the full picture on the same phone.
+
+What to hold to in either picture: a pass begins with `wipe` 1, 2 or 4 unless it needs what is there; a target whose samples have been resolved is empty.
+
 ## Figures in motion
 
 `packages/view/src/bodies.slime`. Fixed arrays, nothing is allocated while playing. For each unit: place and heading between the last two ticks; stride from the distance really walked;
