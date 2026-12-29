@@ -83,7 +83,9 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
         2 => { x.on = e.target
             flash(mut x, at, GOLD, 0.6)
             gears(mut x, at, 2, 3.0) }
-        _ => { zigzag(mut x, at + UP * 2.4, at, STORM, 0.10, 1, 0.22)
+        _ => { if w.units[e.target.to_usize()].kind != K_CHAMP { burst(mut x, at, EMBER, 2, 5.0, 0.30)
+                return }
+            zigzag(mut x, at + UP * 2.4, at, STORM, 0.10, 1, 0.22)
             burst(mut x, at, STORM, 4, 5.0, 0.34)
             gears(mut x, at, 3, 4.0) }
     }
@@ -187,7 +189,7 @@ fn struck_hour(mut x: Fx, at: vec3, r: f32) {
     x.wait = 0.08
     flash(mut x, at + UP * 0.5, EMBER, 1.5)
     shock(mut x, at, EMBER, r, 0.22)
-    crack(mut x, at, EMBER, r * 0.55, 1.2)
+    crack(mut x, at, EMBER, r * 0.55, 0.8)
     gears(mut x, at + UP * 0.4, 9, 8.0)
 }
 
@@ -216,9 +218,9 @@ pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
 /// A gear set into the ground, in this picture only.
 fn wheel(mut x: Fx, at: vec2, r: f32, angle: f32) {
     x.fling(Speck { at: over(at, 0.05), life: 0.0, size: r, turn: angle, ink: hex(0x54341au32), core: hue(GOLD).ink * 0.9, cover: 0.85, shape: SPR_GEAR, traits: FLAT + AFLOAT, ..speck() }) }
-/// One stroke lying on the ground from `a` out along `out`.
-fn stroke(mut x: Fx, a: vec3, out: vec3, angle: f32, long: f32, ink: vec3, core: vec3, cover: f32) {
-    x.fling(Speck { at: over(flat(a + out * long), 0.06), life: 0.0, size: long, turn: angle + PI, ink: ink, core: core, cover: cover, shape: SPR_BLADE, traits: FLAT + AFLOAT, ..speck() }) }
+/// A piece of cut brass set into the floor for one hour.
+fn stone(mut x: Fx, at: vec3, angle: f32, size: f32, ink: vec3, core: vec3) {
+    x.fling(Speck { at: over(flat(at), 0.06), life: 0.0, size: size, turn: angle + PI, ink: ink, core: core, cover: 0.92, shape: SPR_COIN, traits: FLAT + AFLOAT, ..speck() }) }
 pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
     if age < z.fuse { return }
     if z.look == 73 { // it waits; the coal in its plate breathes. Foes must spot the thing itself, nothing points at it
@@ -250,17 +252,18 @@ fn clock(mut x: Fx, z: Zone, at: vec3, since: f32, life: f32) {
         let out = vec3(sine(a), 0.0, cosine(a))
         let lit = tick > n - 0.04
         let new = if lit { sat(1.0 - (tick - n) * 1.6) } else { 0.0 }
-        let long = r * (if i % 3 == 0 { 0.120 } else { 0.080 }) * sat(up * 1.6 - n * 0.05) * (1.0 + 0.35 * new)
-        let foot = at + out * (r * 0.955 - long * 2.0)
-        if lit { stroke(mut x, foot, out, a, long, c.ink * (1.0 + 0.8 * new), c.core * (0.55 + 0.5 * new), 0.8) }
-        else { stroke(mut x, foot, out, a, long, vec3(0.10, 0.055, 0.04), hue(GOLD).ink * 0.55, 0.92) } }
+        let size = r * (if i % 3 == 0 { 0.085 } else { 0.056 }) * sat(up * 1.6 - n * 0.05) * (1.0 + 0.45 * new)
+        let place = at + out * (r * 0.87)
+        if lit { stone(mut x, place, a, size, c.ink * (1.1 + 0.9 * new), c.core * (0.8 + 0.5 * new)) }
+        else { stone(mut x, place, a, size, hex(0x54341au32), hue(GOLD).ink * 0.8) } }
     let a = PI - turned
     let hand = vec3(sine(a), 0.0, cosine(a))
     let mid = at + UP * 0.12
+    let brass = hue(GOLD)
     let tip = over(flat(at + hand * (r * 0.80 * up)), 0.12)
     let root = over(flat(at - hand * (r * 0.16 * up)), 0.12)
     x.draw_zap(Zap { a: root, b: tip, life: 0.0, wide: 0.32, ink: vec3(0.09, 0.05, 0.045), cover: 0.95, style: R_BRUSH, ..zap() })
-    x.draw_zap(Zap { a: mid, b: tip, life: 0.0, wide: 0.13, ink: c.two * (1.1 + 0.6 * last), cover: 0.3, style: R_BRUSH, ..zap() })
+    x.draw_zap(Zap { a: mid, b: tip, life: 0.0, wide: 0.15, ink: brass.ink * (1.2 + 0.8 * last), cover: 0.3, style: R_BRUSH, ..zap() })
     // the gears that drive it turn when it does
     wheel(mut x, z.pos, r * 0.19 * up, 0.0 - turned)
     for i in 0..2 { let b = 0.9 + i.to_f32() * 2.3
