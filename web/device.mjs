@@ -28,34 +28,36 @@ export function device(canvas, bundle) {
     gl.compileShader(s)
     return [s, entry]
   }
-  // Start every compile first, so the driver can work on them side by side.
-  const pipelines = pipes.map(p => {
-    const program = gl.createProgram()
-    const parts = [shader(gl.VERTEX_SHADER, p.vertex), shader(gl.FRAGMENT_SHADER, p.fragment)]
-    for (const [s] of parts) gl.attachShader(program, s)
-    gl.linkProgram(program)
-    return {...p, program, parts}
-  })
+  // Compiling is started for all of them before anything is asked about one, so the driver can work on them side by side. While the forge is at
+  // work only the few that draw the glass are waited for, and the others follow the first picture: a phone may need seconds for them all.
+  const pipelines = pipes.map(p => ({...p}))
+  function make(p) {
+    if (p.program) return
+    p.program = gl.createProgram()
+    p.parts = [shader(gl.VERTEX_SHADER, p.vertex), shader(gl.FRAGMENT_SHADER, p.fragment)]
+    for (const [s] of p.parts) gl.attachShader(p.program, s)
+    gl.linkProgram(p.program)
+  }
   let checked = false
-  function check() {
-    checked = true
-    for (const p of pipelines) {
-      if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) throw Error(p.name + ': ' + (p.parts.map(([s]) => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(p.program)))
-      gl.useProgram(p.program)
-      p.slots = new Set()
-      for (const [s, entry] of p.parts) {
-        for (const {name, binding} of entry.uniform_blocks) {
-          const at = gl.getUniformBlockIndex(p.program, name)
-          if (at !== gl.INVALID_INDEX) gl.uniformBlockBinding(p.program, at, binding)
-        }
-        for (const {name, binding} of entry.textures) {
-          const at = gl.getUniformLocation(p.program, name)
-          if (at) { gl.uniform1i(at, binding); p.slots.add(binding) }
-        }
-        gl.deleteShader(s)
+  function check(p) {
+    if (p.slots) return
+    make(p)
+    if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) throw Error(p.name + ': ' + (p.parts.map(([s]) => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(p.program)))
+    gl.useProgram(p.program)
+    now = null
+    const slots = new Set()
+    for (const [s, entry] of p.parts) {
+      for (const {name, binding} of entry.uniform_blocks) {
+        const at = gl.getUniformBlockIndex(p.program, name)
+        if (at !== gl.INVALID_INDEX) gl.uniformBlockBinding(p.program, at, binding)
       }
-      p.slots = [...p.slots]
+      for (const {name, binding} of entry.textures) {
+        const at = gl.getUniformLocation(p.program, name)
+        if (at) { gl.uniform1i(at, binding); slots.add(binding) }
+      }
+      gl.deleteShader(s)
     }
+    p.slots = [...slots]
   }
 
   // Attributes of one buffer: a list like ["f3","s4","n4"], starting at shader location `loc`.
@@ -123,6 +125,10 @@ export function device(canvas, bundle) {
     const data = type === F ? new Float32Array(bytes.buffer, bytes.byteOffset, n / 4) : new Uint8Array(bytes.buffer, bytes.byteOffset, n)
     gl.texSubImage2D(T, 0, x, y, w, h, layout, type, data)
   }
+  // Questions a card answers only when all that was asked of it before is done. Each is asked once: the sizes change in the middle of a match.
+  const known = new Map()
+  const once = (key, ask) => { if (!known.has(key)) known.set(key, ask()); return known.get(key) }
+  const whole = key => once(key, () => gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE)
   function drop(t) { if (!t) return; gl.deleteFramebuffer(t.fb); if (t.many && !t.of) { gl.deleteFramebuffer(t.many); for (const r of t.stores) gl.deleteRenderbuffer(r) } }
   function target(id, w, h, colors, depth, samples) {
     drop(targets[id])
@@ -134,8 +140,8 @@ export function device(canvas, bundle) {
     if (depth >= 0) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, T, textures[depth].gl, 0)
     gl.drawBuffers(t.points.length ? t.points : [gl.NONE])
     if (!t.points.length) gl.readBuffer(gl.NONE)
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Cannot make render target ' + id)
-    samples = Math.min(samples, gl.getParameter(gl.MAX_SAMPLES), ...colors.map(c => gl.getInternalformatParameter(gl.RENDERBUFFER, formats[textures[c].format][0], gl.SAMPLES)?.[0] ?? 0))
+    if (!whole('whole ' + id)) throw Error('Cannot make render target ' + id)
+    if (samples > 1) samples = Math.min(samples, once('samples', () => gl.getParameter(gl.MAX_SAMPLES)), ...colors.map(c => { const f = formats[textures[c].format][0]; return once(f, () => gl.getInternalformatParameter(gl.RENDERBUFFER, f, gl.SAMPLES)?.[0] ?? 0) }))
     if (samples > 1) {
       t.many = gl.createFramebuffer()
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.many)
@@ -149,7 +155,7 @@ export function device(canvas, bundle) {
       colors.forEach((c, i) => store(formats[textures[c].format][0], t.points[i]))
       if (depth >= 0) store(gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT)
       gl.drawBuffers(t.points)
-      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { gl.deleteFramebuffer(t.many); t.many = null }
+      if (!whole('samples ' + id)) { gl.deleteFramebuffer(t.many); t.many = null }
     }
     targets[id] = t
   }
@@ -162,7 +168,7 @@ export function device(canvas, bundle) {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, t.points[0], T, textures[color].gl, 0)
     if (!t.many) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, T, textures[o.depth].gl, 0)
     gl.drawBuffers(t.points)
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Cannot make render target ' + id)
+    if (!whole('whole ' + id)) throw Error('Cannot make render target ' + id)
   }
   let current, now
   function pass(id, wipe, color) {
@@ -194,6 +200,7 @@ export function device(canvas, bundle) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.many)
   }
   function use(p) {
+    if (!p.slots) check(p)
     if (now !== p) {
       now = p
       gl.useProgram(p.program)
@@ -230,7 +237,7 @@ export function device(canvas, bundle) {
   }
   // The words of a frame. `pool` and `tape` are views of Slime's memory.
   function play(pool, tape, count, other, dry) {
-    if (!checked) check()
+    if (!checked && !api.early) { checked = true; pipelines.forEach(make); pipelines.forEach(check) }
     stats.draws = stats.triangles = stats.instances = 0
     const f = new Float32Array(tape.buffer, tape.byteOffset, tape.length)
     const slab = (at, words) => new Uint8Array(pool.buffer, pool.byteOffset + at * 4, words * 4)
@@ -308,6 +315,7 @@ export function device(canvas, bundle) {
       }
     }
     gl.bindVertexArray(null)
+    if (!checked) pipelines.forEach(make)
   }
   const api = {early:false, gl, play, mesh, texture, pixels, stats, lost:() => gl.isContextLost(), mips:id => { gl.activeTexture(gl.TEXTURE15); gl.bindTexture(T, textures[id].gl); gl.generateMipmap(T) }}
   return api

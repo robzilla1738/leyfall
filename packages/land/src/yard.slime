@@ -100,7 +100,7 @@ pub fn prop_casts(kind: i32) -> bool { kind >= CRAG && kind != RIVER_STONE && ki
 /// Picks what the picture needs and sends it. `land` is the match's field, -1 Dusk to +1 Dawn: plants of a side that does not hold
 /// their place are left out.
 pub fn gather(mut y: Yard, mut d: Deck, o: Outlook, land: [f32; 9216]) {
-    let e = edges(o)
+    let mut e = edges(o)
     let moved = o.post.eye - y.from
     if dot3(moved, moved) > 0.0001 { merge_lists(mut y, e, o)
         y.from = o.post.eye }
@@ -122,12 +122,17 @@ pub fn gather(mut y: Yard, mut d: Deck, o: Outlook, land: [f32; 9216]) {
             put_pair(mut d, at + (y.prop_at[k] + y.prop_n[k]) * 8, y.stand[i * 2usize], b)
             y.prop_n[k] += 1 } }
     d.buffer(B_PROPS, at, props * 8)
+    // There are thousands of plants and few of them are in the picture: what goes for a whole kind is looked up once, and the rest only for those.
+    let mut off = [vec2(NEVER); 20]
+    let mut cast = [false; 20]
+    for kind in 0..FLORAS { off[kind.to_usize()] = e.plant_off(kind, o.middle)
+        cast[kind.to_usize()] = casts(kind) }
     for i in 0usize..y.sprig_n.to_usize() { let a = y.sprig[i * 2usize]
         let b = y.sprig[i * 2usize + 1usize]
         let kind = y.kind_of[i]
         let p = vec3(a.x, b.w, a.y)
-        let mut m = e.lists(p, if b.x > 2.5 { 3.0 * a.z } else { 0.9 }, e.plant_off(kind, o.middle), casts(kind))
-        if e.sunk(p, kind) >= 1.0 { m = 0 }
+        let mut m = e.lists(p, if b.x > 2.5 { 3.0 * a.z } else { 0.9 }, off[kind.to_usize()], cast[kind.to_usize()])
+        if m != 0 && e.sunk(p, kind) >= 1.0 { m = 0 }
         if m != 0 && b.x < 2.5 { let held = land_at(land, a.x, a.y)
             let mine = if b.x < 0.5 { 1.0 - abs(held) } else if b.x < 1.5 { held } else { 0.0 - held }
             if mine < 0.08 { m = 0 } }
@@ -235,9 +240,10 @@ impl Edges {
         if abs(over(self.sx, p) - 0.5) > most || abs(over(self.sy, p) - 0.5) > most { return false }
         let half = self.back * (max(p.y + 1.2, 0.0) * 0.5)
         self.sees(p - half, r + sqrt(dot3(half, half))) }
-    /// The lists a ball belongs on; from `off.x` it shows its middle level and from `off.y` its far one.
-    fn lists(self, p: vec3, r: f32, off: vec2, casts: bool) -> i32 { let z = self.off(p)
-        (if self.sees(p, r) { 1 << level_at(z, off).to_u32() } else { 0 }) + if casts && self.lights(p, r) { 8 } else { 0 } }
+    /// The lists a ball belongs on; from `off.x` it shows its middle level and from `off.y` its far one. `mut` changes nothing: it only keeps
+    /// all of this from being copied for each of thousands of plants.
+    fn lists(mut self, p: vec3, r: f32, off: vec2, casts: bool) -> i32 {
+        (if self.sees(p, r) { 1 << level_at(self.off(p), off).to_u32() } else { 0 }) + if casts && self.lights(p, r) { 8 } else { 0 } }
     fn plant_off(self, kind: i32, middle: f32) -> vec2 { vec2(if !thins(kind) { NEVER } else if casts(kind) { self.far } else { middle }, NEVER) }
     /// How far a plant has sunk: 0 not at all, 1 gone. Only the small ones without a light do.
     fn sunk(self, p: vec3, kind: i32) -> f32 {

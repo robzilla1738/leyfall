@@ -14,8 +14,9 @@ const WORD_MOST: usize = 4096usize      // bytes in one message from a player
 const QUEUE_MOST: usize = 262144usize   // bytes that may wait for a slow reader
 const GUESSES: i32 = 12                 // wrong room codes from one address in a minute
 const LOG_MOST: usize = 1048576usize    // words of one match, four megabytes: more than one player alone can fill in three hours
-const LOBBY_EMPTY_MS: f64 = 60000.0f64  // a room nobody is connected to closes after this
-const PLAY_EMPTY_MS: f64 = 300000.0f64
+const LEFT_EMPTY_MS: f64 = 60000.0f64   // a room everybody has left on purpose closes after this
+const PLAY_EMPTY_MS: f64 = 300000.0f64  // the same while a match runs
+const EMPTY_MS: f64 = 600000.0f64       // and one whose people are only away: their phones may be showing something else
 const DULL_MS: f64 = 7200000.0f64       // a room where nobody has done a thing
 
 const NEW: i32 = 0                      // has yet to say what it wants
@@ -270,7 +271,7 @@ impl Server {
             turn_hall(mut self.halls[h], now, mut mail)
             self.deliver(h, mail)
             let lonely = self.halls[h].room.lonely
-            let empty = if self.halls[h].room.lobby.phase == PHASE_PLAY { PLAY_EMPTY_MS } else { LOBBY_EMPTY_MS }
+            let empty = if self.halls[h].room.waits() { EMPTY_MS } else if self.halls[h].room.lobby.phase == PHASE_PLAY { PLAY_EMPTY_MS } else { LEFT_EMPTY_MS }
             if (lonely >= 0.0f64 && now - lonely > empty) || now - self.halls[h].stirred > DULL_MS { self.close_hall(h) } else { h += 1usize } } }
     fn close_hall(mut self, h: usize) {
         for m in 0usize..16usize { let l = self.halls[h].lines[m]

@@ -1,14 +1,30 @@
-// Which beats of a phone's screen get a picture: at most 60 a second, and half as many while it `rests`. Always every beat, every second, every
-// third and so on, because an even pace looks calmer than a quicker one that stumbles. So a screen of 90 beats gets 45 pictures.
+// Which beats of a phone's screen get a picture: about 60 a second, and half as many while it `rests`. Always every beat, every second, every
+// third and so on, because an even pace looks calmer than a quicker one that stumbles. On a screen of 90 beats that would be 45, which one feels
+// under the thumb. So where `more` is asked for, in a match, such a screen gets every beat (one of 144 every second) as long as the phone keeps
+// up; when it stumbles it goes back to the calm pace and tries again later, each time after a longer while.
 export function pulse() {
-  let last = 0, drawn = -Infinity, five = []
-  return (now, rests) => {
-    five.push(now - last); last = now
+  let last = 0, drawn = -Infinity, five = [], fast = null, wait = 3000, patience = 20000, calm = 0
+  /// 0: not this beat. Else a picture is due, and this is how long one is to stand: more than 16.7 ms where beats are left out, else 1.
+  return (now, rests, more = false) => {
+    const gap = now - last
+    five.push(gap); last = now
     if (five.length > 24) five.shift()
-    const beat = Math.max(1, [...five].sort((a, b) => a - b)[five.length >> 1]), every = Math.max(1, Math.ceil((rests ? 33.3 : 16.7) / beat - .25))
-    if (now - drawn < (every - .5) * beat) return false
+    const beat = fast ? fast.beat : Math.max(1, [...five].sort((a, b) => a - b)[five.length >> 1])
+    const each = ms => Math.max(1, Math.ceil(ms / beat - .25)), usual = each(16.7), most = each(10.6)
+    if (!more || rests || gap > 500) { fast = null; calm = 0 }
+    else if (!fast && most < usual && five.length > 20 && (calm += gap) > wait) { fast = {beat, n:0, late:0, held:0}; calm = 0 }
+    const every = fast ? most : rests ? each(33.3) : usual
+    if (now - drawn < (every - .5) * beat) return 0
+    if (fast) {
+      fast.held += now - drawn; fast.n++
+      if (now - drawn > (every + .5) * beat) fast.late++
+      if (fast.n >= 60) {
+        if (fast.late > 6) { fast = null; five = []; wait = patience; patience = Math.min(320000, patience * 2) }
+        else { fast.n = fast.late = 0; if (fast.held > 60000) patience = 20000 }
+      }
+    }
     drawn = now
-    return true
+    return every > 1 ? every * beat : 1
   }
 }
 // The watch over speed. From nothing but the times between pictures it says how sharp the next one is to be drawn, 1 is every pixel.
