@@ -68,9 +68,10 @@ fn toll(x: f32, y: f32, lean: f32) -> f32 { let a = abs(x) * if x * lean > 0.0 {
 /// What it costs to be somewhere else than a moment ago.
 fn stay(far: f32) -> f32 { min(far, 60.0) * 0.9 }
 
-/// A thing that follows its place softly: no jump, no swing past it.
+/// A thing that follows its place softly: no jump, no swing past it, no trembling along.
 @copy
-pub struct Slide { pub on: bool, pub goal: vec2, pub at: vec2, pub speed: vec2 }
+pub struct Slide { pub on: bool, pub goal: vec2, pub at: vec2, pub speed: vec2, pub drift: vec2 }
+pub fn slide() -> Slide { Slide { on: false, goal: vec2(0.0, 0.0), at: vec2(0.0, 0.0), speed: vec2(0.0, 0.0), drift: vec2(0.0, 0.0) } }
 impl Slide {
     /// `k` is how much of a hurry it is in: within 4/k seconds it is as good as there.
     pub fn go(mut self, goal: vec2, k: f32, dt: f32) {
@@ -79,14 +80,18 @@ impl Slide {
         if !self.on { self.on = true
             self.at = goal
             self.speed = vec2(0.0, 0.0)
+            self.drift = vec2(0.0, 0.0)
             return }
-        // pushed along by another it keeps up at once; only a change of place is softened
-        if len2(step) < max(1500.0 * dt, 12.0) { self.at = self.at + step }
+        if dt <= 0.0 { return }
+        // pushed along by another it soon goes as fast as that one and does not lag behind; a change of place is no push
+        let push = if len2(step) < max(1500.0 * dt, 12.0) { step / dt } else { vec2(0.0, 0.0) }
+        self.drift = self.drift + (push - self.drift) * chase(22.0, dt)
+        let v = self.drift
         let e = exp(0.0 - k * dt)
-        let a = self.at - goal
-        let b = self.speed + a * k
+        let a = self.at + v * dt - goal
+        let b = self.speed - v + a * k
         self.at = goal + (a + b * dt) * e
-        self.speed = (self.speed - b * (k * dt)) * e
+        self.speed = v + (self.speed - v - b * (k * dt)) * e
     }
 }
 
@@ -105,7 +110,7 @@ fn overlaps(c: Crowd) -> i32 { let mut n = 0
     for i in 0..c.room.n { for j in i + 1..c.room.n { if meets(c.room.hard[i.to_usize()], c.room.hard[j.to_usize()]) { n += 1 } } }
     n }
 test "ten champions on one spot have ten bars that do not touch" {
-    let mut c = Crowd { room: Room { hard: [rect(0.0, 0.0, 0.0, 0.0); 96], n: 0, soft: [rect(0.0, 0.0, 0.0, 0.0); 24], soft_n: 0, w: 0.0, h: 0.0 }, bar: [Slide { on: false, goal: vec2(0.0, 0.0), at: vec2(0.0, 0.0), speed: vec2(0.0, 0.0) }; 10] }
+    let mut c = Crowd { room: Room { hard: [rect(0.0, 0.0, 0.0, 0.0); 96], n: 0, soft: [rect(0.0, 0.0, 0.0, 0.0); 24], soft_n: 0, w: 0.0, h: 0.0 }, bar: [slide(); 10] }
     let mut at = [vec2(900.0, 450.0); 10]
     for i in 0usize..10usize { at[i] = at[i] + vec2(hash1(i.to_i32(), 1u32) * 30.0, hash1(i.to_i32(), 2u32) * 20.0) }
     picture(mut c, at, 10usize, 0.016)
@@ -119,7 +124,7 @@ test "ten champions on one spot have ten bars that do not touch" {
     for i in 0usize..10usize { assert dist(was[i].at, c.bar[i].at) < 0.01 }
 }
 test "bars of people who mill about part calmly" {
-    let mut c = Crowd { room: Room { hard: [rect(0.0, 0.0, 0.0, 0.0); 96], n: 0, soft: [rect(0.0, 0.0, 0.0, 0.0); 24], soft_n: 0, w: 0.0, h: 0.0 }, bar: [Slide { on: false, goal: vec2(0.0, 0.0), at: vec2(0.0, 0.0), speed: vec2(0.0, 0.0) }; 10] }
+    let mut c = Crowd { room: Room { hard: [rect(0.0, 0.0, 0.0, 0.0); 96], n: 0, soft: [rect(0.0, 0.0, 0.0, 0.0); 24], soft_n: 0, w: 0.0, h: 0.0 }, bar: [slide(); 10] }
     let mut turns = 0
     let mut fastest = 0.0
     let mut away = 0.0

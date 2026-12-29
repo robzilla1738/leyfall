@@ -25,11 +25,11 @@ for (const seed of o.seeds.split(',').map(Number)) {
         const over = Math.max(0, ...on.filter(q => q.i !== p.i).map(q => Math.max(0, Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x)) * Math.max(0, Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y)) / (p.w * p.h)))
         if (over > 0.02) touching++
         if (over > 0.20) lying++
-        // to and fro: it goes one way and within 0.4 s the other
-        const was = last[p.i]; p.turn = [0, 0, 9]
-        if (was?.turn) { const v = [(p.dx - was.dx) * 30, (p.dy - was.dy) * 30], n = Math.hypot(...v); fastest = Math.max(fastest, n)
-          p.turn = [was.turn[0], was.turn[1], was.turn[2] + 1 / 30]
-          if (n > 60) { if (p.turn[2] < 0.4 && v[0] * p.turn[0] + v[1] * p.turn[1] < 0) back++; p.turn = [...v, 0] } } } }
+        // to and fro: within 0.4 s it goes one way and the other, over its champion and in the picture. One that only rests against another does not.
+        const was = last[p.i]; p.turn = [0, 0, 0, 0, 9]
+        if (was?.turn) { const v = [p.dx - was.dx, p.dy - was.dy, p.x - was.x, p.y - was.y].map(q => q * 30), n = Math.hypot(v[0], v[1]), old = was.turn; fastest = Math.max(fastest, n)
+          p.turn = [...old.slice(0, 4), old[4] + 1 / 30]
+          if (n > 60) { if (p.turn[4] < 0.4 && v[0] * old[0] + v[1] * old[1] < 0 && v[2] * old[2] + v[3] * old[3] < 0) back++; p.turn = [...v, 0] } } } }
     last = b }
   console.log(`match ${seed} to ${Math.floor(o.until / 60)}:${String(Math.floor(o.until % 60)).padStart(2, '0')}: ${crowded} pictures with two champions or more, ${(bars / Math.max(crowded, 1)).toFixed(1)} bars in each`)
   console.log(`   ${pct(touching / Math.max(bars, 1))} of them touch another in passing, ${pct(lying / Math.max(bars, 1))} lie on one with more than a fifth. ${(away / Math.max(bars, 1)).toFixed(0)} px from its own place on average`)
