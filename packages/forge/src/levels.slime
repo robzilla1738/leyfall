@@ -13,7 +13,7 @@ const NEAR_TOWER: vec3 = vec3(0.009, 1.0, 0.0)
 const NEAR_PROP: vec3 = vec3(0.011, 1.0, 0.0)
 const NEAR_NEST: vec3 = vec3(0.025, 0.6, 0.0)          // all small bumps
 const OFF: vec3 = vec3(0.05, 0.6, 1.6)
-const OFF_TOWER: vec3 = vec3(0.04, 0.6, 4.0)
+const OFF_TOWER: vec3 = vec3(0.05, 0.6, 4.0)
 const OFF_PROP: vec3 = vec3(0.055, 0.7, 3.0)
 const FAR_PROP: vec3 = vec3(0.13, 0.35, 6.0)
 const OFF_NEST: vec3 = vec3(0.08, 0.5, 0.0)
@@ -37,24 +37,28 @@ pub fn cut(mesh: i32, mut s: Shape, mut cuts: Vec<i32>) {
     else if mesh == MESH_GROUND { tiles(mut s, mut cuts) }
     else if mesh == MESH_DISC { rough(mut s, mut cuts) }
 }
-/// All levels of one model: see wire.
+/// All levels of one model: see wire. Each is made from the one before it, which is quicker.
 fn levels(mut s: Shape, mut cuts: Vec<i32>, middle: vec3, far: vec3, shape_by: vec3) {
     let fine = sorted(s, s.indices, false)
     s.indices = fine.all
-    let solid = fine.edge
-    let end = s.indices.len()
-    let mut more: Vec<u32> = Vec.with_capacity(end)
-    cuts.push(0)
-    cuts.push(solid.to_i32())
-    for much in [middle, far] { for part in 0..2 { cuts.push((end + more.len()).to_i32())
-        coarser(s, if part == 0 { 0usize } else { solid }, if part == 0 { solid } else { end }, much, mut more) } }
-    let mut shape: Vec<u32> = Vec.with_capacity(end)
-    coarser(s, 0usize, end, shape_by, mut shape)
+    let mut from = 0usize
+    let mut edge = fine.edge
+    let mut shape: Vec<u32> = Vec.new()
+    for step in 0..2 { let much = if step == 0 { middle } else { far }
+        let end = s.indices.len()
+        for i in [from, edge] { cuts.push(i.to_i32()) }
+        let mut left: Vec<u32> = Vec.with_capacity(end - from)
+        coarser(s, from, edge, much, mut left)
+        let solid = left.len()
+        coarser(s, edge, end, much, mut left)
+        for i in left { s.indices.push(i) }
+        from = end
+        edge = end + solid
+        if step == 0 { coarser(s, from, s.indices.len(), shape_by, mut shape) } }
+    for i in [from, edge, s.indices.len()] { cuts.push(i.to_i32()) }
     let parted = sorted(s, shape, true)
-    cuts.push((end + more.len()).to_i32())
-    cuts.push((end + more.len() + parted.edge).to_i32())
-    for i in 0usize..parted.all.len() { more.push(parted.all[i]) }
-    for i in 0usize..more.len() { s.indices.push(more[i]) }
+    cuts.push((s.indices.len() + parted.edge).to_i32())
+    for i in parted.all { s.indices.push(i) }
     cuts.push(s.indices.len().to_i32())
 }
 fn place(s: Shape, i: u32) -> vec3 { let k = i.to_usize() * 8usize

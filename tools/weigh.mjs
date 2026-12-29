@@ -7,6 +7,7 @@
 //     siege         seven champions round a Spire            fight:0-11    the moments of tools/clarity.json
 //     ten           ten champions in one picture
 //     sweep         the whole land from both distances: only the heaviest places are told
+//     glide         behind the title, every second of the way: the heaviest picture of each of the five places
 //     page          seconds until the title, seconds of work in the forge, and memory
 //   file=   another build to weigh      shots=NAME saves shots/weigh/NAME/PLACE.png        each=1 lists the models that cost most
 //   node tools/weigh.mjs vs A B       two measurements side by side (shots/weigh/A.json), and for each place the two pictures and what differs, eight times as strong
@@ -71,6 +72,9 @@ async function rush(g, m) { await g.call('begin', m.champ, 4, m.seed); await g.r
 async function visit(g, word, see) { const [where, rest] = word.split(':')
   if (where === 'title') { const want = list(rest ?? '0-4'); await g.run(3)
     for (let i = 0; i <= Math.max(...want); i++) { await g.run(i ? 17.05 : 8); if (want.includes(i)) await see(`title${i}`) } }
+  else if (where === 'glide') { const most = []; await g.run(3.5)
+    for (let t = 3.5; t < 86; t++) { await g.frames(1, 0, true); const w = weight(await asked(g)), i = Math.floor((t - 1) / 17.05); if (!(most[i]?.[0].triangles > w.triangles)) most[i] = [w, t]; await g.run(1) }
+    most.forEach(([w, t], i) => console.log(`title${i}: ${k(w.triangles)}k triangles and ${w.draws} draws at most, ${t} s after the start`)) }
   else if (where === 'choose') { await g.run(3); await spot(g, 5001); await g.run(0.6)
     for (const c of list(rest ?? '0,4,9')) { await spot(g, 5200 + c); await g.run(1.5); await see(`choose${c}`) } }
   else if (where === 'faces') { await g.run(3); await spot(g, 5001); await g.run(1); await g.key('enter'); await g.run(1.2); await see('faces') }
