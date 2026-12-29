@@ -9,6 +9,7 @@ use crate.fx.engine.*
 use crate.fx.verbs.*
 
 pub const SITE: vec2 = vec2(-20.0, 20.0)                 // open ground on the middle lane, half way to Dawn's inner tower
+pub const POOL: vec2 = vec2(25.5, 19.5)                  // where the Wyrm lives
 pub const ALONG: vec2 = vec2(0.8, -0.6)                  // the way everything goes
 const ME: usize = 0usize
 const FOE: usize = 5usize
@@ -23,6 +24,9 @@ pub const SHOW_BOLT: i32 = 4      // a bolt of look a
 pub const SHOW_ZONE: i32 = 5      // a zone of look a; b 1 makes it a lane
 pub const SHOW_VERB: i32 = 6      // verb a in magic b, see `say_verb`
 pub const SHOW_LAND: i32 = 7      // ground of side a (-1, 0, 1); b 1 with the Leyfall
+pub const SHOW_WYRM: i32 = 8      // the Wyrm over its pool in magic a; b 0 idles, 1 attacks, 2 breathes, 3 dives, 4 wakes, 5 dies
+const WYRM: usize = 40usize
+const WYRM_WAY: vec2 = vec2(-0.6, 0.8)                  // where it looks: the open side of the pool
 const FIRST: i32 = 3              // the tick in which it begins
 
 @copy
@@ -45,6 +49,17 @@ pub fn begin_show(mut x: Fx, mut w: World, s: Show) {
     if s.what == SHOW_LAND { if s.b == 1 { w.clock = 839.5 }
         return }
     if s.what == SHOW_VERB { return }
+    if s.what == SHOW_WYRM { stand(mut w, WYRM, K_BEAST, 4, 2, POOL)
+        w.units[WYRM].own[3] = s.a.to_f32()
+        w.units[WYRM].act = if s.b == 4 { A_SPAWN } else { A_IDLE }
+        w.units[WYRM].act_len = 2.0
+        w.units[WYRM].face = heading(WYRM_WAY)
+        w.units[WYRM].old_face = w.units[WYRM].face
+        stand(mut w, ME, K_CHAMP, 0, 0, POOL + WYRM_WAY * 7.0)
+        w.units[ME].face = heading(WYRM_WAY * -1.0)
+        w.units[ME].old_face = w.units[ME].face
+        for i in 0usize..9216usize { w.sight[i] = 3 }
+        return }
     let alone = s.what == SHOW_BOLT || s.what == SHOW_ZONE || s.what == SHOW_COMMON && (s.a == 13 || s.a == 14 || s.a == 21 || s.a == 22 || s.a == 26 || s.a == 27)
     if alone || s.what == SHOW_COMMON && s.a == 30 { return }
     if s.what == SHOW_COMMON && s.a > 30 { stand(mut w, HOLLOW, K_BEAST, 5, 2, SITE)
@@ -108,6 +123,7 @@ pub fn play_show(mut x: Fx, mut w: World, mut s: Show) {
         SHOW_BOLT => { if t == 0 { loose(mut w, s.a, -1, SITE - ALONG * 4.0, ALONG, 11.0, 8.0) } }
         SHOW_ZONE => { if t == 0 { place(mut w, s.a, s.a % 10, SITE - ALONG * (if s.b == 1 { 3.0 } else { 0.0 }), if s.b == 1 { 1.2 } else { 2.5 }, if s.b == 1 { 6.0 } else { 0.0 }, 0.4, 3.0, 1) } }
         SHOW_VERB => { if t == 0 { say_verb(mut x, s.a, s.b) } }
+        SHOW_WYRM => { wyrm_show(mut w, s.b, t) }
         _ => {}
     }
     fly(mut w)
@@ -154,6 +170,30 @@ fn age(mut w: World) {
 fn act(mut w: World, i: usize, a: i32, secs: f32) { w.units[i].act = a
     w.units[i].act_t = 0.0
     w.units[i].act_len = secs }
+
+/// The Wyrm, in the time the rules give it.
+fn wyrm_show(mut w: World, what: i32, t: i32) {
+    let i = WYRM.to_i32()
+    if t == 0 { match what {
+        1 => { act(mut w, WYRM, A_ATTACK, 0.9) }
+        2 => { act(mut w, WYRM, A_Q, 1.6)
+            place(mut w, L_WYRM, -1, POOL, 1.4, 9.0, 0.85, 1.4, 1) }
+        3 => { act(mut w, WYRM, A_W, 2.0)
+            place(mut w, L_WYRM, -1, POOL, 4.6, 0.0, 1.1, 1.6, 1) }
+        4 => { act(mut w, WYRM, A_SPAWN, 2.0)
+            tell(mut w, E_WAKE, i, -1, 4, 0, 0.0, POOL) }
+        5 => { act(mut w, WYRM, A_DEATH, 1.0)
+            tell(mut w, E_DEATH, i, 0, 0, 0, 0.0, POOL)
+            tell(mut w, E_BEAST, 0, i, 0, 4, 0.0, POOL) }
+        _ => {} } }
+    if what == 1 && t == 10 { loose(mut w, L_WYRM, -1, POOL + WYRM_WAY * 1.2, WYRM_WAY, 14.0, 5.8) }
+    w.zones[0].owner = i
+    w.zones[0].dir = WYRM_WAY
+    w.bolts[0].owner = i
+    let u = w.units[WYRM]
+    if u.act != A_DEATH && u.act != A_IDLE && u.act_t >= u.act_len { act(mut w, WYRM, A_IDLE, 0.0) }
+    if what == 5 && t == 90 { w.units[WYRM].kind = K_NONE }
+}
 
 /// Champions, roughly as their kits play: enough to see every bolt, place and event once.
 fn cast_show(mut w: World, champ: i32, slot: i32, t: i32) {
