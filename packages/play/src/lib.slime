@@ -1,6 +1,6 @@
 //! The game as the browser sees it: three calls. All state lives in `Game`, whose first field is the deck.
 //! One picture: the pen begins, the hands are read and give orders, orders travel through the link, the rules run as many
-//! ticks as came back, then the world, the glass over it, and what there is to hear.
+//! ticks as came back, then the world, the glass over it, and what there is to hear. Which page is open, `front` decides.
 use kit.*
 use wire.*
 use field.*
@@ -8,7 +8,9 @@ use sim.*
 use view.*
 use pane.*
 use hud.*
-use net.{Link, WIRE_NONE}
+use net.{Link, WIRE_NONE, PHASE_OVER}
+use front.*
+use audio.names.{N_OPEN, N_CLOSE}
 pub mod gallery
 pub mod trial
 
@@ -26,7 +28,9 @@ pub struct Game {
     pub model: Sitter,
     pub show: Show,
     pub frozen: bool,        // a made-up moment stands still
+    pub after: f32,          // time toward the next tick once the match is won
     pub link: Link,          // the other players, or nobody: orders go out and come back here
+    pub front: Front,        // every page but the match
     pub log: [u32; 262144],   // the match so far, for `link`
 }
 /// What the page hands over each frame, before the events: see web/host.mjs.
@@ -41,6 +45,7 @@ pub const KEY_INSIDE: usize = 7usize  // 1 while the pointer is over the page an
 pub const KEY_READY: usize = 8usize   // 0..1, how much the forge has finished
 pub const KEY_SEED: usize = 9usize
 pub const KEY_NET: usize = 10usize    // 0 alone, 1 connecting, 2 in a room, 3 lost
+pub const KEY_TABS: usize = 11usize   // 1 when only tabs of this browser can play together
 pub const KEY_COUNT: usize = 15usize  // events
 pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 key up, 3 button down, 4 button up, 5 wheel, 6 letter, 7 focus lost), code, x, y
 
@@ -49,13 +54,10 @@ pub fn boot(mut g: Game, kept: [u32], seed: u32) {
     open_stage(mut g.stage)
     open_desk(mut g.desk)
     recall_wishes(mut g.desk, kept)
-    let mut s = setup()
-    s.seed = seed
-    // until there is a screen to choose on, the one who opens the page is Kessa
-    for i in 1usize..10usize { if s.champs[i] == 0 { s.champs[i] = s.champs[0]
-        s.champs[0] = 0 } }
+    open_front(mut g.front, kept, seed)
     g.link.seed = seed
-    g.link.alone_with(s)
+    g.link.alone()
+    g.link.leave()               // a link that begins as zeros would think itself in a room
 }
 @export("frame")
 pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
@@ -82,42 +84,78 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
         gallery.sheet(mut g.pen, g.scene - SHEETS)
         g.pen.send(mut g.deck)
         return }
-    match_frame(mut g, post, dt, wide, high)
+    g.front.ready = keys[KEY_READY]
+    g.front.tabs = keys[KEY_TABS] == 1.0
+    game_frame(mut g, post, dt, wide, high)
 }
-fn match_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
-    let alone = g.link.wire == WIRE_NONE
+fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
     g.link.hear(post)
-    control(mut g.desk, g.world, mut g.stage, mut g.pen, g.seat, g.link.between, alone)
+    let alone = g.link.wire == WIRE_NONE
+    listen(mut g.front, mut g.pen, mut g.link, mut g.desk)
+    let playing = g.front.page == AT_MATCH
+    let page = g.desk.page
+    if playing && g.front.sheet == SHEET_NONE { control(mut g.desk, g.world, mut g.stage, mut g.pen, g.seat, g.link.between, alone) }
     // while a made-up moment stands still, orders wait where tools/hands.mjs reads them
     if !g.frozen { for o in orders_of(mut g.desk, g.seat) { g.link.order(o) } }
-    g.link.paused = alone && g.desk.paused
+    g.link.paused = alone && playing && (g.desk.paused || g.front.sheet != SHEET_NONE)
     // a hard blow holds time for a moment, as long as nobody else has to wait for it
     let slow = if alone && g.stage.fx.freeze > 0.0 { 0.15 } else { 1.0 }
     let ticks = if g.frozen { 0 } else { g.link.advance(dt * slow, mut g.log) }
     if g.link.opens() { open_match(mut g.world, g.link.lobby.setup)
         clear_desk(mut g.desk)
+        g.front.past.wipe()
+        g.after = 0.0
         g.seat = 0 }
     if !g.frozen && g.link.lobby.seat() >= 0 { g.seat = g.link.lobby.seat() }
     for _ in 0..ticks { let orders = g.link.turn()
         step(mut g.world, orders)
         if g.link.sums() { g.link.sum(hash(g.world)) }
+        g.front.past.note(g.world)
         if !g.link.hurry { notice(mut g.stage, g.world, g.seat, mut g.deck)
             hear_of(mut g.desk, g.world, g.seat) } }
     g.link.over(g.world.winner)
-    mail(mut g.link, mut g.deck)
-    let k = g.link.between
-    look(mut g.stage, g.world, g.seat, g.desk.hands, dt, k)
+    if g.link.lobby.phase == PHASE_OVER { afterwards(mut g, dt) }
+    follow(mut g.front, mut g.link, g.world, g.frozen, dt)
+    let mut k = dress(mut g.front, g.link, mut g.world, mut g.stage, mut g.deck, dt)
+    if g.front.page == AT_LOAD { curtain(mut g.stage, mut g.deck, wide, high)
+        show(mut g.front, mut g.pen, mut g.link, mut g.desk, mut g.stage.ear, g.world, mut g.deck)
+        mail(mut g.link, mut g.deck)
+        pointer(g.desk, g.world, mut g.pen, g.seat, mut g.deck)
+        g.pen.send(mut g.deck)
+        return }
+    if g.front.set == SET_MATCH { k = if g.after > 0.0 { g.after / DT } else { g.link.between }
+        look(mut g.stage, g.world, g.seat, g.desk.hands, dt, k)
+        gaze(g.front, mut g.stage, g.world, g.seat) }
     g.stage.hover = g.desk.under + 1
     let me = g.world.units[g.seat.to_usize()]
     let a = aiming(g.desk, g.world, g.stage, g.pen, g.seat)
-    if a.on && me.hp > 0.0 { show_aim(mut g.stage.fx, a.aim, me.old + (me.pos - me.old) * k, a.at) }
-    draw(mut g.stage, g.world, mut g.deck, dt, k, g.seat, wide, high)
-    glass(mut g.desk, g.world, g.stage, mut g.pen, mut g.deck, g.seat, k, alone)
+    if g.front.page == AT_MATCH && a.on && me.hp > 0.0 { show_aim(mut g.stage.fx, a.aim, me.old + (me.pos - me.old) * k, a.at) }
+    if g.front.set == SET_DREAM { draw(mut g.stage, g.front.land, mut g.deck, dt, k, 0, wide, high) } else { draw(mut g.stage, g.world, mut g.deck, dt, k, g.seat, wide, high) }
+    veil(g.front, mut g.pen)
+    if g.front.page == AT_MATCH { glass(mut g.desk, g.world, g.stage, mut g.pen, mut g.deck, g.seat, k, alone)
+        overlay(mut g.front, mut g.pen, g.link, g.world)
+        if g.desk.asking { g.desk.asking = false
+            g.front.sheet = SHEET_HOW }
+        sheets(mut g.front, mut g.pen, mut g.desk, mut g.deck)
+        if g.desk.page != page { sound_tap(mut g.deck, if g.desk.page == PAGE_NONE { N_CLOSE } else { N_OPEN }) }
+        if g.desk.leaving { g.desk.leaving = false
+            sound_hush(mut g.deck)
+            quit(mut g.front, mut g.link) } } else { show(mut g.front, mut g.pen, mut g.link, mut g.desk, mut g.stage.ear, g.world, mut g.deck) }
+    mail(mut g.link, mut g.deck)
+    pointer(g.desk, g.world, mut g.pen, g.seat, mut g.deck)
     g.pen.send(mut g.deck)
     glass_heard(mut g.stage.ear, g.pen.hot, g.pen.clicked, mut g.deck)
     if g.desk.denied >= 0 && g.desk.denied_t <= 0.0 { glass_refused(mut g.deck, hindrance(g.world, g.seat, g.desk.denied) == 3) }
     sound_levels(mut g.stage.ear, g.desk.wish.loud, g.desk.wish.under, g.desk.wish.effects, mut g.deck)
 }
+/// Once a match is won no more ticks come; the land itself goes on a little, so that the Heartwell can break.
+fn afterwards(mut g: Game, dt: f32) {
+    if g.world.winner < 0 || g.world.over_t > 12.0 { return }
+    g.after += dt
+    while g.after >= DT { g.after -= DT
+        let none: Vec<Order> = Vec.new()
+        step(mut g.world, none)
+        notice(mut g.stage, g.world, g.seat, mut g.deck) } }
 
 /// Hands to the page what the link wants to say to it and through it.
 fn mail(mut l: Link, mut d: Deck) {
@@ -157,6 +195,27 @@ pub fn give(mut g: Game, kind: i32, a: i32, target: i32, x: f32, y: f32) { g.lin
 @export("hash_now")
 pub fn hash_now(g: Game) -> u32 { hash(g.world) }
 
+// ---------------------------------------------------------------- for tools/menutest.mjs
+/// Which page is open: front.AT_*.
+@export("at_page")
+pub fn at_page(g: Game) -> i32 { g.front.page }
+/// Where something that can be clicked lies, in pixels; `axis` 0 is x, 1 y. Below 0 when it is not to be seen.
+@export("spot_at")
+pub fn spot_at(g: Game, id: i32, axis: i32) -> f32 { let p = g.pen.whereabouts(id)
+    if axis == 0 { p.x } else { p.y } }
+/// The newest line of the chat: 0 what kind it is (net.SAY_*), 1 how many letters it has; -1 for none.
+@export("last_said")
+pub fn last_said(g: Game, what: i32) -> i32 { if g.link.said_n == 0 { return -1 }
+    let s = g.link.said[((g.link.said_n - 1) % 24).to_usize()]
+    if what == 0 { s.what } else { s.n } }
+@export("can_start")
+pub fn can_start(g: Game) -> i32 { if g.link.lobby.can_start() { 1 } else { 0 } }
+/// Holds the lens of whatever land is shown still, for looking at places. `away` 0 lets go of it.
+@export("gaze")
+pub fn hold_gaze(mut g: Game, x: f32, y: f32, z: f32, yaw: f32, pitch: f32, away: f32, fov: f32) {
+    g.front.gaze = away > 0.0
+    g.front.lens = Lens { focus: vec3(x, y, z), yaw: yaw, pitch: pitch, away: away, fov: fov } }
+
 // ---------------------------------------------------------------- for tools/atelier.mjs
 /// Shows one model instead of the game. Angles in radians.
 @export("sit")
@@ -175,9 +234,9 @@ pub fn sit(mut g: Game, mesh: i32, act: i32, t: f32, n: i32, time: f32, yaw: f32
     g.stage.air.lens = Lens { focus: vec3(0.0, high, 0.0), yaw: 0.0, pitch: pitch, away: away, fov: 0.44 }
 }
 /// The free numbers a kit keeps (see cast.Cue `charge`), for the model on show. From 4 on: white flash, dissolved, power, opacity,
-/// magic lying on it (see view.Sitter).
+/// magic lying on it (see view.Sitter), health.
 @export("charge")
-pub fn charge(mut g: Game, i: i32, v: f32) { match i { 4 => { g.model.flash = v }, 5 => { g.model.gone = v }, 6 => { g.model.power = v }, 7 => { g.model.clear = v }, 8 => { g.model.coat = v }, _ => { g.model.charge[(i % 4).to_usize()] = v } } }
+pub fn charge(mut g: Game, i: i32, v: f32) { match i { 4 => { g.model.flash = v }, 5 => { g.model.gone = v }, 6 => { g.model.power = v }, 7 => { g.model.clear = v }, 8 => { g.model.coat = v }, 9 => { g.model.hp = v }, _ => { g.model.charge[(i % 4).to_usize()] = v } } }
 
 // ---------------------------------------------------------------- for tools/fxsheet.mjs
 /// Shows one effect instead of the game (see view/src/fx/stage.slime for the numbers), looked at from `away`, `x` and `z` beside the stage.
@@ -215,9 +274,10 @@ pub fn gallery_scene(mut g: Game, n: i32) { g.scene = SHEETS + n }
 /// A made-up moment of a match (trial.slime), standing still so the glass can be judged. `mood` 0 is the fight itself.
 @export("moment")
 pub fn moment(mut g: Game, seat: i32, champ: i32, mood: i32) {
-    let _ = g.link.opens()       // the match that waits must not open over it
     open_match(mut g.world, setup())
     g.scene = 0
+    g.link.alone_with(setup())   // whoever thaws it finds a match at home
+    let _ = g.link.opens()       // which must not open over the moment
     g.seat = seat
     g.frozen = true
     open_desk(mut g.desk)

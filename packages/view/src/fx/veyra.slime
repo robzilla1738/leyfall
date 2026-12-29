@@ -1,4 +1,5 @@
-//! Veyra, the Night Moth: cuts of crimson light, black wings, silver powder.
+//! Veyra, the Night Moth: cuts of crimson light, black wings, silver powder, and pairs of eyes that open in the dark.
+//! Looks: 30 a crescent blade, 31 the husk bursts, 32 the path of Flit, 33 a cut of Eclipse, 34 Flit is given back, 35 she struck from behind.
 use kit.*
 use wire.*
 use sim.*
@@ -7,95 +8,205 @@ use crate.fx.verbs.*
 use crate.fx.common.*
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
+const PALE: vec3 = vec3(1.25, 1.05, 1.35)      // the light on her blades
+const BONE: vec3 = vec3(1.05, 0.92, 0.95)      // her empty skin
 
 /// Moths of shadow with one lit edge that scatter upward.
 fn moths(mut x: Fx, at: vec3, n: i32, speed: f32) {
     let h = hue(SHADE)
-    for i in 0..n { let o = x.any_way()
-        let s = Speck { at: at + o * 0.4, go: vec3(o.x, abs(o.y) + 0.4, o.z) * speed, drag: 1.6, fall: -0.8, curl: 6.0, life: x.dice.span(0.8, 1.6), hold: 0.6, size: 0.26, grow: 0.15, turn: x.dice.span(-0.6, 0.6), spin: x.dice.span(-3.0, 3.0), ink: h.deep * 2.0, core: if i % 2 == 0 { h.ink * 1.6 } else { h.two * 1.6 }, cover: 0.95, shape: SPR_MOTH, ..speck() }
+    for _i in 0..n { let o = x.any_way()
+        let s = Speck { at: at + o * 0.4, go: vec3(o.x, abs(o.y) + 0.4, o.z) * speed, drag: 1.6, fall: -0.8, curl: 6.0, life: x.dice.span(0.8, 1.6), hold: 0.6, size: 0.26, grow: 0.15, turn: x.dice.span(-0.6, 0.6), spin: x.dice.span(-3.0, 3.0),
+            ink: h.deep * 1.8, core: h.ink * 1.2, cover: 0.96, shape: SPR_MOTH, ..speck() }
         x.fling(s) }
 }
-fn powder(mut x: Fx, at: vec3, n: i32, speed: f32) {
+/// The dust of her wings: hangs, turns and goes down slowly.
+fn powder(mut x: Fx, at: vec3, go: vec3, n: i32, speed: f32) {
     let h = hue(ASTRAL)
     for _i in 0..n { let o = x.any_way()
-        let s = Speck { at: at + o * 0.4, go: o * speed, drag: 3.0, fall: 0.7, curl: 1.4, life: x.dice.span(0.8, 1.8), hold: 0.3, size: x.dice.span(0.06, 0.15), grow: 0.02, ink: if x.dice.luck(0.5) { h.ink * 1.5 } else { h.two * 1.3 }, core: h.core, cover: 0.0, shape: if x.dice.luck(0.3) { SPR_STAR } else { SPR_MOTE }, ..speck() }
+        let s = Speck { at: at + o * 0.4, go: go + o * speed, drag: 3.0, fall: 0.7, curl: 1.4, life: x.dice.span(0.8, 1.8), hold: 0.3, size: x.dice.span(0.06, 0.15), grow: 0.02, ink: if x.dice.luck(0.5) { h.ink * 1.5 } else { h.two * 1.3 }, core: h.core, cover: 0.0,
+            shape: if x.dice.luck(0.4) { SPR_GLINT } else { SPR_MOTE }, floor: 2, ..speck() }
         x.fling(s) }
 }
+/// Two eyes open for a moment over somebody's back.
+fn eyes(mut x: Fx, at: vec3, apart: f32, size: f32, secs: f32) {
+    let h = hue(SHADE)
+    for k in 0..2 { let o = vec3((2.0 * k.to_f32() - 1.0) * apart, 0.0, 0.0)
+        x.fling(Speck { at: at + o, life: secs, hold: 0.5, size: size * 0.5, grow: size * 1.1, ink: h.deep, core: h.deep, cover: 0.9, shape: SPR_BUBBLE, traits: AFLOAT, ..speck() })
+        x.fling(Speck { at: at + o, life: secs, hold: 0.6, size: size * 0.45, grow: size, ink: h.ink * 1.7, core: h.core * 1.1, cover: 0.3, shape: SPR_EYE, traits: AFLOAT + LATE, ..speck() }) }
+}
+fn ahead(w: World, e: Event) -> vec2 { if len2(e.dir) > 0.1 { dir2(e.dir) } else { from_heading(w.units[e.who.to_usize()].face) } }
+fn from_her(w: World, e: Event) -> vec2 { if e.who < 0 { return vec2(0.0, 1.0) }
+    dir2(w.units[e.target.to_usize()].pos - w.units[e.who.to_usize()].pos + vec2(0.001, 0.001)) }
+
 pub fn cast(mut x: Fx, w: World, e: Event) {
     let at = part(x, w, e.who, 0.0)
-    let mid = part(x, w, e.who, 0.5)
-    let d = if len2(e.dir) > 0.1 { dir2(e.dir) } else { from_heading(w.units[e.who.to_usize()].face) }
+    let mid = part(x, w, e.who, 0.55)
+    let d = ahead(w, e)
+    let on = vec3(d.x, 0.0, d.y)
+    let side = vec3(d.y, 0.0, 0.0 - d.x)
     match e.a {
-        0 => { for k in 0..3 { let a = heading(d) + (k - 1).to_f32() * 0.35
-                x.wait = k.to_f32() * 0.03
-                slash(mut x, mid, from_heading(a), SHADE, 1.4, if k == 1 { 0.3 } else { -0.3 }, 0.22) }
-            x.wait = 0.0
-            burst(mut x, mid, SHADE, 5, 4.0, 0.36) }
-        1 => { smoke(mut x, mid, SHADE, 6, 2.0, 0.6)
-            moths(mut x, mid, 9, 2.6)
-            powder(mut x, mid, 16, 2.6)
-            x.lay(Print { at: at, radius: 1.5, life: 0.8, rise: 0.25, hold: 0.2, ink: hue(SHADE).ink, core: hue(SHADE).core * 0.6, drawing: D_CIRCLE, number: 5.0, seed: 0.2, ..print() }) }
-        2 => { let to = over(w.units[e.who.to_usize()].pos + d * 4.5, 0.8)
-            streak(mut x, mid, to, UP * 0.2, SHADE, 0.62, 0.42)
-            moths(mut x, mid, 4, 2.0)
-            shock(mut x, at, SHADE, 1.4, 0.25) }
+        0 => { // the wings fly open and the blades leave both hands
+            for k in 0..2 { let o = 1.0 - 2.0 * k.to_f32()
+                flash(mut x, mid + side * (0.75 * o) + on * 0.3, SHADE, 0.6)
+                streak(mut x, mid - side * (0.2 * o), mid + side * (1.1 * o) + on * 0.5, on * 0.5, SHADE, 0.30, 0.22) }
+            cut(mut x, mid + on * 0.2, d, 1.7, 0.12, 0.20)
+            powder(mut x, mid, on * 3.0, 14, 2.4)
+            gust(mut x, at, ASTRAL, 1.7, 0.35) }
+        1 => { // a seam of light down the skin, and she is out of it
+            streak(mut x, at + UP * 0.2, at + UP * 2.2, on * 0.12, ASTRAL, 0.16, 0.30)
+            flash(mut x, mid + UP * 0.3, ASTRAL, 1.0)
+            moths(mut x, mid + UP * 0.4, 8, 2.8)
+            powder(mut x, mid, UP * 1.2, 18, 2.6)
+            shock(mut x, at, ASTRAL, 1.3, 0.3) }
+        2 => { shock(mut x, at, SHADE, 1.2, 0.22)
+            powder(mut x, mid, on * 4.0, 10, 2.0)
+            moths(mut x, mid, 2, 2.0) }
         _ => { eclipse(mut x, w, e, at) }
     }
 }
-/// The sun over the victim goes black: a dark disc with a burning rim, night on the ground.
+/// The ground round the victim goes black like a covered sun, with fire all round its rim.
 fn eclipse(mut x: Fx, w: World, e: Event, at: vec3) {
     let on = if e.target >= 0 { e.target } else { e.who }
     let g = part(x, w, on, 0.0)
     let h = hue(SHADE)
     moths(mut x, at + UP, 10, 4.0)
     x.on = on
-    let sun = part(x, w, on, 1.0) + UP * 2.4
-    x.lay(Print { at: g, radius: 3.4, life: 1.7, rise: 0.25, hold: 0.7, ink: h.ink, core: h.core * 0.7, much: 0.9, drawing: D_POOL, number: 5.0, seed: 0.4, layer: 0, ..print() })
-    x.fling(Speck { at: sun, life: 1.6, hold: 0.8, size: 0.3, grow: 2.1, spin: 0.5, ink: h.ink * 1.5, core: h.core, cover: 0.0, shape: SPR_BURST, traits: AFLOAT, ..speck() })
-    x.fling(Speck { at: sun, life: 1.6, hold: 0.8, size: 0.2, grow: 1.15, ink: h.ink * 2.0, core: h.core * 1.2, cover: 0.1, shape: SPR_RING, traits: AFLOAT, ..speck() })
-    x.fling(Speck { at: sun + UP * 0.01, life: 1.6, hold: 0.8, size: 0.2, grow: 1.05, ink: vec3(0.02, 0.004, 0.02), core: vec3(0.02, 0.004, 0.02), cover: 1.0, shape: SPR_BUBBLE, traits: AFLOAT + LATE, ..speck() })
+    x.fling(Speck { at: g + UP * 0.12, life: 1.3, hold: 0.75, size: 2.7, grow: 3.3, spin: 0.35, ink: h.ink * 0.4, core: h.core * 0.25, cover: 0.0, shape: SPR_HALO, traits: FLAT + AFLOAT, ..speck() })
+    x.fling(Speck { at: g + UP * 0.12, life: 1.3, hold: 0.75, size: 1.4, grow: 4.2, turn: 0.3, spin: 0.35, ink: h.ink * 0.32, core: h.core * 0.2, cover: 0.0, shape: SPR_BURST, traits: FLAT + AFLOAT, ..speck() })
+    x.lay(Print { at: g, radius: 2.6, life: 1.35, rise: 0.20, hold: 0.7, ink: h.ink, core: h.core * 0.7, much: 0.85, drawing: D_POOL, number: 5.0, seed: 0.4, layer: 1, ..print() })
+}
+/// A thin crescent of pale metal with a crimson edge, across `d`.
+fn cut(mut x: Fx, at: vec3, d: vec2, size: f32, lean: f32, secs: f32) {
+    let turned = qmul(turn(UP, heading(d)), turn(vec3(0.0, 0.0, 1.0), if lean < 0.0 { PI + lean } else { lean }))
+    for k in 0..2 { let wide = size * (0.95 - 0.10 * k.to_f32())
+        x.conjure(Form { at: at, face: turned, wide: wide * 0.8, wide_to: wide * 1.1, high: size * (0.42 - 0.24 * k.to_f32()), high_to: size * (0.30 - 0.18 * k.to_f32()), life: secs, ink: if k == 0 { hue(SHADE).ink * 1.2 } else { PALE * 1.7 }, core: if k == 0 { hue(SHADE).core } else { vec3(2.6) }, cover: 0.3, mesh: MESH_CRESCENT, pattern: G_BLADE, ..form() }) }
 }
 pub fn hit(mut x: Fx, w: World, e: Event) {
     let at = part(x, w, e.target, 0.5)
-    let h = hue(SHADE)
-    if e.a == 3 { // from five sides
-        let a = x.dice.span(0.0, TAU)
-        let d = vec3(sine(a), x.dice.span(-0.35, 0.35), cosine(a))
-        streak(mut x, at - d * 2.4, at + d * 2.4, UP * 0.3, SHADE, 0.30, 0.26)
-        let lean = x.dice_tilt()
-        slash(mut x, at, vec2(d.x, d.z), SHADE, 1.9, lean, 0.24)
-        flash(mut x, at, SHADE, 0.9)
-        burst(mut x, at, SHADE, 6, 6.0, 0.4)
-        moths(mut x, at, 1, 3.0)
-        return }
-    if e.a == 1 { powder(mut x, at, 10, 4.0)
-        flash(mut x, at, ASTRAL, 0.7)
-        return }
+    let d = from_her(w, e)
+    let through = vec3(d.x, 0.0, d.y)
     let lean = x.dice_tilt()
-    slash(mut x, at, way_to(w, e), SHADE, 1.3, lean, 0.22)
-    burst(mut x, at, SHADE, 6, 5.0, 0.38)
-    x.fling(Speck { at: at, life: 0.2, size: 0.5, grow: 1.1, turn: 0.4, ink: h.ink * 1.4, core: h.core, cover: 0.2, shape: SPR_CLAW, traits: AFLOAT, ..speck() })
+    match e.a {
+        1 => { powder(mut x, at, UP, 8, 3.5)
+            flash(mut x, at, ASTRAL, 0.7) }
+        2 => { // she went through: the cut runs on behind it
+            streak(mut x, at - through * 1.5, at + through * 1.9, UP * 0.25, SHADE, 0.26, 0.24)
+            cut(mut x, at, d, 1.3, lean, 0.20)
+            burst(mut x, at, SHADE, 5, 5.0, 0.36) }
+        3 => { // from the side she stands on, right through
+            let up = lean * 0.7
+            streak(mut x, at - through * 2.0 - UP * up, at + through * 2.4 + UP * up, UP * 0.2, SHADE, 0.32, 0.26)
+            cut(mut x, at, d, 1.8, lean, 0.22)
+            flash(mut x, at, SHADE, 0.8)
+            burst(mut x, at, SHADE, 5, 6.0, 0.4)
+            powder(mut x, at - through * 1.2, through * 2.0, 6, 2.0)
+            // the last one ends it
+            if w.units[e.who.to_usize()].own[2usize] < 0.25 { shock(mut x, over(flat(at), 0.0), SHADE, 2.6, 0.28)
+                moths(mut x, at, 7, 4.5)
+                if e.who == x.seat || e.target == x.seat { shake(mut x, at, 0.10) } } }
+        _ => { cut(mut x, at, d, 1.1, lean, 0.20)
+            burst(mut x, at, SHADE, 5, 5.0, 0.36)
+            powder(mut x, at, through * 2.5, 5, 1.5) }
+    }
 }
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     let at = over(e.at, 0.0)
-    if z.slot == 1 { flash(mut x, at + UP * 0.8, ASTRAL, 1.4)
-        powder(mut x, at + UP * 0.8, 40, 7.0)
-        burst(mut x, at + UP * 0.8, ASTRAL, 10, 6.5, 0.5)
-        shock(mut x, at, ASTRAL, max(e.amount, 1.6), 0.3)
-        moths(mut x, at + UP * 0.8, 5, 3.0)
-        return }
-    school_fire(mut x, at, dir2(e.dir), max(e.amount, 1.0), z.reach, SHADE)
+    match e.a {
+        31 => { // the empty skin flies apart into shards and stars
+            let mid = at + UP * 0.9
+            flash(mut x, mid, ASTRAL, 1.6)
+            for _i in 0..14 { let o = x.any_way()
+                let s = Speck { at: mid + vec3(o.x * 0.3, o.y * 0.7, o.z * 0.3), go: vec3(o.x * 6.0, abs(o.y) * 4.0 + 1.0, o.z * 6.0), drag: 1.8, fall: 9.0, life: x.dice.span(0.5, 0.9), hold: 0.6, size: x.dice.span(0.14, 0.26), grow: 0.10, turn: x.dice.span(0.0, TAU), spin: x.dice.span(-9.0, 9.0),
+                    ink: BONE, core: BONE * 1.2, cover: 0.97, shape: if x.dice.luck(0.5) { SPR_PETAL } else { SPR_CHUNK }, floor: 1, ..speck() }
+                x.fling(s) }
+            powder(mut x, mid, UP, 26, 6.5)
+            burst(mut x, mid, ASTRAL, 9, 6.5, 0.45)
+            shock(mut x, at, ASTRAL, max(e.amount, 1.6), 0.28)
+            moths(mut x, mid, 4, 3.0)
+            stain(mut x, at, ASTRAL, max(e.amount, 1.6) * 0.7, 1.4) }
+        34 => { // Flit is given back: what it cost flows home
+            x.on = e.who
+            let mid = part(x, w, e.who, 0.6)
+            gather(mut x, mid, 1.3, SHADE, 7, 0.22)
+            sign(mut x, mid + UP * 1.5, SPR_MOTH, SHADE, 0.42, 0.7)
+            shock(mut x, at, SHADE, 1.1, 0.22) }
+        35 => { let on = at + UP * 1.5
+            eyes(mut x, on, 0.40, 0.42, 0.34)
+            powder(mut x, on, UP, 5, 2.0) }
+        _ => {}
+    }
 }
-pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) { school_bolt(mut x, i, at, go, b.age, SHADE, if b.slot < 0 { 0.7 } else { 1.25 }) }
-pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { burst(mut x, at, SHADE, 5, 4.0, 0.36) }
-pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) { if age >= z.fuse { school_zone(mut x, z, at, age - z.fuse, z.life - z.fuse, magic_of(3, max(z.slot, 0))) } }
-/// Powder falls from the wings; a dash leaves shadow.
+/// A crescent that spins flat through the air and leaves a thin cut and powder behind.
+pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
+    let h = hue(SHADE)
+    let a = b.age * 26.0 + i.to_f32()
+    for k in 0..2 { let lit = k == 1
+        x.fling(Speck { at: at, life: 0.0, size: if lit { 0.50 } else { 0.62 }, turn: a, ink: if lit { PALE * 1.2 } else { h.ink * 1.6 }, core: if lit { vec3(2.4) } else { h.core }, cover: if lit { 0.7 } else { 0.4 }, shape: SPR_SLASH, traits: AFLOAT + (if lit { LATE } else { 0 }), ..speck() }) }
+    let s = dir3(cross3(go, UP))
+    x.wake(bolt_key(i, 0), at + s * (0.34 * sine(a)), 0.10, 0.22, h.ink * 1.7, 0.35, R_BRUSH, false)
+    x.wake(bolt_key(i, 1), at - s * (0.34 * sine(a)), 0.06, 0.18, PALE, 0.2, R_BRUSH, false)
+    x.light(at, 2.6, h.ink * 1.1, 0.0)
+    for _k in 0..x.many(22.0) { powder(mut x, at, go * 1.5, 1, 0.6) }
+}
+pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { powder(mut x, at, go * 2.0, 7, 1.6)
+    spray(mut x, at, go, SHADE, 2, 3.5, 0.28, 0.6) }
+pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    // powder hangs over the way she flew
+    if z.look == 32 { for _k in 0..x.many(60.0) { let far = x.dice.unit() * z.reach
+        let p = over(z.pos + z.dir * far, 1.0)
+        powder(mut x, p, UP * 0.4, 1, 0.8) } }
+}
+/// Powder falls from the wings; a dash leaves two threads wound round each other; whoever carries her mark is circled by two small moons.
 pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
     let u = w.units[i.to_usize()]
     let mid = part(x, w, i, 0.55)
-    if u.dash_t > 0.0 { trail(mut x, unit_key(i, 2), mid, SHADE, 0.55, 0.36)
-        if x.many(20.0) > 0 { moths(mut x, mid, 1, 1.0) } }
-    if u.state[6usize] <= 0.0 && x.many(3.0) > 0 { powder(mut x, mid, 1, 0.5) }
+    let f = from_heading(u.face)
+    let side = vec3(f.y, 0.0, 0.0 - f.x)
+    let hidden = u.state[S_UNSEEN.to_usize()] > 0.0
+    if u.dash_t > 0.0 { let a = x.time * 24.0
+        let o = side * (0.62 * sine(a)) + UP * (0.62 * cosine(a))
+        x.wake(unit_key(i, 2), mid + o, 0.16, 0.34, hue(SHADE).ink * 1.5, 0.6, R_BRUSH, false)
+        x.wake(unit_key(i, 3), mid - o, 0.10, 0.34, PALE, 0.3, R_BRUSH, false)
+        for _k in 0..x.many(40.0) { powder(mut x, mid, vec3(0.0), 1, 1.0) } }
+    if x.many(if hidden { 9.0 } else { 3.5 }) > 0 { powder(mut x, mid + UP * 0.3, vec3(0.0), 1, 0.5) }
+    if hidden && x.many(5.0) > 0 { moths(mut x, mid, 1, 0.8) }
+    // behind a foe the spots on her wings light up
+    let near = u.own[0usize]
+    if near > 0.05 { let glint = hue(SHADE)
+        x.light(mid - vec3(f.x, 0.0, f.y) * 0.4, 3.0 * near, glint.ink * (1.3 * near), 0.0) }
+    husk(mut x, w, i)
+    for k in 0..300 { let v = w.units[k.to_usize()]
+        if v.kind == K_NONE || v.hp <= 0.0 { continue }
+        let left = v.state[S_MARK.to_usize()]
+        if left > 0.0 && v.source[S_MARK.to_usize()] == i { let waist = part(x, w, k, 0.62)
+            moons(mut x, waist, v.radius, left) }
+        // she alone sees where a back is
+        if i == x.seat && v.kind == K_CHAMP && v.team != u.team && dist(v.pos, u.pos) < 5.5 && shown(w, k, u.team) { back(mut x, v, near) } }
 }
-fn way_to(w: World, e: Event) -> vec2 { if e.who < 0 { return vec2(0.0, 1.0) }
-    dir2(w.units[e.target.to_usize()].pos - w.units[e.who.to_usize()].pos + vec2(0.001, 0.001)) }
+/// Her empty skin works from inside, more and more, until it goes.
+fn husk(mut x: Fx, w: World, i: i32) {
+    let u = w.units[i.to_usize()]
+    let left = u.own[1usize]
+    if left <= 0.0 { return }
+    let at = over(vec2(u.own[6usize], u.own[7usize]), 0.0)
+    let grown = 1.0 - left
+    warn_disc(mut x, at, 2.2, u.team, grown)
+    for _k in 0..x.many(4.0 + 26.0 * grown * grown) { let o = x.any_way()
+        let s = Speck { at: at + UP * (0.95 + 0.7 * o.y) + vec3(o.x, 0.0, o.z) * 0.42, go: vec3(o.x, 0.6, o.z) * 0.5, life: 0.35, hold: 0.2, size: 0.10 + 0.10 * grown, grow: 0.03, ink: hue(ASTRAL).ink * 1.6, core: hue(ASTRAL).core, cover: 0.0, shape: SPR_GLINT, traits: AFLOAT, ..speck() }
+        x.fling(s) }
+    x.light(at + UP * 0.9, 1.6 + 2.0 * grown, hue(ASTRAL).ink * (0.4 + grown * grown), 0.0)
+}
+fn moons(mut x: Fx, at: vec3, r: f32, left: f32) {
+    let h = hue(SHADE)
+    let a = x.time * 3.2
+    let whole = min(left * 2.0, 1.0)
+    for k in 0..2 { let b = a + PI * k.to_f32()
+        let p = at + vec3(sine(b), 0.10 * sine(b * 2.0), cosine(b)) * (r + 0.42)
+        show(mut x, p, SPR_SLASH, 0.27 * whole, 0.0 - b, h.ink * 1.7, h.core, 0.5)
+        show(mut x, p, SPR_SLASH, 0.18 * whole, 0.0 - b, PALE, vec3(2.2), 0.3) }
+}
+fn back(mut x: Fx, v: Unit, near: f32) {
+    let d = from_heading(v.face) * -1.0
+    let p = over(v.pos + d * (v.radius + 0.35), 0.06)
+    x.fling(Speck { at: p, life: 0.0, size: 0.62, turn: heading(d), ink: hue(SHADE).ink * (0.5 + 1.2 * near), core: hue(SHADE).core * (0.4 + near), cover: 0.25, shape: SPR_SLASH, traits: FLAT, ..speck() })
+}

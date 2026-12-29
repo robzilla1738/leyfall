@@ -1,0 +1,331 @@
+//! Reedstalkers: waders tied together out of reeds, rushes and old bone, with a marsh light where a bird has its heart. They stand on one leg
+//! so long that moss forgets they are alive; then the neck goes off like a spring.
+use kit.*
+use wire.*
+use sculpt.*
+use crate.rig.*
+
+// singles
+const BODY: i32 = 1
+const NECK: i32 = 2      // four
+const HEAD: i32 = 6
+const BILL: i32 = 7
+const CREST: i32 = 8
+const TAIL: i32 = 9      // the middle of the fan, then its left and its right side
+// pairs, left first
+const WING: i32 = 12
+const HIP: i32 = 14
+const KNEE: i32 = 16
+const FOOT: i32 = 18
+
+const SPINE: [vec4; 5] = [vec4(0.0, 1.50, 0.18, 0.105), vec4(0.0, 1.70, 0.40, 0.078), vec4(0.0, 1.96, 0.38, 0.062), vec4(0.0, 2.18, 0.30, 0.054), vec4(0.0, 2.36, 0.36, 0.050)]
+
+pub fn wader_rig() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(0, 0.0, 1.42, -0.12)
+    r.string(BODY, SPINE, 4)
+    r.joint(HEAD - 1, 0.0, 2.36, 0.36)
+    r.joint(HEAD, 0.0, 2.32, 0.46)
+    r.joint(HEAD, 0.0, 2.45, 0.28)
+    r.joint(BODY, 0.0, 1.40, -0.56)
+    r.joint(TAIL, 0.05, 1.40, -0.58)
+    r.joint(TAIL, -0.05, 1.40, -0.58)
+    r.pair(BODY, 0.17, 1.56, 0.12)
+    r.pair(BODY, 0.12, 1.32, -0.08)
+    r.pair(HIP, 0.17, 0.72, -0.20)
+    r.pair(KNEE, 0.17, 0.04, 0.0)
+    r }
+
+const BONE: u32 = 0xeee4cbu32
+const INK: u32 = 0x2a2236u32       // the point of the bill
+const DEEP: u32 = 0x1f5a56u32      // reeds where they stood in water
+const REED: u32 = 0x5c9a5eu32
+const STRAW: u32 = 0xe6c878u32
+const RUSH: u32 = 0x7a4424u32      // the velvet of a cattail
+const CORD: u32 = 0xc8482cu32
+const MARSH: u32 = 0x7dffb4u32
+
+pub fn wader_body(mut s: Shape) {
+    skull(mut s)
+    sheaf(mut s)
+    neck(mut s)
+    fan(mut s)
+    let half = s.mark()
+    wing(mut s)
+    leg(mut s)
+    s.mirror(half, WING)
+}
+/// A long skull, and in front of it a spear.
+fn skull(mut s: Shape) {
+    let mut c = clay(0.0155, WING)
+    let bone = glaze(BONE, M_BONE, HEAD)
+    c.add(egg(vec3(0.0, 2.39, 0.40), vec3(0.108, 0.115, 0.170)), bone)
+    c.add(tube([vec4(0.0, 2.385, 0.44, 0.092), vec4(0.0, 2.365, 0.66, 0.062), vec4(0.0, 2.315, 1.00, 0.040), vec4(0.0, 2.235, 1.42, 0.004)]).oval(0.72, 1.0, vec3(0.0, 1.0, 0.0)).melt(0.03).fine(1.3), bone.fade(INK, 0.50, 0.78))
+    c.twin = true
+    c.carve(egg(vec3(0.092, 2.415, 0.470), vec3(0.050, 0.046, 0.058)).fine(1.4), glaze(0x1a1424u32, M_PLAIN, HEAD))
+    // a brow that makes it look cross
+    c.add(limb(vec3(0.035, 2.475, 0.58), vec3(0.120, 2.485, 0.36), 0.018, 0.026).melt(0.01), bone)
+    c.twin = false
+    c.open()
+    c.add(tube([vec4(0.0, 2.310, 0.44, 0.055), vec4(0.0, 2.285, 0.70, 0.036), vec4(0.0, 2.205, 1.28, 0.004)]).oval(0.72, 1.0, vec3(0.0, 1.0, 0.0)), bone.on(BILL).inked(0xd9caa6u32).fade(INK, 0.50, 0.78))
+    c.close(0.0)
+    c.fire(mut s, 540)
+    for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
+        s.stud(vec3(0.080 * x, 2.415, 0.472), vec3(x, 0.05, 0.35), 0.034, 0.030, glaze(MARSH, M_CRYSTAL, HEAD).lit(1.0), 7) }
+    // three rushes for a crest, the middle one longest
+    for i in 0..3 { let k = i.to_f32() - 1.0
+        s.vane(V_LEAF, vec3(0.035 * k, 2.47, 0.32), vec3(0.42 * k, 0.55, -1.0), vec3(0.1 * k, 1.0, 0.4), 0.62 - 0.14 * abs(k), 0.085, -0.32, glaze(DEEP, M_PETAL, CREST).fade(CORD, 0.35, 0.95).sheer(0.4).swaying(0.5), 4) }
+}
+/// The body: a sheaf bound at two places, bulging between them, so that the light inside shows through the gaps.
+fn sheaf(mut s: Shape) {
+    ball(mut s, vec3(0.0, 1.425, -0.08), vec3(0.165, 0.150, 0.250), glaze(MARSH, M_CRYSTAL, BODY).lit(0.9), 10, 7)
+    let inks = [REED, STRAW, DEEP, REED, 0xa8b45cu32, DEEP, STRAW]
+    for i in 0..13 { let a = i.to_f32() / 13.0 * TAU + 0.12
+        let d = vec3(sine(a) * 0.245, cosine(a) * 0.225, 0.0)
+        let j = hash1(i, 17u32)
+        let mid = vec3(0.0, 1.425, 0.0)
+        s.rod([set4(mid + d * 0.34 + vec3(0.0, 0.06, 0.30), 0.030), set4(mid + d * 0.94 + vec3(0.0, 0.0, 0.10), 0.047), set4(mid + d + vec3(0.0, 0.0, -0.14), 0.050), set4(mid + d * 0.62 + vec3(0.0, -0.015, -0.42), 0.040), set4(mid + d * (0.62 + 0.3 * j) + vec3(0.0, 0.0, -0.66 - 0.20 * j), 0.0)], glaze(inks[wrap_i(i * 3, 7).to_usize()], M_WOOD, BODY).fade(STRAW, 0.72, 1.0), 4, 6) }
+    // red cord, wound three times at the throat of the sheaf and at its waist
+    for k in 0..2 { let z = if k == 0 { 0.215 } else { -0.405 }
+        let r = if k == 0 { 0.165 } else { 0.185 }
+        s.turned(vec3(0.0, 1.425 + 0.05 * (1.0 - k.to_f32()), z), vec3(0.0, 0.12, 1.0), [vec2(r - 0.015, -0.050), vec2(r + 0.014, -0.030), vec2(r - 0.004, 0.0), vec2(r + 0.014, 0.030), vec2(r - 0.015, 0.050)], 10, glaze(CORD, M_CLOTH, BODY)) }
+    // ribs of whatever it was before
+    for i in 0..3 { let z = 0.13 - 0.12 * i.to_f32()
+        for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+            s.rod([vec4(0.03 * x, 1.675, z - 0.03, 0.016), vec4(0.235 * x, 1.58, z, 0.024), vec4(0.285 * x, 1.40, z + 0.03, 0.022), vec4(0.15 * x, 1.20, z + 0.07, 0.0)], glaze(BONE, M_BONE, BODY), 4, 5) } }
+}
+fn set4(p: vec3, r: f32) -> vec4 { vec4(p.x, p.y, p.z, r) }
+/// Rushes round a chain of little bones, and an apron of leaves at its root.
+fn neck(mut s: Shape) {
+    s.rod(SPINE, glaze(DEEP, M_WOOD, NECK).chained(5, 1).fade(REED, 0.2, 0.9), 6, 10)
+    for i in 0..5 { let k = (i.to_f32() + 0.55) / 5.0 * 4.0
+        let n = min(floor(k).trunc_i32(), 3)
+        let f = k - n.to_f32()
+        let a = SPINE[n.to_usize()]
+        let b = SPINE[(n + 1).to_usize()]
+        let at = blend3(a.xyz, b.xyz, f)
+        let way = dir3(b.xyz - a.xyz)
+        let r = blend(a.w, b.w, f)
+        s.turned(at - way * 0.032, way, [vec2(r * 0.9, 0.0), vec2(r * 1.40, 0.020), vec2(r * 1.30, 0.044), vec2(r * 0.9, 0.064)], 7, glaze(BONE, M_BONE, NECK + n))
+        s.vane(V_SCALE, at + vec3(0.0, way.z, 0.0 - way.y) * r, vec3(0.0, way.z, 0.0 - way.y) + way * 0.5, way, 0.11, 0.06, 0.1, glaze(BONE, M_BONE, NECK + n), 1) }
+    for i in 0..9 { let a = (i.to_f32() / 8.0 - 0.5) * 3.7
+        let o = vec3(sine(a), 0.0, cosine(a))
+        s.vane(V_LEAF, vec3(0.0, 1.56, 0.20) + vec3(o.x, 0.35 * (1.0 - o.z), o.z) * 0.10, vec3(o.x * 0.8, -1.0, o.z * 0.55), vec3(o.x, 0.45, o.z), 0.36 + 0.20 * hash1(i, 9u32), 0.085, 0.16, glaze(DEEP, M_PETAL, BODY).fade(STRAW, 0.45, 1.0).sheer(0.4).swaying(0.35), 3) }
+}
+/// Cattails, broken and whole, spread like a hand of cards.
+fn fan(mut s: Shape) {
+    for i in 0..7 { let k = i.to_f32() - 3.0
+        let a = k * 0.33
+        let j = hash1(i, 31u32)
+        let bone = if k > 0.5 { TAIL + 1 } else if k < -0.5 { TAIL + 2 } else { TAIL }
+        let d = dir3(vec3(sine(a), 0.62 - 0.05 * k * k + 0.12 * j, 0.0 - cosine(a)))
+        let long = 0.72 + 0.20 * j - 0.03 * k * k
+        let root = vec3(0.028 * k, 1.42, -0.54)
+        let end = root + d * long + vec3(0.0, -0.05, 0.0)
+        s.rod([set4(root, 0.022), set4(root + d * (long * 0.55), 0.016), set4(end, 0.013)], glaze(DEEP, M_WOOD, bone).fade(STRAW, 0.2, 0.9), 4, 2)
+        if i != 4 { s.rod([set4(end - d * 0.03, 0.030), set4(end + d * 0.03, 0.055), set4(end + d * 0.17, 0.055), set4(end + d * 0.24, 0.016), set4(end + d * 0.36, 0.0)], glaze(RUSH, M_VELVET, bone).fade(0xc98a4au32, 0.45, 0.8), 5, 5) }
+        s.vane(V_LEAF, root + vec3(0.02 * k, 0.02, 0.0), d + vec3(0.12 * (j - 0.5), -0.25, 0.0), vec3(0.0, 1.0, 0.3), long * 1.12, 0.105, 0.16, glaze(DEEP, M_PETAL, bone).fade(REED, 0.3, 0.9).sheer(0.45).swaying(0.3), 3) }
+}
+/// Long leaves laid over one another, the top ones shortest.
+fn wing(mut s: Shape) {
+    for row in 0..2 { for i in 0..(5 - row) { let k = i.to_f32() / 4.0
+            let f = row.to_f32()
+            let root = vec3(0.150 + 0.055 * k - 0.03 * f, 1.620 - 0.16 * k + 0.03 * f, 0.16 - 0.06 * k - 0.02 * f)
+            let way = vec3(0.30 - 0.12 * k, 0.05 - 0.30 * k, -1.0)
+            let ink = if row == 0 { glaze(DEEP, M_PETAL, WING).fade(STRAW, 0.45, 1.0) } else { glaze(REED, M_PETAL, WING).fade(0xc6d080u32, 0.3, 1.0) }
+            s.vane(V_FEATHER, root, way, vec3(1.0, 0.55 - 0.3 * k, 0.1), (if row == 0 { 0.86 - 0.16 * k } else { 0.54 }) + 0.06 * hash1(i, 41u32 + row.to_u32()), 0.150, 0.14 + 0.05 * f, ink.sheer(0.4).swaying(0.12), 4) } }
+}
+/// Stalks. The joint half way up is the ankle, which is why it bends the wrong way.
+fn leg(mut s: Shape) {
+    let stalk = glaze(0x8a5a34u32, M_WOOD, HIP)
+    s.rod([vec4(0.12, 1.36, -0.08, 0.065), vec4(0.135, 1.14, -0.115, 0.036), vec4(0.17, 0.72, -0.20, 0.021)], stalk.inked(REED).fade(0x8a5a34u32, 0.25, 0.7), 6, 4)
+    ball(mut s, vec3(0.17, 0.72, -0.20), vec3(0.036, 0.042, 0.036), glaze(BONE, M_BONE, KNEE), 7, 5)
+    s.rod([vec4(0.17, 0.72, -0.20, 0.022), vec4(0.17, 0.38, -0.10, 0.018), vec4(0.17, 0.05, 0.0, 0.023)], stalk.on(KNEE).fade(BONE, 0.6, 1.0), 5, 3)
+    for i in 0..4 { let a = [-0.55, 0.05, 0.62, 3.2][i.to_usize()]
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let long = if i == 3 { 0.17 } else { 0.30 }
+        let at = vec3(0.17, 0.0, 0.0)
+        s.rod([set4(at + vec3(0.0, 0.050, 0.0), 0.024), set4(at + d * (long * 0.5) + vec3(0.0, 0.040, 0.0), 0.016), set4(at + d * long + vec3(0.0, 0.012, 0.0), 0.0)], glaze(BONE, M_BONE, FOOT).fade(INK, 0.6, 1.0), 4, 3) }
+}
+
+// ---------------------------------------------------------------- movement
+pub const WADER_TALL: f32 = 2.3
+/// When the bill lands, as a share of an attack: the rules strike after 0.35 of 0.9 seconds.
+const STAB: f32 = 0.385
+/// Ground covered by two steps.
+const STEP: f32 = 2.3
+
+/// The neck is a curve from the shoulders through `a` and `b` to `c`, a little beyond the head; all in the body's rest space.
+@copy
+struct Wade { body: vec3, tilt: vec3, a: vec3, b: vec3, c: vec3, head: vec3, bill: f32, wing: f32, fan: f32, feet: [vec3; 2], toes: [f32; 2], stiff: f32 }
+
+/// A statue on one leg. Only the head moves, all at once, and then not again for a while.
+fn statue(c: Cue) -> Wade {
+    let beat = c.time / 1.9 + c.seed * 11.0
+    let k = floor(beat).trunc_i32()
+    let snap = ramp(0.0, 0.07, fract(beat))
+    let yaw = blend(hash1(k - 1, 71u32), hash1(k, 71u32), snap) - 0.5
+    let nod = blend(hash1(k - 1, 73u32), hash1(k, 73u32), snap) - 0.5
+    let b = breath(c, 0.22)
+    let still = 1.0 - c.pace
+    Wade { body: vec3(-0.075 * still, 0.010 * b - 0.03, 0.0), tilt: vec3(-0.05, 0.0, -0.03 * still),
+        a: vec3(0.10 * yaw, 1.62, 0.70), b: vec3(-0.10 * yaw, 2.02, 0.02 + 0.10 * nod), c: vec3(0.10 * yaw, 2.62, 0.42),
+        head: vec3(0.10 + 0.40 * nod, 1.15 * yaw, 0.50 * yaw * nod) * (1.0 - 0.7 * c.pace), bill: 0.0, wing: 0.02 * b, fan: 0.04 * sine(c.time * 0.8 + c.seed * 5.0),
+        feet: [vec3(-0.05, 0.50, 0.10) * still, vec3(-0.10, 0.0, -0.06) * still], toes: [1.15 * still, 0.0], stiff: still } }
+fn mixed(a: Wade, b: Wade, k: f32) -> Wade {
+    Wade { body: blend3(a.body, b.body, k), tilt: blend3(a.tilt, b.tilt, k), a: blend3(a.a, b.a, k), b: blend3(a.b, b.b, k), c: blend3(a.c, b.c, k), head: blend3(a.head, b.head, k),
+        bill: blend(a.bill, b.bill, k), wing: blend(a.wing, b.wing, k), fan: blend(a.fan, b.fan, k), feet: [blend3(a.feet[0], b.feet[0], k), blend3(a.feet[1], b.feet[1], k)],
+        toes: [blend(a.toes[0], b.toes[0], k), blend(a.toes[1], b.toes[1], k)], stiff: blend(a.stiff, b.stiff, k) } }
+/// Each foot is lifted slowly clear of water that is not there, and put down as if the ground might notice. The head stays where it is in the
+/// world until the body has caught up with it, then darts ahead.
+fn wades(base: Wade, c: Cue) -> Wade {
+    let phase = (c.stride - c.seed * 3.0) * WADER_TALL / STEP
+    let mut w = base
+    for i in 0usize..2usize { let t = tread(phase + 0.5 * i.to_i32().to_f32(), STEP, 0.56)
+        w.feet[i] = vec3(if i == 0usize { -0.06 } else { 0.06 }, t.up * 0.46, t.ahead)
+        w.toes[i] = t.up * 1.25 }
+    let f = fract(phase * 2.0 + 0.15)
+    let dart = if f < 0.68 { 0.16 - 0.34 * f / 0.68 } else { -0.18 + 0.34 * ease((f - 0.68) / 0.32) }
+    w.body = vec3(0.045 * sine(phase * TAU), -0.05 + 0.045 * cosine(phase * 2.0 * TAU), 0.0)
+    w.tilt = vec3(0.06 + 0.03 * sine(phase * 2.0 * TAU), 0.0, 0.04 * sine(phase * TAU))
+    w.a = w.a + vec3(0.0, -0.02, 0.06)
+    w.b = w.b + vec3(0.0, 0.0, dart * 0.9)
+    w.c = w.c + vec3(0.0, -0.10, 0.14 + dart * 1.2)
+    w.stiff = 0.0
+    mixed(base, w, c.pace) }
+/// Back like a bow, a breath of nothing, and the whole neck at once.
+fn stab(base: Wade, high: bool, t: f32) -> Wade {
+    let mut draw = base
+    draw.body = vec3(0.0, if high { 0.02 } else { -0.14 }, -0.20)
+    draw.tilt = vec3(-0.20, 0.0, 0.0)
+    draw.a = vec3(0.0, 1.82, 0.78)
+    draw.b = vec3(0.0, 1.98, -0.42)
+    draw.c = vec3(0.0, 2.22, 0.06)
+    draw.head = vec3(0.30, 0.0, 0.0)
+    draw.wing = if high { 1.0 } else { 0.25 }
+    draw.fan = 0.7
+    draw.feet = [vec3(0.0, 0.0, 0.10), vec3(0.0, 0.0, -0.16)]
+    draw.toes = [0.0, 0.0]
+    draw.stiff = 0.0
+    let mut hit = draw
+    hit.body = vec3(0.0, -0.10, 0.30)
+    hit.tilt = vec3(0.34, 0.0, 0.0)
+    hit.a = vec3(0.0, 1.66, 0.70)
+    hit.b = vec3(0.0, 1.72, 1.10)
+    hit.c = vec3(0.0, 1.50, 1.62)
+    hit.head = vec3(0.46, 0.0, 0.0)
+    hit.bill = 0.10
+    hit.wing = if high { 0.45 } else { 0.10 }
+    hit.fan = -0.5
+    hit.feet = [vec3(0.0, 0.0, 0.42), vec3(0.0, 0.0, -0.16)]
+    let w = beats(t, STAB, 0.07)
+    let mut a = mixed(mixed(base, draw, w.x), hit, w.y)
+    a.c.y += 0.10 * jolt(t, STAB)
+    a.bill += 0.35 * pulse(sat((t - 0.62) / 0.16), 0.4)
+    a }
+fn reels(base: Wade, c: Cue) -> Wade { let s = sine(c.time * 4.4)
+    let q = cosine(c.time * 4.4)
+    let mut w = base
+    w.body = vec3(0.05 * s, -0.16, 0.0)
+    w.tilt = vec3(0.08, 0.0, 0.10 * s)
+    w.b = base.b + vec3(0.30 * s, -0.10, 0.16 * q)
+    w.c = base.c + vec3(-0.34 * q, -0.36, 0.20 * s)
+    w.head = vec3(0.30 + 0.20 * q, 0.5 * s, 0.4 * q)
+    w.bill = 0.20
+    w.wing = 0.35
+    w.feet = [vec3(0.12, 0.0, 0.10), vec3(-0.06, 0.0, -0.08)]
+    w.toes = [0.0, 0.0]
+    w.stiff = 0.0
+    mixed(base, w, ramp(0.0, 0.14, c.since)) }
+/// One cry at the sky, with the wings open. Then the cords let go: it folds at the knees and lies there, a heap of cut reeds.
+fn falls(base: Wade, t: f32) -> Wade {
+    let mut cry = base
+    cry.body = vec3(0.0, 0.0, -0.10)
+    cry.tilt = vec3(-0.42, 0.0, 0.0)
+    cry.a = vec3(0.0, 1.76, 0.40)
+    cry.b = vec3(0.0, 2.10, 0.32)
+    cry.c = vec3(0.0, 2.70, 0.20)
+    cry.head = vec3(-1.15, 0.0, 0.0)
+    cry.bill = 0.45
+    cry.wing = 1.25
+    cry.fan = 0.9
+    cry.feet = [vec3(0.0, 0.0, 0.12), vec3(0.0, 0.0, -0.10)]
+    cry.toes = [0.0, 0.0]
+    let mut down = base
+    down.body = vec3(0.10, -1.04, 0.10)
+    down.tilt = vec3(0.16, 0.10, 0.30)
+    down.a = vec3(0.22, 1.60, 0.66)
+    down.b = vec3(0.34, 1.80, 0.70)
+    down.c = vec3(0.60, 1.86, 1.00)
+    down.head = vec3(0.20, 0.6, 0.0)
+    down.wing = 0.75
+    down.fan = 0.2
+    down.feet = [vec3(0.26, 0.0, 0.42), vec3(-0.22, 0.0, 0.30)]
+    down.toes = [0.0, 0.0]
+    // the head comes down last of all
+    let mut flat = down
+    flat.body = vec3(0.12, -1.20, 0.10)
+    flat.tilt = vec3(0.10, 0.12, 0.42)
+    flat.a = vec3(0.34, 1.50, 0.62)
+    flat.b = vec3(0.62, 1.32, 0.92)
+    flat.c = vec3(0.90, 1.26, 1.24)
+    flat.head = vec3(0.10, 0.9, 0.9)
+    flat.wing = 1.05
+    flat.fan = -0.9
+    let mut a = mixed(mixed(mixed(base, cry, ease_out(t / 0.16)), down, ease_in(sat((t - 0.22) / 0.24))), flat, ease_in(sat((t - 0.44) / 0.16)))
+    a.body.y += 0.05 * jolt(t, 0.46)
+    a.c.y += 0.12 * jolt(t, 0.60)
+    a.stiff = 0.0
+    a }
+
+pub fn wader_pose(c: Cue, mut p: Pose) { let r = wader_rig()
+    let base = statue(c)
+    let mut w = base
+    match c.act {
+        1 => { w = wades(base, c) }
+        2 => { w = stab(base, c.n % 2 == 1, c.t) }
+        7 => { w = reels(base, c) }
+        8 => { w = falls(base, c.t) }
+        11 => { // a clump of reeds comes up out of the water, and has a head
+            let k = ease_over(sat(c.t / 0.8))
+            let mut bud = base
+            bud.body = vec3(0.0, -1.55, 0.0)
+            bud.a = vec3(0.0, 1.80, 0.60)
+            bud.b = vec3(0.0, 1.90, -0.30)
+            bud.c = vec3(0.0, 1.95, 0.10)
+            bud.head = vec3(0.9, 0.0, 0.0)
+            bud.wing = 0.0
+            bud.feet = [vec3(0.0, -0.6, 0.2), vec3(0.0, -0.6, 0.1)]
+            w = mixed(bud, base, k)
+            w.wing += 1.1 * pulse(c.t, 0.62)
+            w.fan += 0.8 * pulse(c.t, 0.7) }
+        _ => {}
+    }
+    w.head = w.head + vec3(-0.35, 0.25, 0.2) * c.flinch
+    w.wing += 0.35 * c.flinch
+    settle(r, c, w, mut p)
+}
+fn settle(r: Rig, c: Cue, w: Wade, mut p: Pose) {
+    p.slide(BODY, w.body)
+    p.tilt(BODY, w.tilt)
+    let p0 = r.carry(p, BODY, SPINE[0].xyz)
+    let p1 = r.carry(p, BODY, w.a)
+    let p2 = r.carry(p, BODY, w.b)
+    let p3 = r.carry(p, BODY, w.c)
+    r.lay(mut p, NECK, 5, 1, |u: f32| { let v = 1.0 - u
+        p0 * (v * v * v) + p1 * (3.0 * v * v * u) + p2 * (3.0 * v * u * u) + p3 * (u * u * u) }, vec3(0.0, 0.3, -1.0))
+    // the head keeps its own counsel: it is turned in the world, not on the neck
+    r.face(mut p, HEAD, euler(w.head.x, w.head.y, w.head.z))
+    p.bend(BILL, w.bill, 0.0, 0.0)
+    p.bend(CREST, -0.45 * w.wing - 0.05 * sine(c.time * 1.3), 0.0, 0.0)
+    r.trail(mut p, c, CREST, 1, 1, 0.5)
+    p.bend(TAIL, -0.35 * w.fan - w.tilt.x * 0.5, 0.0, 0.03 * sine(c.time * 0.9))
+    r.trail(mut p, c, TAIL, 1, 1, 0.25)
+    for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
+        let k = i.to_usize()
+        p.bend(TAIL + 1 + i, 0.0, 0.0 - x * (0.28 * w.fan + 0.02 * sine(c.time * 1.1 + i.to_f32())), 0.0)
+        p.bend(WING + i, -0.25 * w.wing, 0.0 - x * 1.05 * w.wing, x * 0.75 * w.wing)
+        let goal = r.at[(FOOT + i).to_usize()] + w.feet[k]
+        r.reach(mut p, HIP + i, KNEE + i, FOOT + i, goal, vec3(0.10 * x, 0.15, -1.0))
+        r.face(mut p, FOOT + i, euler(w.toes[k], 0.0, 0.0)) }
+}

@@ -1,6 +1,7 @@
-//! Veyra, the Night Moth. Assassin, Shade with Astral. A plain kit: right numbers, simple shapes.
-//! Looks: 30 a crescent blade, 31 the husk bursting (zone), 32 the path of Flit (zone), 33 a strike of Eclipse (zone).
-//! own 0-3: 1 while behind a foe she could strike; none; Eclipse 1..0; none.
+//! Veyra, the Night Moth. Assassin, Shade with Astral.
+//! Looks: 30 a crescent blade, 31 the husk bursting (zone), 32 the path of Flit (zone), 33 a strike of Eclipse (zone), 34 Flit is given back (zone),
+//! 35 she struck from behind (zone, where it was struck).
+//! own 0-3: how much she is behind a champion she could reach 0..1; the husk stands 1..0; Eclipse 1..0; none.
 use kit.*
 use crate.types.*
 use crate.magic.*
@@ -9,35 +10,47 @@ use crate.state.*
 use crate.fight.*
 use crate.bloom.*
 use crate.verbs.*
+use crate.walk.{halt}
+use crate.ground.{open_spot}
 
+const EYESPOT: f32 = 0.25      // more harm from behind
+const STILL: f32 = 2.0         // seconds the husk stands
+const CUTS: i32 = 5            // of Eclipse
+const APART: f32 = 0.19        // seconds between two of them
+const MARKED: f32 = 4.0
+const BACK: f32 = 0.7          // share of the wait that Flit gets back
+// the rest of `own`: 4 seconds to the next cut, 5 seconds the husk has left, 6 and 7 where it stands, 8 its harm; tag 0 whom Eclipse is about, 1 cuts made, 2 the husk, 3 the tick of the last blow from behind
 pub fn base() -> Base { Base { hp: 585.0, hp_up: 91.0, mana: 320.0, mana_up: 34.0, attack: 62.0, attack_up: 3.5, armor: 27.0, armor_up: 3.9, ward: 28.0, ward_up: 1.4, rate: 0.69, rate_up: 0.026,
     regen: 1.1, regen_up: 0.12, mana_regen: 1.8, mana_regen_up: 0.12, reach: 1.7, speed: 4.05, radius: 0.5 } }
 pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
         0 => { let mut a = ability_new(aim(AIM_FAN, 4.6, 0.35), 30.0, per(rank, 6.5, -0.6), 0.10)
             a.aim.speed = 18.0
-            a.base = per(rank, 64.0, 34.0)
-            a.by_attack = 0.50
+            a.base = per(rank, 50.0, 25.0)
+            a.by_attack = 0.34
             a.by_magic = 0.45
             a }
         1 => { let mut a = ability_new(aim(AIM_SELF, 0.0, 2.2), 45.0, per(rank, 15.0, -1.2), 0.0)
             a.walk = true
             a.aim.moves = true
-            a.base = per(rank, 60.0, 35.0)
-            a.by_attack = 0.40
+            a.base = per(rank, 40.0, 22.0)
+            a.by_attack = 0.26
             a.by_magic = 0.45
-            a.a = 1.3       // unseen
+            a.a = 1.3                           // seconds unseen
+            a.b = 0.35                          // haste
+            a.show = 0.6
             a }
         2 => { let mut a = ability_new(aim(AIM_DASH, 4.5, 0.9), 40.0, per(rank, 12.0, -1.0), 0.0)
             a.aim.moves = true
-            a.base = per(rank, 55.0, 32.0)
-            a.by_attack = 0.42
-            a.by_magic = 0.40
+            a.base = per(rank, 40.0, 20.0)
+            a.by_attack = 0.28
+            a.by_magic = 0.35
             a }
         _ => { let mut a = ability_new(aim(AIM_FOE, 4.2, 0.0), 100.0, per(rank, 95.0, -15.0), 0.12)
-            a.base = per(rank, 26.0, 15.0)      // each of five strikes, half as much again on the wounded
-            a.by_attack = 0.20
-            a.by_magic = 0.13
+            a.base = per(rank, 15.0, 8.0)       // each of five strikes, half as much again on the wounded
+            a.by_attack = 0.14
+            a.by_magic = 0.10
+            a.show = 1.1
             a }
     }
 }
@@ -51,57 +64,139 @@ pub fn cast(mut w: World, me: i32, c: Cast) {
         0 => { for i in 0..3 { let k = shoot(mut w, me, Q, 30, turned(c.dir, (i.to_f32() - 1.0) * 0.24), c.a.aim.speed, c.a.aim.range, 0.4, c.harm)
             w.bolts[k].pierce = 99
             w.bolts[k].b = w.tick.to_f32() } }
-        1 => { give(mut w, me, S_UNSEEN, c.a.a, 1.0, me)
-            give(mut w, me, S_HASTE, 1.6, 0.35, me)
-            let _ = lay(mut w, me, W, 31, p, c.a.aim.width, 1.6, 2.0, c.harm) }
+        1 => { if w.units[me].own[5] > 0.0 { shatter(mut w, me) }
+            give(mut w, me, S_UNSEEN, c.a.a, 1.0, me)
+            give(mut w, me, S_HASTE, c.a.a, c.a.b, me)
+            let husk = child(mut w, me, CHILD_HUSK, p, 1.0, STILL + 0.5)
+            w.units[me].tag[2] = husk
+            w.units[me].own[5] = STILL
+            w.units[me].own[6] = p.x
+            w.units[me].own[7] = p.y
+            w.units[me].own[8] = c.harm }
         2 => { lay_lane(mut w, me, E, 32, p, c.dir, c.a.aim.range, c.a.aim.width, 0.05, 0.4, c.harm)
             let _ = dash(mut w, me, c.dir, c.a.aim.range, 17.0, D_OVER) }
-        _ => { w.units[me].own[2] = 1.0
+        _ => { let long = APART * CUTS.to_f32()
+            w.units[me].own[2] = 1.0
             w.units[me].own[4] = 0.0
             w.units[me].tag[0] = c.to
             w.units[me].tag[1] = 0
-            give(mut w, me, S_SAFE, 1.1, 1.0, me)
-            give(mut w, me, S_UNSEEN, 1.1, 1.0, me)
-            stand(mut w, me, 1.05) }
+            give(mut w, me, S_SAFE, long, 1.0, me)
+            stand(mut w, me, long) }
     }
 }
 pub fn again(mut w: World, me: i32, c: Cast) {}
 pub fn tick(mut w: World, me: i32) {
-    w.units[me].own[4] -= DT
-    w.units[me].own[2] = max(w.units[me].own[2] - DT, 0.0)
-    if w.units[me].own[2] > 0.0 && w.units[me].own[4] <= 0.0 { let foe = w.units[me].tag[0]
-        if !live(w, foe) { w.units[me].own[2] = 0.0
-            return }
-        w.units[me].own[4] = 0.19
-        let n = w.units[me].tag[1]
-        w.units[me].tag[1] = n + 1
-        // from five sides, the last from behind
-        let d = turned(from_heading(w.units[foe].face), PI + (n - 4).to_f32() * 2.5)
-        let at = w.units[foe].pos
-        let side_on = at + d * (w.units[foe].radius + 0.8)
-        blink(mut w, me, side_on, 40.0)
-        let a = ability(R, rank_of(w, me, R))
-        let x = power(w, me, a) * (1.0 + 0.5 * (1.0 - w.units[foe].hp / w.units[foe].hp_max))
-        lay(mut w, me, ASIDE, 33, at, 0.8, 0.0, 0.3, 0.0)
-        harm(mut w, me, foe, x, H_BODY, R, 0) }
+    let near = sneaking(w, me)
+    w.units[me].own[0] = clamp(w.units[me].own[0] + (if near { DT * 7.0 } else { DT * -4.0 }), 0.0, 1.0)
+    if w.units[me].own[5] > 0.0 { w.units[me].own[5] -= DT
+        w.units[me].own[1] = max(w.units[me].own[5] / STILL, 0.0)
+        // whoever strikes it sets it off
+        let h = w.units[me].tag[2]
+        if w.units[me].own[5] <= 0.0 || h < 0 || w.units[h].kind != K_CHILD || w.units[h].owner != me || w.units[h].hp <= 0.0 { shatter(mut w, me) } }
+    if w.units[me].own[2] > 0.0 { w.units[me].own[2] = max(w.units[me].own[2] - DT / (APART * CUTS.to_f32()), 0.0)
+        w.units[me].own[4] -= DT
+        if w.units[me].own[4] <= 0.001 && w.units[me].tag[1] < CUTS { strike_from_the_dark(mut w, me) } }
+}
+/// Is she at the back of a champion she sees, close enough to use it?
+fn sneaking(w: World, me: i32) -> bool {
+    let f = foes(w, w.units[me].team, w.units[me].pos, 4.5, F_CHAMP)
+    for k in 0..f.n { if shown(w, f.id[k], w.units[me].team) && behind(w, me, f.id[k]) { return true } }
+    false }
+fn shatter(mut w: World, me: i32) {
+    let at = vec2(w.units[me].own[6], w.units[me].own[7])
+    let h = w.units[me].tag[2]
+    w.units[me].own[5] = 0.0
+    w.units[me].own[1] = 0.0
+    w.units[me].tag[2] = -1
+    if h >= 0 && w.units[h].kind == K_CHILD && w.units[h].owner == me && w.units[h].form == CHILD_HUSK { dismiss(mut w, h) }
+    let x = w.units[me].own[8]
+    let _ = lay(mut w, me, W, 31, at, ability(W, 1).aim.width, 0.0, 0.4, x)
+}
+/// One cut of Eclipse, each from another side, the last from behind.
+fn strike_from_the_dark(mut w: World, me: i32) {
+    let foe = w.units[me].tag[0]
+    let n = w.units[me].tag[1]
+    if !live(w, foe) { w.units[me].own[2] = 0.0
+        w.units[me].busy = 0.0
+        lose(mut w, me, S_SAFE)
+        return }
+    w.units[me].own[4] = APART
+    w.units[me].tag[1] = n + 1
+    let d = turned(from_heading(w.units[foe].face), PI + (n - CUTS + 1).to_f32() * 2.5)
+    let at = w.units[foe].pos
+    let beside = open_spot(w, at + d * (w.units[foe].radius + 0.8), w.units[me].radius)
+    w.units[me].pos = beside
+    w.units[me].old = beside
+    halt(mut w, me)
+    regrid(mut w)
+    face(mut w, me, d * -1.0)
+    let a = ability(R, rank_of(w, me, R))
+    let x = power(w, me, a) * (1.0 + 0.5 * (1.0 - w.units[foe].hp / w.units[foe].hp_max))
+    let _ = lay(mut w, me, ASIDE, 33, at, 0.8, 0.0, 0.3, 0.0)
+    harm(mut w, me, foe, x, H_BODY, R, 0)
+    if n == CUTS - 1 { fresh_attack(mut w, me) }
 }
 pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {
-    if behind(w, me, foe) { b.harm *= 1.25 }
+    if behind(w, me, foe) { b.harm *= 1.0 + EYESPOT }
 }
-pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {}
+pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) { if behind(w, me, foe) { stare(mut w, me, foe) } }
 pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
     if foe >= 0 { share_hit(mut w, k, foe)
-        give(mut w, foe, S_MARK, 4.0, 1.0, me) }
+        give(mut w, foe, S_MARK, MARKED, 1.0, me) }
 }
 pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
-    if w.zones[k].look == 32 && n == 0 { let f = foes_in(w, k)
-        let mut met = false
-        for i in 0..f.n { if has(w, f.id[i], S_MARK) && w.units[f.id[i]].source[S_MARK] == me { met = true } }
-        if met { hasten(mut w, me, E, 0.7) } }
+    if w.zones[k].look != 32 || n != 0 { return }
+    let f = foes_in(w, k)
+    let mut met = false
+    for i in 0..f.n { let j = f.id[i]
+        if has(w, j, S_MARK) && w.units[j].source[S_MARK] == me { met = true
+            lose(mut w, j, S_MARK) } }
+    if met { hasten(mut w, me, E, BACK)
+        let p = w.units[me].pos
+        let z = lay(mut w, me, ASIDE, 34, p, 0.8, 0.0, 0.3, 0.0)
+        w.zones[z].follow = me }
 }
-pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {}
+/// Her abilities too cut deeper from behind.
+pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {
+    if slot >= 0 && slot < 4 && behind(w, me, foe) { let _ = harm(mut w, me, foe, amount * EYESPOT, H_TRUE, ASIDE, 0)
+        stare(mut w, me, foe) }
+}
+/// Eyes open over whom she struck from behind: once a tick is enough.
+fn stare(mut w: World, me: i32, foe: i32) { if !is_champ(w, foe) || w.units[me].tag[3] == w.tick { return }
+    w.units[me].tag[3] = w.tick
+    let at = w.units[foe].pos
+    let _ = lay(mut w, me, ASIDE, 35, at, 0.8, 0.0, 0.2, 0.0) }
 pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {}
 pub fn takedown(mut w: World, me: i32, foe: i32) {}
-pub fn fall(mut w: World, me: i32) -> bool { false }
+pub fn fall(mut w: World, me: i32) -> bool { if w.units[me].own[5] > 0.0 { shatter(mut w, me) }
+    false }
 /// When bots should use this ability; `foe` is the champion they fight, or -1. See `Urge`.
-pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge { as_usual() }
+/// Blades first, then through the marked one to its back, Eclipse for the wounded, and out again while the way is open.
+pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
+    let p = w.units[me].pos
+    let mine = w.units[me].team
+    let part = w.units[me].hp / w.units[me].hp_max
+    let against = foes(w, mine, p, 6.0, F_CHAMP).n
+    let beside = friends(w, mine, p, 6.0, F_CHAMP).n
+    let pressed = w.units[me].struck < 0.8 && (part < 0.35 || part < 0.6 && against > beside || against > beside + 1)
+    if foe < 0 || !shown(w, foe, mine) { return if slot == W && w.units[me].struck < 0.8 && part < 0.5 && against > 0 { now_at(p, me) } else { as_usual() } }
+    let q = w.units[foe].pos
+    let d = dist(p, q)
+    let whole = w.units[foe].hp / w.units[foe].hp_max
+    let soon = whole < 0.22 && d < 5.0
+    match slot {
+        0 => { if d < 4.4 { now_at(q + (q - w.units[foe].old) * (d / 18.0 / DT), foe) } else { not_now() } }
+        1 => { if pressed || d > 4.5 && d < 7.5 && whole < 0.6 && part > 0.4 { now_at(p, me) } else { not_now() } }
+        2 => { let marked = has(w, foe, S_MARK) && w.units[foe].source[S_MARK] == me
+            if pressed && !soon { return now_at(p + dir2(p - middle(w, mine, p)) * 4.5, -1) }
+            if marked && d < 4.6 || soon && d > 2.0 { now_at(q, foe) } else { not_now() } }
+        _ => { let a = ability(R, rank_of(w, me, R))
+            let x = power(w, me, a) * CUTS.to_f32() * (1.0 + 0.5 * (1.0 - whole))
+            if d < 5.5 && whole > 0.10 && (whole < 0.45 || w.units[foe].hp < x) { now_at(q, foe) } else { not_now() } }
+    }
+}
+/// Where the foes around `p` are, taken together.
+fn middle(w: World, team: i32, p: vec2) -> vec2 { let f = foes(w, team, p, 7.0, F_CHAMP)
+    let mut m = vec2(0.0, 0.0)
+    for k in 0..f.n { m = m + w.units[f.id[k]].pos }
+    if f.n > 0 { m * (1.0 / f.n.to_f32()) } else { p - vec2(0.0, 1.0) } }

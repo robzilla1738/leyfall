@@ -1,0 +1,426 @@
+//! Grumblestone: a toad of river stones as wide as a cart, who has not been in a good mood since the flood that left him here. Below he is
+//! wet and dark, above he is a garden; all his fire is in his throat, and one sees it only when he opens his mouth.
+use kit.*
+use wire.*
+use sculpt.*
+use crate.rig.*
+
+// singles
+const BODY: i32 = 1
+const HEAD: i32 = 2
+const JAW: i32 = 3
+const SAC: i32 = 4       // the bag of his throat
+const TONGUE: i32 = 5    // three
+const TREE: i32 = 8      // three
+const FERN: i32 = 11     // three rosettes
+// pairs, left first
+const THIGH: i32 = 14
+const SHIN: i32 = 16
+const FOOT: i32 = 18
+const ARM: i32 = 20
+const FORE: i32 = 22
+const HAND: i32 = 24
+const BROW: i32 = 26
+
+const FERNS: [vec4; 3] = [vec4(0.40, 1.43, -0.42, 0.52), vec4(-0.14, 1.40, -0.98, 0.46), vec4(0.10, 1.52, 0.10, 0.32)]
+const TRUNK: [vec4; 4] = [vec4(-0.44, 1.30, -0.42, 0.115), vec4(-0.60, 1.62, -0.52, 0.085), vec4(-0.50, 1.94, -0.66, 0.066), vec4(-0.66, 2.26, -0.70, 0.040)]
+
+pub fn toad_rig() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(0, 0.0, 0.70, -0.30)
+    r.joint(BODY, 0.0, 0.98, 0.20)
+    r.joint(HEAD, 0.0, 0.80, 0.22)
+    r.joint(HEAD, 0.0, 0.62, 0.62)
+    r.string(HEAD, [vec4(0.0, 0.83, 0.40, 0.0), vec4(0.0, 0.84, 0.66, 0.0), vec4(0.0, 0.84, 1.02, 0.0)], 3)
+    r.string(BODY, TRUNK, 3)
+    for i in 0..3 { let f = FERNS[i.to_usize()]
+        r.joint(if i == 2 { HEAD } else { BODY }, f.x, f.y, f.z) }
+    r.pair(BODY, 0.62, 0.62, -0.88)
+    r.pair(THIGH, 1.16, 0.62, -0.34)
+    r.pair(SHIN, 1.02, 0.13, -0.86)
+    r.pair(BODY, 0.70, 0.84, 0.24)
+    r.pair(ARM, 1.13, 0.56, 0.10)
+    r.pair(FORE, 1.00, 0.14, 0.58)
+    r.pair(HEAD, 0.44, 1.30, 0.56)
+    r }
+
+const WET: u32 = 0x2c3a47u32       // river stone under water
+const SLATE: u32 = 0x5a6874u32
+const PALE: u32 = 0xb4b6a6u32      // the lips, dry and worn
+const VEIN: u32 = 0xe2ddc8u32      // quartz
+const AMBER: u32 = 0xff9a1fu32
+const HONEY: u32 = 0xffd873u32
+const MOSS: u32 = 0x56802cu32
+const LIME: u32 = 0xb0cf4eu32
+
+pub fn toad_body(mut s: Shape) {
+    let wet = glaze(WET, M_PLAIN, BODY).glossy(0.72)
+    let stone = glaze(SLATE, M_STONE, BODY)
+    let lip = glaze(PALE, M_STONE, HEAD)
+    let moss = glaze(MOSS, M_MOSS, BODY)
+    let glow = glaze(AMBER, M_EMBER, HEAD).lit(0.85)
+
+    // ---- the body: boulders the river has rounded, one huge, the rest leaning on it
+    let mut c = clay(0.036, THIGH)
+    c.add(egg(vec3(0.0, 0.76, -0.40), vec3(0.94, 0.62, 0.92)).turned(-0.20, 0.0, 0.0).lumpy(0.55, 0.05, 3u32), wet.inked(0x3a4854u32))
+    c.add(egg(vec3(0.0, 0.42, -0.10), vec3(0.84, 0.36, 0.92)).melt(0.03), glaze(0x8d927eu32, M_PLAIN, BODY).glossy(0.6))
+    c.add(egg(vec3(0.0, 1.10, -0.42), vec3(0.76, 0.42, 0.80)).lumpy(0.40, 0.05, 7u32).melt(0.03), stone)
+    c.twin = true
+    // haunches as high as his back, folded shins, long feet
+    c.add(egg(vec3(0.96, 0.60, -0.62), vec3(0.37, 0.42, 0.55)).turned(-0.10, 0.45, 0.10).lumpy(0.35, 0.035, 5u32), wet.on(THIGH).inked(0x42566au32))
+    c.add(limb(vec3(0.62, 0.62, -0.88), vec3(0.98, 0.62, -0.55), 0.24, 0.26).melt(0.05), wet.on(THIGH))
+    c.add(limb(vec3(1.15, 0.52, -0.38), vec3(1.03, 0.20, -0.84), 0.19, 0.14).melt(0.03).grip(0.10), wet.on(SHIN))
+    c.add(egg(vec3(1.14, 0.105, -0.62), vec3(0.17, 0.115, 0.36)).turned(0.0, 0.32, 0.0).melt(0.03), wet.on(FOOT))
+    for i in 0..3 { let a = 0.42 + (i.to_f32() - 1.0) * 0.44
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let at = vec3(1.18, 0.0, -0.46)
+        c.add(tube([up4(at, 0.10, 0.082), up4(at + d * 0.24, 0.085, 0.072), up4(at + d * 0.40, 0.070, 0.078)]).melt(0.03), wet.on(FOOT))
+        c.add(egg(at + d * 0.45 + vec3(0.0, 0.068, 0.0), vec3(0.088, 0.068, 0.088)), lip.on(FOOT)) }
+    // forelegs bowed outward like those of a wrestler
+    c.add(egg(vec3(0.80, 0.86, 0.20), vec3(0.32, 0.31, 0.34)).lumpy(0.3, 0.03, 9u32), wet.on(ARM).inked(0x42566au32))
+    c.add(limb(vec3(0.86, 0.78, 0.18), vec3(1.13, 0.55, 0.12), 0.215, 0.185).melt(0.04).grip(0.10), wet.on(ARM))
+    c.add(limb(vec3(1.13, 0.54, 0.12), vec3(1.02, 0.20, 0.52), 0.185, 0.150).melt(0.03).grip(0.09), wet.on(FORE))
+    c.add(egg(vec3(1.01, 0.115, 0.62), vec3(0.20, 0.120, 0.20)).melt(0.03), wet.on(HAND))
+    for i in 0..4 { let a = -0.95 + i.to_f32() * 0.58
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let at = vec3(1.00, 0.0, 0.66)
+        c.add(tube([up4(at, 0.10, 0.075), up4(at + d * 0.20, 0.100, 0.066), up4(at + d * 0.33, 0.070, 0.070)]).melt(0.025), wet.on(HAND))
+        c.add(egg(at + d * 0.37 + vec3(0.0, 0.070, 0.0), vec3(0.085, 0.070, 0.085)), lip.on(HAND)) }
+    c.twin = false
+    // veins of quartz run right round him
+    c.paint(plate(vec3(0.0, 0.6, -0.86), vec3(0.10, 0.35, 1.0), vec3(0.0, 1.0, 0.0), 0.045, [vec2(-1.6, -1.0), vec2(1.6, -1.0), vec2(1.6, 0.62), vec2(-1.6, 0.62)]).lumpy(0.4, 0.10, 4u32), glaze(VEIN, M_STONE, BODY), 0.9)
+    c.paint(plate(vec3(0.0, 0.6, -0.72), vec3(0.16, 0.28, 1.0), vec3(0.0, 1.0, 0.0), 0.022, [vec2(-1.6, -1.0), vec2(1.6, -1.0), vec2(1.6, 0.62), vec2(-1.6, 0.62)]).lumpy(0.4, 0.10, 4u32), glaze(VEIN, M_STONE, BODY), 0.8)
+    // moss on the back, and a cushion of it on each haunch
+    c.paint(egg(vec3(0.0, 1.56, -0.46), vec3(0.98, 0.52, 1.10)).lumpy(0.34, 0.16, 12u32), moss, 1.0)
+    c.add(egg(vec3(0.0, 1.35, -0.50), vec3(0.60, 0.17, 0.66)).turned(-0.22, 0.0, 0.0).lumpy(0.24, 0.05, 11u32).melt(0.03), moss.inked(0x6d9832u32))
+    c.twin = true
+    c.add(egg(vec3(0.94, 0.965, -0.74), vec3(0.18, 0.075, 0.24)).turned(-0.10, 0.4, -0.25).lumpy(0.14, 0.03, 14u32).melt(0.02), moss.on(THIGH).inked(0x7ba63cu32))
+    c.twin = false
+    warts(mut c)
+    c.shadow(egg(vec3(0.0, 1.02, 0.60), vec3(0.78, 0.42, 0.42)))
+    c.fire(mut s, 3300)
+
+    // ---- the head: two slabs of stone with a furnace between them
+    let mut h = clay(0.025, THIGH)
+    h.add(egg(vec3(0.0, 1.06, 0.50), vec3(0.88, 0.34, 0.68)).turned(0.10, 0.0, 0.0).lumpy(0.4, 0.03, 21u32), wet.on(HEAD).inked(0x6f8088u32).glossy(0.45))
+    h.add(egg(vec3(0.0, 1.10, 0.96), vec3(0.42, 0.22, 0.26)).melt(0.05), wet.on(HEAD).inked(0x87968fu32).glossy(0.45))
+    // the roof of the mouth
+    h.carve(egg(vec3(0.0, 0.80, 0.66), vec3(0.78, 0.17, 0.56)), glow.inked(0xc8480cu32).lit(0.45))
+    let upper = [vec4(-0.93, 0.70, 0.36, 0.085), vec4(-0.80, 0.88, 0.76, 0.105), vec4(-0.42, 0.96, 1.10, 0.105), vec4(0.0, 0.93, 1.21, 0.115), vec4(0.42, 0.96, 1.10, 0.105), vec4(0.80, 0.88, 0.76, 0.105), vec4(0.93, 0.70, 0.36, 0.085)]
+    h.add(tube(upper).lumpy(0.28, 0.022, 31u32).melt(0.02), lip)
+    h.twin = true
+    // brows like two mossy hills that lean on each other, the eyes are pushed out below them
+    h.add(egg(vec3(0.45, 1.33, 0.60), vec3(0.37, 0.19, 0.36)).turned(0.18, 0.25, 0.34).lumpy(0.22, 0.035, 23u32).melt(0.02), moss.on(BROW).inked(0x628e2eu32))
+    h.add(egg(vec3(0.46, 1.17, 0.80), vec3(0.17, 0.13, 0.16)).melt(0.02).fine(1.5), wet.on(HEAD))
+    h.carve(egg(vec3(0.485, 1.165, 0.965), vec3(0.105, 0.070, 0.085)).turned(0.0, 0.35, 0.18).fine(1.8), glaze(0x120d14u32, M_PLAIN, HEAD))
+    h.carve(egg(vec3(0.115, 1.17, 1.215), vec3(0.050, 0.030, 0.05)).turned(0.0, 0.2, 0.4).fine(1.6), glaze(0x17141cu32, M_PLAIN, HEAD))
+    h.twin = false
+    h.shadow(egg(vec3(0.0, 0.9, -0.3), vec3(0.8, 0.5, 0.4)))
+    h.fire(mut s, 1550)
+
+    // ---- the jaw juts out like a shelf and holds a pool of fire
+    let mut j = clay(0.025, THIGH)
+    j.add(egg(vec3(0.0, 0.62, 0.60), vec3(0.90, 0.25, 0.74)).lumpy(0.4, 0.03, 25u32), wet.on(JAW).inked(0x3a4854u32))
+    j.keep(half(vec3(0.0, 0.70, 0.60), vec3(0.0, 1.0, 0.05)))
+    j.carve(egg(vec3(0.0, 0.74, 0.62), vec3(0.74, 0.16, 0.60)), glow.on(JAW))
+    let lower = [vec4(-0.96, 0.57, 0.34, 0.085), vec4(-0.90, 0.67, 0.80, 0.110), vec4(-0.50, 0.725, 1.19, 0.120), vec4(0.0, 0.735, 1.33, 0.130), vec4(0.50, 0.725, 1.19, 0.120), vec4(0.90, 0.67, 0.80, 0.110), vec4(0.96, 0.57, 0.34, 0.085)]
+    j.add(tube(lower).lumpy(0.30, 0.025, 33u32).melt(0.02), lip.on(JAW).inked(0xc6c4b0u32))
+    // the bag under it: skin so thin that the fire shows
+    j.add(egg(vec3(0.0, 0.43, 0.72), vec3(0.64, 0.215, 0.48)).pebbled(0.13, 0.018, 27u32), glaze(0xc98a48u32, M_JELLY, SAC).lit(0.75))
+    j.fire(mut s, 1300)
+    ball(mut s, vec3(0.0, 0.84, 0.26), vec3(0.62, 0.22, 0.20), glow.inked(HONEY).lit(1.0), 12, 6)
+
+    let all = s.mark()
+    garden(mut s, c, h)
+    s.hush(all, c)
+    dead_tree(mut s)
+    tongue(mut s)
+    let eyes = s.mark()
+    ball(mut s, vec3(0.487, 1.163, 0.925), vec3(0.060, 0.050, 0.050), glaze(HONEY, M_EMBER, HEAD).lit(1.0), 8, 6)
+    s.vane(V_LEAF, vec3(0.487, 1.110, 0.978), vec3(0.0, 1.0, 0.05), vec3(0.25, 0.0, 1.0), 0.105, 0.026, 0.0, glaze(0x1a0c08u32, M_PLAIN, HEAD), 2)
+    s.mirror(eyes, THIGH)
+}
+fn up4(p: vec3, y: f32, r: f32) -> vec4 { vec4(p.x, y, p.z, r) }
+
+/// A toad's warts: pebbles of every colour the river had, pressed into his back.
+fn warts(mut c: Clay) {
+    let spots = [vec4(0.62, 1.10, -0.10, 0.135), vec4(-0.70, 0.98, -0.16, 0.115), vec4(0.30, 1.10, -1.10, 0.120), vec4(-0.52, 0.96, -1.02, 0.140), vec4(0.70, 0.80, -1.02, 0.085), vec4(-0.18, 0.86, -1.24, 0.090), vec4(0.10, 1.34, -0.80, 0.075), vec4(-0.80, 0.76, -0.86, 0.070)]
+    let inks = [0xc9b896u32, 0x7c4a3cu32, 0x8fa39au32, 0xd8d2bcu32, 0x9a6a3cu32, 0x54707cu32, 0xc9b896u32, 0xa8b0a4u32]
+    for i in 0usize..8usize { let q = spots[i]
+        let t = c.touch(q.xyz + dir3(q.xyz - vec3(0.0, 0.7, -0.4)) * 0.6, dir3(vec3(0.0, 0.7, -0.4) - q.xyz))
+        if t.hit { c.add(egg(t.at + t.n * (q.w * 0.18), vec3(q.w, q.w * 0.62, q.w)).along(t.n), glaze(inks[i], M_PLAIN, BODY).glossy(0.55)) } }
+}
+/// Ferns, hanging moss, a water lily that has settled on his brow.
+fn garden(mut s: Shape, c: Clay, h: Clay) {
+    for k in 0..3 { let f = FERNS[k.to_usize()]
+        let n = if k == 2 { 6 } else { 8 }
+        for i in 0..n { let a = i.to_f32() / n.to_f32() * TAU + k.to_f32() * 0.7
+            let o = vec3(sine(a), 0.0, cosine(a))
+            let j = hash1(i, 61u32 + k.to_u32())
+            s.vane(V_LEAF, f.xyz - vec3(0.0, 0.05, 0.0), o + vec3(0.0, 1.05 + 0.5 * j, 0.0), vec3(0.0, 1.0, 0.0) - o * 0.6, f.w * (0.80 + 0.35 * j), f.w * 0.30, 0.52, glaze(0x1f6a58u32, M_PETAL, FERN + k).fade(0x8fd07au32, 0.25, 1.0).sheer(0.5).swaying(0.5), 4) } }
+    // moss hanging from the rim of his back
+    let mut d = dice(5u32)
+    for i in 0..15 { let a = 0.75 + i.to_f32() / 14.0 * (TAU - 1.5) + d.span(-0.08, 0.08)
+        let o = vec3(sine(a), 0.0, cosine(a))
+        let t = c.touch(vec3(o.x * 1.7, 1.13 + d.span(-0.05, 0.06), -0.44 + o.z * 1.8), vec3(0.0 - o.x, 0.0, 0.0 - o.z))
+        if !t.hit { continue }
+        let side = vec3(o.z, 0.0, 0.0 - o.x)
+        for k in 0..2 { let j = k.to_f32() - 0.5
+            s.vane(V_TONGUE, t.at + side * (0.12 * j) - o * 0.02, vec3(o.x * 0.25, -1.0, o.z * 0.25) + side * (0.25 * j), o + vec3(0.0, 0.3, 0.0) + side * j, d.span(0.20, 0.42), d.span(0.13, 0.19), -0.05, glaze(MOSS, M_MOSS, BODY).fade(LIME, 0.25, 1.0).swaying(0.5), 2) } }
+    // and over his eyes, like eyebrows
+    let half = s.mark()
+    for i in 0..6 { let a = i.to_f32() / 6.0 * TAU + 0.3
+        let o = vec3(sine(a), 0.0, cosine(a))
+        let t = c.touch(vec3(1.0, 1.9, -0.68) + vec3(o.x * 0.21, 0.0, o.z * 0.30), vec3(0.0, -1.0, 0.0))
+        if t.hit { s.vane(V_TONGUE, t.at, o + vec3(0.15, -0.55, 0.0), t.n + o * 0.3, 0.17 + 0.10 * hash1(i, 15u32), 0.14, -0.06, glaze(0x628e2eu32, M_MOSS, THIGH).fade(LIME, 0.25, 1.0).swaying(0.3), 2) } }
+    for i in 0..5 { let k = i.to_f32() / 4.0
+        s.vane(V_TONGUE, vec3(0.20 + 0.50 * k, 1.245 + 0.115 * k, 0.945 - 0.20 * k * k), vec3(0.25 * k, -0.72, 0.42), vec3(0.3 * k, 0.6, 0.8), 0.15 + 0.07 * hash1(i, 7u32), 0.115, -0.10, glaze(0x628e2eu32, M_MOSS, BROW).fade(LIME, 0.2, 1.0).swaying(0.3), 2) }
+    s.mirror(half, THIGH)
+    let t = h.touch(vec3(-0.50, 2.0, 0.50), vec3(0.0, -1.0, 0.0))
+    let at = t.at + t.n * 0.015
+    for i in 0..9 { let a = i.to_f32() / 9.0 * TAU
+        let inner = i % 2 == 0
+        s.vane(V_PETAL, at, vec3(sine(a), if inner { 1.1 } else { 0.45 }, cosine(a)), vec3(0.0 - sine(a), 1.0, 0.0 - cosine(a)), if inner { 0.135 } else { 0.17 }, 0.082, -0.15, glaze(0xffd3dcu32, M_PETAL, BROW + 1).fade(0xfffaf0u32, 0.2, 0.9).sheer(0.4), 2) }
+    s.stud(at + vec3(0.0, 0.03, 0.0), vec3(0.0, 1.0, 0.0), 0.035, 0.035, glaze(HONEY, M_PETAL, BROW + 1), 6)
+}
+/// Driftwood that took root and died; three leaves have not noticed yet.
+fn dead_tree(mut s: Shape) {
+    let bark = glaze(0x8d8076u32, M_WOOD, TREE).chained(3, 1).fade(0xd9cfbfu32, 0.1, 0.9)
+    s.rod(TRUNK, bark, 7, 7)
+    let high = bark.chained(1, 1)
+    s.rod([vec4(-0.58, 1.66, -0.54, 0.062), vec4(-0.84, 1.86, -0.44, 0.042), vec4(-0.92, 2.10, -0.52, 0.026), vec4(-1.10, 2.24, -0.42, 0.0)], high.on(TREE + 1).inked(0xb0a598u32), 5, 5)
+    s.rod([vec4(-0.52, 1.92, -0.65, 0.050), vec4(-0.30, 2.10, -0.72, 0.034), vec4(-0.24, 2.34, -0.60, 0.020), vec4(-0.06, 2.46, -0.62, 0.0)], high.on(TREE + 2).inked(0xb0a598u32), 5, 5)
+    s.rod([vec4(-0.89, 2.02, -0.50, 0.026), vec4(-0.80, 2.18, -0.62, 0.016), vec4(-0.84, 2.34, -0.66, 0.0)], high.on(TREE + 1).inked(0xb0a598u32), 4, 3)
+    s.rod([vec4(-0.64, 2.22, -0.69, 0.042), vec4(-0.62, 2.40, -0.80, 0.024), vec4(-0.74, 2.56, -0.86, 0.0)], high.on(TREE + 2).inked(0xb0a598u32), 5, 3)
+    s.rod([vec4(-0.66, 2.24, -0.69, 0.036), vec4(-0.80, 2.42, -0.62, 0.020), vec4(-0.78, 2.60, -0.52, 0.0)], high.on(TREE + 2).inked(0xb0a598u32), 4, 3)
+    let leaf = glaze(0xe08a26u32, M_PETAL, TREE + 2).fade(0xffc85au32, 0.3, 1.0).sheer(0.6).swaying(1.0)
+    s.vane(V_LEAF, vec3(-0.24, 2.33, -0.60), vec3(0.5, -0.55, 0.4), vec3(0.4, 0.8, 0.4), 0.20, 0.11, 0.2, leaf, 2)
+    s.vane(V_LEAF, vec3(-0.80, 2.41, -0.62), vec3(-0.6, -0.4, 0.4), vec3(-0.4, 0.8, 0.4), 0.18, 0.10, 0.2, leaf, 2)
+    s.vane(V_LEAF, vec3(-0.92, 2.10, -0.52), vec3(-0.5, -0.6, -0.2), vec3(-0.5, 0.8, 0.0), 0.19, 0.10, 0.2, leaf.on(TREE + 1), 2)
+}
+/// Thick, hot at the root, with a club at its end. At rest it lies rolled up behind the lips.
+fn tongue(mut s: Shape) {
+    let hot = glaze(0xffb02eu32, M_EMBER, TONGUE).lit(0.8).chained(3, 1).fade(0xe8521au32, 0.2, 1.0)
+    s.sweep([vec4(0.0, 0.83, 0.38, 0.13), vec4(0.0, 0.84, 0.66, 0.12), vec4(0.0, 0.84, 0.90, 0.13), vec4(0.0, 0.84, 1.00, 0.15), vec4(0.0, 0.84, 1.08, 0.05)], vec3(0.0, 1.0, 0.0), [vec2(1.0, 0.0), vec2(0.7, 0.42), vec2(0.0, 0.50), vec2(-0.7, 0.42), vec2(-1.0, 0.0), vec2(-0.7, -0.42), vec2(0.0, -0.50), vec2(0.7, -0.42)], false, 0.0, hot, 7)
+}
+
+// ---------------------------------------------------------------- movement
+pub const TOAD_TALL: f32 = 2.0
+/// When his blow lands, as a share of an attack: the rules strike after 0.35 of 0.9 seconds.
+const SNAP: f32 = 0.385
+/// And when his whole weight does: after 0.75 of the 1.45 seconds the flop is shown.
+const FLOP: f32 = 0.517
+/// Ground covered in one hop, and how long he rests on it.
+const LEAP: f32 = 2.2
+const REST: f32 = 0.46
+// what `more` means here
+//   x: the bag of the throat blown up   y: tongue out 0..1   z: flattened (positive) or stretched   w: the frown lifts
+// `open` bends the tree and the ferns forward.
+
+/// Sitting. The throat flutters in little runs, then holds still; the eyes go to one thing after another, displeased with each.
+fn stand(c: Cue) -> Beast { let mut a = beast()
+    let b = breath(c, 0.24)
+    let g = glance(c, 3.6)
+    let quiet = 1.0 - c.pace * 0.8
+    let runs = ramp(0.1, 0.5, sine(c.time * 0.9 + c.seed * 9.0))
+    a.body = vec3(0.0, 0.022 * b - 0.02, 0.0)
+    a.body_turn = vec3(-0.025 * b, 0.10 * g.x * quiet, 0.02 * sway(c, 10.0) * quiet)
+    a.head = vec3(0.03 + 0.07 * g.y * quiet, 0.12 * g.x * quiet, 0.05 * g.x * quiet)
+    a.jaw = 0.10 + 0.04 * b
+    a.more = vec4(0.14 * b + 0.12 * runs * (0.5 + 0.5 * sine(c.time * 15.0)), 0.0, 0.03 * b, 0.3 * g.y * quiet)
+    a }
+/// Everything he does on the move is a hop: gather, heave, hang, and the ground takes him back.
+fn hopping(base: Beast, c: Cue) -> Beast { let k = c.pace
+    if k <= 0.001 { return base }
+    // counted from where he set out, so that fx/beasts can put the dust under his landings
+    let phase = (c.stride - c.seed * 3.0) * TOAD_TALL / LEAP
+    let h = hop(phase, LEAP, REST, 0.52)
+    let fore = hop(phase + 0.07, LEAP, REST, 0.60)
+    let hind = hop(phase - 0.05, LEAP, REST, 0.44)
+    let mut a = base
+    a.body = base.body + vec3(0.0, h.up + min(h.squash, 0.0) * 0.45, h.ahead) * k
+    a.body_turn = base.body_turn + vec3(h.nod * 1.25, 0.0, 0.0) * k
+    a.head = base.head + vec3(h.nod * -0.7 + 0.10, 0.0, 0.0) * k
+    a.jaw = base.jaw + max(0.0 - h.squash, 0.0) * 0.55 * k
+    a.more = base.more + vec4(max(0.0 - h.squash, 0.0) * 1.2, 0.0, 0.0 - h.squash * 0.55, 0.0) * k
+    a.open = base.open + h.nod * 1.4 * k
+    for i in 0usize..4usize { let f = if i < 2usize { hind } else { fore }
+        let x = if i % 2usize == 0usize { 1.0 } else { -1.0 }
+        let air = sat(f.up * 2.6)
+        // the hind legs push out long behind him, the hands reach for the ground ahead
+        let far = if i < 2usize { vec3(-0.10 * x, 0.0, -0.36) } else { vec3(-0.10 * x, 0.06, 0.26) }
+        a.feet[i] = blend3(base.feet[i], vec3(0.0, f.up, f.ahead) + far * air, k)
+        a.soles[i] = blend3(base.soles[i], vec3((if i < 2usize { 0.85 } else { -0.35 }) * air, 0.0, 0.0), k) }
+    a }
+/// He gulps at it: mouth wide as a door, a lunge, shut.
+fn gulp(base: Beast, t: f32) -> Beast {
+    let mut up = base
+    up.body = vec3(0.0, 0.04, -0.26)
+    up.body_turn = vec3(-0.34, 0.0, 0.0)
+    up.head = vec3(-0.30, 0.0, 0.0)
+    up.jaw = 0.95
+    up.more = vec4(0.65, 0.0, -0.06, 1.0)
+    up.open = -0.3
+    let mut down = base
+    down.body = vec3(0.0, -0.10, 0.46)
+    down.body_turn = vec3(0.24, 0.0, 0.0)
+    down.head = vec3(0.16, 0.0, 0.0)
+    down.jaw = 0.0
+    down.more = vec4(0.10, 0.0, 0.10, -0.6)
+    down.open = 0.7
+    let mut a = base.play(up, down, beats(t, SNAP, 0.10))
+    // swallows what he got
+    a.more.x += 0.55 * pulse(sat((t - 0.55) / 0.30), 0.4)
+    a.body.y -= 0.04 * jolt(t, SNAP)
+    a }
+/// The bag fills, and out comes the tongue like a mason's mallet on a rope.
+fn lash(base: Beast, t: f32) -> Beast {
+    let mut full = base
+    full.body = vec3(0.0, -0.08, -0.16)
+    full.body_turn = vec3(-0.10, 0.0, 0.0)
+    full.head = vec3(0.10, 0.0, 0.0)
+    full.jaw = 0.0
+    full.more = vec4(1.25, 0.0, 0.12, -1.0)
+    let mut out = base
+    out.body = vec3(0.0, 0.02, 0.22)
+    out.body_turn = vec3(0.10, 0.0, 0.0)
+    out.head = vec3(-0.22, 0.0, 0.0)
+    out.jaw = 0.62
+    out.more = vec4(-0.15, 1.0, -0.05, 0.8)
+    out.open = 0.5
+    let mut a = base.play(full, out, beats(t, SNAP, 0.04))
+    // it is back behind his lips well before the rest of him has settled
+    a.more.y = ramp(SNAP - 0.07, SNAP, t) * (1.0 - ramp(SNAP + 0.05, SNAP + 0.26, t))
+    a }
+/// The belly flop: down, up higher than one would think, and flat.
+fn flop(base: Beast, t: f32) -> Beast {
+    let mut low = base
+    low.body = vec3(0.0, -0.26, -0.18)
+    low.body_turn = vec3(-0.12, 0.0, 0.0)
+    low.head = vec3(-0.12, 0.0, 0.0)
+    low.jaw = 0.12
+    low.more = vec4(1.1, 0.0, 0.26, 1.0)
+    let mut high = base
+    high.body = vec3(0.0, 1.55, 0.55)
+    high.body_turn = vec3(-0.30, 0.0, 0.0)
+    high.head = vec3(-0.25, 0.0, 0.0)
+    high.jaw = 0.75
+    high.steady = 0.0
+    high.more = vec4(0.4, 0.0, -0.14, 1.0)
+    high.open = -0.8
+    for i in 0usize..4usize { let x = if i % 2usize == 0usize { 1.0 } else { -1.0 }
+        high.feet[i] = if i < 2usize { vec3(0.10 * x, -0.42, -0.40) } else { vec3(0.32 * x, 0.18, 0.22) }
+        high.soles[i] = if i < 2usize { vec3(1.0, 0.0, 0.0) } else { vec3(-0.5, 0.0, 0.0) } }
+    let mut splat = base
+    splat.body = vec3(0.0, -0.27, 0.95)
+    splat.body_turn = vec3(0.10, 0.0, 0.0)
+    splat.head = vec3(-0.20, 0.0, 0.0)
+    splat.jaw = 0.55
+    splat.more = vec4(0.9, 0.0, 0.40, -1.0)
+    splat.open = 1.0
+    for i in 0usize..4usize { let x = if i % 2usize == 0usize { 1.0 } else { -1.0 }
+        splat.feet[i] = if i < 2usize { vec3(0.22 * x, 0.0, 0.45) } else { vec3(0.34 * x, 0.0, 1.10) } }
+    let crouch = ease_out(t / 0.20)
+    let rise = ease_out(sat((t - 0.23) / 0.17))
+    let fall = ease_in(sat((t - 0.42) / (FLOP - 0.42)))
+    // he drags himself back together
+    let gather = ease(sat((t - FLOP - 0.12) / (0.98 - FLOP - 0.12)))
+    let mut a = base.toward(low, crouch).toward(high, rise).toward(splat, fall).toward(base, gather)
+    a.body.y += 0.07 * abs(jolt(t, FLOP)) * (1.0 - gather)
+    a.more.z += 0.12 * jolt(t, FLOP)
+    a.head.x += 0.10 * jolt(t, FLOP)
+    a }
+/// Struck stupid: the eyes roll, the jaw hangs, the tongue lolls out.
+fn dazed(base: Beast, c: Cue) -> Beast { let s = sine(c.time * 4.2)
+    let q = cosine(c.time * 4.2)
+    let mut b = base
+    b.body = vec3(0.05 * s, -0.12, 0.0)
+    b.body_turn = vec3(0.04, 0.0, 0.09 * s)
+    b.head = vec3(0.06 + 0.06 * q, 0.16 * s, 0.14 * q)
+    b.jaw = 0.50
+    b.more = vec4(0.1, 0.30, 0.16, 1.0)
+    base.toward(b, ramp(0.0, 0.15, c.since)) }
+/// One last breath fills him to the brim. Then he goes over on his back, and is a heap of stones with its feet in the air.
+fn over(base: Beast, t: f32) -> Beast {
+    let mut full = base
+    full.body = vec3(0.0, 0.16, -0.10)
+    full.body_turn = vec3(-0.42, 0.0, 0.12)
+    full.head = vec3(-0.35, 0.0, 0.0)
+    full.jaw = 1.0
+    full.more = vec4(1.6, 0.0, -0.10, 1.0)
+    let mut side = base
+    side.body = vec3(0.25, 0.42, -0.10)
+    side.body_turn = vec3(-0.25, 0.2, 1.45)
+    side.steady = 0.0
+    side.jaw = 0.5
+    side.more = vec4(0.5, 0.2, 0.0, 0.0)
+    side.open = -1.2
+    let mut back = base
+    back.body = vec3(0.35, 0.02, -0.05)
+    back.body_turn = vec3(-0.10, 0.35, 2.72)
+    back.head = vec3(-0.20, 0.1, 0.0)
+    back.steady = 0.0
+    back.jaw = 0.42
+    back.more = vec4(-0.2, 0.35, 0.22, 0.0)
+    back.open = -2.4
+    for i in 0usize..4usize { let x = if i % 2usize == 0usize { 1.0 } else { -1.0 }
+        // legs that have nothing to stand on
+        side.feet[i] = vec3(0.05 * x, 0.10, if i < 2usize { -0.20 } else { 0.15 })
+        back.feet[i] = vec3(-0.12 * x, 0.24, if i < 2usize { -0.10 } else { 0.10 })
+        back.soles[i] = vec3(0.6, 0.0, 0.0) }
+    let tip = sat((t - 0.36) / 0.25)
+    let mut a = base.toward(full, ease_out(t / 0.18)).toward(side, ease(sat((t - 0.18) / 0.22))).toward(back, ease(tip))
+    a.body.y += 0.10 * jolt(t, 0.60)
+    // the feet kick once more
+    let kick = pulse(sat((t - 0.66) / 0.24), 0.35)
+    for i in 0usize..4usize { a.feet[i] = a.feet[i] + vec3(0.0, 0.14, 0.10) * (kick * (if i % 2usize == 0usize { 1.0 } else { -0.6 })) }
+    a }
+
+pub fn toad_pose(c: Cue, mut p: Pose) { let r = toad_rig()
+    let base = stand(c)
+    let mut a = base
+    match c.act {
+        1 => { a = hopping(base, c) }
+        2 => { a = if c.n % 2 == 0 { gulp(base, c.t) } else { lash(base, c.t) } }
+        3 => { a = flop(base, c.t) }
+        7 => { a = dazed(base, c) }
+        8 => { a = over(base, c.t) }
+        11 => { // the ground bulges, and it is him
+            let k = ease_over(c.t)
+            a.body.y -= 1.25 * (1.0 - k)
+            a.body_turn = vec3(0.0, 0.0, 0.12 * sine(c.t * 26.0) * (1.0 - c.t))
+            a.more.x += pulse(c.t, 0.6)
+            for i in 0usize..4usize { a.feet[i] = vec3(0.0, -0.9 * (1.0 - k), 0.0) } }
+        _ => {}
+    }
+    if c.act != 8 { a.head = a.head + vec3(0.12, 0.0, 0.08) * c.flinch
+        a.more.z += 0.08 * c.flinch
+        a.more.w -= 0.6 * c.flinch }
+    settle(r, c, a, mut p)
+}
+fn settle(r: Rig, c: Cue, a: Beast, mut p: Pose) {
+    p.slide(BODY, a.body)
+    p.tilt(BODY, a.body_turn)
+    p.squash(BODY, 0.0 - a.more.z * 0.7)
+    p.tilt(HEAD, a.head)
+    p.bend(JAW, a.jaw * 0.80, 0.0, 0.0)
+    // it hangs on the jaw, blows up downward and forward
+    p.bend(SAC, a.jaw * 0.55, 0.0, 0.0)
+    p.slide(SAC, vec3(0.0, -0.10 * a.jaw - 0.03 * a.more.x, 0.04 * a.more.x))
+    p.swell(SAC, vec3(1.0 + 0.26 * a.more.x, 1.0 + 0.42 * a.more.x, 1.0 + 0.30 * a.more.x))
+    // each of its three parts runs out a third of the way
+    let out = sat(a.more.y)
+    p.bend(TONGUE, 0.10 * out + a.jaw * 0.30, 0.0, 0.0)
+    p.slide(TONGUE, vec3(0.0, 0.0, 0.26 * out))
+    for i in 1..3 { p.slide(TONGUE + i, vec3(0.0, 0.0, 0.52 * out))
+        p.bend(TONGUE + i, 0.16 * out * sine(out * PI), 0.0, 0.0) }
+    for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
+        p.slide(BROW + i, vec3(0.0, 0.030 * a.more.w, -0.01 * a.more.w))
+        p.bend(BROW + i, -0.07 * a.more.w, 0.0, -0.10 * a.more.w * x) }
+    a.plant(r, mut p, BODY, [THIGH, SHIN, FOOT], [ARM, FORE, HAND], vec3(1.0, 0.75, 0.55), vec3(1.0, 0.30, -0.45))
+    r.trail(mut p, c, TREE, 3, 1, 0.45)
+    r.wave(mut p, c.time, TREE, 3, 1, 0.02, 0.03, 0.25, 0.3)
+    p.curl(TREE, 3, 1, 0.0 - a.open * 0.35 - a.body_turn.x * 0.4, 0.0, 0.0)
+    for i in 0..3 { r.trail(mut p, c, FERN + i, 1, 1, 0.35)
+        p.bend(FERN + i, 0.05 * sine(c.time * 1.4 + i.to_f32() * 2.0) - a.open * 0.30, 0.0, 0.05 * sine(c.time * 1.1 + i.to_f32())) }
+}

@@ -1,4 +1,4 @@
-//! Does Ysmere do what the bible says? Nothing is checked yet.
+//! Does Ysmere do what the bible says?
 use kit.*
 use field.*
 use sim.*
@@ -12,4 +12,89 @@ use sim.growth.*
 use sim.shop.*
 use crate.bench.{ALL, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet, step_on, wait, well_placed}
 
-pub fn trial(mut w: World, mut t: Tally) {}
+/// How much health unit `i` loses to abilities while `secs` go by: she does not attack meanwhile.
+fn lost(mut w: World, i: i32, secs: f32) -> f32 { let was = w.units[i].hp
+    w.units[2].cool = secs + 0.1
+    wait(mut w, secs)
+    was - w.units[i].hp }
+
+pub fn trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    let me = 2
+    let pal = 3
+    let foe = 6
+    let far = vec2(-30.0, 0.0)
+    for i in [me, pal, foe, 8] { grown(mut w, i, 9) }
+    put(mut w, me, vec2(0.0, 0.0))
+    put(mut w, foe, vec2(2.4, 0.0))
+    put(mut w, 8, vec2(-20.0, 20.0))
+    wait(mut w, 0.5)
+    // Shatterstar: each burst meets those further out, harder; one foe in the open is met by one of them
+    let mut met = [0.0; 3]
+    for i in 0..3 { put(mut w, me, vec2(0.0, 0.0))
+        put(mut w, foe, vec2([2.0, 4.9, 8.6][i.to_usize()], 0.0))
+        w.units[foe].hp = w.units[foe].hp_max
+        w.seats[me].cool[Q] = 0.0
+        bid(mut w, me, O_CAST, Q, -1, vec2(9.0, 0.0))
+        met[i.to_usize()] = lost(mut w, foe, 1.1)
+        halt_all(mut w) }
+    expect(mut t, met[0] > 40.0 && met[1] > met[0] * 1.3 && met[2] > met[1] * 1.3, "each skip of Shatterstar strikes harder ({met[0]:.0}, {met[1]:.0}, {met[2]:.0})")
+    // Frostwake: the ice under her gives mana, and slows whoever comes near
+    put(mut w, me, vec2(0.0, 0.0))
+    put(mut w, foe, vec2(1.8, 0.0))
+    wait(mut w, 5.0)
+    w.units[me].mana = 200.0
+    wait(mut w, 1.0)
+    let plain = w.units[me].mana - 200.0
+    bid(mut w, me, O_CAST, Q, -1, vec2(-9.0, 0.0))
+    wait(mut w, 0.6)
+    w.units[me].mana = 200.0
+    wait(mut w, 1.0)
+    let more = w.units[me].mana - 200.0
+    expect(mut t, more > plain + 10.0, "her own ice gives mana back ({plain:.1} a second without, {more:.1} with)")
+    expect(mut t, w.units[foe].state[S_SLOW] > 0.0 && close_to(w.units[foe].amount[S_SLOW], 0.15, 0.03), "her ice slows a foe by 15%")
+    wait(mut w, 3.5)
+    expect(mut t, w.units[foe].state[S_SLOW] <= 0.0 && zone_at(w, me, 25, vec2(0.0, 0.0)) < 0, "the ice is gone after 4 s")
+    halt_all(mut w)
+    // Starwell: nothing for 0.6 s, then everyone lies in the middle, on ice
+    put(mut w, foe, vec2(7.6, 0.0))
+    put(mut w, 8, vec2(4.0, 1.4))
+    wait(mut w, 0.2)
+    bid(mut w, me, O_CAST, W, -1, vec2(5.8, 0.0))
+    wait(mut w, 0.6)
+    let before = w.units[foe].pos.x
+    let hurt = lost(mut w, foe, 0.6)
+    expect(mut t, before > 7.4 && hurt > 60.0 && dist(w.units[foe].pos, w.units[8].pos) < 1.6 && dist(w.units[foe].pos, vec2(5.8, 0.0)) < 1.2, "Starwell drags two foes to its middle")
+    expect(mut t, w.units[foe].state[S_SLOW] > 0.0, "the well freezes the ground")
+    halt_all(mut w)
+    wait(mut w, 4.5)
+    // Glacier Crest: foes away, friends faster
+    put(mut w, me, vec2(0.0, 0.0))
+    put(mut w, foe, vec2(1.6, 0.0))
+    put(mut w, 8, vec2(-20.0, 20.0))
+    put(mut w, pal, vec2(4.0, 1.6))
+    wait(mut w, 0.2)
+    let whole = w.units[pal].hp
+    bid(mut w, me, O_CAST, E, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.8)
+    expect(mut t, w.units[foe].pos.x > 3.2 && w.units[foe].amount[S_SLOW] > 0.2, "Glacier Crest shoves a foe back and slows it")
+    expect(mut t, w.units[pal].state[S_HASTE] > 0.0 && w.units[me].state[S_HASTE] > 0.0 && w.units[pal].hp >= whole - 0.1, "it hurries her and a friend, and does not hurt them")
+    put(mut w, pal, far)
+    halt_all(mut w)
+    // Falling Moon: a second and more to get away, then it tosses and freezes everything
+    put(mut w, foe, vec2(6.0, 0.0))
+    put(mut w, 8, vec2(6.0, 4.6))
+    w.units[foe].hp = w.units[foe].hp_max
+    wait(mut w, 0.2)
+    let aside = w.units[8].hp
+    bid(mut w, me, O_CAST, R, -1, vec2(6.0, 0.0))
+    let early = lost(mut w, foe, 1.4)
+    let late = lost(mut w, foe, 0.35)
+    expect(mut t, early < 1.0 && late > 200.0 && w.units[foe].state[S_TOSS] > 0.0, "the moon falls 1.2 s after it appears and tosses up ({early:.0} before, {late:.0} harm)")
+    expect(mut t, w.units[8].hp >= aside - 0.1, "it spares who stands outside")
+    let from = w.units[foe].pos
+    wait(mut w, 4.4)
+    expect(mut t, zone_at(w, me, 25, from) >= 0, "its ice stays")
+    wait(mut w, 0.9)
+    expect(mut t, zone_at(w, me, 25, from) < 0, "for 5 s")
+}

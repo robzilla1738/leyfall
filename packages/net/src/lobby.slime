@@ -49,11 +49,13 @@ impl Lobby {
     /// The seat I play, or -1.
     pub fn seat(self) -> i32 { if self.me < 0 { -1 } else { self.members[self.me.to_usize()].seat } }
     pub fn hosting(self) -> bool { self.me >= 0 && self.me == self.host }
-    /// Is this champion still free for `seat`? One of each to a side.
-    pub fn free(self, champ: i32, seat: i32) -> bool {
-        for i in 0..10 { if i != seat && i / 5 == seat / 5 && self.chairs[i.to_usize()].champ == champ { return false } }
-        true
-    }
+    /// The other chair on the side of `seat` that has this champion, or -1. There is one of each to a side.
+    pub fn holder(self, champ: i32, seat: i32) -> i32 { let mut who = -1
+        for i in 0..10 { if i != seat && i / 5 == seat / 5 && self.chairs[i.to_usize()].champ == champ { who = i } }
+        who }
+    /// Is this champion still free for `seat`? What a bot has is free for a person: the bot takes another.
+    pub fn free(self, champ: i32, seat: i32) -> bool { let h = self.holder(champ, seat)
+        h < 0 || self.chairs[seat.to_usize()].owner >= 0 && self.chairs[h.to_usize()].owner < 0 }
     /// Whether the host may start: someone plays, and everyone who sits (but the host) is ready.
     pub fn can_start(self) -> bool { let mut some = false
         for i in 0usize..10usize { let c = self.chairs[i]

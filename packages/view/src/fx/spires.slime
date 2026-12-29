@@ -1,0 +1,198 @@
+//! What the stones of the two sides do in the air: Spires that watch, aim and shoot, their fall, their ruins, and the Heartwell,
+//! alive and breaking. The bodies are in cast/src/spires.slime; whatever falls or bursts there gets its dust and light here, at the same moment.
+use kit.*
+use wire.*
+use field.*
+use sim.*
+use cast.spires.{crystal_high, claw_foot, claw_lands, CRYSTAL_BURSTS, WELL_HIGH, WELL_BURST, piece_rest, piece_lands, pieces}
+use crate.bodies.{wrath}
+use crate.fx.engine.*
+use crate.fx.verbs.*
+
+const UP: vec3 = vec3(0.0, 1.0, 0.0)
+const CHARGE: f32 = 0.30      // sim: from the first sign to the light leaving
+/// From the space of a model that is turned by `face` into the world.
+fn turned(p: vec3, face: f32) -> vec3 { let s = sine(face)
+    let c = cosine(face)
+    vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s) }
+
+// ---------------------------------------------------------------- the Spire
+/// A living Spire: a lamp in its crystal, the edge of its reach for a foe who comes near, and a line to the champion it means.
+pub fn spire(mut x: Fx, w: World, i: i32) {
+    let u = w.units[i.to_usize()]
+    if u.act == A_DEATH || u.hp <= 0.0 { return }
+    let foot = x.stood[i.to_usize()]
+    let top = foot + UP * crystal_high(u.team)
+    let h = hue(side_hue(u.team))
+    let rage = wrath(u).to_f32() * 0.25
+    let draws = u.wind > 0.0
+    let t = if draws { 1.0 - u.wind / CHARGE } else { 0.0 }
+    x.light(top, 4.5 + 1.5 * rage, h.ink * (0.45 + 0.45 * rage + 0.9 * t), 0.0)
+    // sparks rise from the pool to the crystal; when it draws breath they rush
+    for _j in 0..x.many(if draws { 34.0 } else { 3.0 + 9.0 * rage }) { let a = x.dice.span(0.0, TAU)
+        let s = Speck { at: foot + vec3(sine(a) * 0.7, 0.8, cosine(a) * 0.7), hub: top, swirl: 1.6, go: UP * (if draws { 9.0 } else { 1.7 }), life: if draws { 0.30 } else { 1.5 }, hold: 0.6, size: 0.10, grow: 0.03, long: if draws { 0.05 } else { 0.0 }, ink: h.ink * 1.4, core: h.core, cover: 0.0, shape: if draws { SPR_SPARK } else { SPR_MOTE }, ..speck() }
+        x.fling(s) }
+    if draws { show(mut x, top, SPR_GLINT, 0.5 + 0.9 * t * (1.0 + 0.4 * rage), 0.2, h.ink, h.core, 0.0) }
+    // how far it reaches, for a foe who is about to find out
+    let me = w.units[x.seat.to_usize()]
+    if u.team != x.team && me.kind == K_CHAMP && me.hp > 0.0 { let near = ramp(TOWER_REACH + 3.2, TOWER_REACH + 0.6, dist(me.pos, u.pos))
+        if near > 0.0 { let d = hue(DANGER)
+            x.lay(Print { at: foot, radius: TOWER_REACH + 0.35, life: 0.0, grow: 1.0, ink: d.ink * 0.8, core: d.core * 0.35, much: 0.42 * near, drawing: D_BORDER, layer: 0, seed: 0.4, ..print() }) } }
+    if u.target < 0 || u.target >= 10 { return }
+    let v = w.units[u.target.to_usize()]
+    if v.hp <= 0.0 || v.act == A_DEATH || dist(v.pos, u.pos) > TOWER_REACH + 1.4 { return }
+    // red for the side it threatens, quiet in its own colour for the other
+    let threat = v.team == x.team
+    let d = hue(if threat { DANGER } else { side_hue(u.team) })
+    let much = (if threat { 1.0 } else { 0.45 }) * (0.45 + 0.55 * t)
+    let chest = part(x, w, u.target, 0.5)
+    x.draw_zap(Zap { a: top + dir3(chest - top) * 0.7, b: chest, life: 0.0, wide: 0.030 + 0.020 * rage + 0.045 * t * t, ink: d.ink * (0.7 + 0.9 * t) * much, cover: 0.15 * much, style: R_BRUSH, ..zap() })
+    // a ring that closes on its feet: when it is shut, the light leaves
+    let feet = x.stood[u.target.to_usize()]
+    x.lay(Print { at: feet, radius: if draws { blend(1.9, 0.85, ease_in(t)) } else { 0.85 }, life: 0.0, grow: 1.0, ink: d.ink, core: d.core * (0.3 + 0.4 * t), much: much * 0.85, drawing: D_BORDER, layer: 2, seed: 0.2, ..print() })
+}
+/// Its shot: a dart of light, longer and hotter with every blow in a row; from the third on fire winds around it.
+pub fn shot(mut x: Fx, b: Bolt, i: i32, at: vec3, go: vec3) {
+    let h = hue(side_hue(b.team))
+    let hot = sat(b.a * 0.25)
+    let s = dir3(cross3(go, UP))
+    x.conjure(Form { at: at + go * 0.35, wide: 0.13 + 0.05 * hot, high: 0.85 + 0.35 * hot, wide_to: 0.13 + 0.05 * hot, high_to: 0.85 + 0.35 * hot, face: arc(UP, go * -1.0), life: 0.0, ink: h.ink * 1.6, core: h.core * 1.2, cover: 0.6, mesh: MESH_CONE, pattern: G_FIRE, seed: 0.3, ..form() })
+    x.wake(bolt_key(i, 0), at, 0.13 + 0.06 * hot, 0.13 + 0.05 * hot, h.ink * 1.7, 0.45, R_BRUSH, false)
+    if b.a >= 1.0 { for k in 0..(if b.a >= 3.0 { 2 } else { 1 }) { let a = b.age * 22.0 + k.to_f32() * PI
+        x.wake(bolt_key(i, 1 + k), at + (s * sine(a) + UP * cosine(a)) * (0.18 + 0.10 * hot), 0.05 + 0.02 * hot, 0.22, h.two * 1.7, 0.2, R_BRUSH, false) } }
+    x.light(at, 2.6 + hot, h.ink * 1.1, 0.0)
+}
+/// It strikes: a short spray onward and a ring on the ground no wider than whom it hit.
+pub fn shot_lands(mut x: Fx, b: Bolt, at: vec3, go: vec3) {
+    let m = side_hue(b.team)
+    let h = hue(m)
+    let hot = sat(b.a * 0.25)
+    let s = Speck { at: at, life: 0.12, hold: 0.2, size: 0.30, grow: 0.62 + 0.40 * hot, turn: x.dice.span(0.0, TAU), ink: h.ink * 1.3, core: h.core, cover: 0.2, shape: SPR_BURST, traits: AFLOAT, ..speck() }
+    x.fling(s)
+    spray(mut x, at, vec3(go.x, 0.35, go.z), m, 4 + (hot * 7.0).trunc_i32(), 6.5 + 2.0 * hot, 0.26 + 0.12 * hot, 0.5)
+    shock(mut x, over(flat(at), 0.0), m, 0.95 + 0.6 * hot, 0.22)
+    x.light(at, 3.0 + 1.5 * hot, h.ink * 1.2, 0.16)
+    if b.target == x.seat { shake(mut x, at, 0.06 + 0.14 * hot) }
+}
+
+/// A Spire falls: its crystal cracks, drops through the claws and bursts on the steps; then the claws come down one after another, each in its
+/// own dust, and what light is left runs out over the ground.
+pub fn spire_falls(mut x: Fx, w: World, e: Event) {
+    let at = over(e.at, 0.0)
+    let face = if e.who >= 0 { w.units[e.who.to_usize()].face } else { 0.0 }
+    let m = side_hue(e.a)
+    let h = hue(m)
+    let top = at + UP * crystal_high(e.a)
+    // it cracks: thin light breaks out to all sides
+    flash(mut x, top, m, 1.3)
+    for k in 0..5 { x.wait = 0.03 + k.to_f32() * 0.055
+        let out = x.any_way() * 1.7
+        zigzag(mut x, top, top + out, m, 0.07, 1, 0.16)
+        burst(mut x, top, FROST, 2, 4.0, 0.26) }
+    // it drops, trailing light, and breaks upon the steps
+    x.wait = 0.34
+    streak(mut x, top, at + UP * 1.0, vec3(0.0), m, 0.26, 0.45)
+    x.wait = CRYSTAL_BURSTS
+    let low = at + UP * 0.9
+    flash(mut x, low, m, 2.6)
+    burst(mut x, low, FROST, 12, 9.0, 0.5)
+    burst(mut x, low, m, 14, 10.0, 0.5)
+    shock(mut x, at, m, 5.0, 0.42)
+    crack(mut x, at, m, 3.4, 2.6)
+    pillar(mut x, at, m, 0.9, 13.0, 1.5)
+    glow(mut x, at + UP * 1.5, m, 11.0, 1.8)
+    shake(mut x, at, 0.22)
+    // the claws
+    for k in 0..(4 - e.a) { let foot = turned(claw_foot(e.a, k), face)
+        x.wait = claw_lands(e.a, k)
+        let p = over(flat(at + foot * 1.6), 0.0)
+        crown(mut x, p, EARTH, 1.2, 0.8, 0.45)
+        burst(mut x, p + UP * 0.4, EARTH, 8, 5.0, 0.55)
+        dust(mut x, p, 8, 3.8, 1.25)
+        x.wait += 0.22
+        dust(mut x, over(flat(at + foot * 0.8), 0.3), 7, 2.4, 1.5)
+        shake(mut x, at, 0.10) }
+    // and its light goes home
+    x.wait = CRYSTAL_BURSTS + 0.3
+    climb(mut x, at, 2.2, m, 22, 7.0, 2.6)
+    for k in 0..12 { let a = k.to_f32() * 0.5236 + x.dice.span(-0.2, 0.2)
+        x.wait = CRYSTAL_BURSTS + 0.15 + k.to_f32() * 0.05
+        x.fling(Speck { at: at + vec3(sine(a), 0.25, cosine(a)) * 1.2, go: vec3(sine(a) * 3.4, 0.6, cosine(a) * 3.4), drag: 0.9, curl: 1.4, life: 2.2, hold: 0.4, size: 0.12, grow: 0.02, ink: h.two * 1.5, core: h.core, cover: 0.0, shape: SPR_GLINT, ..speck() }) }
+    x.wait = 0.0
+}
+/// The ember that stays in every ruin: a spark now and then.
+pub fn ruins(mut x: Fx, w: World) {
+    for team in 0..2 { for i in 0..8 { if !w.down[team.to_usize()][i.to_usize()] { continue }
+        let p = tower(team, i)
+        if abs(p.x - x.focus.x) > x.away * 0.6 || abs(p.y - x.focus.z) > x.away * 0.6 { continue }
+        let h = hue(side_hue(team))
+        let at = over(p, 0.7)
+        let glow = 0.35 + 0.12 * sine(x.time * 1.7 + i.to_f32() * 2.0)
+        x.light(at, 2.6, h.ink * glow, 0.0)
+        for _k in 0..x.many(0.9) { let q = x.somewhere(p, 0.9)
+            x.fling(Speck { at: over(q, 0.4), go: UP * 0.5, curl: 0.9, life: 3.0, hold: 0.4, size: 0.05, grow: 0.10, ink: h.ink * 1.3, core: h.core, cover: 0.0, shape: SPR_MOTE, ..speck() }) } } }
+}
+
+// ---------------------------------------------------------------- the Heartwell
+/// Light wells up and circles the crystal, quicker when it is hurt; then sparks leak from it too.
+pub fn well(mut x: Fx, w: World, i: i32) {
+    let u = w.units[i.to_usize()]
+    if u.act == A_DEATH || u.hp <= 0.0 { return }
+    let h = hue(side_hue(u.team))
+    let at = x.stood[i.to_usize()]
+    let core = at + UP * WELL_HIGH
+    let hurt = 1.0 - sat(u.hp / max(u.hp_max, 1.0))
+    let beat = 0.5 + 0.5 * sine(x.time * (1.4 + hurt * 5.0))
+    x.light(core, 9.0, h.ink * (0.75 + 0.25 * beat), 0.0)
+    for _k in 0..x.many(8.0) { let a = x.dice.span(0.0, TAU)
+        let shape = if x.dice.luck(0.2) { SPR_RUNE + x.dice.below(8) } else { SPR_MOTE }
+        x.fling(Speck { at: at + vec3(sine(a) * 1.1, 1.0, cosine(a) * 1.1), hub: at, go: UP * 1.5, swirl: 1.1, life: 2.6, hold: 0.4, size: 0.05, grow: 0.11, ink: h.ink * 1.5, core: h.core, cover: 0.0, shape: shape, ..speck() }) }
+    if hurt > 0.3 { for _k in 0..x.many(10.0 * hurt) { let d = x.any_way()
+        x.fling(Speck { at: core + d * 0.7, go: d * 2.2, fall: 3.0, life: 0.9, hold: 0.3, size: 0.12, grow: 0.02, long: 0.05, ink: h.ink * 1.6, core: h.core, cover: 0.0, shape: SPR_SPARK, floor: 1, ..speck() }) } }
+}
+/// The Heartwell breaks: its rings fail and drop piece by piece, all light is drawn in, for a moment nothing stirs, and then it lets go.
+pub fn well_breaks(mut x: Fx, w: World, i: i32) {
+    let u = w.units[i.to_usize()]
+    let team = u.team
+    let at = over(u.pos, 0.0)
+    let m = side_hue(team)
+    let h = hue(m)
+    let core = at + UP * (WELL_HIGH + 0.4)
+    flash(mut x, core, m, 2.4)
+    shock(mut x, at, m, 6.0, 0.45)
+    for n in 0..pieces(team) { let p = at + turned(piece_rest(n), u.face)
+        x.wait = piece_lands(n)
+        dust(mut x, over(flat(p), 0.2), 4, 2.6, 0.8)
+        burst(mut x, over(flat(p), 0.4), EARTH, 4, 4.0, 0.36)
+        zigzag(mut x, core, p, m, 0.06, 1, 0.18) }
+    x.wait = 0.5
+    crack(mut x, at, m, 5.6, 4.5)
+    // everything is drawn in
+    x.wait = 0.9
+    gather(mut x, core, 11.0, m, 46, 1.25)
+    for k in 0..3 { x.wait = 0.9 + k.to_f32() * 0.36
+        let seed = x.dice.unit()
+        x.lay(Print { at: at, radius: 12.0 - 2.0 * k.to_f32(), life: 0.55, rise: -0.5, hold: 0.7, ink: h.ink, core: h.core, much: 0.8, drawing: D_SHOCK, seed: seed, ..print() }) }
+    // and let go; then the light of the side that has won runs out over the land
+    let v = side_hue(1 - team)
+    let n = hue(v)
+    x.wait = WELL_BURST
+    flash(mut x, core, m, 6.5)
+    dome(mut x, at, m, 13.0, 0.7)
+    crown(mut x, at, m, 7.0, 5.0, 0.9)
+    pillar(mut x, at, m, 2.2, 30.0, 3.0)
+    burst(mut x, core, FROST, 34, 15.0, 0.9)
+    burst(mut x, core, m, 40, 18.0, 0.8)
+    glow(mut x, core, m, 34.0, 3.0)
+    shake(mut x, at, 0.5)
+    for k in 0..3 { x.wait = WELL_BURST + 0.05 + k.to_f32() * 0.16
+        x.lay(Print { at: at, radius: 30.0, life: 1.9, rise: 1.5, hold: 0.55, grow: 0.06, ink: if k == 0 { h.ink } else { n.ink }, core: if k == 0 { h.core } else { n.core }, much: 0.9 - 0.2 * k.to_f32(), drawing: D_BORDER, seed: 0.2 + 0.3 * k.to_f32(), ..print() }) }
+    for k in 0..30 { let a = k.to_f32() * 0.2094 + x.dice.span(-0.1, 0.1)
+        x.wait = WELL_BURST + 0.08 + x.dice.span(0.0, 0.12)
+        let quick = x.dice.span(13.0, 19.0)
+        x.fling(Speck { at: at + vec3(sine(a), 0.12, cosine(a)) * 3.0, go: vec3(sine(a) * quick, 0.5, cosine(a) * quick), drag: 0.35, curl: 0.8, life: 1.7, hold: 0.5, size: 0.20, grow: 0.03, long: 0.09, ink: n.ink * 1.6, core: n.core, cover: 0.0, shape: SPR_SPARK, ..speck() }) }
+    x.wait = WELL_BURST + 0.7
+    pillar(mut x, at, v, 0.9, 30.0, 6.0)
+    climb(mut x, at, 9.0, v, 60, 10.0, 5.0)
+    x.wait = 0.0
+}

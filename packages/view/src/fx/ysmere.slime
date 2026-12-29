@@ -1,4 +1,5 @@
-//! Ysmere, the Winter Oracle: ice that grows in stars, and a sky that bends. Drawn by ability slot, whatever number the rules give a look.
+//! Ysmere, the Winter Oracle: ice that grows in stars, and a sky that bends.
+//! Looks: 20 a splinter from her fingers, 21, 26 and 27 the bursts of Shatterstar, 22 Starwell, 23 Glacier Crest, 24 Falling Moon, 25 ice on the ground.
 use kit.*
 use wire.*
 use sim.*
@@ -7,56 +8,97 @@ use crate.fx.verbs.*
 use crate.fx.common.*
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
+const MOON: i32 = 14        // her two other shapes, see `mesh_extra`
+const PILLARS: i32 = 15
+const HIGH: f32 = 4.6       // where the moon hangs
+
+/// A place in her own space, as her movement has it: x to her left, z ahead. What leaves her hands starts there.
+fn hand(x: Fx, w: World, i: i32, p: vec3) -> vec3 { let u = w.units[i.to_usize()]
+    let f = from_heading(u.face)
+    part(x, w, i, 0.0) + (vec3(f.y, 0.0, 0.0 - f.x) * p.x + UP * p.y + vec3(f.x, 0.0, f.y) * p.z) * (0.92 * u.grow) }
 
 pub fn cast(mut x: Fx, w: World, e: Event) {
-    school_cast(mut x, w, e, magic_of(2, e.a), if e.a == 3 { 1.6 } else { 0.9 })
-    let at = part(x, w, e.who, 0.0)
-    stain(mut x, at, FROST, 1.1, 1.0)
-    if e.a == 3 { x.on = e.who
-        gather(mut x, at + UP * 2.0, 3.0, FROST, 18, 0.8) }
+    let f = from_heading(w.units[e.who.to_usize()].face)
+    let ahead = vec3(f.x, 0.0, f.y)
+    match e.a {
+        0 => { // swept off the fingertips, flat over the ground
+            let from = hand(x, w, e.who, vec3(0.2, 1.05, 1.2))
+            flash(mut x, from, FROST, 0.8)
+            spray(mut x, from, ahead + UP * 0.1, FROST, 7, 8.0, 0.30, 0.35) }
+        1 => { // what the four hands closed round is let go
+            let ball = hand(x, w, e.who, vec3(0.0, 1.45, 0.8))
+            flash(mut x, ball, ASTRAL, 0.8)
+            burst(mut x, ball, ASTRAL, 5, 3.0, 0.3)
+            streak(mut x, ball, over(e.at, 0.2), UP * 1.6, ASTRAL, 0.20, 0.30) }
+        2 => { let palms = hand(x, w, e.who, vec3(0.0, 1.3, 1.0))
+            flash(mut x, palms, FROST, 1.0)
+            spray(mut x, palms, ahead + UP * 0.2, FROST, 10, 7.0, 0.32, 0.6)
+            let feet = part(x, w, e.who, 0.0)
+            gust(mut x, feet, FROST, 2.0, 0.4) }
+        _ => { let sky = over(e.at, HIGH)
+            for i in 0..4 { let side = 1.0 - 2.0 * (i % 2).to_f32()
+                let from = hand(x, w, e.who, if i < 2 { vec3(0.66 * side, 2.8, 0.5) } else { vec3(1.0 * side, 2.4, 0.0) })
+                x.wait = 0.05 * i.to_f32()
+                flash(mut x, from, FROST, 0.5)
+                streak(mut x, from, sky, UP * 1.2, FROST, 0.10, 0.55) }
+            x.wait = 0.0
+            let above = part(x, w, e.who, 1.0) + UP
+            glow(mut x, above, FROST, 9.0, 1.0) }
+    }
 }
 pub fn hit(mut x: Fx, w: World, e: Event) {
-    if e.a == 1 { let at = part(x, w, e.target, 0.5)
-        burst(mut x, at, ASTRAL, 6, 4.0, 0.4)
-        return }
-    struck(mut x, w, e, FROST)
+    let at = part(x, w, e.target, 0.5)
+    match e.a {
+        1 => { burst(mut x, at, ASTRAL, 6, 4.0, 0.4) }
+        3 => { flash(mut x, at, FROST, 1.4)
+            burst(mut x, at, FROST, 9, 7.0, 0.5) }
+        _ => { struck(mut x, w, e, FROST) }
+    }
 }
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     let at = over(e.at, 0.0)
     let r = max(e.amount, 0.8)
-    match z.slot {
-        0 => { // the star strikes: six arms of ice, each time longer
-            flash(mut x, at + UP * 0.4, FROST, 0.8 + r * 0.4)
-            shock(mut x, at, FROST, r * 1.1, 0.26)
-            stain(mut x, at, FROST, r, 1.8)
-            burst(mut x, at + UP * 0.4, FROST, 5 + (r * 3.0).trunc_i32(), 4.0 + r * 1.5, 0.45)
-            for i in 0..6 { let a = i.to_f32() * 1.0472
+    match e.a {
+        21 | 26 | 27 => { // six arms of ice, each time longer
+            let k = max(e.a - 25, 0).to_f32()
+            flash(mut x, at + UP * 0.4, FROST, 0.9 + 0.6 * k)
+            shock(mut x, at, FROST, r * 1.08, 0.24 + 0.05 * k)
+            stain(mut x, at, FROST, r, 1.4)
+            burst(mut x, at + UP * 0.4, FROST, 5 + 4 * k.trunc_i32(), 4.0 + r * 1.6, 0.36 + 0.10 * k)
+            if k > 1.5 { shake(mut x, at, 0.10) }
+            for i in 0..6 { let a = i.to_f32() * 1.0472 + 0.3 * k
                 let o = vec2(sine(a), cosine(a))
-                for k in 0..2 { x.wait = 0.03 * k.to_f32()
-                    spike(mut x, over(e.at + o * (r * (0.35 + 0.42 * k.to_f32())), 0.0), o, FROST, r * (0.95 - 0.35 * k.to_f32()), 0.8) } } }
-        1 => { shock(mut x, at, ASTRAL, r, 0.3)
-            flash(mut x, at + UP * 0.5, ASTRAL, 1.0) }
-        3 => { moon_lands(mut x, at, r) }
-        _ => { school_fire(mut x, at, dir2(e.dir), r, z.reach, FROST) }
+                for q in 0..(2 + k.trunc_i32() / 2) { x.wait = 0.03 * q.to_f32()
+                    let f = q.to_f32()
+                    spike(mut x, over(e.at + o * (r * (0.24 + 0.27 * f)), 0.0), o, FROST, (0.75 + 0.35 * k) * (1.0 - 0.24 * f), 0.55 + 0.08 * k) } } }
+        22 => { // the sky folds: from the rim to the middle in one breath
+            shock(mut x, at, ASTRAL, r, 0.3)
+            for i in 0..9 { let a = i.to_f32() * TAU / 9.0
+                let o = vec3(sine(a), 0.0, cosine(a))
+                let side = vec3(o.z, 0.0, 0.0 - o.x)
+                streak(mut x, at + o * r + UP * 0.25, at + UP * 0.6, side * (r * 0.40), ASTRAL, 0.17, 0.24) }
+            x.wait = 0.12
+            flash(mut x, at + UP * 0.6, ASTRAL, 1.7)
+            burst(mut x, at + UP * 0.5, ASTRAL, 9, 5.0, 0.4)
+            glow(mut x, at + UP, ASTRAL, r * 2.4, 0.4) }
+        24 => { moon_lands(mut x, at, r) }
+        _ => {}
     }
 }
-/// Falling Moon: everything white for a breath, a crown of ice, pieces of the moon rolling out.
+/// Everything white for a breath, a wall of ice thrown outward, pieces of the moon rolling out.
 fn moon_lands(mut x: Fx, at: vec3, r: f32) {
-    shake(mut x, at, 0.26)
+    shake(mut x, at, 0.28)
     flash(mut x, at + UP, FROST, 3.4)
-    dome(mut x, at, FROST, r * 1.1, 0.6)
-    shock(mut x, at, FROST, r * 1.25, 0.4)
-    crown(mut x, at, FROST, r, 2.4, 0.5)
-    crack(mut x, at, FROST, r * 1.1, 3.0)
-    stain(mut x, at, FROST, r * 1.15, 3.4)
-    spikes(mut x, at, FROST, r * 0.92, 13, 2.7, 1.8)
-    spikes(mut x, at, FROST, r * 0.5, 7, 1.7, 1.5)
-    burst(mut x, at + UP * 0.8, FROST, 26, 10.0, 0.75)
-    burst(mut x, at + UP * 0.8, ASTRAL, 8, 9.0, 0.5)
+    shock(mut x, at, FROST, r * 1.2, 0.4)
+    crown(mut x, at, FROST, r, 2.2, 0.45)
+    crack(mut x, at, FROST, r * 1.05, 2.6)
+    spikes(mut x, at, FROST, r * 0.55, 9, 2.4, 0.9)
+    burst(mut x, at + UP * 0.8, FROST, 26, 11.0, 0.75)
+    burst(mut x, at + UP * 0.8, ASTRAL, 7, 9.0, 0.5)
     glow(mut x, at + UP * 2.0, FROST, 14.0, 1.0)
 }
 pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
-    if b.slot == 2 { // the crest: a curling wave of ice that leaves splinters standing
+    if b.look == 23 { // the crest: a curling wave of ice that leaves splinters standing
         let h = hue(FROST)
         let foot = over(flat(at), 0.0)
         let wide = max(b.radius, 1.0)
@@ -69,57 +111,105 @@ pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
             spike(mut x, over(flat(at) + o - vec2(go.x, go.z) * 0.5, 0.0), vec2(go.x, go.z) * 0.8, FROST, high, 0.8)
             spray(mut x, over(flat(at) + o, 0.4), go + UP * 0.6, FROST, 2, 5.0, 0.3, 0.5) }
         return }
-    school_bolt(mut x, i, at, go, b.age, if b.slot == 1 { ASTRAL } else { FROST }, if b.slot < 0 { 0.75 } else { 1.35 })
-    if b.slot == 0 { let h = hue(FROST)
-        for k in 0..3 { let a = b.age * 9.0 + k.to_f32() * 2.0944
-            show(mut x, at + vec3(sine(a), 0.0, cosine(a)) * 0.62, SPR_SHARD, 0.24, 0.0 - a, h.ink, h.core, 0.9) } }
-}
-pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { if b.slot < 0 { burst(mut x, at, FROST, 3, 4.0, 0.28) } else { impact(mut x, at, vec2(go.x, go.z), FROST, 0.9) } }
-
-pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
-    let time = x.time
-    if age < z.fuse { if z.slot == 3 { moon_hangs(mut x, z.owner, at, z.radius, age, z.fuse) }
-        else if z.slot == 1 { for _k in 0..x.many(16.0) { gather(mut x, at + UP * 0.4, z.radius, ASTRAL, 1, 0.5) } }
-        return }
-    let since = age - z.fuse
-    let life = z.life - z.fuse
-    if z.slot == 1 { // the well: a turning sky that swallows
-        lasting(mut x, D_POOL, 4, at, ASTRAL, z.radius, since, life)
-        border(mut x, at, z.radius, z.team)
-        let h = hue(ASTRAL)
-        x.conjure(Form { at: at, face: turn(UP, time * -5.0), wide: z.radius * 0.95, wide_to: z.radius * 0.95, high: 1.5, high_to: 1.5, life: 0.0, wear: sat(1.0 - (life - since) / 0.4) * 0.8, ink: h.ink, core: h.core, cover: 0.1, mesh: MESH_CONE, pattern: G_WIND, seed: 0.3, ..form() })
-        for _k in 0..x.many(34.0) { let a = x.dice.span(0.0, TAU)
-            let s = Speck { at: at + vec3(sine(a), 0.06, cosine(a)) * z.radius + UP * x.dice.span(0.2, 1.0), hub: at + UP * 0.2, swirl: 4.5, pull: 3.2, life: 0.8, hold: 0.8, size: 0.24, grow: 0.06, spin: 3.0, ink: if x.dice.luck(0.4) { h.two * 1.4 } else { h.ink * 1.6 }, core: h.core, cover: 0.2, shape: if x.dice.luck(0.5) { SPR_STAR } else { SPR_GLINT }, ..speck() }
-            x.fling(s) }
-        x.light(at + UP * 0.6, z.radius * 2.0, h.ink * 1.1, 0.0)
-        return }
-    lasting(mut x, D_POOL, 1, at, FROST, z.radius, since, life)
-    border(mut x, at, z.radius, z.team)
-    haunt(mut x, at, z.radius, FROST, 3.0 + z.radius * 2.5)
-}
-/// The moon grows out of nothing high above, cracks, and comes down in the last fifth of a second.
-fn moon_hangs(mut x: Fx, who: i32, at: vec3, r: f32, age: f32, fuse: f32) {
+    // a long splinter that turns on itself
     let h = hue(FROST)
     let time = x.time
-    let size = r * 0.50 * ease_over(age / (fuse * 0.55))
+    trail(mut x, bolt_key(i, 0), at, FROST, 0.13, 0.22)
+    let s = Speck { at: at, go: go, life: 0.0, size: 0.24, long: 0.55, ink: h.ink * 1.2, core: h.core, cover: 0.85, shape: SPR_SHARD, traits: AFLOAT, ..speck() }
+    x.fling(s)
+    show(mut x, at, SPR_GLINT, 0.30, time * 6.0, h.ink, h.core, 0.0)
+}
+pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { if b.look == 23 { spray(mut x, at, go + UP * 0.6, FROST, 9, 6.0, 0.4, 0.6) } else { burst(mut x, at, FROST, 3, 4.0, 0.28) } }
+
+pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let since = age - z.fuse
+    let life = z.life - z.fuse
+    match z.look {
+        21 | 26 | 27 => { if since < 0.0 { star_skips(mut x, z, age) } }
+        22 => { if since < 0.0 { well_opens(mut x, z, at, age / z.fuse) } else { well_turns(mut x, at, z.radius, since / life) } }
+        24 => { if since < 0.0 { moon_hangs(mut x, z.owner, at, z.radius, age, z.fuse) } }
+        _ => { ice(mut x, z, at, since, life) }
+    }
+}
+/// The star between two skips: up, over, and down where it bursts next.
+fn star_skips(mut x: Fx, z: Zone, age: f32) {
+    let k = max(z.look - 25, 0)
+    let span = min(z.fuse, 0.22)
+    let t = (age - z.fuse + span) / span
+    if t < 0.0 { return }
+    let i = k.to_usize()
+    let from = z.pos - z.dir * [2.0, 2.7, 3.1][i]
+    let p = over(from + (z.pos - from) * t, 0.3 + (if k == 0 { 0.9 * (1.0 - t) } else { 5.0 * t * (1.0 - t) * [0.0, 0.8, 1.2][i] }))
+    let h = hue(FROST)
+    let time = x.time
+    x.stand(Prop { mesh: PILLARS, at: p - UP * 0.2, size: 0.55 + 0.14 * k.to_f32(), yaw: time * 16.0, gone: 0.0, clear: 1.0, team: -1 })
+    show(mut x, p, SPR_STAR, 0.75 + 0.2 * k.to_f32(), time * 7.0, h.ink * 1.3, h.core, 0.0)
+    trail(mut x, unit_key(z.owner, 2), p, FROST, 0.26, 0.26)
+    x.light(p, 4.0, h.ink, 0.0)
+}
+/// A hole into the night sky: it opens while stars are drawn to it.
+fn well_opens(mut x: Fx, z: Zone, at: vec3, t: f32) {
+    let h = hue(ASTRAL)
+    x.lay(Print { at: at, radius: z.radius * ease_out(t * 1.6), life: 0.0, grow: 1.0, ink: h.ink, core: h.core, much: 0.75, drawing: D_POOL, number: 4.0, seed: 0.4, ..print() })
+    let n = x.many(26.0)
+    if n > 0 { gather(mut x, at + UP * 0.5, z.radius * 1.1, ASTRAL, n, 0.4) }
+    x.light(at + UP, z.radius * 1.6, h.ink * t, 0.0)
+}
+fn well_turns(mut x: Fx, at: vec3, r: f32, t: f32) {
+    let h = hue(ASTRAL)
+    let time = x.time
+    let k = r * (1.0 - 0.75 * ease(t))
+    x.lay(Print { at: at, radius: k, life: 0.0, grow: 1.0, wear: 0.8 * t, ink: h.ink, core: h.core, much: 0.9, drawing: D_POOL, number: 4.0, seed: 0.4, ..print() })
+    x.conjure(Form { at: at, face: turn(UP, time * -9.0), wide: k * 0.9, wide_to: k * 0.9, high: 1.5, high_to: 1.5, life: 0.0, wear: t * 0.8, ink: h.ink, core: h.core, cover: 0.1, mesh: MESH_CONE, pattern: G_WIND, seed: 0.3, ..form() })
+}
+/// Where she has cast the ground stays frozen: quiet, a thin sheet with a few pillars. Under the moon it is a whole field with a wreath of them.
+fn ice(mut x: Fx, z: Zone, at: vec3, age: f32, life: f32) {
+    let field = z.radius > 3.0
+    if field { lasting(mut x, D_POOL, 1, at, FROST, z.radius, age, life)
+        border(mut x, at, z.radius, z.team) } else {
+        let h = hue(FROST)
+        let calm = 0.34 + 0.5 * sat(1.0 - age * 1.6)
+        x.lay(Print { at: at, radius: z.radius, life: 0.0, grow: max(ease_out(age / 0.4), 0.02), wear: sat(1.0 - (life - age) / 0.7), ink: h.ink * 0.8, core: h.core * (0.8 * calm), much: calm, drawing: D_RIME, number: 1.0, seed: 0.3, layer: 0, ..print() }) }
+    haunt(mut x, at, z.radius, FROST, if field { 9.0 } else { 3.0 })
+    let up = ease_over(age / 0.22)
+    let gone = sat((age - life + 0.6) / 0.6)
+    let n = if field { 9 } else { 3 }
+    let seed = (z.pos.x * 7.0 + z.pos.y * 13.0).trunc_i32()
+    for i in 0..n { let a = (i.to_f32() + 0.6 * hash1(seed + i, 3u32)) * TAU / n.to_f32() + hash1(seed, 4u32) * TAU
+        let far = z.radius * (0.86 + 0.08 * hash1(seed + i, 5u32))
+        let p = over(z.pos + vec2(sine(a), cosine(a)) * far, 0.0)
+        x.stand(Prop { mesh: PILLARS, at: p, size: (if field { 0.75 } else { 0.42 }) * (0.8 + 0.5 * hash1(seed + i, 6u32)) * up, yaw: a * 3.0, gone: gone, clear: 1.0, team: -1 }) }
+}
+/// The moon freezes together high above, hangs, and comes down in the last quarter of a second.
+fn moon_hangs(mut x: Fx, who: i32, at: vec3, r: f32, age: f32, fuse: f32) {
+    let h = hue(FROST)
+    let here = age / fuse
+    let size = r * 0.46 * ease_over(age / (fuse * 0.5))
     let fall = ease_in(sat((age - fuse + 0.24) / 0.24))
-    let p = at + UP * (blend(5.6, 0.3, fall) - size * 0.5)
-    x.conjure(Form { at: p, face: turn(vec3(0.3, 0.95, 0.0), time * 0.8), wide: size, wide_to: size, high: size, high_to: size, life: 0.0, ink: h.ink * 0.9, core: h.core * 0.8, cover: 0.96, mesh: MESH_BALL, pattern: G_ICE, seed: 0.62, ..form() })
-    x.conjure(Form { at: p - UP * (size * 0.1), wide: size * 1.22, wide_to: size * 1.22, high: size * 1.22, high_to: size * 1.22, life: 0.0, ink: h.ink * 0.7, core: h.core * 0.5, cover: 0.0, mesh: MESH_BALL, pattern: G_VEIL, seed: 0.1, face: turn(UP, time), ..form() })
-    x.light(p, r * 3.0, h.ink * (0.8 + age / fuse), 0.0)
-    circle_at(mut x, at, r * 0.86, age / fuse)
-    for _k in 0..x.many(30.0) { let o = x.any_way()
+    let p = at + UP * blend(HIGH + 0.12 * sine(age * 9.0), size * 0.5, fall)
+    // one still sees through it who stands behind
+    x.stand(Prop { mesh: MOON, at: p, size: size, yaw: age * 0.7, gone: 1.0 - ramp(0.0, 0.42, here), clear: 0.93, team: -1 })
+    x.light(p - UP * size, r * 3.0, h.ink * (0.6 + 1.2 * here), 0.0)
+    circle_at(mut x, at, r * 0.86, here)
+    if age < fuse * 0.4 { let n = x.many(40.0)
+        if n > 0 { gather(mut x, p, 3.2, FROST, n, 0.35) } }
+    for _k in 0..x.many(26.0) { let o = x.any_way()
         let s = Speck { at: p + o * size, go: o * 0.5, fall: 5.0, life: 0.9, hold: 0.5, size: 0.14, grow: 0.08, spin: 3.0, long: 0.02, ink: h.ink * 1.3, core: h.core, cover: 0.5, shape: if x.dice.luck(0.3) { SPR_SHARD } else { SPR_SNOW }, ..speck() }
         x.fling(s) }
-    if fall > 0.05 { x.wake(3900 + who, p + UP * size, size * 0.9, 0.2, h.ink * 0.9, 0.2, R_ICE, false) }
+    if fall > 0.05 { x.wake(unit_key(who, 3), p + UP * size, size * 0.5, 0.2, h.ink * 0.9, 0.0, R_WIND, false) }
 }
 fn circle_at(mut x: Fx, at: vec3, r: f32, t: f32) { let h = hue(FROST)
     x.lay(Print { at: at, radius: r, life: 0.0, grow: sat(t * 1.3), ink: h.ink, core: h.core * 0.7, much: 0.7, drawing: D_CIRCLE, number: 1.0, seed: 0.2, ..print() }) }
-/// Snow never stops falling round her.
+/// Snow never stops falling round her, light pours out under the gown, and her own ice gives her its cold back.
 pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
     let h = hue(FROST)
-    let high = head(w.units[i.to_usize()]) + 0.5
+    let u = w.units[i.to_usize()]
+    let high = head(u) + 0.5
+    let on = u.own[0usize]
+    x.light(at + UP * 0.45, 2.6, h.ink * (0.55 + 0.35 * on), 0.0)
     for _k in 0..x.many(5.0) { let p = x.somewhere(flat(at), 0.9)
         let s = Speck { at: vec3(p.x, at.y + high, p.y), go: UP * -0.9, curl: 0.8, life: 1.8, hold: 0.6, size: 0.03, grow: 0.08, spin: 1.0, ink: h.two, core: h.core, cover: 0.4, shape: SPR_SNOW, ..speck() }
         x.fling(s) }
+    if on > 0.3 && w.units[i.to_usize()].mana < u.mana_max { let n = x.many(9.0)
+        if n > 0 { climb(mut x, at, 0.9, FROST, n, 1.2, 0.8) } }
 }

@@ -4,6 +4,7 @@
 //     shot:NAME            saves shots/NAME.png
 //     key:Q  hold:tab  free:tab   presses, holds down, lets go
 //     click:X,Y  right:X,Y  at:X,Y    pointer, in pixels
+//     spot:ID              clicks what the glass shows under a number (ID_* of pane, hud and front), wherever it lies
 //     call:NAME,1,2        calls an export of play.wasm (the game state is passed first) and prints the answer
 //     stats                prints what the last frame drew and how long each model took to make
 import {open} from './harness.mjs'
@@ -25,6 +26,8 @@ try {
     else if (verb === 'hold') await g.hold(rest)
     else if (verb === 'free') await g.hold(rest, false)
     else if (verb === 'click') await g.click(+n[0], +n[1], 0)
+    else if (verb === 'spot') { const [x, y] = [await g.call('spot_at', +n[0], 0), await g.call('spot_at', +n[0], 1)]
+      if (x < 0) throw Error('There is nothing under ' + n[0]); await g.click(x, y, 0) }
     else if (verb === 'right') await g.click(+n[0], +n[1], 2)
     else if (verb === 'at') await g.at(+n[0], +n[1])
     else if (verb === 'call') console.log(n[0], await g.call(n[0], ...n.slice(1).map(Number)))

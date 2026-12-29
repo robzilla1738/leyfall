@@ -1,0 +1,91 @@
+//! Everything around a match: the title, rooms and friends, choosing, the faces before it begins, what is said, how it ended.
+//! `follow` finds the page that goes with how the link stands, so a link in the address, a tool or a friend's click lead to the right one
+//! just as the player's own clicks do. `packages/play` lets `dress` prepare the land behind it, draws that, and calls `show` for the glass.
+use kit.*
+use wire.*
+use sim.*
+use pane.*
+use view.{Ear, sound_tap, score_menu}
+use audio.names.{N_OPEN, N_CLOSE}
+use hud.{Desk, settings, keep_wishes}
+use net.*
+pub mod state
+pub use state.*
+pub mod words
+pub mod past
+pub use past.*
+pub mod scene
+pub use scene.{dress, gaze, veil, SET_NONE, SET_DREAM, SET_STAND, SET_MATCH}
+mod bits
+mod title
+mod friends
+mod choose
+mod faces
+mod talk
+pub use talk.{listen, overlay}
+mod results
+mod learn
+use bits.{shade, ID_WISHES, ID_BLOCK}
+
+const LAST_LOOK: f32 = 5.5         // seconds one watches the Heartwell break
+
+/// Finds the page that goes with how things stand. Call it once a picture, after the link has heard and before anything is drawn.
+/// `held`: a tool shows a moment of a match that nobody plays.
+pub fn follow(mut f: Front, mut l: Link, w: World, held: bool, dt: f32) {
+    f.t += dt
+    let inside = l.lobby.me >= 0
+    let over = w.winner >= 0 && l.playing || inside && l.lobby.phase == PHASE_OVER
+    f.over_t = if f.page == AT_MATCH && over && !held { f.over_t + dt } else { 0.0 }
+    if inside && f.hall != l.lobby.code { f.hall = l.lobby.code
+        enter(mut f, mut l) }
+    if !inside { f.hall = 0 }
+    let mut to = f.page
+    if held { to = AT_MATCH } else if f.ready < 1.0 { to = AT_LOAD } else if inside {
+        let phase = l.lobby.phase
+        if phase == PHASE_LOBBY { if f.page != AT_RESULT || !f.reading { to = AT_CHOOSE } } else if phase == PHASE_PLAY && l.have == 0 && l.lobby.count > 0 { to = AT_FACES } else if f.page != AT_RESULT { to = if f.over_t > LAST_LOOK { AT_RESULT } else { AT_MATCH } } } else if l.wire == WIRE_CALLING { to = AT_FRIENDS } else if f.page != AT_TITLE && f.page != AT_FRIENDS { to = if l.trouble != 0 || l.wire == WIRE_LOST { AT_FRIENDS } else { AT_TITLE } }
+    if to != f.page { arrive(mut f, to) }
+    if l.trouble != 0 && f.page != AT_MATCH { f.trouble = l.trouble
+        l.trouble = 0 }
+}
+/// Into a room just now: say who one is and what one would like to play.
+fn enter(mut f: Front, mut l: Link) {
+    if f.name.n > 0 { l.name(my_name(f)) } else if l.wire == WIRE_NONE { l.name(name_of("You")) }
+    f.trouble = 0
+    if l.lobby.phase != PHASE_LOBBY { return }
+    f.sat = -1
+    if l.lobby.hosting() { l.bot(-1, f.bots) }
+}
+/// The glass of every page but the match. The land is already drawn.
+pub fn show(mut f: Front, mut pen: Pen, mut l: Link, mut d: Desk, mut ear: Ear, w: World, mut deck: Deck) {
+    match f.page {
+        AT_LOAD => { faces.load(mut f, mut pen) }
+        AT_TITLE => { title.title(mut f, mut pen, mut l) }
+        AT_FRIENDS => { friends.friends(mut f, mut pen, mut l) }
+        AT_CHOOSE => { choose.choose(mut f, mut pen, mut l, mut deck) }
+        AT_FACES => { faces.versus(mut f, mut pen, l, mut deck) }
+        AT_RESULT => { results.results(mut f, mut pen, mut l, w) }
+        _ => {}
+    }
+    if f.page != AT_LOAD { score_menu(mut ear, if f.page == AT_CHOOSE || f.page == AT_FACES { 1 } else { 0 }, pen.dt, mut deck) }
+    sheets(mut f, mut pen, mut d, mut deck)
+    keep(mut f, mut deck)
+}
+/// How to play and the settings lie over whatever is open, the match too.
+pub fn sheets(mut f: Front, mut pen: Pen, mut d: Desk, mut deck: Deck) {
+    let sw = pen.w
+    let sh = pen.h
+    let was = f.sheet
+    if f.sheet != SHEET_NONE && pen.hand.takes(KY_ESC) { f.sheet = SHEET_NONE }
+    learn.how(mut f, mut pen)
+    let up = pen.warm(ID_WISHES, f.sheet == SHEET_WISHES, 18.0)
+    if up > 0.01 { pen.fade = up
+        shade(mut pen, 0.62, if f.sheet == SHEET_WISHES { ID_BLOCK } else { 0 })
+        let r = around(sw * 0.5, sh * 0.5 - 16.0 * (1.0 - up), 700.0, 590.0)
+        pen.panel(r, tint(0xa890ffu32, 1.0))
+        pen.text(r.mid_x(), r.y + 54.0, gilded(32.0).middle(), "Settings")
+        settings(mut d, mut pen, mut deck, rect(r.x + 40.0, r.y + 82.0, r.w - 80.0, 420.0))
+        if f.sheet == SHEET_WISHES && pen.button(ID_WISHES + 1, rect(r.right() - 220.0, r.foot() - 62.0, 180.0, 42.0), "Done", B_MAIN, true) { f.sheet = SHEET_NONE }
+        pen.fade = 1.0 }
+    keep_wishes(mut d, mut deck, pen)
+    if f.sheet != was { sound_tap(mut deck, if f.sheet == SHEET_NONE { N_CLOSE } else { N_OPEN }) }
+}

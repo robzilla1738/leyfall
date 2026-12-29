@@ -635,6 +635,10 @@ fn charm(kind: i32, much: f32, sum: vec3, v: Body, n: vec3, edge: f32, lit: f32,
         let night = mix3(vec3(0.050, 0.022, 0.160), vec3(0.260, 0.110, 0.560), a.x)
         return mix3(sum, night, ramp(0.35, 0.85, a.x + (much - 0.5) * 0.6) * much * 0.75) + vec3(0.62, 0.38, 1.40) * (edge * 0.9 * much) + vec3(1.2, 1.1, 1.8) * (star * much)
     }
+    if kind == 7 { // foxfire: whatever burned or shone before is violet flame now
+        let hot = max(sum.x, max(sum.y, sum.z))
+        return mix3(sum, vec3(0.50, 0.20, 1.10) * hot + vec3(0.55, 0.50, 0.35) * sat(hot - 0.9), much) + vec3(0.55, 0.20, 1.20) * (edge * 0.7 * much)
+    }
     // Shade: its light is drunk up, a red edge is left
     let smoke = ramp(0.80, 0.25, a.x + 0.22 * sin(time * 1.6 + v.rest.y * 4.0) + (0.5 - much) * 0.35)
     sum * (1.0 - smoke * 0.80 * much) + vec3(1.25, 0.10, 0.34) * (edge * 0.95 * much) + vec3(0.10, 0.0, 0.045) * much
@@ -709,7 +713,7 @@ fn painted(v: Body, f: Frame, field: texture2d<f32>, soft: sampler, shade_map: d
     sum = sum + (sum * 0.8 + vec3(1.05, 0.98, 0.92)) * (v.fx.x * (0.55 + 0.45 * sq(1.0 - sat(dot(n, view)))))
     // power gathers: edges and thin places light up in the figure's own colour
     let edge = sq(1.0 - sat(dot(n, view)))
-    sum = sum + mix3(v.tint.xyz, vec3(1.0), 0.2) * (v.fx.z * (edge * 1.4 + 0.10)) + c.glow * (v.fx.z * 0.8)
+    sum = sum + mix3(v.tint.xyz, vec3(1.0), 0.2) * (max(v.fx.z, 0.0) * (edge * 1.4 + 0.10)) + c.glow * (v.fx.z * 0.8)
     let mut cover = 1.0
     if wet {
         // what travels to the pixels is never quite 1

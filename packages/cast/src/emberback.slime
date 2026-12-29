@@ -1,0 +1,312 @@
+//! Emberback: a boar out of the Cinderlands with a hide of cooling lava, all shoulders and head on hindquarters that can barely follow.
+//! Coals stand along his spine like a mane. They smoulder while he roots about, and blaze when he has seen somebody.
+use kit.*
+use wire.*
+use sculpt.*
+use crate.rig.*
+
+// singles
+const BODY: i32 = 1
+const HEAD: i32 = 2
+const JAW: i32 = 3
+const COAL: i32 = 4      // six heaps of coals from brow to rump
+const TAIL: i32 = 10     // two
+// pairs, left first
+const EAR: i32 = 12
+const THIGH: i32 = 14
+const SHIN: i32 = 16
+const HOOF: i32 = 18
+const ARM: i32 = 20
+const FORE: i32 = 22
+const FIST: i32 = 24
+
+/// Where the heaps sit, and how big their greatest coal is.
+const HEAPS: [vec4; 6] = [vec4(0.0, 1.50, 0.74, 0.115), vec4(0.0, 1.80, 0.42, 0.175), vec4(0.0, 1.90, 0.04, 0.205), vec4(0.0, 1.72, -0.34, 0.165), vec4(0.0, 1.42, -0.68, 0.120), vec4(0.0, 1.23, -0.98, 0.085)]
+
+pub fn boar_rig() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(0, 0.0, 1.05, -0.12)
+    r.joint(BODY, 0.0, 1.22, 0.50)
+    r.joint(HEAD, 0.0, 0.80, 0.98)
+    for i in 0..6 { let h = HEAPS[i.to_usize()]
+        r.joint(if i == 0 { HEAD } else { BODY }, h.x, h.y - 0.06, h.z) }
+    r.string(BODY, [vec4(0.0, 1.12, -1.14, 0.0), vec4(0.0, 1.06, -1.32, 0.0), vec4(0.0, 0.86, -1.42, 0.0)], 2)
+    r.pair(HEAD, 0.30, 1.40, 0.66)
+    r.pair(BODY, 0.24, 0.92, -0.80)
+    r.pair(THIGH, 0.29, 0.56, -0.64)
+    r.pair(SHIN, 0.27, 0.13, -0.86)
+    r.pair(BODY, 0.44, 1.05, 0.26)
+    r.pair(ARM, 0.55, 0.62, 0.12)
+    r.pair(FORE, 0.50, 0.15, 0.32)
+    r }
+
+const CRUST: u32 = 0x33272cu32     // lava with a skin on it
+const PLATE: u32 = 0x5a4650u32     // where it is thick and old
+const ASH: u32 = 0xb8a49cu32
+const HIDE: u32 = 0x7a3c30u32      // snout and ears, baked red
+const LAVA: u32 = 0xff5a14u32
+const COALS: u32 = 0xff8a24u32
+const HOT: u32 = 0xffd76au32
+const GLASS: u32 = 0x171020u32
+
+pub fn boar_body(mut s: Shape) {
+    let crust = glaze(CRUST, M_EMBER, BODY).lit(0.16)
+    let old = glaze(PLATE, M_BONE, BODY)
+    let lava = glaze(LAVA, M_EMBER, BODY).lit(0.85)
+
+    let mut c = clay(0.031, EAR)
+    // ---- a hump like a hill, and hardly anything behind it
+    c.add(egg(vec3(0.0, 1.20, 0.12), vec3(0.66, 0.68, 0.66)), crust.lit(0.42))
+    c.add(egg(vec3(0.0, 0.98, -0.45), vec3(0.42, 0.40, 0.58)).melt(0.10), crust.lit(0.30))
+    c.add(egg(vec3(0.0, 0.94, -0.80), vec3(0.31, 0.29, 0.34)).melt(0.08), crust)
+    // a trench of fire down the spine for the coals to lie in
+    c.wear(egg(vec3(0.0, 1.35, 0.05), vec3(0.70, 0.62, 1.0)).cracked(0.34, 0.035, 0.13, 6u32), lava, 1.0)
+    c.paint(tube([vec4(0.0, 1.74, 0.62, 0.10), vec4(0.0, 1.88, 0.22, 0.15), vec4(0.0, 1.76, -0.26, 0.14), vec4(0.0, 1.40, -0.70, 0.10), vec4(0.0, 1.24, -1.06, 0.06)]).lumpy(0.18, 0.05, 3u32), lava, 1.0)
+    c.twin = true
+    // old plates over the shoulders like slates on a roof, fire in the gaps
+    c.add(rock(vec3(0.50, 1.44, 0.34), vec3(0.23, 0.30, 0.25), 10, 0.03, 12u32).turned(0.10, 0.35, 0.50).hewn(0.26, 0.025, 4u32), old.fade(ASH, 0.45, 1.0))
+    c.add(rock(vec3(0.55, 1.24, 0.02), vec3(0.20, 0.36, 0.23), 10, 0.03, 13u32).turned(-0.10, 0.0, 0.26).hewn(0.26, 0.025, 5u32), old.inked(0x4a3a46u32).fade(ASH, 0.6, 1.0))
+    c.add(rock(vec3(0.43, 1.30, -0.30), vec3(0.18, 0.28, 0.20), 9, 0.025, 17u32).turned(-0.15, -0.25, 0.36), old.fade(ASH, 0.5, 1.0))
+    c.add(rock(vec3(0.33, 1.10, -0.60), vec3(0.15, 0.22, 0.17), 9, 0.025, 23u32).turned(-0.10, -0.2, 0.28), old.inked(0x4a3a46u32).fade(ASH, 0.6, 1.0))
+    c.add(rock(vec3(0.24, 1.02, -0.86), vec3(0.12, 0.17, 0.14), 8, 0.02, 27u32).turned(0.0, 0.0, 0.2), old)
+    // ---- forelegs like posts, hind legs like somebody else's
+    c.add(limb(vec3(0.42, 1.05, 0.24), vec3(0.55, 0.64, 0.13), 0.29, 0.20).melt(0.04).grip(0.10), crust.on(ARM))
+    c.add(limb(vec3(0.55, 0.62, 0.12), vec3(0.50, 0.20, 0.30), 0.175, 0.145).melt(0.02).grip(0.08), crust.on(FORE).inked(0x2b2026u32))
+    c.add(rock(vec3(0.60, 0.63, 0.10), vec3(0.17, 0.20, 0.19), 8, 0.02, 31u32), old.on(FORE))
+    c.add(cone(vec3(0.50, 0.17, 0.32), vec3(0.50, 0.0, 0.36), 0.150, 0.195, 0.025).melt(0.01), glaze(GLASS, M_GLASS, FIST).glossy(0.9))
+    c.add(limb(vec3(0.24, 0.90, -0.80), vec3(0.29, 0.58, -0.66), 0.17, 0.105).melt(0.03).grip(0.08), crust.on(THIGH))
+    c.add(limb(vec3(0.29, 0.56, -0.64), vec3(0.27, 0.16, -0.85), 0.085, 0.070).melt(0.02).grip(0.06), crust.on(SHIN).inked(0x2b2026u32))
+    c.add(cone(vec3(0.27, 0.14, -0.86), vec3(0.27, 0.0, -0.82), 0.080, 0.105, 0.02).melt(0.01), glaze(GLASS, M_GLASS, HOOF).glossy(0.9))
+    c.twin = false
+    c.shadow(egg(vec3(0.0, 1.05, 0.95), vec3(0.42, 0.42, 0.40)))
+    c.fire(mut s, 3000)
+
+    // ---- the head: a wedge as long as the rest of him is wide
+    let mut h = clay(0.021, EAR)
+    let skin = glaze(CRUST, M_EMBER, HEAD).lit(0.14)
+    h.add(egg(vec3(0.0, 1.17, 0.76), vec3(0.37, 0.36, 0.42)), skin)
+    h.add(tube([vec4(0.0, 1.16, 0.86, 0.300), vec4(0.0, 1.03, 1.18, 0.225), vec4(0.0, 0.86, 1.46, 0.175), vec4(0.0, 0.76, 1.62, 0.165)]).oval(0.95, 1.0, vec3(0.0, 1.0, 0.3)).ringed(3.0, 0.05).melt(0.05), skin.fade(HIDE, 0.45, 0.95))
+    // the disc of the snout, two holes into the fire
+    h.add(egg(vec3(0.0, 0.745, 1.665), vec3(0.205, 0.175, 0.060)).turned(0.30, 0.0, 0.0).melt(0.015).fine(1.5), glaze(0xa8594au32, M_PLAIN, HEAD).glossy(0.6))
+    h.twin = true
+    h.carve(egg(vec3(0.080, 0.755, 1.725), vec3(0.042, 0.056, 0.060)).turned(0.25, 0.0, -0.25).fine(1.6), lava.on(HEAD).inked(COALS).lit(1.0))
+    // a brow of plate over eyes set far back, a cheek that flares
+    h.add(rock(vec3(0.175, 1.40, 0.92), vec3(0.155, 0.080, 0.23), 8, 0.018, 41u32).turned(0.42, 0.15, 0.40).fine(1.4), old.on(HEAD))
+    h.add(rock(vec3(0.300, 1.02, 0.86), vec3(0.120, 0.21, 0.23), 9, 0.02, 43u32).turned(0.0, 0.3, 0.15), old.on(HEAD).inked(0x453640u32))
+    h.carve(egg(vec3(0.255, 1.265, 1.080), vec3(0.085, 0.052, 0.085)).turned(0.1, 0.6, 0.45).fine(1.8), glaze(0x140a10u32, M_PLAIN, HEAD))
+    // roots of the tusks push the lip up
+    h.add(egg(vec3(0.190, 0.830, 1.36), vec3(0.090, 0.095, 0.125)).melt(0.04), skin.inked(0x6a3a34u32))
+    h.twin = false
+    h.add(rock(vec3(0.0, 1.44, 0.98), vec3(0.115, 0.090, 0.27), 8, 0.02, 47u32).turned(0.42, 0.0, 0.0), old.on(HEAD).fade(ASH, 0.4, 1.0))
+    // lower jaw
+    h.add(tube([vec4(0.0, 0.80, 0.94, 0.165), vec4(0.0, 0.68, 1.22, 0.125), vec4(0.0, 0.62, 1.46, 0.080)]).oval(1.15, 0.72, vec3(0.0, 1.0, 0.3)), skin.on(JAW).fade(HIDE, 0.4, 1.0))
+    h.shadow(egg(vec3(0.0, 1.3, 0.25), vec3(0.6, 0.6, 0.35)))
+    h.fire(mut s, 2100)
+
+    ridge(mut s)
+    let half = s.mark()
+    weapons(mut s)
+    // ears torn in old fights
+    s.vane(V_LEAF, vec3(0.27, 1.38, 0.66), vec3(0.85, 0.42, -0.62), vec3(0.4, 0.3, 0.8), 0.40, 0.21, -0.12, glaze(0x40262au32, M_PLAIN, EAR).fade(HIDE, 0.2, 0.9).sheer(0.4), 4)
+    ball(mut s, vec3(0.262, 1.262, 1.098), vec3(0.040, 0.030, 0.034), glaze(HOT, M_EMBER, HEAD).lit(1.0), 8, 5)
+    // flakes of slag that stand off his flanks
+    for i in 0..5 { let k = i.to_f32() / 4.0
+        s.vane(V_SCALE, vec3(0.50 - 0.20 * k, 1.02 - 0.03 * k, 0.02 - 0.80 * k), vec3(0.55, -0.62, -0.75), vec3(0.9, 0.3, 0.1), 0.27 - 0.09 * k, 0.24 - 0.07 * k, -0.08, glaze(CRUST, M_BONE, BODY).fade(ASH, 0.3, 1.0), 2) }
+    s.mirror(half, EAR)
+    // a rope of a tail with a burning end
+    s.rod([vec4(0.0, 1.10, -1.10, 0.050), vec4(0.0, 1.08, -1.30, 0.032), vec4(0.0, 0.90, -1.42, 0.022)], glaze(0x40262au32, M_PLAIN, TAIL).chained(2, 1), 6, 5)
+    for i in 0..5 { let a = i.to_f32() / 5.0 * TAU
+        s.vane(V_TONGUE, vec3(0.0, 0.93, -1.40), vec3(0.32 * sine(a), -0.9, -0.35 + 0.32 * cosine(a)), vec3(sine(a), 0.0, cosine(a)), 0.27, 0.085, 0.1, glaze(COALS, M_FLAME, TAIL + 1).fade(HOT, 0.0, 0.9).lit(0.5).swaying(0.6), 3) }
+}
+/// Coals of every size in heaps, with tongues of flame that hide between them until he is angry.
+fn ridge(mut s: Shape) {
+    for i in 0..6 { let h = HEAPS[i.to_usize()]
+        let bone = COAL + i
+        let n = if i == 0 || i == 5 { 3 } else { 5 }
+        for k in 0..n { let j = hash1(k, 91u32 + i.to_u32())
+            let a = k.to_f32() * 2.4 + i.to_f32()
+            let out = if k == 0 { vec3(0.0) } else { vec3(sine(a) * 0.80, -0.25, cosine(a)) * h.w }
+            let big = if k == 0 { 1.0 } else { 0.42 + 0.30 * j }
+            let root = h.xyz + out - vec3(0.0, h.w * 0.65, 0.0)
+            let lean = vec3(sine(a) * (if k == 0 { 0.12 } else { 0.7 }), 1.5, -0.62 + 0.4 * cosine(a))
+            s.gem(root, root + dir3(lean) * (h.w * 2.1 * big), h.w * 0.62 * big, 6, 0.42, glaze(LAVA, M_EMBER, bone).lit(0.95).fade(if k == 0 { HOT } else { COALS }, 0.1, 0.9), 50u32 + (i * 7 + k).to_u32()) }
+        for k in 0..4 { let a = k.to_f32() * 1.5708 + 0.6 * i.to_f32()
+            let o = vec3(sine(a), 0.0, cosine(a))
+            s.vane(V_TONGUE, h.xyz + o * (h.w * 0.45) - vec3(0.0, h.w * 0.5, 0.0), vec3(0.22 * o.x, 1.0, -0.55 + 0.25 * o.z), o, h.w * (2.3 + 0.9 * hash1(k, i.to_u32())), h.w * 0.95, 0.18, glaze(LAVA, M_FLAME, bone).fade(HOT, 0.0, 0.75).lit(0.6).swaying(0.7), 3) } }
+}
+/// Tusks of black glass: a pair as long as his face, and a short one behind it.
+fn weapons(mut s: Shape) {
+    let black = glaze(GLASS, M_GLASS, HEAD).glossy(1.0)
+    s.sweep([vec4(0.165, 0.80, 1.34, 0.085), vec4(0.360, 0.72, 1.46, 0.092), vec4(0.590, 0.80, 1.62, 0.078), vec4(0.690, 1.06, 1.76, 0.056), vec4(0.610, 1.34, 1.80, 0.030), vec4(0.500, 1.50, 1.74, 0.0)], vec3(0.0, 0.3, 1.0), [vec2(1.0, 0.0), vec2(0.45, 0.80), vec2(-0.55, 0.72), vec2(-1.0, 0.0), vec2(-0.55, -0.72), vec2(0.45, -0.80)], true, 0.5, black.fade(0x6b4f8au32, 0.45, 1.0), 9)
+    s.sweep([vec4(0.200, 0.86, 1.20, 0.060), vec4(0.330, 0.82, 1.26, 0.058), vec4(0.440, 0.92, 1.36, 0.040), vec4(0.440, 1.08, 1.42, 0.0)], vec3(0.0, 0.3, 1.0), [vec2(1.0, 0.0), vec2(0.0, 0.9), vec2(-1.0, 0.0), vec2(0.0, -0.9)], true, 0.3, black.fade(0x6b4f8au32, 0.5, 1.0), 4)
+    // a hot ring where the great one leaves the lip
+    s.turned(vec3(0.205, 0.782, 1.362), vec3(0.85, -0.32, 0.50), [vec2(0.092, -0.022), vec2(0.108, 0.0), vec2(0.092, 0.022)], 8, glaze(LAVA, M_EMBER, HEAD).lit(0.8))
+}
+
+// ---------------------------------------------------------------- movement
+pub const BOAR_TALL: f32 = 2.0
+/// When his tusks land, as a share of an attack: the rules strike after 0.35 of 0.9 seconds.
+const GORE: f32 = 0.385
+/// His charge, as shares of the 1.35 seconds it is shown: he scrapes until 0.65, runs until 1.01.
+const OFF: f32 = 0.480
+const HALT: f32 = 0.745
+const JOG: Gait = Gait { long: 1.9, stay: 0.42, high: 0.26, bob: 0.060, crouch: 0.03, lean: 0.05, twist: 0.04, swing: 0.0, narrow: -0.04, under: 0.04 }
+// what `more` means here
+//   x: how high the ridge burns, 0 low .. 1 ablaze   y: ears laid back   z: tail up   w: shivering with rage
+
+/// Rooting about: head low and never still, a shiver of the ridge with every breath, now and then a hoof scrapes.
+fn stand(c: Cue) -> Beast { let mut a = beast()
+    let b = breath(c, 0.45)
+    let g = glance(c, 2.8)
+    let quiet = 1.0 - c.pace * 0.75
+    let nose = sine(c.time * 5.1) * ramp(0.2, 0.7, sine(c.time * 0.7 + c.seed * 9.0))
+    a.body = vec3(0.02 * sway(c, 7.0) * quiet, 0.020 * b - 0.17, 0.0)
+    a.body_turn = vec3(-0.015 * b, 0.0, 0.02 * sway(c, 7.0) * quiet)
+    a.head = vec3(0.10 + 0.12 * g.y * quiet + 0.03 * nose, 0.30 * g.x * quiet, 0.08 * g.x * quiet)
+    a.jaw = 0.05 + 0.04 * b
+    a.more = vec4(0.12 + 0.16 * b, 0.1, 0.1 + 0.1 * nose, 0.0)
+    a }
+/// Head down on one side, then up through whatever stands there. `x` is 1 for the left tusk.
+fn gore(base: Beast, x: f32, t: f32) -> Beast {
+    let mut low = base
+    low.body = vec3(-0.06 * x, -0.27, -0.26)
+    low.body_turn = vec3(0.16, 0.20 * x, -0.10 * x)
+    low.head = vec3(0.48, 0.42 * x, -0.30 * x)
+    low.more = vec4(0.75, 0.9, 0.6, 0.2)
+    let mut high = base
+    high.body = vec3(0.05 * x, -0.04, 0.44)
+    high.body_turn = vec3(-0.20, -0.20 * x, 0.10 * x)
+    high.head = vec3(-0.58, -0.44 * x, 0.42 * x)
+    high.jaw = 0.42
+    high.more = vec4(1.0, 0.8, 1.0, 0.0)
+    high.feet[2usize] = vec3(0.0, 0.0, 0.30)
+    high.feet[3usize] = vec3(0.0, 0.0, 0.30)
+    let mut a = base.play(low, high, beats(t, GORE, 0.10))
+    a.body.y -= 0.04 * jolt(t, GORE)
+    a }
+/// He makes himself angry with one hoof, and then there is no stopping him.
+fn charge(base: Beast, t: f32) -> Beast {
+    let mut mad = base
+    mad.body = vec3(0.0, -0.26, -0.22)
+    mad.body_turn = vec3(0.17, 0.0, 0.0)
+    mad.head = vec3(0.42, 0.0, 0.0)
+    mad.jaw = 0.10
+    mad.more = vec4(1.0, 1.0, 1.0, 1.0)
+    // two scrapes: out ahead, down, dragged back under him
+    let s = sat(t / OFF) * 2.0
+    let f = s - floor(s)
+    let hoof = if s >= 2.0 { vec3(0.0) } else if f < 0.45 { vec3(0.0, 0.30 * sine(f / 0.45 * PI), 0.30 * ease(f / 0.45)) } else { vec3(0.0, 0.03, blend(0.30, -0.42, ease_out((f - 0.45) / 0.45)) * (1.0 - ramp(0.92, 1.0, f))) }
+    mad.feet[3usize] = hoof
+    mad.soles[3usize] = vec3(1.4 * hoof.y - 0.5 * hoof.z, 0.0, 0.0)
+    mad.body_turn = mad.body_turn + vec3(0.05 * hoof.z, 0.12 * hoof.z, -0.10 * hoof.z)
+    // flat out: both ends of him fly apart and close again
+    let g = sat((t - OFF) / (HALT - OFF)) * 1.75
+    let mut run = base
+    let beat = sine(g * TAU)
+    run.body = vec3(0.0, -0.08 + 0.12 * abs(sine(g * PI)), 0.10)
+    run.body_turn = vec3(0.10 - 0.20 * beat, 0.0, 0.0)
+    run.head = vec3(0.30 + 0.12 * beat, 0.0, 0.0)
+    run.jaw = 0.30
+    run.more = vec4(1.35, 1.2, 1.2, 0.0)
+    run.steady = 0.55
+    for i in 0usize..4usize { let q = (g + [0.0, 0.10, 0.48, 0.58][i]) * TAU
+        run.feet[i] = vec3(0.0, 0.30 * max(cosine(q), 0.0) + 0.05, 0.62 * sine(q))
+        run.soles[i] = vec3(-0.7 * cosine(q), 0.0, 0.0) }
+    // he digs in, and his weight arrives a little after him
+    let mut skid = base
+    skid.body = vec3(0.0, -0.32, 0.20)
+    skid.body_turn = vec3(-0.16, 0.12, 0.05)
+    skid.head = vec3(-0.40, 0.18, 0.10)
+    skid.jaw = 0.55
+    skid.more = vec4(1.1, 0.4, 0.8, 0.0)
+    for i in 0usize..4usize { skid.feet[i] = vec3(0.0, 0.0, if i < 2usize { 0.34 } else { 0.40 }) }
+    let mut a = base.toward(mad, ramp(0.0, 0.10, t)).toward(run, ramp(OFF - 0.02, OFF + 0.04, t)).toward(skid, ramp(HALT - 0.02, HALT + 0.05, t)).toward(base, ease(sat((t - 0.84) / 0.15)))
+    a.body.y -= 0.05 * jolt(t, HALT)
+    a }
+/// It knocks the sense out of him and leaves the temper.
+fn dazed(base: Beast, c: Cue) -> Beast { let s = sine(c.time * 5.0)
+    let mut b = base
+    b.body = vec3(0.07 * s, -0.27, 0.0)
+    b.body_turn = vec3(0.06, 0.0, -0.10 * s)
+    b.head = vec3(0.22 + 0.10 * cosine(c.time * 5.0), 0.28 * s, 0.26 * cosine(c.time * 5.0))
+    b.jaw = 0.38
+    b.more = vec4(0.05, 0.5, 0.0, 0.3)
+    b.feet[2usize] = vec3(0.10, 0.0, 0.06)
+    b.feet[3usize] = vec3(-0.12, 0.0, -0.04)
+    base.toward(b, ramp(0.0, 0.14, c.since)) }
+/// The forelegs go first. He ploughs forward on his chin, tips over, and the coals go out from the tail to the brow.
+fn falls(base: Beast, t: f32) -> Beast {
+    let mut hit = base
+    hit.body = vec3(0.0, 0.06, -0.16)
+    hit.body_turn = vec3(-0.30, 0.0, -0.06)
+    hit.head = vec3(-0.65, 0.2, 0.0)
+    hit.jaw = 0.8
+    hit.more = vec4(1.5, 1.0, 1.0, 0.0)
+    let mut knees = base
+    knees.body = vec3(0.0, -0.40, 0.34)
+    knees.body_turn = vec3(0.44, 0.0, 0.12)
+    knees.head = vec3(-0.20, -0.1, 0.1)
+    knees.jaw = 0.4
+    knees.feet[2usize] = vec3(0.06, 0.0, -0.26)
+    knees.feet[3usize] = vec3(-0.06, 0.0, -0.34)
+    knees.more = vec4(0.5, 0.6, 0.4, 0.0)
+    let mut side = base
+    side.body = vec3(0.30, -0.52, 0.36)
+    side.body_turn = vec3(0.06, 0.12, -1.34)
+    side.head = vec3(0.10, -0.12, -0.10)
+    side.jaw = 0.32
+    side.steady = 0.0
+    side.more = vec4(-0.75, 0.3, -0.8, 0.0)
+    for i in 0usize..4usize { side.feet[i] = vec3(0.0, 0.16, if i < 2usize { -0.12 } else { 0.18 }) }
+    let mut a = base.toward(hit, ease_out(t / 0.14)).toward(knees, ease_in(sat((t - 0.16) / 0.18))).toward(side, ease_in(sat((t - 0.40) / 0.22)))
+    a.body.y += 0.07 * jolt(t, 0.62) - 0.05 * jolt(t, 0.34)
+    a }
+
+pub fn boar_pose(c: Cue, mut p: Pose) { let r = boar_rig()
+    let base = stand(c)
+    let mut a = base
+    let mut dark = 0.0
+    match c.act {
+        1 => { a = base.walk(c, BOAR_TALL, JOG, TROT)
+            a.more.x += 0.35 * c.pace
+            a.more.z += 0.5 * c.pace }
+        2 => { a = gore(base, if c.n % 2 == 0 { 1.0 } else { -1.0 }, c.t) }
+        3 => { a = charge(base, c.t) }
+        7 => { a = dazed(base, c) }
+        8 => { a = falls(base, c.t)
+            dark = c.t }
+        11 => { // out of the ground in a shower of sparks, shaking it off
+            let k = ease_over(c.t)
+            a.body.y -= 1.4 * (1.0 - k)
+            a.body_turn = vec3(-0.35 * (1.0 - k), 0.0, 0.16 * sine(c.t * 34.0) * (1.0 - c.t))
+            a.more.x = 1.3 * (1.0 - ramp(0.6, 1.0, c.t)) + base.more.x * ramp(0.6, 1.0, c.t)
+            for i in 0usize..4usize { a.feet[i] = vec3(0.0, -1.0 * (1.0 - k), 0.0) } }
+        _ => {}
+    }
+    if c.act != 8 { a.head = a.head + vec3(-0.16, 0.14, 0.0) * c.flinch
+        a.more.x += 0.5 * c.flinch }
+    settle(r, c, a, dark, mut p)
+}
+fn settle(r: Rig, c: Cue, a: Beast, dark: f32, mut p: Pose) {
+    let quake = vec3(sine(c.time * 61.0), 0.4 * sine(c.time * 73.0 + 1.0), 0.0) * (0.014 * a.more.w)
+    p.slide(BODY, a.body + quake)
+    p.tilt(BODY, a.body_turn)
+    p.tilt(HEAD, a.head)
+    p.swell(HEAD, vec3(1.13))
+    p.bend(JAW, a.jaw * 0.7, 0.0, 0.0)
+    for i in 0..6 { let f = i.to_f32()
+        // the flare runs back from the brow, every heap flickers by itself
+        let out = ramp(0.40 + 0.06 * (5.0 - f), 0.62 + 0.06 * (5.0 - f), dark)
+        let burn = max(a.more.x - 0.10 * f * (1.0 - a.more.x * 0.5), -0.3) * (1.0 - out) - 0.55 * out
+        let lick = 0.05 * sine(c.time * 9.0 + f * 2.1) * (1.0 - out)
+        p.swell(COAL + i, vec3(0.90 + 0.26 * burn, 0.58 + 1.05 * burn + lick, 0.88 + 0.32 * burn))
+        p.bend(COAL + i, -0.10 * a.more.y - 0.05 * sine(c.time * 3.0 + f), 0.0, 0.04 * sine(c.time * 4.0 + f * 1.7))
+        r.trail(mut p, c, COAL + i, 1, 1, 0.22) }
+    p.bend(TAIL, -0.9 * a.more.z, 0.30 * sine(c.time * 3.4), 0.0)
+    r.trail(mut p, c, TAIL, 2, 1, 0.7)
+    r.wave(mut p, c.time, TAIL, 2, 1, 0.25, 0.12, 0.9, 0.4)
+    for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
+        let twitch = 0.35 * pulse(fract((c.time * 0.41 + c.seed + 0.37 * i.to_f32())) * 7.0, 0.4)
+        p.bend(EAR + i, -0.45 * a.more.y - twitch, 0.0 - x * 0.35 * a.more.y, x * 0.30 * a.more.y) }
+    a.plant(r, mut p, BODY, [THIGH, SHIN, HOOF], [ARM, FORE, FIST], vec3(0.25, 0.1, 1.0), vec3(0.45, 0.1, -1.0))
+}

@@ -1,0 +1,171 @@
+//! After the match: who won, what everyone did, who was best at something, and how the gold went.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use hud.{clock_text, grouped}
+use net.*
+use crate.state.*
+use crate.bits.*
+use crate.past.*
+use crate.talk.{lines, writing}
+
+pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
+    let sw = pen.w
+    let sh = pen.h
+    let small = low(pen)
+    let k = ease_out(sat(f.t / 0.25))
+    shade(mut pen, 0.72 * k, 0)
+    pen.fade = k
+    let seat = l.lobby.seat()
+    let side = if seat >= 0 { seat / 5 } else { max(w.winner, 0) }
+    let won = w.winner == side
+    let mid = sw * 0.5
+    let mut y = if small { 52.0 } else { max(sh * 0.5 - 430.0, 70.0) }
+    let ink = if won { tint(0xffc870u32, 1.0) } else { tint(0x9c8cf0u32, 1.0) }
+    pen.glow(mid, y - 10.0, 1300.0, 360.0, thin(ink, 0.24))
+    let mut head = gilded(if small { 56.0 } else { 112.0 }).middle().edged()
+    if !won { head.head = tint(0xe9e6ffu32, 1.0)
+        head.foot = tint(0x8f8fd0u32, 1.0) }
+    pen.text(mid, y + 20.0, head, if seat < 0 { "{side_name(w.winner)} has won" } else if won { "Victory".to_string() } else { "Defeat".to_string() })
+    let time = clock_text(w.clock)
+    let own = w.score[side.to_usize()]
+    let other = w.score[(1 - side).to_usize()]
+    pen.text(mid, y + if small { 44.0 } else { 58.0 }, plain(if small { 16.0 } else { 22.0 }, tint(0xd8d0e8u32, 1.0)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), "{time} on the land, {own} to {other} takedowns")
+    y += if small { 58.0 } else { 86.0 }
+    let wide = min(sw - 60.0, 1500.0)
+    let row = if small { 32.0 } else { clamp((sh - y - 420.0) / 5.0, 44.0, 66.0) }
+    let half = (wide - 24.0) * 0.5
+    let high = row * 5.0 + 78.0
+    for t in 0..2 { let team = if t == 0 { side } else { 1 - side }
+        let r = rect(mid - wide * 0.5 + t.to_f32() * (half + 24.0), y, half, high)
+        team_board(mut pen, l, w, r, team, row, seat, small) }
+    y += high + 18.0
+    let left = sh - y - if small { 66.0 } else { 96.0 }
+    if left > 90.0 { let bw = wide * 0.52
+        let some = bests(mut pen, l, w, rect(mid - wide * 0.5, y, bw, left), seat)
+        chart(mut f, mut pen, if some { rect(mid - wide * 0.5 + bw + 24.0, y, wide - bw - 24.0, left) } else { rect(mid - wide * 0.5, y, wide, left) }) }
+    let by = sh - if small { 56.0 } else { 76.0 }
+    let bh = if small { 42.0 } else { 54.0 }
+    if pen.button(ID_RESULT + 1, rect(mid - 330.0, by, 320.0, bh), if l.wire == WIRE_NONE { "Play again" } else { "Again with these friends" }, B_MAIN, true) || f.field == FIELD_NONE && f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { f.reading = false
+        if l.lobby.phase == PHASE_OVER { l.again() } else if l.lobby.phase == PHASE_LOBBY { arrive(mut f, AT_CHOOSE) } }
+    if pen.button(ID_RESULT + 2, rect(mid + 10.0, by, 320.0, bh), "Back to the title", B_QUIET, true) || f.field == FIELD_NONE && f.sheet == SHEET_NONE && pen.hand.takes(KY_ESC) { quit(mut f, mut l) }
+    let talks = f.field == FIELD_TALK
+    if l.wire != WIRE_NONE && !small { lines(mut f, mut pen, l, rect(24.0, sh - 250.0, 330.0, 190.0), 16.0, talks)
+        if talks { writing(mut f, mut pen, rect(24.0, sh - 52.0, 330.0, 36.0), true) } }
+    pen.fade = 1.0
+}
+
+const COLS: usize = 6usize
+fn col_name(i: usize) -> str { match i { 0usize => "Takedowns", 1usize => "Harm", 2usize => "Healing", 3usize => "Land", 4usize => "Surges", _ => "Gold" } }
+fn team_board(mut pen: Pen, l: Link, w: World, r: Rect, team: i32, row: f32, seat: i32, small: bool) {
+    let c = side_ink(team)
+    pen.panel(r, c)
+    pen.sign(around(r.x + 38.0, r.y + 32.0, 36.0, 36.0), SG_DAWN + team, WHITE)
+    pen.text(r.x + 62.0, r.y + 40.0, carved(26.0, mingle(c, WHITE, 0.35)), side_name(team))
+    // the columns share what the names leave over
+    let from = r.x + r.w * 0.40
+    let step = (r.right() - 20.0 - from) / COLS.to_f32()
+    for i in 0usize..COLS { let n = col_name(i)
+        pen.tight(from + step * (i.to_f32() + 0.5), r.y + 40.0, plain(if small { 14.0 } else { 16.0 }, tint(0xb5abc9u32, 1.0)).middle(), n, step - 4.0); }
+    for j in 0..5 { let i = team * 5 + j
+        let s = w.seats[i.to_usize()]
+        let b = rect(r.x + 16.0, r.y + 54.0 + j.to_f32() * row, r.w - 32.0, row - 4.0)
+        let me = i == seat
+        pen.fill(b, 9.0, all_corners(C_CUT), if me { vec4(0.95, 0.78, 0.45, 0.17) } else { vec4(0.55, 0.48, 0.85, 0.07) }, if me { vec4(0.95, 0.78, 0.45, 0.05) } else { vec4(0.55, 0.48, 0.85, 0.03) })
+        if me { pen.frame(b, 9.0, all_corners(C_CUT), thin(GOLD_LIGHT, 0.65), 1.3) }
+        let big = b.h * 0.5 - 1.0
+        medal(mut pen, b.x + big + 8.0, b.mid_y(), big, s.champ, mingle(c, WHITE, 0.2), side_deep(team), 0.0, 0.0, 0.0)
+        let tx = b.x + big * 2.0 + 20.0
+        let room = from - tx - 6.0
+        let l1 = strong(if small { 15.5 } else { 20.0 }, if me { GOLD_LIGHT } else { CREAM })
+        let two = b.h > 34.0
+        let level = s.level
+        pen.text(tx, if two { b.mid_y() - 1.0 } else { b.mid_y() + 6.0 }, l1, champ_name(s.champ))
+        if two { sitter_name(mut pen, tx, b.mid_y() + 19.0, plain(16.0, tint(0xb5abc9u32, 1.0)), l.lobby, i, room); }
+        let n = strong(if small { 14.5 } else { 19.0 }, CREAM).middle()
+        let y = b.mid_y() + 6.0
+        for q in 0usize..COLS { let t = match q { 0usize => { let a = s.kills
+                    let d = s.deaths
+                    let e = s.assists
+                    "{a} / {d} / {e}" }
+                1usize => grouped(s.dealt.trunc_i32()),
+                2usize => grouped(s.healed.trunc_i32()),
+                3usize => grouped((s.claimed + 0.5).trunc_i32()),
+                4usize => { let a = s.surges
+                    "{a}" }
+                _ => grouped(s.earned.trunc_i32()) }
+            pen.tight(from + step * (q.to_f32() + 0.5), y, n, t, step - 4.0); } }
+}
+/// The four of the ten who stood out the most at something, each named once if there are enough of them. False when nobody did anything yet.
+fn bests(mut pen: Pen, l: Link, w: World, r: Rect, seat: i32) -> bool {
+    let mut picked = [false; 16]
+    let mut named = 0u32
+    let n = 4
+    let gap = 12.0
+    let cw = (r.w - gap * (n - 1).to_f32()) / n.to_f32()
+    for k in 0..n { let mut best = Best { what: -1, seat: -1, much: 0.0, worth: 0.0 }
+        for what in 0..BESTS { if picked[what.to_usize()] { continue }
+            let mut b = best_at(w, what)
+            if b.seat < 0 { continue }
+            if (named & (1u32 << b.seat.to_u32())) != 0u32 { b.worth *= 0.25 }
+            if b.worth > best.worth { best = b } }
+        if best.seat < 0 { return k > 0 }
+        picked[best.what.to_usize()] = true
+        named |= 1u32 << best.seat.to_u32()
+        let c = rect(r.x + k.to_f32() * (cw + gap), r.y, cw, r.h)
+        let ink = side_ink(best.seat / 5)
+        pen.note(c, ink)
+        let big = c.h > 280.0
+        let size = min(c.h * 0.24, 62.0)
+        let v = w.seats[best.seat.to_usize()].champ
+        medal(mut pen, c.mid_x(), c.y + size + if big { 28.0 } else { 14.0 }, size, v, mingle(ink, WHITE, 0.2), side_deep(best.seat / 5), 0.2, 0.0, 0.0)
+        let y = c.y + size * 2.0 + if big { 66.0 } else { 38.0 }
+        let name = champ_name(v)
+        pen.tight(c.mid_x(), y, strong(if big { 23.0 } else { 17.5 }, if best.seat == seat { GOLD_LIGHT } else { CREAM }).middle(), name, cw - 20.0);
+        let what = deed_name(best.what)
+        if y + 22.0 < c.foot() { pen.tight(c.mid_x(), y + if big { 28.0 } else { 21.0 }, plain(if big { 17.5 } else { 15.0 }, tint(0xc9c0dcu32, 1.0)).middle(), what, cw - 20.0); }
+        let much = grouped((best.much + 0.5).trunc_i32())
+        if best.what != 8 && y + 50.0 < c.foot() { pen.text(c.mid_x(), y + if big { 82.0 } else { 48.0 }, if big { gilded(44.0).middle() } else { strong(22.0, GOLD_LIGHT).middle() }, much) } }
+    true
+}
+/// Two lines through the match: gold earned, or land held.
+fn chart(mut f: Front, mut pen: Pen, r: Rect) {
+    pen.note(r, GOLD)
+    let names = ["Gold", "Land"]
+    for i in 0..2 { if pen.tab(ID_RESULT + 10 + i, rect(r.x + 16.0 + i.to_f32() * 86.0, r.y + 12.0, 80.0, 30.0), names[i.to_usize()], f.chart == i) { f.chart = i } }
+    let g = rect(r.x + 24.0, r.y + 54.0, r.w - 110.0, r.h - 80.0)
+    if f.past.n < 2 || g.h < 30.0 { pen.text(r.mid_x(), r.mid_y() + 14.0, plain(16.0, QUIET).middle(), "Too short a match to draw")
+        return }
+    let gold = f.chart == 0
+    let mut top = 0.01
+    for i in 0..f.past.n * 2 { top = max(top, if gold { f.past.gold[i.to_usize()] } else { f.past.land[i.to_usize()] }) }
+    let step = if gold { nice(top) } else { 0.25 }
+    if !gold { top = max(top, 0.5) }
+    let mut v = 0.0
+    while v <= top { let y = g.foot() - g.h * v / top
+        pen.rule(g.x, y, g.right(), y, 1.0, thin(FAINT, 0.45), thin(FAINT, 0.15))
+        let t = if gold { grouped((v + 0.5).trunc_i32()) } else { let k = (v * 100.0 + 0.5).trunc_i32()
+            "{k}%" }
+        pen.text(g.right() + 12.0, y + 5.0, plain(15.0, tint(0xb5abc9u32, 1.0)), t)
+        v += step }
+    for t in 0..2 { let c = side_ink(t)
+        let mut x0 = 0.0
+        let mut y0 = 0.0
+        for i in 0..f.past.n { let q = (i * 2 + t).to_usize()
+            let h = (if gold { f.past.gold[q] } else { f.past.land[q] }) / top
+            let x = g.x + g.w * i.to_f32() / (f.past.n - 1).to_f32()
+            let y = g.foot() - g.h * h
+            if i > 0 { pen.rule(x0, y0, x, y, 9.0, thin(c, 0.10), thin(c, 0.10))
+                pen.rule(x0, y0, x, y, 2.6, c, c) }
+            x0 = x
+            y0 = y }
+        pen.gem(x0, y0, 10.0, 12.0, 1.0, c, side_deep(t), WHITE, thin(c, 0.5)) }
+    let end = clock_text(f.past.n.to_f32() * f.past.every.to_f32() / 30.0)
+    pen.text(g.x, g.foot() + 18.0, plain(13.5, FAINT), "0:00")
+    pen.text(g.right(), g.foot() + 18.0, plain(13.5, FAINT).right(), end)
+}
+/// Steps of a scale that ends at `top`, about four of them.
+fn nice(top: f32) -> f32 { let mut s = 250.0
+    for k in [500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0, 50000.0] { if top / s > 4.6 { s = k } }
+    s }

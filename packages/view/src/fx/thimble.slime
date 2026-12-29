@@ -1,92 +1,259 @@
-//! Thimble, the Lantern Keeper: one captive star, moss, fireflies and a hat with no bottom.
+//! Thimble, the Lantern Keeper: one captive star, moss, and a hat with no bottom.
+//! Looks: 50 his attack, 51 the skipping star, 57 the hat he dives into and 52 the one he comes out of, 53 the open lantern,
+//! 54 the small star on its way to a friend, 55 Moss Cloak round its wearer, 56 an attack that carries the small star.
 use kit.*
 use wire.*
 use sim.*
 use crate.fx.engine.*
 use crate.fx.verbs.*
-use crate.fx.common.*
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
+const HAT: i32 = 20
+const STAR: i32 = 21
+const IN_LAMP: f32 = 0.35       // the size of the star while it is in the lantern
+
+/// Where his star is while he does what he does; between two acts it is near enough.
+fn lamp(x: Fx, w: World, i: i32) -> vec3 {
+    let u = w.units[i.to_usize()]
+    let v = match u.act { A_RUN => vec3(-1.03, 1.46, 1.40), A_ATTACK => vec3(-1.0, 1.25, 1.55), A_Q => vec3(0.38, 0.95, 1.79), A_W => vec3(-1.03, 2.15, 0.67), A_R => vec3(-0.63, 2.35, 0.90), _ => vec3(-1.05, 1.54, 0.82) }
+    let s = sine(u.face)
+    let c = cosine(u.face)
+    x.stood[i.to_usize()] + vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s) * u.grow
+}
+fn star(mut x: Fx, at: vec3, size: f32, spin: f32) { let yaw = x.time * spin
+    let back = x.time * -0.6
+    let g = hue(GOLD)
+    x.stand(Prop { mesh: STAR, at: at, size: size, yaw: yaw, gone: 0.0, clear: 1.0, team: 0 })
+    show(mut x, at, SPR_BURST, size * 0.85, back, g.ink * 0.8, g.core * 0.7, 0.0) }
 
 pub fn cast(mut x: Fx, w: World, e: Event) {
     let at = part(x, w, e.who, 0.0)
-    let mid = part(x, w, e.who, 0.7)
+    let p = lamp(x, w, e.who)
     match e.a {
+        0 => { flash(mut x, p, GOLD, 0.8)
+            burst(mut x, p, ASTRAL, 6, 5.0, 0.36) }
         1 => { let on = if e.target >= 0 { e.target } else { e.who }
-            let p = part(x, w, on, 0.0)
-            let q = part(x, w, on, 0.5)
-            stream(mut x, mid, q, on, WILD_MAGIC, 8, 0.4)
+            let q = part(x, w, on, 0.0)
+            let mid = part(x, w, on, 0.5)
+            let from = part(x, w, e.who, 0.6)
+            if on != e.who { stream(mut x, from, mid, on, WILD_MAGIC, 9, 0.3) }
             x.on = on
-            x.wait = 0.2
-            whirl(mut x, p, WILD_MAGIC, 1.1, 1.9, 0.7)
-            burst(mut x, q, WILD_MAGIC, 10, 3.5, 0.40)
-            shock(mut x, p, WILD_MAGIC, 1.5, 0.3) }
-        2 => { hat(mut x, at) }
-        3 => { circle(mut x, at, ASTRAL, 1.8, 1.2)
-            flash(mut x, mid + UP * 0.8, ASTRAL, 1.6)
-            let to = over(e.at, 0.6)
-            streak(mut x, mid + UP * 0.8, to, UP * 2.0, ASTRAL, 0.24, 0.5) }
-        _ => { school_cast(mut x, w, e, ASTRAL, 0.8) }
+            x.wait = if on != e.who { 0.2 } else { 0.0 }
+            whirl(mut x, q, WILD_MAGIC, 1.1, 1.5, 0.5)
+            burst(mut x, mid, WILD_MAGIC, 8, 3.2, 0.36) }
+        2 => { gather(mut x, at + UP * 0.5, 1.8, ASTRAL, 9, 0.28)
+            shock(mut x, at, ASTRAL, 1.6, 0.26) }
+        _ => { flash(mut x, p, GOLD, 1.5)
+            burst(mut x, p, ASTRAL, 8, 5.0, 0.4)
+            shock(mut x, at, ASTRAL, 1.8, 0.3)
+            glow(mut x, p, GOLD, 7.0, 0.5) }
     }
 }
-/// In or out of the hat: stars and a puff of night, a ring that snaps shut.
-fn hat(mut x: Fx, at: vec3) {
-    let h = hue(ASTRAL)
-    flash(mut x, at + UP * 0.6, ASTRAL, 1.0)
-    burst(mut x, at + UP * 0.6, ASTRAL, 13, 5.5, 0.45)
-    x.lay(Print { at: at, radius: 1.5, life: 0.7, rise: 0.2, hold: 0.3, ink: h.ink, core: h.core * 0.7, much: 0.95, drawing: D_POOL, number: 4.0, seed: 0.4, layer: 0, ..print() })
-    shock(mut x, at, ASTRAL, 1.9, 0.28)
-    smoke(mut x, at + UP * 0.4, ASTRAL, 5, 2.4, 0.5)
+pub fn hit(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.target, 0.55)
+    let feet = part(x, w, e.target, 0.0)
+    match e.a {
+        0 => { flash(mut x, at, GOLD, 0.8)
+            burst(mut x, at, ASTRAL, 7, 6.0, 0.40)
+            shock(mut x, feet, ASTRAL, 1.3, 0.24) }
+        _ => { burst(mut x, at, ASTRAL, 5, 5.0, 0.36) }
+    }
 }
-pub fn hit(mut x: Fx, w: World, e: Event) { struck(mut x, w, e, if e.a == 1 { WILD_MAGIC } else { ASTRAL }) }
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
     let at = over(e.at, 0.0)
     let r = max(e.amount, 1.0)
-    if z.slot == 2 { hat(mut x, at)
-        return }
-    if z.slot != 3 { school_fire(mut x, at, dir2(e.dir), r, z.reach, ASTRAL)
-        return }
-    // the star is out: light stands up over the whole place, and small ones rain into it
-    flash(mut x, at + UP * 1.2, ASTRAL, 2.4)
-    dome(mut x, at, ASTRAL, r, 0.7)
-    pillar(mut x, at, GOLD, r * 0.5, 8.0, 1.0)
-    shock(mut x, at, GOLD, r * 1.1, 0.4)
-    circle(mut x, at, ASTRAL, r * 0.95, 1.6)
-    burst(mut x, at + UP * 0.8, ASTRAL, 20, 8.0, 0.6)
-    climb(mut x, at, r * 0.8, LIFE, 14, 2.6, 1.0)
-    glow(mut x, at + UP * 1.5, GOLD, 10.0, 0.9)
+    match e.a {
+        52 => { // out he comes, and everybody makes room
+            flash(mut x, at + UP * 0.5, ASTRAL, 1.1)
+            crown(mut x, at, ASTRAL, r * 0.9, 1.3, 0.34)
+            shock(mut x, at, GOLD, r * 1.15, 0.28)
+            burst(mut x, at + UP * 0.5, ASTRAL, 14, 7.5, 0.46)
+            dust(mut x, at + UP * 0.1, 7, 5.0, 0.5) }
+        53 => { // the star bursts open over the place and its light comes down as one
+            let top = at + UP * HIGH
+            flash(mut x, top, GOLD, 2.2)
+            shock(mut x, at, GOLD, r, 0.26)
+            pillar(mut x, at, GOLD, r * 0.32, HIGH + 1.5, 0.5)
+            burst(mut x, top, ASTRAL, 16, 8.5, 0.6)
+            for i in 0..8 { let a = i.to_f32() * TAU / 8.0 + 0.2
+                let far = over(e.at + vec2(sine(a), cosine(a)) * (r * 0.92), 0.1)
+                streak(mut x, top, far, UP * 0.7, if i % 2 == 0 { GOLD } else { ASTRAL }, 0.17, 0.34) }
+            x.wait = 0.08
+            circle(mut x, at, ASTRAL, r * 0.92, 1.1)
+            glow(mut x, at + UP * 1.5, GOLD, 10.0, 0.7)
+            shake(mut x, at, 0.10) }
+        _ => {}
+    }
 }
-pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
-    school_bolt(mut x, i, at, go, b.age, ASTRAL, if b.slot < 0 { 0.6 } else { 1.15 })
-    if b.slot == 0 && x.many(16.0) > 0 { let h = hue(WILD_MAGIC)
-        let s = Speck { at: at, go: UP * 0.6, curl: 2.0, life: 1.0, hold: 0.3, size: 0.09, grow: 0.05, ink: h.ink * 1.6, core: h.core, cover: 0.0, shape: SPR_MOTE, ..speck() }
+const HIGH: f32 = 2.7           // the star over the place
+/// 0: the small star is ready. 1: a Moss Cloak ends and heals its wearer. 2: the open lantern shines. 3, 4: only to be heard.
+pub fn kit(mut x: Fx, w: World, e: Event) {
+    if e.a == 0 { let p = lamp(x, w, e.who)
+        x.on = e.who
+        flash(mut x, p, GOLD, 0.7)
+        burst(mut x, p, ASTRAL, 4, 3.0, 0.30)
+        return }
+    if e.a > 2 { return }
+    let at = over(e.at, 0.0)
+    if e.a == 2 { let mut r = 1.0
+        for i in 0usize..128usize { let z = w.zones[i]
+            if z.live && z.look == 53 && z.owner == e.who { r = z.radius } }
+        shock(mut x, at, LIFE, r, 0.45)
+        climb(mut x, at, r * 0.8, LIFE, 12, 2.4, 0.9)
+        burst(mut x, at + UP * HIGH, ASTRAL, 5, 5.0, 0.36)
+        return }
+    flash(mut x, at + UP * 0.8, LIFE, 0.9)
+    burst(mut x, at + UP * 0.7, WILD_MAGIC, 9, 4.5, 0.40)
+    climb(mut x, at, 0.9, LIFE, 9, 2.2, 0.8)
+    let h = hue(LIFE)
+    for i in 0..6 { let a = i.to_f32() * 1.05 + 0.3
+        let out = vec3(sine(a), 0.0, cosine(a))
+        let s = Speck { at: at + out * 0.5 + UP * 0.6, go: out * 2.6 + UP * 2.4, drag: 2.0, fall: 3.5, life: 1.3, hold: 0.7, size: 0.05, grow: 0.17, turn: a, spin: 1.2, ink: hex(0xffd0dcu32), core: h.core, cover: 0.95, shape: SPR_BLOSSOM, floor: 2, ..speck() }
         x.fling(s) }
 }
-pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { if b.slot < 0 { burst(mut x, at, ASTRAL, 4, 4.0, 0.3) } else { impact(mut x, at, vec2(go.x, go.z), ASTRAL, 0.8) } }
+/// How high a star skips above its level flight: up and down once between two targets. `b.b` is how far it goes.
+fn skip(w: World, b: Bolt, at: vec3) -> f32 { if b.target < 0 || b.b < 0.5 { return 0.0 }
+    let s = sat(1.0 - dist(flat(at), w.units[b.target.to_usize()].pos) / b.b)
+    s * (1.0 - s) * 4.0 * min(b.b * 0.28, 1.4) }
+pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
+    let a = hue(ASTRAL)
+    let g = hue(GOLD)
+    // it comes out of the lantern, not out of his chest
+    let late = if b.look != 54 && b.owner >= 0 { 1.0 - ease(b.age / 0.16) } else { 0.0 }
+    let p = if late > 0.0 { let from = lamp(x, w, b.owner) - x.stood[b.owner.to_usize()] - UP * 0.95
+        at + UP * skip(w, b, at) + from * late } else { at + UP * skip(w, b, at) }
+    match b.look {
+        50 => { show(mut x, p, SPR_STAR, 0.24, b.age * 9.0, g.ink * 1.5, g.core, 0.7)
+            x.wake(bolt_key(i, 0), p, 0.10, 0.20, a.ink * 1.3, 0.2, R_BRUSH, false)
+            x.light(p, 2.2, g.ink * 0.8, 0.0) }
+        51 => { star(mut x, p, 0.78, 9.0)
+            x.wake(bolt_key(i, 0), p, 0.26, 0.42, a.ink * 1.4, 0.35, R_STARS, false)
+            x.wake(bolt_key(i, 1), p, 0.10, 0.30, g.two * 1.6, 0.1, R_BRUSH, false)
+            x.light(p, 4.5, g.ink * 1.3, 0.0)
+            if x.many(26.0) > 0 { dusted(mut x, p, GOLD, 0.13) } }
+        _ => { // the small star, on its way out or already going to a friend
+            let to_friend = b.look == 54
+            star(mut x, p, if to_friend { 0.55 } else { 0.42 }, 11.0)
+            x.wake(bolt_key(i, 0), p, 0.17, 0.40, if to_friend { hue(LIFE).two * 1.4 } else { a.ink * 1.4 }, 0.2, R_STARS, false)
+            x.light(p, 3.4, g.ink * 1.1, 0.0)
+            if x.many(20.0) > 0 { dusted(mut x, p, if to_friend { LIFE } else { GOLD }, 0.11) } }
+    }
+}
+/// A grain that falls from a star.
+fn dusted(mut x: Fx, at: vec3, magic: i32, size: f32) { let h = hue(magic)
+    let r = x.any_way()
+    x.fling(Speck { at: at + r * 0.12, go: r * 0.7 - UP * 0.2, fall: 1.0, life: 0.7, hold: 0.3, size: size, grow: 0.02, spin: 3.0, ink: h.two * 1.5, core: h.core, cover: 0.0, shape: SPR_GLINT, ..speck() }) }
+pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
+    match b.look {
+        50 => { burst(mut x, at, ASTRAL, 3, 4.0, 0.28) }
+        54 => { flash(mut x, at, LIFE, 0.7)
+            burst(mut x, at, LIFE, 6, 3.6, 0.34)
+            climb(mut x, over(flat(at), 0.0), 0.7, LIFE, 6, 2.0, 0.7) }
+        _ => { flash(mut x, at, GOLD, 0.6)
+            burst(mut x, at, ASTRAL, 7, 5.0, 0.36) }
+    }
+}
 pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
-    if age < z.fuse { return }
+    match z.look {
+        52 | 57 => { hole(mut x, z, at, age) }
+        53 => { lantern(mut x, w, z, at, age) }
+        55 => { cloak(mut x, w, z, age) }
+        _ => {}
+    }
+}
+/// The hat lies in the ground with its brim open, spins, and is gone.
+fn hole(mut x: Fx, z: Zone, at: vec3, age: f32) {
+    let out = z.look == 52
+    let much = if !out { 1.0 - ease_in(age / 0.42) } else if age < z.fuse { ease_over(age / 0.24) } else { 1.0 - ease((age - z.fuse) / 0.18) }
+    if much <= 0.02 { return }
     let h = hue(ASTRAL)
+    x.stand(Prop { mesh: HAT, at: at - UP * (0.25 * (1.0 - much)), size: 0.25 + 0.80 * much, yaw: age * (if out { -13.0 } else { 15.0 }) + 0.6, gone: 0.0, clear: 1.0, team: z.team })
+    x.light(at + UP * 1.4, 3.4, h.ink * (0.5 * much), 0.0)
+    for _k in 0..x.many(30.0) { let r = x.any_way()
+        let s = Speck { at: at + vec3(r.x * 1.1, 0.35, r.z * 1.1), hub: at + UP * 0.2, swirl: if out { -9.0 } else { 9.0 }, pull: if out { -1.5 } else { 4.0 }, go: UP * (if out { 2.4 } else { 0.4 }), life: 0.45, hold: 0.4, size: 0.15, grow: 0.03, spin: 4.0, ink: h.two * 1.6, core: h.core, cover: 0.0, shape: SPR_STAR, ..speck() }
+        x.fling(s) }
+}
+/// The great star flies over the place, shines three times and goes home. A map of the sky lies under it.
+fn lantern(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let a = hue(ASTRAL)
+    let g = hue(GOLD)
+    let l = hue(LIFE)
+    let top = at + UP * (HIGH + 0.12 * sine(age * 2.6))
+    let home = if z.owner >= 0 { lamp(x, w, z.owner) } else { top }
+    if age < z.fuse { let t = age / z.fuse
+        let p = blend3(home, top, ease(t)) + UP * (1.3 * sine(t * PI))
+        star(mut x, p, blend(IN_LAMP, 1.15, t), 8.0)
+        x.wake(bolt_key(240 + z.owner, 3), p, 0.26, 0.40, g.two * 1.5, 0.2, R_STARS, false)
+        x.light(p, 6.0, g.ink * 1.3, 0.0)
+        x.lay(Print { at: at, radius: z.radius, life: 0.0, grow: ease_out(t), ink: a.ink * 0.7, core: a.core * 0.4, much: 0.7, drawing: D_CHART, seed: 0.3, ..print() })
+        return }
     let since = age - z.fuse
     let left = z.life - age
-    if z.slot == 3 { let wear = sat(1.0 - left / 0.6)
-        x.lay(Print { at: at, radius: z.radius, life: 0.0, grow: ease_out(since / 0.5), wear: wear, ink: h.ink, core: h.core * 0.7, drawing: D_CHART, seed: 0.3, ..print() })
-        border(mut x, at, z.radius, z.team)
-        let p = at + UP * (2.0 + 0.15 * sine(since * 3.0))
-        let g = hue(GOLD)
-        show(mut x, p, SPR_STAR, 1.0 * (1.0 - wear), since * 0.8, g.ink * 1.6, g.core, 0.4)
-        show(mut x, p, SPR_BURST, 1.3 * (1.0 - wear), 0.0 - since * 0.5, h.ink * 1.2, h.core, 0.0)
-        x.light(p, 8.0, g.ink * (1.3 * (1.0 - wear)), 0.0)
-        haunt(mut x, at, z.radius, ASTRAL, 14.0)
-        haunt(mut x, at, z.radius, WILD_MAGIC, 5.0) }
-    else { school_zone(mut x, z, at, since, z.life - z.fuse, ASTRAL) }
+    let wear = sat(1.0 - left / 0.45)
+    if left < 0.45 { let t = 1.0 - left / 0.45
+        let p = blend3(top, home, ease(t)) + UP * (0.9 * sine(t * PI))
+        star(mut x, p, blend(1.15, IN_LAMP, t), 8.0)
+        x.wake(bolt_key(240 + z.owner, 3), p, 0.22, 0.34, g.two * 1.5, 0.2, R_STARS, false)
+        x.light(p, 5.0, g.ink, 0.0) }
+    else { // each shine swells it, and light runs out over the ground as far as it heals
+        let beat = max(z.beat, 0.3)
+        let from = since - floor(since / beat) * beat
+        let shone = since >= beat
+        let swell = if shone { exp(from * -4.5) } else { 0.0 }
+        let calm = sine(sat(from / beat) * PI)
+        star(mut x, top, 1.15 + 0.55 * swell - 0.12 * calm, 1.6)
+        show(mut x, top, SPR_STAR, 0.9 + 0.9 * swell, since * 0.5, g.ink * (0.35 + 0.7 * swell), g.core * 0.5, 0.0)
+        x.light(top, 9.0, g.ink * (1.0 + 1.0 * swell), 0.0)
+        x.conjure(Form { at: at, wide: z.radius * 0.80, wide_to: z.radius * 0.80, high: HIGH, high_to: HIGH, life: 0.0, wear: 0.45 - 0.30 * swell, ink: g.ink * (0.16 + 0.30 * swell), core: g.core * 0.10, cover: 0.0, mesh: MESH_CONE, pattern: G_VEIL, seed: 0.2, ..form() })
+    }
+    x.lay(Print { at: at, radius: z.radius, life: 0.0, grow: ease_out(0.4 + since / 0.3), wear: wear, ink: a.ink * 0.9, core: a.core * 0.55, much: 0.85, drawing: D_CHART, seed: 0.3, ..print() })
+    border(mut x, at, z.radius, z.team)
+    haunt(mut x, at, z.radius, ASTRAL, 8.0)
+    for _k in 0..x.many(5.0) { let p = x.somewhere(z.pos, z.radius * 0.9)
+        let s = Speck { at: over(p, 0.2), go: UP * 1.1, curl: 1.6, life: 1.2, hold: 0.4, size: 0.12, grow: 0.03, spin: 2.0, ink: l.two * 1.4, core: l.core, cover: 0.0, shape: SPR_GLINT, ..speck() }
+        x.fling(s) }
 }
-/// Fireflies keep him company.
-pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+/// Fronds and moss that stand round whoever wears it, thinner as the shield is used up.
+fn cloak(mut x: Fx, w: World, z: Zone, age: f32) {
+    if z.follow < 0 || z.follow >= 300 { return }
+    let i = z.follow
+    let u = w.units[i.to_usize()]
+    let much = sat(u.shield / max(z.a, 1.0)) * ease(age / 0.2) * sat((z.life - age) / 0.15)
+    if much <= 0.02 || u.state[S_SAFE.to_usize()] > 0.0 && u.dash_t > 0.0 { return }
+    let at = x.stood[i.to_usize()]
     let h = hue(WILD_MAGIC)
-    let g = hue(GOLD)
     let time = x.time
-    for k in 0..3 { let a = time * (0.9 + 0.23 * k.to_f32()) + k.to_f32() * 2.1
-        let p = at + vec3(sine(a) * 0.95, 1.1 + 0.4 * sine(a * 1.7 + k.to_f32()), cosine(a * 0.8) * 0.85)
-        let lit = 0.35 + 0.65 * sat(sine(time * 2.2 + k.to_f32() * 2.0) + 0.4)
-        show(mut x, p, SPR_MOTE, 0.10, 0.0, (if k == 1 { g.ink } else { h.ink }) * (1.7 * lit), h.core * lit, 0.0) }
+    let wide = max(u.radius, 0.45) * u.grow + 0.62
+    shell(mut x, at + UP * 0.05, WILD_MAGIC, wide, head(u) * 0.62 + 0.5, G_PLATES, 0.10 + 0.32 * much)
+    x.lay(Print { at: over(flat(at), 0.0), radius: wide + 0.45, life: 0.0, grow: 1.0, wear: 0.35 * (1.0 - much), ink: h.ink, core: h.core * 0.5, much: 0.85, drawing: D_POOL, number: 3.0, seed: 0.6, layer: 0, ..print() })
+    for k in 0..9 { if k.to_f32() > much * 9.0 { continue }
+        let a = k.to_f32() * TAU / 9.0 + time * 0.7
+        let out = vec3(sine(a), 0.0, cosine(a))
+        let sway = 0.12 * sine(time * 3.0 + k.to_f32() * 1.7)
+        show(mut x, at + out * (wide + 0.12) + UP * (0.40 + 0.10 * sine(k.to_f32() * 2.3)), if k % 3 == 2 { SPR_LEAF } else { SPR_FROND }, 0.46 + 0.08 * sine(k.to_f32() * 4.0), sway + out.x * 0.35, hex(if k % 2 == 0 { 0x6fa83cu32 } else { 0x8cc04cu32 }), hex(0xd9f08au32), 0.95) }
+    for k in 0..2 { let a = time * 2.4 + k.to_f32() * PI
+        show(mut x, at + vec3(sine(a) * (wide + 0.2), 1.0 + 0.35 * sine(time * 1.7 + k.to_f32()), cosine(a) * (wide + 0.2)), SPR_MOTE, 0.12, 0.0, h.core * 0.9, h.core, 0.0) }
+    x.light(at + UP * 0.9, 2.6, h.ink * (0.8 * much), 0.0)
+}
+/// `own[0]` 1: the small star is ready and circles the lantern. `own[1]` 1: the great star is out, and the lantern is dark.
+pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+    let u = w.units[i.to_usize()]
+    let g = hue(GOLD)
+    if u.act == A_E && u.dash_t > 0.0 { // he is under the ground, and one can see where
+        let h = hue(ASTRAL)
+        x.wake(unit_key(i, 2), over(flat(at), 0.06), 0.50, 0.45, h.ink * 1.1, 0.6, R_STARS, true)
+        for _k in 0..x.many(40.0) { let r = x.any_way()
+            let s = Speck { at: over(flat(at), 0.1) + vec3(r.x, 0.0, r.z) * 0.4, go: UP * 2.6 + r, fall: 6.0, life: 0.5, hold: 0.4, size: 0.14, grow: 0.03, spin: 4.0, ink: h.two * 1.6, core: h.core, cover: 0.0, shape: SPR_STAR, ..speck() }
+            x.fling(s) }
+        return }
+    if u.act == A_DEATH || u.own[1usize] > 0.5 { return }
+    let p = lamp(x, w, i)
+    x.light(p, 4.2, g.ink * 0.55, 0.0)
+    let breath = 1.0 + 0.10 * sine(x.time * 2.1 + i.to_f32())
+    show(mut x, p, SPR_MOTE, 0.80 * breath * u.grow, 0.0, g.ink * 0.70, g.core * 0.6, 0.0)
+    if u.own[0usize] < 1.0 { return }
+    let a = x.time * 3.2
+    let q = p + vec3(sine(a) * 0.50, 0.12 + 0.10 * sine(a * 0.7), cosine(a) * 0.50) * u.grow
+    star(mut x, q, 0.24, 7.0)
+    x.wake(unit_key(i, 3), q, 0.05, 0.16, g.two * 1.2, 0.1, R_BRUSH, false)
 }

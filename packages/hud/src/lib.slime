@@ -1,5 +1,5 @@
 //! Everything on the glass during a match: bars over heads, the hand of abilities, the map, the shop, menus. See docs/GLASS.md.
-//! Order of one picture: `pen.begin`, `control` (orders and camera), the rules, `hear_of` after each step of them, the world, `glass`, `pen.send`.
+//! Order of one picture: `pen.begin`, `control` (orders and camera), the rules, `hear_of` after each step of them, the world, `glass`, `pointer`, `pen.send`.
 use kit.*
 use wire.*
 use sim.*
@@ -29,8 +29,9 @@ pub mod menu
 pub mod tips
 pub mod cursor
 pub use menu.{keep_wishes, recall_wishes, settings}
+pub use cursor.pointer
 
-/// Draws the glass of a match over the world. `k` is how far between the last two ticks the picture is.
+/// Draws the glass of a match over the world; `pointer` comes last, after whatever else lies over it. `k` is how far between the last two ticks the picture is.
 pub fn glass(mut d: Desk, w: World, st: Stage, mut pen: Pen, mut deck: Deck, seat: i32, k: f32, alone: bool) {
     let p = plan(pen)
     let me = w.units[seat.to_usize()]
@@ -54,11 +55,10 @@ pub fn glass(mut d: Desk, w: World, st: Stage, mut pen: Pen, mut deck: Deck, sea
     feed.banner(mut d, w, mut pen, seat, p)
     if !hidden { shop.shop(mut d, w, mut pen, seat, p)
         scores.scores(mut d, w, mut pen, seat, p) }
-    menu.menu(mut d, mut pen, mut deck, alone)
+    menu.menu(mut d, mut pen, mut deck, alone, w.seats[seat.to_usize()].gave_up)
     tips.tips(mut d, w, mut pen, seat, p)
     let pick = wheel_pick(d, pen.hand.x, pen.hand.y)
     feed.wheel(d, mut pen, pick)
-    cursor.pointer(d, w, mut pen, seat, mut deck)
     keep_wishes(mut d, mut deck, pen)
 }
 /// Whether the glass is up to something that wants the world to stand back: for the mood of sound and picture.

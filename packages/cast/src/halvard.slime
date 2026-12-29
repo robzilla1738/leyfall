@@ -1,19 +1,983 @@
-//! Placeholder: a small marker body until the real one is sculpted.
+//! 8 · Halvard, the Empty King. A dead king's armour, kept on its feet by the cold fire of an oath: shoulders like a black flower,
+//! a waist one could close a hand round, a crown of thorns with fire for hair, and a broken greatsword made whole with light.
 use kit.*
 use wire.*
 use sculpt.*
 use crate.rig.*
+
+// singles
+const ROOT: i32 = 0
+const HIPS: i32 = 1
+const CHEST: i32 = 2
+const NECK: i32 = 3
+const HEAD: i32 = 4
+const CROWN: i32 = 5
+const MANE: i32 = 6      // two: the fire that streams from the helm
+const FACE: i32 = 8      // the light behind the visor, so that it can go out
+const HEART: i32 = 9     // the light in the breastplate
+const CAPE: i32 = 10     // three strings of three, from his right to his left
+const RING: i32 = 19     // the five swords of the Last Crown
+// pairs, left first
+const THIGH: i32 = 20
+const SHIN: i32 = 22
+const FOOT: i32 = 24
+const WING: i32 = 26     // the plates on his shoulders
+const ARM: i32 = 28
+const FORE: i32 = 30
+const HAND: i32 = 32
+const SKIRT: i32 = 34    // the plates over his hips
+// held
+const SWORD: i32 = 36
+const GHOST: i32 = 37    // the half of the blade that is only light
+
+const GRIP: vec3 = vec3(0.66, 0.97, 0.14)     // where the left hand is at rest; the right one, with the sword, is its mirror image
+const BREAK: f32 = 0.78                       // how far from the hand the steel ends
+const SWORDS: i32 = 5
+const ROUND: f32 = 2.2                        // how far from him they circle
+
 pub fn rig() -> Rig { let mut r = rig_new()
-    let root = r.joint(-1, 0.0, 0.0, 0.0)
-    r.joint(root, 0.0, 0.9, 0.0)
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(ROOT, 0.0, 1.10, 0.0)
+    r.joint(HIPS, 0.0, 1.27, 0.0)
+    r.joint(CHEST, 0.0, 1.82, 0.01)
+    r.joint(NECK, 0.0, 1.96, 0.03)
+    r.joint(HEAD, 0.0, 2.28, 0.02)
+    r.string(HEAD, [vec4(0.0, 2.24, -0.02, 0.0), vec4(0.0, 2.50, -0.28, 0.0), vec4(0.0, 2.52, -0.78, 0.0)], 2)
+    r.joint(HEAD, 0.0, 2.08, 0.12)
+    r.joint(CHEST, 0.0, 1.60, 0.10)
+    for k in 0..3 { let x = (k - 1).to_f32()
+        r.string(CHEST, [vec4(0.34 * x, 1.80, -0.17, 0.0), vec4(0.50 * x, 1.05, -0.38, 0.0), vec4(0.70 * x, 0.12, -0.64, 0.0)], 3) }
+    r.joint(ROOT, 0.0, 1.0, 0.0)
+    r.pair(HIPS, 0.16, 1.06, 0.0)
+    r.pair(THIGH, 0.21, 0.62, 0.07)
+    r.pair(SHIN, 0.23, 0.11, -0.02)
+    r.pair(CHEST, 0.28, 1.80, -0.02)
+    r.pair(CHEST, 0.43, 1.70, 0.0)
+    r.pair(ARM, 0.63, 1.35, -0.06)
+    r.pair(FORE, GRIP.x, GRIP.y, GRIP.z)
+    r.pair(HIPS, 0.17, 1.13, 0.0)
+    let sword = r.joint(HAND + 1, 0.0 - GRIP.x, GRIP.y, GRIP.z)
+    r.joint(sword, 0.0 - GRIP.x, GRIP.y, GRIP.z + BREAK)
     r }
-pub fn body(mut s: Shape) { ball(mut s, vec3(0.0, 0.6, 0.0), vec3(0.45, 0.6, 0.45), glaze(0xd8c8a8u32, M_BONE, 0), 20, 12)
-    ball(mut s, vec3(0.0, 1.35, 0.1), vec3(0.28, 0.28, 0.3), glaze(0xffffffu32, M_CORE, 1), 16, 10) }
-/// Its two other shapes, if it has any (see wire.extra).
-pub fn other(k: i32, mut s: Shape) { ball(mut s, vec3(0.0, 0.3, 0.0), vec3(0.3, 0.3, 0.3), glaze(0xffffffu32, M_CORE, 0), 12, 8) }
-pub fn pose(c: Cue, mut p: Pose) { p.bend(1, 0.1 * sine(c.time * 2.0), 0.0, 0.0)
-    p.slide(0, vec3(0.0, 0.08 * abs(sine(c.stride * PI)) * c.pace, 0.0)) }
+
+const STEEL: u32 = 0x36435fu32     // the plate
+const NIGHT: u32 = 0x232b40u32     // plate that lies deeper
+const GOLD: u32 = 0xb08a3cu32      // tarnished
+const WINE: u32 = 0x8a1f40u32
+const INK: u32 = 0x202752u32       // the good side of the cape
+const FIRE: u32 = 0x4aa6ffu32
+const WHITE: u32 = 0xdaf4ffu32
+/// What every limb is cut to: flat sides and one sharp ridge.
+const KEEL: [vec2; 5] = [vec2(0.0, 1.15), vec2(-0.92, 0.25), vec2(-0.60, -0.78), vec2(0.60, -0.78), vec2(0.92, 0.25)]
+const BOX: [vec2; 4] = [vec2(0.9, 0.9), vec2(-0.9, 0.9), vec2(-0.9, -0.9), vec2(0.9, -0.9)]
+/// The outline of a tongue of fire or smoke: thin, round enough to be white inside and blue at the rim.
+const LICK: [vec2; 5] = [vec2(1.0, 0.0), vec2(0.35, 0.62), vec2(-0.75, 0.40), vec2(-0.75, -0.40), vec2(0.35, -0.62)]
+fn on3(p: vec3, r: f32) -> vec4 { vec4(p.x, p.y, p.z, r) }
+
+pub fn body(mut s: Shape) {
+    trunk(mut s)
+    helm(mut s)
+    limbs(mut s)
+    shoulders(mut s)
+    collar(mut s)
+    skirt(mut s)
+    flames(mut s)
+    crown(mut s)
+    cape(mut s)
+    sword(mut s)
+    // the swords of the Last Crown lean into their way round him
+    for k in 0..SWORDS { let a = k.to_f32() / SWORDS.to_f32() * TAU
+        ghost_sword(mut s, vec3(sine(a) * ROUND, 1.0, cosine(a) * ROUND), qmul(euler(0.0, a, 0.0), euler(0.0, 0.0, -1.0)), 1.15, RING) }
+}
+/// The breastplate: hewn like the helm, wide as a door above and narrow as a wrist below, split from the collar to the ribs.
+fn trunk(mut s: Shape) {
+    let mut c = clay(0.0165, THIGH)
+    let steel = glaze(STEEL, M_STEEL, CHEST).glossy(0.6)
+    let fire = glaze(WHITE, M_FLAME, HEART).lit(1.0)
+    let hollow = glaze(0x182040u32, M_STEEL, CHEST).glossy(0.2)
+    c.open()
+    c.add(brick(vec3(0.0, 1.60, 0.0), vec3(0.36, 0.30, 0.30), 0.01), steel)
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        c.cut(off(vec3(0.0, 1.66, 0.235), vec3(0.42 * x, 0.16, 0.90)))
+        c.cut(off(vec3(0.0, 1.60, 0.243), vec3(0.42 * x, -0.50, 0.80)))
+        c.cut(off(vec3(0.305 * x, 1.72, 0.0), vec3(0.90 * x, -0.50, 0.0)))
+        c.cut(off(vec3(0.0, 1.66, -0.195), vec3(0.34 * x, 0.30, -0.90)))
+        c.cut(off(vec3(0.0, 1.62, -0.200), vec3(0.34 * x, -0.45, -0.85)))
+        c.cut(off(vec3(0.0, 1.87, 0.0), vec3(0.46 * x, 0.90, 0.0))) }
+    c.carve(cone(vec3(0.0, 1.76, 0.01), vec3(0.0, 1.95, 0.01), 0.105, 0.150, 0.01), hollow)
+    c.carve(plate(vec3(0.0, 1.60, 0.24), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), 0.24, [vec2(0.095, 0.215), vec2(0.050, 0.10), vec2(0.085, 0.085), vec2(0.014, -0.02), vec2(0.040, -0.035), vec2(-0.045, -0.22), vec2(-0.024, -0.055), vec2(-0.048, -0.045), vec2(0.008, 0.055), vec2(-0.014, 0.075), vec2(0.050, 0.215)]), hollow)
+    c.close(0.0)
+    c.add(egg(vec3(0.0, 1.06, 0.0), vec3(0.165, 0.095, 0.130)).crisp(), glaze(NIGHT, M_STEEL, HIPS).glossy(0.5))
+    c.fire(mut s, 1500)
+    s.slab(vec3(0.0, 1.60, 0.135), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), [vec2(-0.075, -0.21), vec2(0.085, -0.05), vec2(0.115, 0.17), vec2(0.0, 0.19), vec2(-0.085, 0.05)], 0.004, 0.0, 0.03, 0.01, fire, fire)
+    s.turned(vec3(0.0, 1.118, 0.0), vec3(0.0, 1.0, 0.0), [vec2(0.110, 0.0), vec2(0.150, 0.010), vec2(0.158, 0.032), vec2(0.146, 0.056), vec2(0.105, 0.060)], 14, glaze(GOLD, M_GOLD, HIPS).glossy(0.6))
+}
+/// The great helm: hewn flat, a prow in front, drawn out to a point below; its face is split like a tree of light.
+fn helm(mut s: Shape) {
+    let mut h = clay(0.0118, THIGH)
+    let face = glaze(0x465370u32, M_STEEL, HEAD).glossy(0.7)
+    let hollow = glaze(0x182040u32, M_STEEL, HEAD).glossy(0.2)
+    h.open()
+    h.add(brick(vec3(0.0, 2.06, 0.02), vec3(0.24, 0.255, 0.26), 0.01), face)
+    // every side is one cut
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        h.cut(off(vec3(0.0, 2.10, 0.222), vec3(0.72 * x, 0.10, 0.70)))
+        h.cut(off(vec3(0.0, 1.95, 0.225), vec3(0.76 * x, -0.42, 0.50)))
+        h.cut(off(vec3(0.142 * x, 2.16, 0.0), vec3(1.0 * x, -0.24, -0.10)))
+        h.cut(off(vec3(0.0, 2.12, -0.178), vec3(0.66 * x, -0.12, -0.75))) }
+    h.cut(off(vec3(0.0, 1.915, 0.02), vec3(0.0, -1.0, -0.48)))
+    h.carve(cone(vec3(0.0, 2.20, 0.015), vec3(0.0, 2.40, 0.015), 0.085, 0.150, 0.01), hollow)
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        // eyes that slant up and out under the brow
+        let eye = [vec2(-0.058 * x, -0.034), vec2(0.018 * x, -0.030), vec2(0.100 * x, 0.056), vec2(0.004 * x, 0.022)]
+        h.carve(plate(vec3(0.078 * x, 2.098, 0.150), vec3(0.72 * x, 0.10, 0.70), vec3(0.0, 1.0, 0.0), 0.10, if e == 0 { eye } else { [eye[3usize], eye[2usize], eye[1usize], eye[0usize]] }).fine(2.0), hollow) }
+    h.carve(plate(vec3(0.0, 1.99, 0.20), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), 0.20, [vec2(0.0, 0.085), vec2(-0.014, 0.03), vec2(-0.026, -0.08), vec2(0.0, -0.20), vec2(0.026, -0.08), vec2(0.014, 0.03)]).fine(2.0), hollow)
+    h.close(0.0)
+    h.fire(mut s, 1300)
+    // what looks out through them
+    let light = glaze(0x9fe4ffu32, M_FLAME, FACE).lit(1.0).glossy(0.45)
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        s.slab(vec3(0.074 * x, 2.10, 0.112), vec3(0.72 * x, 0.10, 0.70), vec3(0.0, 1.0, 0.0), [vec2(-0.075, -0.045), vec2(0.075, -0.045), vec2(0.105, 0.060), vec2(-0.075, 0.045)], 0.004, 0.0, 0.0, 0.005, light, light) }
+    s.slab(vec3(0.0, 1.985, 0.140), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), [vec2(-0.035, -0.09), vec2(0.035, -0.09), vec2(0.035, 0.10), vec2(-0.035, 0.10)], 0.004, 0.0, 0.0, 0.005, light, light)
+    // the brow: two thorns of gold that rise from the bridge into the crown
+    let from = s.mark()
+    let gold = glaze(0xbb9142u32, M_GOLD, HEAD).glossy(0.75)
+    s.rod([vec4(0.0, 2.075, 0.226, 0.010), vec4(0.060, 2.140, 0.192, 0.017), vec4(0.150, 2.235, 0.090, 0.018), vec4(0.205, 2.345, 0.0, 0.0)], gold, 4, 6)
+    s.mirror(from, THIGH)
+    // and down over the nape, plate under plate
+    let night = glaze(NIGHT, M_STEEL, HEAD).glossy(0.4)
+    s.rod([vec4(0.0, 2.290, -0.180, 0.010), vec4(0.0, 2.140, -0.196, 0.014), vec4(0.0, 1.985, -0.170, 0.010)], gold, 3, 3)
+    for i in 0..2 { let y = 2.035 - 0.075 * i.to_f32()
+        s.slab(vec3(0.0, y, -0.165 - 0.030 * i.to_f32()), vec3(0.0, 0.45, -1.0), vec3(0.0, 1.0, 0.45), [vec2(0.125, 0.050), vec2(0.0, 0.070), vec2(-0.125, 0.050), vec2(-0.140, -0.030), vec2(0.0, -0.105), vec2(0.140, -0.030)], 0.012, 3.0, 0.014, 0.012, night, gold) }
+}
+/// All that lies beyond a plane through `at` that faces `out`.
+fn off(at: vec3, out: vec3) -> Form { half(at, out * -1.0) }
+/// Plates that slide over one another along a limb, `n` of them, each flaring over the next. `nodes` is the limb and its thickness.
+fn lobster(mut s: Shape, nodes: [vec4], up: vec3, n: i32, flare: f32, g: Glaze) {
+    for i in 0..n { let a = curve(nodes, i.to_f32() / n.to_f32())
+        let b = curve(nodes, min((i.to_f32() + 1.22) / n.to_f32(), 1.0))
+        s.sweep([on3(a.xyz, a.w * 0.80), on3(blend3(a.xyz, b.xyz, 0.55), (a.w + b.w) * 0.5), on3(b.xyz, b.w * flare)], up, KEEL, true, 0.0, g, 2) }
+}
+/// Legs, arms and hands, all of flat hard faces, and every joint of them empty.
+fn limbs(mut s: Shape) {
+    let from = s.mark()
+    let steel = glaze(STEEL, M_STEEL, SHIN).glossy(0.6)
+    let night = glaze(NIGHT, M_STEEL, THIGH).glossy(0.5)
+    let gold = glaze(GOLD, M_GOLD, SHIN).glossy(0.6)
+    let fore = vec3(0.0, 0.0, 1.0)
+    lobster(mut s, [vec4(0.150, 1.07, 0.0, 0.098), vec4(0.182, 0.89, 0.035, 0.104), vec4(0.206, 0.70, 0.060, 0.070)], fore, 3, 1.16, night)
+    s.sweep([vec4(0.212, 0.590, 0.050, 0.055), vec4(0.219, 0.470, 0.030, 0.096), vec4(0.227, 0.300, -0.004, 0.070), vec4(0.230, 0.165, -0.018, 0.058)], fore, KEEL, true, 0.0, steel, 4)
+    s.slab(vec3(0.213, 0.625, 0.125), vec3(0.05, 0.16, 1.0), vec3(0.0, 1.0, 0.0), [vec2(0.0, -0.17), vec2(0.066, -0.03), vec2(0.060, 0.045), vec2(0.0, 0.19), vec2(-0.060, 0.045), vec2(-0.066, -0.03)], 0.018, 5.0, 0.026, 0.013, steel, gold)
+    s.sweep([vec4(0.230, 0.070, -0.125, 0.044), vec4(0.234, 0.085, 0.0, 0.078), vec4(0.246, 0.052, 0.17, 0.054), vec4(0.264, 0.022, 0.40, 0.003)], vec3(0.0, 1.0, 0.0), KEEL, true, 0.0, night.on(FOOT), 4)
+    s.rod([vec4(0.230, 0.105, -0.11, 0.022), vec4(0.232, 0.15, -0.20, 0.0)], gold.on(FOOT), 4, 1)
+    // arms
+    let out = vec3(1.0, 0.25, 0.0)
+    lobster(mut s, [vec4(0.430, 1.70, 0.0, 0.086), vec4(0.535, 1.545, -0.030, 0.092), vec4(0.604, 1.410, -0.050, 0.068)], out, 3, 1.18, night.on(ARM))
+    s.sweep([vec4(0.632, 1.310, -0.045, 0.070), vec4(0.642, 1.225, 0.008, 0.106), vec4(0.652, 1.115, 0.065, 0.064), vec4(0.656, 1.075, 0.086, 0.078)], out, KEEL, true, 0.0, steel.on(FORE), 4)
+    s.sweep([vec4(0.690, 1.285, -0.040, 0.050), vec4(0.735, 1.355, -0.140, 0.030), vec4(0.745, 1.440, -0.235, 0.0)], out, KEEL, true, 0.0, night.on(FORE), 2)
+    s.turned(vec3(0.6555, 1.082, 0.082), vec3(0.02, -0.30, 0.16), [vec2(0.056, 0.0), vec2(0.084, 0.004), vec2(0.084, 0.020), vec2(0.056, 0.026)], 8, gold.on(FORE))
+    // gauntlets: fists round a bar that runs along z
+    let g = GRIP
+    let hand = steel.on(HAND)
+    s.sweep([vec4(g.x - 0.004, g.y + 0.112, g.z - 0.034, 0.080), vec4(g.x + 0.004, g.y + 0.070, g.z - 0.010, 0.066), vec4(g.x + 0.020, g.y + 0.015, g.z, 0.060)], out, KEEL, true, 0.0, hand, 2)
+    s.slab(vec3(g.x + 0.072, g.y + 0.020, g.z), vec3(1.0, 0.30, 0.0), vec3(-0.30, 1.0, 0.0), [vec2(0.0, -0.075), vec2(0.082, -0.030), vec2(0.070, 0.060), vec2(0.0, 0.105), vec2(-0.070, 0.060), vec2(-0.082, -0.030)], 0.014, 2.0, 0.018, 0.012, hand, gold.on(HAND))
+    for i in 0..4 { let z = g.z + (i.to_f32() - 1.5) * 0.041
+        s.sweep([vec4(g.x + 0.060, g.y - 0.012, z, 0.023), vec4(g.x + 0.036, g.y - 0.066, z, 0.022), vec4(g.x - 0.028, g.y - 0.060, z, 0.020), vec4(g.x - 0.048, g.y - 0.004, z, 0.008)], vec3(0.0, 0.0, 1.0), BOX, true, 0.0, night.on(HAND), 3) }
+    s.sweep([vec4(g.x + 0.010, g.y + 0.050, g.z + 0.062, 0.027), vec4(g.x - 0.042, g.y + 0.030, g.z + 0.076, 0.022), vec4(g.x - 0.060, g.y - 0.022, g.z + 0.050, 0.008)], vec3(0.0, 0.0, 1.0), BOX, true, 0.0, hand, 2)
+    s.mirror(from, THIGH)
+}
+/// The left shoulder and its mirror image: three black petals, one over the other, each folded along its middle and drawn out to a thorn.
+fn shoulders(mut s: Shape) {
+    let from = s.mark()
+    let gold = glaze(GOLD, M_GOLD, WING).glossy(0.6)
+    let steel = glaze(STEEL, M_STEEL, WING).glossy(0.6)
+    lame(mut s, [vec4(0.30, 1.655, 0.0, 0.0), vec4(0.66, 1.610, 0.0, 0.0), vec4(1.02, 1.330, 0.02, 0.0)], 0.205, 0.235, steel.inked(NIGHT), gold)
+    lame(mut s, [vec4(0.23, 1.745, 0.0, 0.0), vec4(0.66, 1.800, -0.01, 0.0), vec4(1.17, 1.725, -0.05, 0.0)], 0.245, 0.270, steel.inked(0x2c3650u32), gold)
+    let top = [vec4(0.10, 1.790, 0.0, 0.0), vec4(0.50, 1.940, -0.02, 0.0), vec4(1.02, 2.215, -0.14, 0.0)]
+    lame(mut s, top, 0.275, 0.285, steel, gold)
+    // a branch of thorns let into the upper one
+    let inlay = |u: f32, v: f32| fold_of(top, 0.275, 0.285, u, v) + vec3(0.0, 0.010, 0.014)
+    s.rod([on3(inlay(0.74, 0.10), 0.0), on3(inlay(0.76, 0.32), 0.011), on3(inlay(0.72, 0.55), 0.010), on3(inlay(0.62, 0.80), 0.0)], gold, 3, 6)
+    for i in 0..3 { let v = 0.24 + 0.16 * i.to_f32()
+        s.rod([on3(inlay(0.755, v), 0.009), on3(inlay(0.86, v + 0.10), 0.0)], gold, 3, 2)
+        s.rod([on3(inlay(0.755, v + 0.06), 0.009), on3(inlay(0.62, v + 0.13), 0.0)], gold, 3, 2) }
+    s.mirror(from, THIGH)
+}
+/// A petal of plate: `line` is its ridge from root to tip, `wide` how far it reaches to each side, `drop` how far the sides hang.
+fn fold_of(line: [vec4], wide: f32, drop: f32, u: f32, v: f32) -> vec3 { let w = u * 2.0 - 1.0
+    let tail = pow(max(1.0 - pow(v, 2.4), 0.012), 0.85)
+    let swell = (0.72 + 0.28 * sine(min(v * 2.2, 1.0) * PI * 0.5)) * tail
+    curve(line, v).xyz + vec3(-0.05 * abs(w) * tail, 0.0 - drop * swell * pow(abs(w), 1.35), w * wide * swell) }
+fn lame(mut s: Shape, line: [vec4], wide: f32, drop: f32, g: Glaze, trim: Glaze) {
+    let back = g.inked(0x1b2030u32)
+    for e in 0..2 { s.sheet(3, 6, |u, v| fold_of(line, wide, drop, (u + e.to_f32()) * 0.5, v), 0.022, g, back, 1)
+        let mut rim: Vec<vec4> = Vec.new()
+        for i in 0..7 { let v = i.to_f32() / 6.0
+            rim.push(on3(fold_of(line, wide, drop, e.to_f32(), v), 0.017 - 0.003 * v)) }
+        let tip = line[line.len() - 1usize].xyz
+        let way = dir3(tip - fold_of(line, wide, drop, 0.5, 0.8))
+        rim.push(on3(tip + way * 0.09 + vec3(0.0, 0.03, 0.0), 0.0))
+        s.rod(rim, trim, 4, 9) }
+}
+/// Thorns of plate that stand round the empty neck, highest behind it.
+fn collar(mut s: Shape) {
+    for i in 0..7 { let k = (i.to_f32() - 3.0) / 3.0
+        let a = PI + k * 2.35
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let high = 0.25 - 0.12 * abs(k)
+        s.slab(vec3(d.x * 0.185, 1.765, d.z * 0.155), d * 1.0 + vec3(0.0, -0.45, 0.0), vec3(d.x * 0.5, 1.0, d.z * 0.5), [vec2(-0.070, -0.04), vec2(0.070, -0.04), vec2(0.066, high * 0.45), vec2(0.0, high), vec2(-0.066, high * 0.45)], 0.014, 2.2, 0.012, 0.012, glaze(NIGHT, M_STEEL, CHEST).glossy(0.5), glaze(GOLD, M_GOLD, CHEST).glossy(0.6)) }
+    // the split sun on his breast, its halves no longer level
+    let gold = glaze(0xc79a45u32, M_GOLD, CHEST).glossy(0.7)
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        let at = vec3(0.074 * x, 1.625 + 0.024 * x, 0.214)
+        let face = vec3(0.50 * x, 0.10, 1.0)
+        let q = facing(face, vec3(0.0, 1.0, 0.0))
+        for i in 0..5 { let a = (i.to_f32() - 2.0) * 0.62
+            let d = vec3(cosine(a) * x, sine(a), 0.0)
+            s.gem(at + qrot(q, d * 0.060), at + qrot(q, d * (if i % 2 == 0 { 0.175 } else { 0.130 })), 0.016, 4, 0.8, gold, i.to_u32() + 3u32) }
+        let half = if e == 0 { [vec2(-0.024, -0.066), vec2(0.022, -0.058), vec2(0.056, 0.0), vec2(0.022, 0.058), vec2(-0.024, 0.066)] } else { [vec2(0.024, -0.066), vec2(0.024, 0.066), vec2(-0.022, 0.058), vec2(-0.056, 0.0), vec2(-0.022, -0.058)] }
+        s.slab(at, face, vec3(0.0, 1.0, 0.0), half, 0.016, 0.0, 0.010, 0.010, gold, gold) }
+}
+/// Pointed plates over his hips, and a torn cloth in the colour of his side between them.
+fn skirt(mut s: Shape) {
+    let from = s.mark()
+    let gold = glaze(GOLD, M_GOLD, SKIRT).glossy(0.6)
+    for i in 0..3 { let a = 0.62 + i.to_f32() * 0.86
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let long = [0.40, 0.48, 0.42][i.to_usize()]
+        s.slab(vec3(d.x * 0.155, 1.135, d.z * 0.130), d + vec3(0.0, 0.42, 0.0), vec3(d.x * -0.42, 1.0, d.z * -0.42), [vec2(0.0, 0.0 - long), vec2(0.085, long * -0.62), vec2(0.100, -0.10), vec2(0.066, 0.03), vec2(-0.066, 0.03), vec2(-0.100, -0.10), vec2(-0.085, long * -0.62)], 0.016, 2.6, 0.024, 0.014, glaze(if i == 1 { STEEL } else { 0x2c3650u32 }, M_STEEL, SKIRT).glossy(0.6), gold) }
+    s.mirror(from, THIGH)
+    let cloth = glaze(0x9a9a9au32, M_TEAM, HIPS).swaying(0.5)
+    s.sheet(4, 6, |u, v| { let w = (u - 0.5) * (0.15 + 0.07 * v)
+        vec3(w, 1.140 - (0.60 - 0.16 * abs(sine(u * 7.0 + 0.6))) * v, 0.130 + 0.07 * sine(v * 1.6) - w * w * 2.0) }, 0.010, cloth, cloth, 1)
+}
+/// The fire that is all there is of him: in the waist, the neck, the elbows, the wrists, and streaming from the open helm.
+fn flames(mut s: Shape) {
+    let f = glaze(WHITE, M_FLAME, CHEST).lit(0.8)
+    ball(mut s, vec3(0.0, 1.235, 0.0), vec3(0.060, 0.100, 0.052), f.on(HEART), 8, 6)
+    for i in 0..6 { let a = i.to_f32() / 6.0 * TAU + 0.5
+        let d = vec3(sine(a), 0.0, cosine(a))
+        s.sweep([vec4(d.x * 0.070, 1.76, d.z * 0.065, 0.034), vec4(d.x * 0.060, 1.88, d.z * 0.055, 0.036), vec4(d.x * 0.035, 2.02, d.z * 0.030, 0.0)], d, LICK, false, 0.6, glaze(FIRE, M_FLAME, HEART).lit(0.35).glossy(0.4).swaying(0.2), 3) }
+    for i in 0..5 { let a = i.to_f32() / 5.0 * TAU
+        let d = vec3(sine(a), 0.0, cosine(a))
+        s.sweep([vec4(d.x * 0.05, 1.18, d.z * 0.045, 0.026), vec4(d.x * 0.10, 1.26, d.z * 0.09, 0.022), vec4(d.x * 0.08, 1.35, d.z * 0.075, 0.0)], d, LICK, false, 0.0, glaze(FIRE, M_FLAME, HEART).lit(0.5).swaying(0.3), 3) }
+    let from = s.mark()
+    joint(mut s, vec3(0.630, 1.345, -0.055), vec3(-0.05, 1.0, 0.1), 0.040, FORE)
+    joint(mut s, vec3(0.656, 1.050, 0.098), vec3(0.0, 1.0, -0.3), 0.036, FORE)
+    joint(mut s, vec3(0.209, 0.625, 0.052), vec3(0.0, 1.0, 0.0), 0.036, SHIN)
+    joint(mut s, vec3(0.230, 0.125, -0.022), vec3(0.0, 1.0, 0.0), 0.030, SHIN)
+    s.mirror(from, THIGH)
+    // hair of fire: it stands out of the crown, bends and streams away behind him
+    let n = 23
+    for i in 0..n { let u = i.to_f32() / n.to_f32()
+        let a = i.to_f32() * 2.4
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let k = hash1(i, 5u32)
+        let m = hash1(i, 8u32)
+        let base = vec3(d.x * 0.085 * sqrt(u), 2.20, 0.015 + d.z * 0.085 * sqrt(u))
+        let one = base + vec3(d.x * 0.07, 0.24 + 0.14 * k, -0.03 + d.z * 0.05)
+        let two = one + vec3(d.x * 0.09 + 0.05 * (m - 0.5), 0.13 + 0.10 * m, -0.20 - 0.12 * k)
+        let end = two + vec3(0.16 * (k - 0.5), 0.02 + 0.22 * (m - 0.35), (0.0 - (0.22 + 0.42 * k)) * (1.15 - 0.4 * u))
+        let hot = i % 3 == 0
+        s.sweep([on3(base, 0.040), on3(one, 0.058 - 0.012 * u), on3(two, 0.040), on3(end, 0.0)], d, LICK, false, 0.8 * (k - 0.5), glaze(if hot { WHITE } else { 0x8accffu32 }, M_FLAME, MANE).chained(2, 1).lit(if hot { 0.55 } else { 0.20 }).glossy(if hot { 0.30 } else { 0.55 }).fade(if i % 2 == 0 { FIRE } else { 0x3a62f0u32 }, 0.35, 1.0).swaying(0.8), 6) }
+}
+/// The fire in an empty joint: a small heart and two tongues round it.
+fn joint(mut s: Shape, at: vec3, up: vec3, r: f32, bone: i32) {
+    let g = glaze(FIRE, M_FLAME, bone).lit(0.35)
+    ball(mut s, at, vec3(r * 0.8, r * 1.1, r * 0.8), g, 6, 4)
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        let d = vec3(0.6 * x, 0.0, 0.8 * x)
+        s.sweep([on3(at + d * (r * 0.5), r * 0.6), on3(at + d * (r * 1.5) + up * (r * 1.2), r * 0.45), on3(at + d * (r * 1.1) + up * (r * 3.2), 0.0)], d, LICK, false, 0.0, g.swaying(0.3), 2) }
+}
+/// A crown of thorns in old gold, with two antlers. One of them has broken off.
+fn crown(mut s: Shape) {
+    let gold = glaze(0xbb9142u32, M_GOLD, CROWN).glossy(0.75)
+    let pale = gold.fade(0xf0d48au32, 0.4, 1.0)
+    s.turned(vec3(0.0, 2.262, 0.018), vec3(0.0, 1.0, 0.0), [vec2(0.146, 0.0), vec2(0.176, 0.006), vec2(0.184, 0.024), vec2(0.176, 0.042), vec2(0.150, 0.046)], 16, gold)
+    for i in 0..9 { let a = i.to_f32() / 9.0 * TAU
+        let d = vec3(sine(a), 0.0, cosine(a))
+        let front = 0.5 + 0.5 * cosine(a)
+        let high = (if i % 2 == 0 { 0.24 } else { 0.15 }) + 0.16 * front * front
+        let at = |r: f32, y: f32, w: f32| vec4(d.x * r, 2.30 + y, 0.018 + d.z * r, w)
+        s.rod([at(0.168, -0.03, 0.025), at(0.205, high * 0.35, 0.021), at(0.198, high * 0.70, 0.013), at(0.225, high, 0.0)], pale, 4, 4)
+        let e = vec3(d.z, 0.0, 0.0 - d.x) * (if i % 4 < 2 { 1.0 } else { -1.0 })
+        let q = at(0.203, high * 0.38, 0.014)
+        s.rod([q, on3(q.xyz + e * 0.045 + vec3(0.0, 0.025, 0.0), 0.009), on3(q.xyz + e * 0.062 + vec3(0.0, 0.070, 0.0), 0.0)], gold, 3, 2) }
+    // the antlers, out over the ears
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        let whole = [vec4(0.165 * x, 2.29, 0.02, 0.034), vec4(0.285 * x, 2.37, 0.01, 0.030), vec4(0.350 * x, 2.51, -0.03, 0.023), vec4(0.330 * x, 2.68, -0.05, 0.014), vec4(0.370 * x, 2.82, -0.04, 0.0)]
+        if e == 1 { s.rod([whole[0usize], whole[1usize], on3(blend3(whole[1usize].xyz, whole[2usize].xyz, 0.45), 0.024)], gold, 5, 3)
+            s.rod([on3(whole[1usize].xyz, 0.020), vec4(-0.375, 2.395, 0.05, 0.012), vec4(-0.430, 2.470, 0.07, 0.0)], pale, 4, 3)
+            continue }
+        s.rod(whole, pale, 5, 8)
+        s.rod([on3(whole[1usize].xyz, 0.020), vec4(0.375, 2.395, 0.05, 0.012), vec4(0.430, 2.470, 0.07, 0.0)], pale, 4, 3)
+        s.rod([on3(whole[2usize].xyz, 0.017), vec4(0.425, 2.56, -0.01, 0.011), vec4(0.475, 2.66, 0.0, 0.0)], pale, 4, 3)
+        s.rod([on3(whole[3usize].xyz, 0.012), vec4(0.285, 2.73, -0.08, 0.007), vec4(0.262, 2.80, -0.09, 0.0)], pale, 3, 2) }
+    // one stone in the brow, in the light of his side
+    s.gem(vec3(0.0, 2.235, 0.200), vec3(0.0, 2.345, 0.212), 0.026, 5, -0.4, glaze(0xffffffu32, M_CORE, CROWN).lit(1.0), 5u32)
+}
+/// Where the cloth hangs: `u` from his right to his left, `v` from the shoulders to the hem.
+fn hang(u: f32, v: f32) -> vec3 { let x = u * 2.0 - 1.0
+    let torn = 0.05 * sine(u * 23.0) + 0.07 * sine(u * 11.0 + 1.0) + 0.10 * abs(sine(u * 5.3 + 0.4))
+    let y = v * (1.0 - torn * 0.9)
+    let fold = (0.004 + 0.050 * v) * sine(u * 12.0 + 0.5 + v * 0.9) + 0.022 * v * sine(u * 27.0 + 1.9)
+    vec3(x * (0.38 + 0.44 * y), 1.80 - 1.62 * y + 0.03 * (1.0 - x * x) * (1.0 - v), -0.165 - 0.50 * y * (0.50 + 0.50 * y) + 0.13 * x * x * (1.0 - 0.3 * v) + fold) }
+/// Torn cloth, night outside and wine inside, that comes to smoke below.
+fn cape(mut s: Shape) {
+    let cloth = glaze(INK, M_CLOTH, CAPE).chained(3, 1).swaying(0.8)
+    s.sheet(16, 10, |u, v| hang(u, v), 0.012, cloth.fade(0x12162au32, 0.45, 1.0), cloth.inked(WINE).fade(0x3a0c28u32, 0.5, 1.0), 3)
+    // smoke: every tatter goes on as a wisp
+    for i in 0..17 { let u = (i.to_f32() + 0.5) / 17.0
+        let k = hash1(i, 4u32)
+        let m = hash1(i, 9u32)
+        let p = hang(u, 0.90)
+        let q = hang(u, 0.99)
+        let x = u * 2.0 - 1.0
+        let one = q + vec3(x * 0.05 + 0.06 * (m - 0.5), -0.07 + 0.05 * k, -0.08 - 0.06 * m)
+        let two = one + vec3(x * 0.08 + 0.16 * (k - 0.5), -0.02 + 0.14 * m, -0.16 - 0.16 * k)
+        s.sweep([on3(p, 0.034), on3(q, 0.044), on3(one, 0.024 + 0.010 * m), on3(two, 0.0)], vec3(0.0, 0.7, -0.7), LICK, false, 1.2 * (m - 0.5), glaze(0x12162au32, M_SHADOW, CAPE + min((u * 3.0).trunc_i32(), 2) * 3 + 2).lit(0.25).fade(0x2c3c78u32, 0.4, 1.0).swaying(1.0), 4) }
+    // the arms of the house: a split sun held between antlers
+    let gold = glaze(0xd0a04au32, M_CLOTH, CAPE).glossy(0.6)
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        let up = 0.07 * x
+        let sun = |a: f32, r: f32| vec2(x * (0.07 + cosine(a) * r), sine(a) * r + up)
+        let first = s.count()
+        thread(mut s, sun(0.0, 0.0), gold)
+        for i in 0..6 { thread(mut s, sun(-1.5708 + i.to_f32() * 0.62832, 0.26), gold) }
+        for i in 1..6 { if e == 0 { s.face(first, first + i, first + i + 1) } else { s.face(first, first + i + 1, first + i) } }
+        for i in 0..5 { let a = (i.to_f32() - 2.0) * 0.68
+            stitch(mut s, sun(a, 0.33), sun(a, if i % 2 == 0 { 0.74 } else { 0.56 }), 0.10, true, gold) }
+        let beam = [vec2(0.05 * x, -0.78), vec2(0.52 * x, -0.66), vec2(0.92 * x, -0.20), vec2(0.94 * x, 0.36), vec2(0.72 * x, 0.86)]
+        for i in 0usize..4usize { stitch(mut s, beam[i], beam[i + 1usize], 0.10 - 0.012 * i.to_f32(), i == 3usize, gold) }
+        for i in 1usize..4usize { stitch(mut s, beam[i], beam[i] + vec2((0.34 - 0.04 * i.to_f32()) * x, 0.20 + 0.06 * i.to_f32()), 0.075, true, gold) } }
+    stitch(mut s, vec2(0.0, -0.70), vec2(0.0, -1.75), 0.10, true, gold)
+}
+/// One stroke of thread on the back of the cape. Places are in the arms' own square of -1..1; `sharp` strokes come to a point.
+fn stitch(mut s: Shape, a: vec2, b: vec2, bold: f32, sharp: bool, g: Glaze) {
+    let e = dir2(b - a)
+    let side = vec2(0.0 - e.y, e.x) * (bold * 0.5)
+    let first = s.count()
+    for i in 0..4 { let k = i.to_f32() / 3.0
+        let w = if sharp { 1.0 - 0.96 * k } else { 1.0 }
+        let p = a + (b - a) * k
+        thread(mut s, p - side * w, g)
+        thread(mut s, p + side * w, g) }
+    for i in 0..3 { let k = first + i * 2
+        s.quad(k, k + 2, k + 3, k + 1) }
+}
+/// One corner of a stroke, carried by the same strings as the cloth under it.
+fn thread(mut s: Shape, p: vec2, g: Glaze) {
+    let u = 0.5 - p.x * 0.30
+    let v = 0.43 - p.y * 0.21
+    let q = hang(u, v)
+    let n = dir3(cross3(hang(u, v + 0.03) - q, hang(u + 0.03, v) - q)) * -1.0
+    let d = carried(CAPE, 3, 1, v)
+    let o = carried(0, 3, 3, u)
+    let bones = vec4(d.bones.x + o.bones.x, d.bones.y + o.bones.x, d.bones.x + o.bones.y, d.bones.y + o.bones.y)
+    let shares = vec4(d.shares.x * o.shares.x, d.shares.y * o.shares.x, d.shares.x * o.shares.y, d.shares.y * o.shares.y)
+    let _ = s.stand(q + n * 0.014, n, look_of(g), 1.0, 0.8 * v * v, bones, shares)
+}
+/// The greatsword, straight ahead through his right hand, edges up and down: steel as far as it goes, then light.
+fn sword(mut s: Shape) {
+    let o = vec3(0.0 - GRIP.x, GRIP.y, GRIP.z)
+    let at = |y: f32, z: f32, w: f32| vec4(o.x, o.y + y, o.z + z, w)
+    let gold = glaze(GOLD, M_GOLD, SWORD).glossy(0.7)
+    let steel = glaze(0x3c4966u32, M_STEEL, SWORD).glossy(0.8)
+    let edge = glaze(0xa9bdd2u32, M_STEEL, SWORD).glossy(1.0)
+    let up = vec3(0.0, 1.0, 0.0)
+    s.rod([at(0.0, -0.36, 0.026), at(0.0, -0.18, 0.031), at(0.0, 0.10, 0.028)], glaze(0x4a1a30u32, M_CLOTH, SWORD), 6, 4)
+    // the pommel: three thorns that hold a light
+    s.gem(at(0.0, -0.47, 0.0).xyz, at(0.0, -0.36, 0.0).xyz, 0.036, 6, -0.45, glaze(0xffffffu32, M_CORE, SWORD).lit(1.0), 9u32)
+    s.turned(at(0.0, -0.375, 0.0).xyz, vec3(0.0, 0.0, 1.0), [vec2(0.030, 0.0), vec2(0.046, 0.012), vec2(0.040, 0.034), vec2(0.030, 0.042)], 8, gold)
+    for i in 0..3 { let a = i.to_f32() / 3.0 * TAU
+        let d = vec3(cosine(a), sine(a), 0.0)
+        let j = |r: f32, z: f32, w: f32| vec4(o.x + d.x * r, o.y + d.y * r, o.z + z, w)
+        s.rod([j(0.036, -0.365, 0.014), j(0.056, -0.42, 0.012), j(0.030, -0.49, 0.0)], gold, 4, 3) }
+    // the guard: half a sun on each side of the blade, all rays
+    for e in 0..2 { let y = 1.0 - 2.0 * e.to_f32()
+        for i in 0..4 { let a = 0.10 + i.to_f32() * 0.44
+            let far = [0.40, 0.28, 0.24, 0.18][i.to_usize()]
+            let d = vec2(cosine(a) * y, sine(a) * 0.9)
+            s.rod([at(0.02 * y, 0.105, 0.034), at(d.x * far * 0.5, 0.105 + d.y * far * 0.5, 0.024), at(d.x * far, 0.105 + d.y * far + 0.02, 0.0)], gold.fade(0xe8c878u32, 0.4, 1.0), 4, 2) } }
+    s.turned(vec3(o.x - 0.050, o.y, o.z + 0.115), vec3(1.0, 0.0, 0.0), [vec2(0.0, 0.0), vec2(0.058, 0.012), vec2(0.066, 0.05), vec2(0.058, 0.088), vec2(0.0, 0.10)], 10, gold)
+    // three splinters of one broad blade
+    let b = BREAK
+    s.blade([at(0.0, 0.13, 0.186), at(0.0, 0.32, 0.170), at(0.0, b - 0.24, 0.178)], up, 0.056, 0.22, steel, edge, 3)
+    s.blade([at(0.104, b - 0.26, 0.078), at(0.102, b - 0.08, 0.070), at(0.140, b + 0.16, 0.0)], up, 0.046, 0.30, steel, edge, 3)
+    s.blade([at(-0.012, b - 0.26, 0.060), at(-0.014, b - 0.14, 0.040), at(-0.034, b - 0.02, 0.0)], up, 0.050, 0.12, steel, edge, 2)
+    s.blade([at(-0.122, b - 0.26, 0.060), at(-0.124, b - 0.16, 0.052), at(-0.088, b + 0.04, 0.0)], up, 0.046, 0.36, steel, edge, 2)
+    // what is missing
+    let light = glaze(0x7cc8ffu32, M_RUNE, GHOST).lit(0.95)
+    s.blade([at(0.0, b - 0.27, 0.150), at(0.0, b + 0.15, 0.168), at(0.0, b + 0.68, 0.156), at(0.0, b + 1.02, 0.100), at(0.0, b + 1.28, 0.0)], up, 0.028, 0.30, light, glaze(WHITE, M_RUNE, GHOST).lit(1.0), 8)
+    for i in 0..3 { let z = b + 0.02 + 0.13 * i.to_f32()
+        let y = [0.205, -0.212, 0.220][i.to_usize()]
+        s.gem(at(y, z, 0.0).xyz, at(y * 0.95, z + 0.13 - 0.02 * i.to_f32(), 0.0).xyz, 0.024, 4, -0.5, edge.on(GHOST), 20u32 + i.to_u32()) }
+}
+/// One of the swords that circle him, all light, point up and flat side forward before it is turned by `q`.
+fn ghost_sword(mut s: Shape, at: vec3, q: vec4, size: f32, bone: i32) {
+    let from = s.mark()
+    let light = glaze(0x7cc8ffu32, M_RUNE, bone).lit(0.85)
+    let edge = glaze(WHITE, M_RUNE, bone).lit(1.0)
+    let x = vec3(1.0, 0.0, 0.0)
+    s.blade([vec4(0.0, -0.18, 0.0, 0.075), vec4(0.0, 0.25, 0.0, 0.070), vec4(0.0, 0.62, 0.0, 0.0)], x, 0.022, 0.34, light, edge, 3)
+    s.rod([vec4(0.0, -0.50, 0.0, 0.016), vec4(0.0, -0.18, 0.0, 0.018)], light, 4, 1)
+    s.rod([vec4(-0.19, -0.13, 0.0, 0.0), vec4(0.0, -0.20, 0.0, 0.026), vec4(0.19, -0.13, 0.0, 0.0)], edge, 4, 4)
+    s.place(from, at, q, size)
+}
+/// The sword of the Last Crown on its own: standing, and lying along +z.
+pub fn other(k: i32, mut s: Shape) { ghost_sword(mut s, vec3(0.0, 0.5, 0.0), if k == 0 { no_turn() } else { euler(1.5708, 0.0, 0.0) }, 1.0, 0) }
+
+// ---------------------------------------------------------------- movement
+const STRIDE: Gait = Gait { long: 3.0, stay: 0.38, high: 0.30, bob: 0.075, crouch: 0.13, lean: 0.24, twist: 0.13, swing: 0.0, narrow: 0.19, under: -0.04 }
+const A_HELD: i32 = 7
+const A_DEATH: i32 = 8
+const DYING: f32 = 1.4        // seconds until the crown lies still. The act itself is shorter, but he lies there on
+const BEHIND: f32 = 0.16      // how far behind the right hand the left one holds the hilt
+const DOWN: f32 = 0.24        // from where he strikes with it to where he leans on it
+// what `more` means here
+//   x: how much the left hand holds the hilt   y: how much of the missing half is there, above 1 it widens
+//   z: how high the fire stands   w: 1 with his hands at the end of the hilt, 0 up by the guard
+// `open` lifts the shoulders and spreads the cape. `held` is where the blade points: (1.57, 0, 1.57) straight down, flat side forward.
+
+/// At rest: the sword planted before him, both hands on its hilt. Nothing moves but the fire, and the helm, slowly, toward whoever looks.
+fn stand(c: Cue) -> Puppet {
+    let b = breath(c, 0.13)
+    let g = glance(c, 7.0)
+    let still = 1.0 - c.pace
+    let yaw = (0.55 * atan2(c.look.x, c.look.z) + 0.20 * g.x) * still
+    let more = 0.55 + 0.30 * c.charge[0]
+    Puppet { hips: vec3(0.0, -0.02, 0.0), hips_turn: vec3(0.0, 0.0, 0.0), chest: vec3(0.03 - 0.02 * b, 0.0, 0.0), neck: vec3(0.05, yaw * 0.4, 0.0), head: vec3(0.12 - 0.03 * b, yaw * 0.6, 0.04 * g.y * still),
+        foot_l: vec3(0.28, 0.0, 0.02), foot_r: vec3(-0.28, 0.0, -0.02), sole_l: vec3(0.0, 0.35, 0.0), sole_r: vec3(0.0, -0.35, 0.0),
+        hand_l: vec3(0.10, 1.40, 0.44), hand_r: vec3(0.0, 1.48, 0.44), elbow_l: vec3(1.0, 0.15, -0.3), elbow_r: vec3(-1.0, 0.15, -0.3),
+        held: vec3(1.5708, 0.0, 1.5708), steady: 1.0, open: 0.0, more: vec4(1.0, more, 0.08 * b, 1.0) }
+}
+/// Slow heavy strides, the shoulders rolling, the sword dragged behind him by one hand.
+fn run(base: Puppet, c: Cue) -> Puppet {
+    let k = c.pace
+    let turn = c.stride * TALL / STRIDE.long * TAU
+    let roll = cosine(turn - 0.38 * PI)
+    let mut b = base
+    b.chest = vec3(0.06, 0.16, 0.10 * roll)
+    b.neck = vec3(0.02, -0.08, 0.0)
+    b.head = vec3(0.04, -0.08, -0.06 * roll)
+    b.hand_l = vec3(0.70, 1.10, 0.10 - 0.26 * cosine(turn))
+    b.hand_r = vec3(-0.68, 1.02, -0.20 + 0.05 * cosine(turn))
+    b.elbow_l = vec3(1.0, 0.2, -0.5)
+    b.elbow_r = vec3(-1.0, 0.2, -0.4)
+    b.held = vec3(0.45, -2.72 + 0.10 * cosine(turn), 0.0)
+    b.steady = 0.0
+    b.open = 0.10 + 0.05 * roll
+    b.more = vec4(0.0, 0.85 + 0.20 * c.charge[0], 0.25, 0.0)
+    base.toward(b, k).walk(c, TALL, STRIDE)
+}
+/// The first swing: all the way round from behind his right shoulder, one hand, the whole body behind it.
+fn wide_cut(base: Puppet, t: f32) -> Puppet {
+    let mut wound = base
+    wound.hips = vec3(-0.08, -0.10, -0.12)
+    wound.hips_turn = vec3(0.0, -0.50, 0.0)
+    wound.chest = vec3(-0.06, -0.55, 0.10)
+    wound.neck = vec3(0.05, 0.40, 0.0)
+    wound.head = vec3(0.10, 0.45, 0.0)
+    wound.foot_l = vec3(0.22, 0.0, 0.30)
+    wound.foot_r = vec3(-0.28, 0.0, -0.26)
+    wound.sole_r = vec3(0.0, -0.8, 0.0)
+    wound.hand_l = vec3(0.50, 1.38, 0.42)
+    wound.hand_r = vec3(-0.74, 1.66, -0.14)
+    wound.elbow_r = vec3(-0.8, 0.5, -0.5)
+    wound.held = vec3(-0.35, -2.55, 1.45)
+    wound.steady = 0.0
+    wound.open = 0.25
+    wound.more = vec4(0.0, 1.0, 0.1, 0.0)
+    let mut struck = wound
+    struck.hips = vec3(0.10, -0.22, 0.24)
+    struck.hips_turn = vec3(0.10, 0.45, 0.0)
+    struck.chest = vec3(0.14, 0.62, -0.10)
+    struck.neck = vec3(0.0, -0.40, 0.0)
+    struck.head = vec3(0.05, -0.45, 0.0)
+    struck.foot_l = vec3(0.24, 0.0, 0.52)
+    struck.foot_r = vec3(-0.24, 0.0, -0.34)
+    struck.sole_r = vec3(0.5, -0.4, 0.0)
+    struck.hand_l = vec3(0.66, 1.20, -0.20)
+    struck.hand_r = vec3(-0.12, 1.32, 0.64)
+    struck.elbow_r = vec3(-0.8, 0.1, 0.2)
+    struck.held = vec3(0.12, 1.75, 1.70)
+    struck.open = 0.55
+    struck.more = vec4(0.0, 1.12, 1.0, 0.0)
+    base.play(wound, struck, beats(t, HIT, 0.16)) }
+/// The second: back the way it came, and up.
+fn rising_cut(base: Puppet, t: f32) -> Puppet {
+    let mut wound = base
+    wound.hips = vec3(0.08, -0.26, 0.0)
+    wound.hips_turn = vec3(0.12, 0.50, 0.0)
+    wound.chest = vec3(0.22, 0.50, -0.12)
+    wound.neck = vec3(-0.05, -0.40, 0.0)
+    wound.head = vec3(0.0, -0.45, 0.0)
+    wound.foot_l = vec3(0.26, 0.0, 0.08)
+    wound.foot_r = vec3(-0.26, 0.0, 0.10)
+    wound.hand_l = vec3(0.62, 1.24, -0.10)
+    wound.hand_r = vec3(0.06, 1.16, 0.50)
+    wound.elbow_r = vec3(-0.8, 0.0, 0.3)
+    wound.held = vec3(0.32, 2.10, 1.40)
+    wound.steady = 0.0
+    wound.open = 0.10
+    wound.more = vec4(0.0, 1.0, 0.1, 0.0)
+    let mut struck = wound
+    struck.hips = vec3(-0.06, -0.04, 0.18)
+    struck.hips_turn = vec3(-0.08, -0.40, 0.0)
+    struck.chest = vec3(-0.18, -0.50, 0.16)
+    struck.neck = vec3(0.10, 0.36, 0.0)
+    struck.head = vec3(0.12, 0.40, 0.0)
+    struck.foot_l = vec3(0.24, 0.0, -0.24)
+    struck.sole_l = vec3(0.55, 0.3, 0.0)
+    struck.foot_r = vec3(-0.24, 0.0, 0.44)
+    struck.hand_l = vec3(0.60, 1.30, 0.30)
+    struck.hand_r = vec3(-0.52, 1.98, 0.34)
+    struck.elbow_r = vec3(-0.9, 0.3, -0.2)
+    struck.held = vec3(-0.75, -1.25, 1.75)
+    struck.open = 0.70
+    struck.more = vec4(0.0, 1.12, 1.0, 0.0)
+    base.play(wound, struck, beats(t, HIT, 0.16)) }
+/// The third: both hands, over the crown and down; then he wrenches it out sideways, and it cuts again.
+fn cleave(base: Puppet, t: f32) -> Puppet {
+    let mut wound = base
+    wound.hips = vec3(0.0, 0.0, -0.14)
+    wound.hips_turn = vec3(-0.12, 0.0, 0.0)
+    wound.chest = vec3(-0.34, 0.0, 0.0)
+    wound.neck = vec3(0.16, 0.0, 0.0)
+    wound.head = vec3(0.30, 0.0, 0.0)
+    wound.foot_l = vec3(0.24, 0.0, -0.26)
+    wound.foot_r = vec3(-0.24, 0.0, 0.26)
+    wound.hand_l = vec3(0.04, 2.12, 0.26)
+    wound.hand_r = vec3(-0.06, 2.20, 0.26)
+    wound.elbow_l = vec3(1.0, 0.2, 0.3)
+    wound.elbow_r = vec3(-1.0, 0.2, 0.3)
+    wound.held = vec3(-2.25, 0.0, 0.0)
+    wound.steady = 0.0
+    wound.open = 0.75
+    wound.more = vec4(1.0, 1.25, 0.8, 0.0)
+    let mut struck = wound
+    struck.hips = vec3(0.0, -0.34, 0.30)
+    struck.hips_turn = vec3(0.30, 0.0, 0.0)
+    struck.chest = vec3(0.42, 0.0, 0.0)
+    struck.neck = vec3(-0.20, 0.0, 0.0)
+    struck.head = vec3(-0.30, 0.0, 0.0)
+    struck.foot_l = vec3(0.26, 0.0, -0.34)
+    struck.sole_l = vec3(0.5, 0.2, 0.0)
+    struck.foot_r = vec3(-0.24, 0.0, 0.58)
+    struck.hand_l = vec3(0.02, 1.30, 0.62)
+    struck.hand_r = vec3(0.0, 1.24, 0.66)
+    struck.held = vec3(0.30, 0.0, 0.0)
+    struck.open = 0.20
+    struck.more = vec4(1.0, 1.25, 1.3, 0.0)
+    let mut torn = struck
+    torn.hips = vec3(-0.05, -0.26, 0.22)
+    torn.hips_turn = vec3(0.12, -0.45, 0.0)
+    torn.chest = vec3(0.10, -0.60, 0.10)
+    torn.neck = vec3(0.0, 0.40, 0.0)
+    torn.head = vec3(0.0, 0.45, 0.0)
+    torn.hand_r = vec3(-0.30, 1.38, 0.60)
+    torn.held = vec3(0.02, -1.95, 1.45)
+    torn.open = 0.65
+    torn.more = vec4(0.4, 1.30, 1.2, 0.0)
+    base.toward(wound, ease_out(t / 0.25)).toward(struck, ramp(0.265, HIT, t)).toward(torn, ramp(0.50, 0.60, t)).toward(base, ramp(0.72, 1.0, t)) }
+/// Grave Step: low, the sword behind him, and it arrives when he does.
+fn step_cut(base: Puppet, t: f32) -> Puppet {
+    let mut wound = base
+    wound.hips = vec3(-0.04, -0.30, -0.10)
+    wound.hips_turn = vec3(0.34, -0.45, 0.0)
+    wound.chest = vec3(0.26, -0.50, 0.0)
+    wound.neck = vec3(-0.20, 0.42, 0.0)
+    wound.head = vec3(-0.25, 0.45, 0.0)
+    wound.foot_l = vec3(0.24, 0.0, 0.40)
+    wound.foot_r = vec3(-0.26, 0.0, -0.40)
+    wound.sole_r = vec3(0.6, -0.4, 0.0)
+    wound.hand_l = vec3(0.52, 1.36, 0.40)
+    wound.hand_r = vec3(-0.70, 1.20, -0.16)
+    wound.held = vec3(0.16, -2.60, 1.57)
+    wound.steady = 0.0
+    wound.open = 0.35
+    wound.more = vec4(0.0, 1.05, 0.5, 0.0)
+    let mut struck = wound
+    struck.hips = vec3(0.06, -0.32, 0.30)
+    struck.hips_turn = vec3(0.26, 0.40, 0.0)
+    struck.chest = vec3(0.16, 0.55, 0.0)
+    struck.neck = vec3(-0.15, -0.36, 0.0)
+    struck.head = vec3(-0.15, -0.40, 0.0)
+    struck.foot_l = vec3(0.24, 0.0, -0.40)
+    struck.sole_l = vec3(0.6, 0.2, 0.0)
+    struck.foot_r = vec3(-0.22, 0.0, 0.56)
+    struck.sole_r = vec3(0.0, -0.2, 0.0)
+    struck.hand_l = vec3(0.68, 1.24, -0.10)
+    struck.hand_r = vec3(-0.16, 1.26, 0.64)
+    struck.held = vec3(0.04, 1.50, 1.62)
+    struck.open = 0.60
+    struck.more = vec4(0.0, 1.15, 1.1, 0.0)
+    base.play(wound, struck, beats(t, HIT, 0.14)) }
+/// Behind the blade: driven into the ground at arm's length, the missing half spread wide, everything drawn in.
+fn behind_blade(base: Puppet) -> Puppet {
+    let mut b = base
+    b.hips = vec3(0.0, -0.24, -0.10)
+    b.hips_turn = vec3(0.14, 0.0, 0.0)
+    b.chest = vec3(0.24, 0.0, 0.0)
+    b.neck = vec3(0.0, 0.0, 0.0)
+    b.head = vec3(0.10, 0.0, 0.0)
+    b.foot_l = vec3(0.30, 0.0, 0.16)
+    b.foot_r = vec3(-0.30, 0.0, -0.32)
+    b.hand_l = vec3(0.06, 1.42, 0.56)
+    b.hand_r = vec3(0.0, 1.46, 0.56)
+    b.held = vec3(1.44, 0.0, 1.5708)
+    b.open = -0.35
+    b.more = vec4(1.0, 1.55, 0.55, 0.75)
+    b }
+/// Kingsguard: up, down, and then he is a wall.
+fn guard(base: Puppet, c: Cue) -> Puppet {
+    let wall = behind_blade(base)
+    let mut up = wall
+    up.hips = vec3(0.0, 0.02, 0.0)
+    up.chest = vec3(-0.12, 0.0, 0.0)
+    up.hand_l = vec3(0.06, 1.82, 0.52)
+    up.hand_r = vec3(0.0, 1.86, 0.52)
+    up.open = 0.30
+    let mut a = base.toward(up, ease_out(c.t / 0.07)).toward(wall, ramp(0.07, 0.12, c.t))
+    a.hips.y += -0.04 * jolt(c.t, 0.12)
+    a.more.z += 0.12 * sine(c.time * 23.0)
+    a.toward(base, ramp(0.76, 1.0, c.t)) }
+/// What he caught he gives back: the blade comes out of the ground in one round blow.
+fn answer(base: Puppet, t: f32) -> Puppet {
+    let wall = behind_blade(base)
+    let mut struck = cleave(base, HIT)
+    struck.held = vec3(0.10, 1.70, 1.57)
+    struck.hips_turn = vec3(0.10, 0.60, 0.0)
+    struck.chest = vec3(0.10, 0.75, 0.0)
+    struck.neck = vec3(-0.10, -0.55, 0.0)
+    struck.head = vec3(-0.10, -0.60, 0.0)
+    struck.hand_r = vec3(-0.10, 1.36, 0.66)
+    struck.open = 1.0
+    struck.more = vec4(0.0, 1.35, 1.6, 0.0)
+    let mut turned = struck
+    turned.held = vec3(0.05, -1.90, 1.57)
+    turned.hips_turn = vec3(0.10, -0.50, 0.0)
+    turned.chest = vec3(0.10, -0.60, 0.0)
+    turned.hand_r = vec3(-0.60, 1.40, 0.20)
+    wall.toward(turned, ease_out(t / 0.12)).toward(struck, ramp(0.12, 0.26, t)).toward(base, ramp(0.50, 1.0, t)) }
+/// Winter's Reach: everything he has behind one point.
+fn thrust(base: Puppet, t: f32) -> Puppet {
+    let mut wound = base
+    wound.hips = vec3(-0.06, -0.24, -0.30)
+    wound.hips_turn = vec3(0.05, -0.75, 0.0)
+    wound.chest = vec3(0.05, -0.45, 0.0)
+    wound.neck = vec3(0.0, 0.55, 0.0)
+    wound.head = vec3(0.05, 0.60, 0.0)
+    wound.foot_l = vec3(0.20, 0.0, 0.42)
+    wound.foot_r = vec3(-0.30, 0.0, -0.42)
+    wound.sole_r = vec3(0.0, -1.1, 0.0)
+    wound.hand_l = vec3(0.40, 1.50, 0.40)
+    wound.hand_r = vec3(-0.62, 1.52, 0.06)
+    wound.elbow_r = vec3(-0.6, 0.5, -0.8)
+    wound.held = vec3(-0.04, 0.0, 1.5708)
+    wound.steady = 0.0
+    wound.open = 0.20
+    wound.more = vec4(0.0, 1.0, 0.0, 0.0)
+    let mut struck = wound
+    struck.hips = vec3(0.0, -0.40, 0.62)
+    struck.hips_turn = vec3(0.30, 0.30, 0.0)
+    struck.chest = vec3(0.22, 0.42, 0.0)
+    struck.neck = vec3(-0.20, -0.30, 0.0)
+    struck.head = vec3(-0.22, -0.34, 0.0)
+    struck.foot_l = vec3(0.22, 0.0, -0.42)
+    struck.sole_l = vec3(0.8, 0.3, 0.0)
+    struck.foot_r = vec3(-0.18, 0.0, 1.02)
+    struck.sole_r = vec3(0.0, 0.0, 0.0)
+    struck.hand_l = vec3(0.70, 1.36, -0.34)
+    struck.hand_r = vec3(-0.30, 1.60, 0.72)
+    struck.elbow_r = vec3(-0.9, 0.0, 0.0)
+    struck.held = vec3(0.05, 0.0, 1.5708)
+    struck.open = 0.85
+    struck.more = vec4(0.0, 1.45, 1.3, 0.0)
+    let mut a = base.play(wound, struck, beats(t, HIT, 0.20))
+    a.held.y += 0.03 * jolt(t, HIT)
+    a }
+/// Last Crown: gathers himself, hangs over the field with the cape spread wide, and drives the sword down.
+fn crash(base: Puppet, t: f32) -> Puppet {
+    let mut low = base
+    low.hips = vec3(0.0, -0.42, -0.06)
+    low.hips_turn = vec3(0.40, 0.0, 0.0)
+    low.chest = vec3(0.34, 0.0, 0.0)
+    low.head = vec3(-0.35, 0.0, 0.0)
+    low.foot_l = vec3(0.28, 0.0, 0.10)
+    low.foot_r = vec3(-0.28, 0.0, -0.22)
+    low.hand_l = vec3(0.10, 1.10, 0.52)
+    low.hand_r = vec3(0.0, 1.16, 0.52)
+    low.steady = 0.0
+    low.open = -0.3
+    low.more = vec4(1.0, 0.9, 0.3, 0.5)
+    let mut air = low
+    air.hips = vec3(0.0, 0.05, 0.0)
+    air.hips_turn = vec3(0.10, 0.0, 0.0)
+    air.chest = vec3(-0.42, 0.0, 0.0)
+    air.neck = vec3(0.20, 0.0, 0.0)
+    air.head = vec3(0.40, 0.0, 0.0)
+    air.foot_l = vec3(0.24, 0.50, 0.18)
+    air.sole_l = vec3(0.6, 0.0, 0.0)
+    air.foot_r = vec3(-0.24, 0.22, -0.40)
+    air.sole_r = vec3(1.0, 0.0, 0.0)
+    air.hand_l = vec3(0.06, 2.18, 0.34)
+    air.hand_r = vec3(-0.02, 2.26, 0.36)
+    air.elbow_l = vec3(1.0, 0.1, 0.4)
+    air.elbow_r = vec3(-1.0, 0.1, 0.4)
+    air.held = vec3(0.90, 0.0, 1.5708)
+    air.open = 1.6
+    air.more = vec4(1.0, 1.3, 1.0, 0.6)
+    let mut down = low
+    down.hips = vec3(0.0, -0.52, 0.10)
+    down.hips_turn = vec3(0.36, 0.0, 0.0)
+    down.chest = vec3(0.40, 0.0, 0.0)
+    down.neck = vec3(0.15, 0.0, 0.0)
+    down.head = vec3(0.30, 0.0, 0.0)
+    down.foot_l = vec3(0.26, 0.0, 0.42)
+    down.foot_r = vec3(-0.22, 0.02, -0.42)
+    down.sole_r = vec3(1.0, 0.0, 0.0)
+    down.hand_l = vec3(0.05, 1.22, 0.70)
+    down.hand_r = vec3(0.0, 1.28, 0.70)
+    down.held = vec3(1.5708, 0.0, 1.5708)
+    down.steady = 1.0
+    down.open = 0.45
+    down.more = vec4(1.0, 0.8, 1.5, 0.6)
+    let mut a = base.toward(low, ease_out(t / 0.12)).toward(air, ramp(0.13, 0.30, t)).toward(down, ramp(LANDS - 0.07, LANDS, t))
+    a.hips.y += -0.06 * jolt(t, LANDS)
+    a.toward(base, ramp(0.80, 1.0, t)) }
+/// How far through the act of Last Crown he meets the ground. The kit gives the act its length.
+const LANDS: f32 = 0.60
+fn dazed(base: Puppet, c: Cue) -> Puppet {
+    let s = sine(c.time * 4.0)
+    let mut b = base
+    b.hips = vec3(0.05 * s, -0.20, -0.04)
+    b.hips_turn = vec3(0.10, 0.0, 0.08 * s)
+    b.chest = vec3(0.42, 0.10 * s, 0.10 * s)
+    b.neck = vec3(0.22, 0.0, 0.0)
+    b.head = vec3(0.30, 0.30 * s, 0.30 * cosine(c.time * 4.0))
+    b.hand_l = vec3(0.60, 0.98, 0.22)
+    b.elbow_l = vec3(1.0, 0.0, -0.3)
+    b.hand_r = vec3(-0.20 + 0.05 * s, 1.18, 0.56)
+    b.held = vec3(1.42, 0.0, 1.5708)
+    b.open = -0.25
+    b.more = vec4(0.0, 0.30, -0.6 + 0.1 * sine(c.time * 17.0), 1.0)
+    base.toward(b, ramp(0.0, 0.14, c.since)) }
+/// On the way home: on one knee behind the sword, head bowed, the fire low.
+fn homeward(base: Puppet, c: Cue) -> Puppet {
+    let mut b = base
+    b.hips = vec3(0.0, -0.50, -0.08)
+    b.hips_turn = vec3(0.10, 0.0, 0.0)
+    b.chest = vec3(0.24, 0.0, 0.0)
+    b.neck = vec3(0.24, 0.0, 0.0)
+    b.head = vec3(0.42, 0.0, 0.0)
+    b.foot_l = vec3(0.22, 0.0, 0.30)
+    b.foot_r = vec3(-0.20, 0.03, -0.42)
+    b.sole_r = vec3(1.0, 0.0, 0.0)
+    b.hand_l = vec3(0.06, 1.24, 0.56)
+    b.hand_r = vec3(0.0, 1.32, 0.56)
+    b.more = vec4(1.0, 0.45, -0.35 + 0.15 * breath(c, 0.2), 1.0)
+    base.toward(b, ease(c.since / 0.6)) }
+/// He lifts the broken blade to a hall that is not there; the swords of his guard rise round him, and the fire roars.
+fn salute(base: Puppet, c: Cue) -> Puppet {
+    let s = sine(c.time * 1.9)
+    let mut b = base
+    b.hips = vec3(-0.04, 0.03, 0.0)
+    b.hips_turn = vec3(-0.06, -0.20, 0.0)
+    b.chest = vec3(-0.26 + 0.03 * s, -0.12, 0.0)
+    b.neck = vec3(-0.10, 0.10, 0.0)
+    b.head = vec3(-0.20, 0.14, 0.0)
+    b.foot_l = vec3(0.26, 0.0, 0.26)
+    b.foot_r = vec3(-0.28, 0.0, -0.14)
+    b.hand_l = vec3(0.86, 1.36, 0.16)
+    b.elbow_l = vec3(0.8, -0.3, -0.5)
+    b.hand_r = vec3(-0.34, 2.34, 0.16)
+    b.elbow_r = vec3(-1.0, 0.0, 0.2)
+    b.held = vec3(-1.42 + 0.04 * s, 0.25, 0.35)
+    b.steady = 0.0
+    b.open = 0.95 + 0.10 * s
+    b.more = vec4(0.0, 1.35, 1.3 + 0.35 * sine(c.time * 7.0), 0.0)
+    base.toward(b, ease_over(c.since / 0.6)) }
+/// Before he comes apart: the blow, and the strength leaving him.
+fn failing(base: Puppet, t: f32) -> Puppet {
+    let mut hit = base
+    hit.hips = vec3(0.0, 0.0, -0.16)
+    hit.chest = vec3(-0.42, 0.15, 0.0)
+    hit.neck = vec3(-0.20, 0.0, 0.0)
+    hit.head = vec3(-0.40, 0.15, 0.0)
+    hit.foot_r = vec3(-0.28, 0.0, -0.36)
+    hit.hand_l = vec3(0.74, 1.50, 0.16)
+    hit.hand_r = vec3(-0.60, 1.40, 0.30)
+    hit.held = vec3(0.70, -0.40, 1.30)
+    hit.steady = 0.0
+    hit.open = 0.8
+    hit.more = vec4(0.0, 0.8, 1.6, 0.4)
+    let mut sag = base
+    sag.hips = vec3(0.0, -0.26, -0.06)
+    sag.chest = vec3(0.36, 0.0, 0.06)
+    sag.neck = vec3(0.25, 0.0, 0.0)
+    sag.head = vec3(0.35, 0.0, 0.10)
+    sag.hand_l = vec3(0.60, 1.00, 0.16)
+    sag.hand_r = vec3(-0.50, 1.02, 0.30)
+    sag.held = vec3(1.20, -0.50, 1.30)
+    sag.steady = 0.0
+    sag.more = vec4(0.0, 0.2, 0.0, 0.4)
+    base.toward(hit, ease_out(t / 0.12)).toward(sag, ramp(0.14, 0.30, t)) }
+
+pub fn pose(c: Cue, mut p: Pose) { let r = rig()
+    let base = stand(c)
+    let mut a = base
+    let mut apart = 0.0       // how far he has come to pieces
+    let mut light = 1.0       // the light behind the visor and in the breast
+    let mut hair = 1.0        // the fire above it
+    let mut ring = ramp(0.0, 0.05, c.charge[2])
+    match c.act {
+        1 => { a = run(base, c) }
+        2 => { a = if c.n % 3 == 0 { cleave(base, c.t) } else if c.n % 3 == 1 { wide_cut(base, c.t) } else { rising_cut(base, c.t) } }
+        3 => { a = step_cut(base, c.t) }
+        4 => { a = if c.charge[3] > 0.0 { answer(base, c.t) } else { guard(base, c) } }
+        5 => { a = thrust(base, c.t) }
+        6 => { a = crash(base, c.t) }
+        7 => { a = dazed(base, c) }
+        8 => { let t = min(c.since / DYING, 1.0)
+            a = failing(base, t)
+            hair = 1.0 - ramp(0.13, 0.32, t)
+            apart = t
+            light = (1.0 - ramp(0.20, 0.32, t)) * (if t > 0.10 { 0.75 + 0.25 * sine(t * 160.0) } else { 1.0 }) }
+        9 => { a = homeward(base, c) }
+        10 => { a = salute(base, c)
+            ring = max(ring, ease(c.since / 0.9 - 0.25)) }
+        11 => { // the pieces find each other, and then the fire
+            apart = 1.0 - ease(c.t / 0.72)
+            a = failing(base, 0.30).toward(base, ramp(0.50, 0.85, c.t))
+            light = ramp(0.60, 0.74, c.t)
+            hair = ramp(0.60, 0.80, c.t)
+            a.more.z = base.more.z + 0.9 * pulse(sat((c.t - 0.60) / 0.40), 0.4) }
+        12 => { a = base.toward(behind_blade(base), pulse(c.t, 0.35)) }
+        _ => {}
+    }
+    if c.act != A_DEATH && c.act != A_HELD { a.chest = a.chest + vec3(0.10, 0.06, 0.0) * c.flinch
+        a.head = a.head + vec3(0.12, -0.10, 0.0) * c.flinch }
+    settle(r, c, a, mut p)
+    p.swell(FACE, vec3(max(light, 0.001)))
+    p.swell(HEART, vec3(max(light, 0.001)))
+    p.swell(MANE, vec3(max(hair, 0.001)))
+    if ring > 0.0 { p.bend(RING, 0.0, c.time * 2.4, 0.0)
+        p.slide(RING, vec3(0.0, 0.10 * sine(c.time * 1.7) - 0.8 * (1.0 - ring), 0.0)) }
+    p.swell(RING, vec3(max(ring, 0.001)))
+    if apart > 0.0 { scatter(r, apart, mut p) }
+}
+/// Everything that held him together has gone out: he falls piece by piece, the crown last, and it rolls.
+fn scatter(r: Rig, k: f32, mut p: Pose) {
+    drop(r, mut p, HIPS, k, 0.46, 0.24, vec3(0.03, 0.17, -0.10), euler(0.25, 0.30, 0.12))
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        let late = 0.04 * e.to_f32()
+        drop(r, mut p, THIGH + e, k, 0.47 + late, 0.24, vec3(0.24 * x, 0.12, 0.05), euler(-1.45, 0.55 * x, 0.0))
+        drop(r, mut p, SHIN + e, k, 0.45 + late, 0.26, vec3(0.44 * x, 0.10, 0.34), euler(-1.50, 0.95 * x + 0.3, 0.0))
+        drop(r, mut p, FOOT + e, k, 0.46 + late, 0.20, vec3(0.42 * x, 0.11, -0.04 - 0.22 * e.to_f32()), euler(0.0, 0.6 * x, 0.35 * x)) }
+    drop(r, mut p, CHEST, k, 0.50, 0.24, vec3(-0.03, 0.26, -0.16), euler(0.95, -0.25, 0.16))
+    // the cape comes down after him and lies flat
+    let flat = ease((k - 0.50) / 0.30)
+    if flat > 0.0 { for i in 0..9 { let j = CAPE + i
+        let x = (i / 3 - 1).to_f32()
+        let s = r.stand(p, j)
+        r.face(mut p, j, qmix(s.turn, euler([1.30, 1.05, 0.30][(i % 3).to_usize()], -0.25 - 0.30 * x, 0.0), flat)) } }
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        let late = 0.10 * (1.0 - e.to_f32())
+        drop(r, mut p, WING + e, k, 0.30 + late, 0.30, vec3(0.48 * x, 0.16, 0.16 - 0.30 * e.to_f32()), euler(0.10, -0.35 * x, -0.62 * x))
+        drop(r, mut p, ARM + e, k, 0.26 + late, 0.28, vec3(0.62 * x, 0.10, -0.30), euler(0.0, 0.5 * x, 1.45 * x))
+        drop(r, mut p, FORE + e, k, 0.22 + late, 0.28, vec3(0.86 * x, 0.10, 0.10), euler(0.3, -0.7 * x, 1.40 * x))
+        drop(r, mut p, HAND + e, k, 0.18 + late, 0.28, vec3(0.92 * x, 0.08, 0.52 - 0.16 * e.to_f32()), euler(0.2, 0.9 * x, 0.6 * x)) }
+    drop(r, mut p, SWORD, k, 0.18, 0.28, vec3(-0.62, 0.05, 0.42), euler(0.02, 0.62, 1.5))
+    drop(r, mut p, HEAD, k, 0.58, 0.24, vec3(0.34, 0.17, 0.58), euler(1.75, 0.80, 0.30))
+    // the crown leaves the helm where it lies and goes on alone
+    let u = sat((k - 0.66) / 0.34)
+    if u > 0.0 { let s = r.stand(p, CROWN)
+        let go = ease_out(u * 0.9)
+        let to = vec3(-0.30, 0.24, 1.02)
+        let mut at = blend3(s.at, to, go)
+        at.y = blend(s.at.y, to.y, ease(u * 3.0)) + 0.16 * abs(sine(u * 7.0)) * (1.0 - u) * (1.0 - u)
+        r.put(mut p, CROWN, at)
+        // on its rim, round and round, and over
+        let rolling = qmul(euler(0.0, 0.9 - 0.5 * u, 0.0), euler(1.5708 - 0.35 * ramp(0.7, 1.0, u), 0.0, 5.2 * go))
+        r.face(mut p, CROWN, qmix(s.turn, rolling, ease(u * 3.5))) }
+}
+/// Lets joint `j` go at `from` (share of the act): it falls to `to`, bounces once and comes to lie turned by `q`.
+fn drop(r: Rig, mut p: Pose, j: i32, k: f32, from: f32, long: f32, to: vec3, q: vec4) {
+    let u = sat((k - from) / long)
+    if u <= 0.0 { return }
+    let s = r.stand(p, j)
+    let high = max(s.at.y - to.y, 0.0)
+    let v = sat((u - 0.62) / 0.38)
+    let fall = if u < 0.62 { 1.0 - (u / 0.62) * (u / 0.62) } else { 0.32 * v * (1.0 - v) }
+    let side = 1.0 - (1.0 - u) * (1.0 - u)
+    let at = blend3(s.at, to, side)
+    r.put(mut p, j, vec3(at.x, if s.at.y > to.y { to.y + high * fall } else { blend(s.at.y, to.y, ease(u)) }, at.z))
+    r.face(mut p, j, qmix(s.turn, q, ease(u / 0.8)))
+}
+
+/// From strings to joints.
+fn settle(r: Rig, c: Cue, a: Puppet, mut p: Pose) {
+    p.slide(HIPS, a.hips)
+    p.tilt(HIPS, a.hips_turn)
+    p.tilt(CHEST, a.chest)
+    p.tilt(NECK, a.neck)
+    p.tilt(HEAD, a.head)
+    // nothing holds the helm: it hangs over the collar and is always a little late
+    p.slide(HEAD, vec3(0.0, 0.045 + 0.008 * sine(c.time * 1.4), 0.0))
+    for side in 0..2 { let x = 1.0 - 2.0 * side.to_f32()
+        let foot = if side == 0 { a.foot_l } else { a.foot_r }
+        let sole = if side == 0 { a.sole_l } else { a.sole_r }
+        let q = euler(sole.x, sole.y, sole.z)
+        // the heel lifts, the ball of the foot stays
+        let goal = foot + vec3(0.0, 0.0, 0.10) + qrot(q, vec3(0.0, 0.11, -0.10))
+        r.reach(mut p, THIGH + side, SHIN + side, FOOT + side, goal, vec3(0.30 * x, 0.1, 1.0))
+        r.face(mut p, FOOT + side, q)
+        // the plates over the hips give way to the thigh
+        let up = r.stand(p, SHIN + side).at - r.stand(p, THIGH + side).at
+        p.bend(SKIRT + side, clamp(atan2(up.z, 0.0 - up.y), -0.6, 1.2) * -0.55, 0.0, 0.06 * x) }
+    // the right hand goes where it should, the sword goes with it, and the left hand finds the hilt
+    let right = blend3(r.carry(p, CHEST, a.hand_r), a.hand_r, a.steady)
+    r.reach(mut p, ARM + 1, FORE + 1, HAND + 1, right, a.elbow_r)
+    let wrist = r.stand(p, HAND + 1).at
+    let long = BREAK + 1.28 * a.more.y
+    let mut aim = a.held
+    // dragged along, its point stays on the ground
+    if c.act == 1 { aim.x = blend(aim.x, asin(clamp((wrist.y - 0.03) / long, 0.0, 0.95)), c.pace) }
+    let held = euler(aim.x, aim.y, aim.z)
+    r.face(mut p, HAND + 1, held)
+    r.face(mut p, SWORD, held)
+    let fist = wrist + qrot(held, vec3(0.0, 0.0, DOWN * a.more.w))
+    r.put(mut p, SWORD, fist)
+    p.swell(GHOST, vec3(1.0, 0.75 + 0.25 * max(a.more.y, 0.0) + 0.8 * max(a.more.y - 1.0, 0.0), max(a.more.y, 0.001)))
+    let hilt = wrist - qrot(held, vec3(0.0, 0.0, BEHIND))
+    let free = blend3(r.carry(p, CHEST, a.hand_l), a.hand_l, a.steady)
+    r.reach(mut p, ARM, FORE, HAND, blend3(free, hilt, a.more.x), a.elbow_l)
+    let loose = r.stand(p, HAND).turn
+    r.face(mut p, HAND, qmix(loose, held, a.more.x))
+    // the shoulders ride on the arms
+    for side in 0..2 { let x = 1.0 - 2.0 * side.to_f32()
+        let arm = qrot(qinv(r.stand(p, CHEST).turn), r.stand(p, FORE + side).at - r.stand(p, ARM + side).at) * 2.5
+        p.bend(WING + side, 0.05 * sine(c.time * 0.8 + x), x * -0.30 * clamp(arm.z, -0.4, 1.0), x * (0.30 * a.open + 0.42 * clamp(arm.y + 0.55, 0.0, 1.3))) }
+    // the cape hangs, blows, and opens like wings
+    for k in 0..3 { let x = (k - 1).to_f32()
+        let j = CAPE + k * 3
+        p.curl(j, 3, 1, 0.75 * max(a.open, 0.0) + 0.10 * c.pace, 0.0, x * 0.60 * max(a.open, -0.3))
+        r.trail(mut p, c, j, 3, 1, 1.05)
+        r.wave(mut p, c.time + 0.4 * x, j, 3, 1, 0.03, 0.05, 0.35, 0.5) }
+    // the fire
+    let z = max(a.more.z, -0.95)
+    p.swell(MANE, vec3(1.0 + 0.16 * z, 1.0 + 0.38 * z, 1.0 + 0.30 * z))
+    r.trail(mut p, c, MANE, 2, 1, 0.75)
+    r.wave(mut p, c.time, MANE, 2, 1, 0.13, 0.08, 0.9, 0.4)
+}
+/// Where the light of his blade begins and ends in an act, in his own space: for sparks and for the marks it leaves in the air.
+pub fn blade(c: Cue) -> [vec3; 2] { let r = rig()
+    let mut p = at_rest()
+    pose(c, mut p)
+    let from = vec3(0.0 - GRIP.x, GRIP.y, GRIP.z + BREAK)
+    [r.carry(p, GHOST, from), r.carry(p, GHOST, from + vec3(0.0, 0.0, 1.28))] }
 /// How tall it stands, for the health bar, and how wide a shadow it needs.
-pub const TALL: f32 = 1.8
+pub const TALL: f32 = 2.6
 /// For the portrait: how high the middle of the face is and half the height of the picture, both as shares of TALL, and how far it turns away.
-pub const FACE_AT: vec3 = vec3(0.78, 0.34, 0.45)
+pub const FACE_AT: vec3 = vec3(0.845, 0.235, 0.40)

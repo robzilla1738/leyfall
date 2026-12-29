@@ -9,9 +9,11 @@ use crate.fx.engine.*
 use crate.fx.verbs.*
 
 pub const SITE: vec2 = vec2(-20.0, 20.0)                 // open ground on the middle lane, half way to Dawn's inner tower
+pub const POOL: vec2 = vec2(25.5, 19.5)                  // where the Wyrm lives
 pub const ALONG: vec2 = vec2(0.8, -0.6)                  // the way everything goes
 const ME: usize = 0usize
 const FOE: usize = 5usize
+const HOLLOW: usize = 40usize                            // Hollowhorn, for the shows from 43 on
 
 // What can be shown: `what`, then two numbers.
 pub const SHOW_CAST: i32 = 0      // champion a uses slot b (-1 attacks)
@@ -22,6 +24,9 @@ pub const SHOW_BOLT: i32 = 4      // a bolt of look a
 pub const SHOW_ZONE: i32 = 5      // a zone of look a; b 1 makes it a lane
 pub const SHOW_VERB: i32 = 6      // verb a in magic b, see `say_verb`
 pub const SHOW_LAND: i32 = 7      // ground of side a (-1, 0, 1); b 1 with the Leyfall
+pub const SHOW_WYRM: i32 = 8      // the Wyrm over its pool in magic a; b 0 idles, 1 attacks, 2 breathes, 3 dives, 4 wakes, 5 dies
+const WYRM: usize = 40usize
+const WYRM_WAY: vec2 = vec2(-0.6, 0.8)                  // where it looks: the open side of the pool
 const FIRST: i32 = 3              // the tick in which it begins
 
 @copy
@@ -39,18 +44,38 @@ pub fn begin_show(mut x: Fx, mut w: World, s: Show) {
     for i in 0usize..256usize { w.bolts[i].live = false }
     for i in 0usize..128usize { w.zones[i].live = false }
     for i in 0usize..9216usize { w.land[i] = if s.what == SHOW_LAND { s.a.to_f32() } else { 0.0 }
+        w.sight[i] = 3
         x.was[i] = w.land[i] }
     if s.what == SHOW_LAND { if s.b == 1 { w.clock = 839.5 }
         return }
     if s.what == SHOW_VERB { return }
+    if s.what == SHOW_WYRM { stand(mut w, WYRM, K_BEAST, 4, 2, POOL)
+        w.units[WYRM].own[3] = s.a.to_f32()
+        w.units[WYRM].act = if s.b == 4 { A_SPAWN } else { A_IDLE }
+        w.units[WYRM].act_len = 2.0
+        w.units[WYRM].face = heading(WYRM_WAY)
+        w.units[WYRM].old_face = w.units[WYRM].face
+        stand(mut w, ME, K_CHAMP, 0, 0, POOL + WYRM_WAY * 7.0)
+        w.units[ME].face = heading(WYRM_WAY * -1.0)
+        w.units[ME].old_face = w.units[ME].face
+        for i in 0usize..9216usize { w.sight[i] = 3 }
+        return }
     let alone = s.what == SHOW_BOLT || s.what == SHOW_ZONE || s.what == SHOW_COMMON && (s.a == 13 || s.a == 14 || s.a == 21 || s.a == 22 || s.a == 26 || s.a == 27)
     if alone || s.what == SHOW_COMMON && s.a == 30 { return }
+    if s.what == SHOW_COMMON && s.a > 42 { stand(mut w, HOLLOW, K_BEAST, 5, 2, SITE)
+        w.units[HOLLOW].radius = 1.9
+        w.units[HOLLOW].face = 0.0
+        w.units[HOLLOW].old_face = 0.0
+        stand(mut w, FOE, K_CHAMP, 1, 1, SITE + vec2(0.4, 3.6))
+        stand(mut w, FOE + 1usize, K_CHAMP, 0, 1, SITE + vec2(-4.6, 2.4))
+        return }
     stand(mut w, ME, K_CHAMP, if s.what == SHOW_CAST { s.a } else { 4 }, 0, SITE - ALONG * 2.6)
     if s.what == SHOW_CAST && s.b < 0 && reach_of(s.a) < 3.0 { w.units[ME].pos = SITE + ALONG * 0.6 }
     stand(mut w, FOE, K_CHAMP, if s.what == SHOW_CAST && s.a == 1 { 2 } else { 1 }, 1, SITE + ALONG * 2.0)
     // what happens to one alone happens in the middle
     if s.what == SHOW_COMMON && (s.a == 3 || s.a == 4 || s.a >= 9 && s.a <= 11 || s.a >= 17 && s.a <= 19 || s.a >= 23 && s.a <= 25) { w.units[ME].pos = SITE
         w.units[FOE].kind = K_NONE }
+    if s.what == SHOW_COMMON && s.a == 12 { w.units[FOE].kind = K_NONE }
     if s.what == SHOW_STATE { w.units[FOE].pos = SITE }
     if s.what == SHOW_SURGE { w.units[FOE].pos = SITE
         stand(mut w, 20usize, K_MINION, 0, 1, SITE + vec2(2.6, -1.4))
@@ -99,6 +124,7 @@ pub fn play_show(mut x: Fx, mut w: World, mut s: Show) {
         SHOW_BOLT => { if t == 0 { loose(mut w, s.a, -1, SITE - ALONG * 4.0, ALONG, 11.0, 8.0) } }
         SHOW_ZONE => { if t == 0 { place(mut w, s.a, s.a % 10, SITE - ALONG * (if s.b == 1 { 3.0 } else { 0.0 }), if s.b == 1 { 1.2 } else { 2.5 }, if s.b == 1 { 6.0 } else { 0.0 }, 0.4, 3.0, 1) } }
         SHOW_VERB => { if t == 0 { say_verb(mut x, s.a, s.b) } }
+        SHOW_WYRM => { wyrm_show(mut w, s.b, t) }
         _ => {}
     }
     fly(mut w)
@@ -110,7 +136,7 @@ fn tell(mut w: World, kind: i32, who: i32, target: i32, a: i32, b: i32, amount: 
     w.event_n += 1 }
 fn loose(mut w: World, look: i32, slot: i32, from: vec2, dir: vec2, speed: f32, far: f32) {
     for i in 0usize..256usize { if w.bolts[i].live { continue }
-        w.bolts[i] = Bolt { look: look, owner: 0, slot: slot, pos: from, old: from, lift: 0.0, dir: dir, speed: speed, left: far, radius: if look == 22 { 1.8 } else { 0.5 }, harm: 50.0, ..bolt_new() }
+        w.bolts[i] = Bolt { look: look, owner: 0, slot: slot, pos: from, old: from, lift: 0.0, dir: dir, speed: speed, left: far, radius: if look == 23 { 1.5 } else { 0.5 }, harm: 50.0, ..bolt_new() }
         break } }
 fn place(mut w: World, look: i32, slot: i32, at: vec2, radius: f32, reach: f32, fuse: f32, life: f32, team: i32) {
     for i in 0usize..128usize { if w.zones[i].live { continue }
@@ -131,7 +157,7 @@ fn fly(mut w: World) {
         if b.left <= 0.0 { w.bolts[i].live = false
             // what some of them become where they come down
             if b.look == 3 { place(mut w, 4, 1, b.pos, 2.6, 0.0, 0.0, 5.0, 0) }
-            if b.look == 61 { place(mut w, 61, 1, b.pos, 1.9, 0.0, 0.0, 4.0, 0) } } }
+            if b.look == 62 { place(mut w, 63, 1, b.pos, 2.4, 0.0, 0.0, 4.0, 0) } } }
 }
 fn age(mut w: World) {
     for i in 0usize..128usize { if !w.zones[i].live { continue }
@@ -145,6 +171,30 @@ fn age(mut w: World) {
 fn act(mut w: World, i: usize, a: i32, secs: f32) { w.units[i].act = a
     w.units[i].act_t = 0.0
     w.units[i].act_len = secs }
+
+/// The Wyrm, in the time the rules give it.
+fn wyrm_show(mut w: World, what: i32, t: i32) {
+    let i = WYRM.to_i32()
+    if t == 0 { match what {
+        1 => { act(mut w, WYRM, A_ATTACK, 0.9) }
+        2 => { act(mut w, WYRM, A_Q, 1.6)
+            place(mut w, L_WYRM, -1, POOL, 1.4, 9.0, 0.85, 1.4, 1) }
+        3 => { act(mut w, WYRM, A_W, 2.0)
+            place(mut w, L_WYRM, -1, POOL, 4.6, 0.0, 1.1, 1.6, 1) }
+        4 => { act(mut w, WYRM, A_SPAWN, 2.0)
+            tell(mut w, E_WAKE, i, -1, 4, 0, 0.0, POOL) }
+        5 => { act(mut w, WYRM, A_DEATH, 1.0)
+            tell(mut w, E_DEATH, i, 0, 0, 0, 0.0, POOL)
+            tell(mut w, E_BEAST, 0, i, 0, 4, 0.0, POOL) }
+        _ => {} } }
+    if what == 1 && t == 10 { loose(mut w, L_WYRM, -1, POOL + WYRM_WAY * 1.2, WYRM_WAY, 14.0, 5.8) }
+    w.zones[0].owner = i
+    w.zones[0].dir = WYRM_WAY
+    w.bolts[0].owner = i
+    let u = w.units[WYRM]
+    if u.act != A_DEATH && u.act != A_IDLE && u.act_t >= u.act_len { act(mut w, WYRM, A_IDLE, 0.0) }
+    if what == 5 && t == 90 { w.units[WYRM].kind = K_NONE }
+}
 
 /// Champions, roughly as their kits play: enough to see every bolt, place and event once.
 fn cast_show(mut w: World, champ: i32, slot: i32, t: i32) {
@@ -178,30 +228,71 @@ fn cast_show(mut w: World, champ: i32, slot: i32, t: i32) {
             if t == 20 { tell(mut w, E_FIRE, 0, -1, 14, 0, 1.6, me) } }
         13 => { if t == 0 { place(mut w, 15, 3, me + ALONG, 5.0, 0.0, 0.5, 4.5, 0) }
             if t == 16 { w.units[FOE].state[8usize] = 0.8 } }
-        20 => { for k in 0..3 { if t == 6 + k * 9 { tell_zone(mut w, 20, 0, me + ALONG * (2.6 + 2.6 * k.to_f32()), 1.0 + 0.45 * k.to_f32()) } }
-            if t == 0 { loose(mut w, 20, 0, me + ALONG * 0.7, ALONG, 9.0, 7.6) } }
-        21 => { if t == 0 { place(mut w, 21, 1, foe, 2.6, 0.0, 0.6, 2.4, 0) } }
-        22 => { if t == 4 { loose(mut w, 22, 2, me + ALONG * 0.7, ALONG, 8.5, 7.0) } }
-        23 => { if t == 0 { place(mut w, 23, 3, foe, 3.6, 0.0, 1.2, 6.2, 0) } }
+        20 => { if t == 0 { place(mut w, 25, -1, me, 2.4, 0.0, 0.0, 4.0, 0)
+            for k in 0..3 { let s = k.to_f32()
+                place(mut w, if k == 0 { 21 } else { 25 + k }, 0, me + ALONG * [2.2, 4.9, 8.0][k.to_usize()], 1.25 + 0.35 * s, 0.0, 0.10 + 0.22 * s, 0.55 + 0.22 * s, 0) } } }
+        21 => { if t == 0 { place(mut w, 22, 1, foe, 2.6, 0.0, 0.6, 1.05, 0) }
+            if t == 18 { place(mut w, 25, -1, foe, 2.4, 0.0, 0.0, 4.0, 0) } }
+        22 => { if t == 0 { loose(mut w, 23, 2, me + ALONG * 0.7, ALONG, 14.0, 6.5) } }
+        23 => { if t == 0 { act(mut w, ME, A_R, 1.9)
+            place(mut w, 24, 3, foe, 3.4, 0.0, 1.2, 1.8, 0) }
+            if t == 36 { place(mut w, 25, -1, foe, 3.4, 0.0, 0.0, 5.0, 0) } }
         30 => { if t == 4 { for j in 0..3 { loose(mut w, 30, 0, me + ALONG * 0.7, from_heading(heading(ALONG) + (j - 1).to_f32() * 0.3), 14.0, 4.5) } } }
         31 => { if t == 40 { tell(mut w, E_FIRE, 0, -1, 31, 0, 2.0, me) }
             if t == 1 { w.units[ME].state[6usize] = 1.2 } }
         32 => { dash(mut w, t, 2, ALONG, 5.8, 0.28, 0.0)
             if t == 8 { tell(mut w, E_HIT, 0, 5, 2, 0, 80.0, foe) } }
         33 => { for k in 0..5 { if t == 8 + k * 6 { tell(mut w, E_HIT, 0, 5, 3, 0, 60.0, foe) } } }
-        40 => { dash(mut w, t, 2, ALONG, 4.0, 0.30, 1.4)
-            if t == 11 { tell(mut w, E_HIT, 0, 5, 0, 0, 80.0, foe) } }
-        41 => { if t == 4 { tell(mut w, E_HIT, 0, 5, 1, 2, 60.0, foe) } }
-        42 => { if t == 0 { place(mut w, 42, 2, me, 2.0, 0.0, 0.0, 1.6, 0) }
-            if t == 42 { tell(mut w, E_FIRE, 0, -1, 42, 0, 2.2, me) } }
-        50 => { if t == 4 { loose(mut w, 50, 0, me + ALONG * 0.7, ALONG, 10.0, 5.0) } }
-        53 => { if t == 0 { place(mut w, 53, 3, foe, 3.6, 0.0, 0.5, 3.6, 0) } }
-        60 => { if t == 0 { place(mut w, 60, 0, me, 0.7, 7.0, 0.3, 0.4, 0) } }
-        61 => { if t == 4 { loose(mut w, 61, 1, me + ALONG * 0.7, ALONG, 11.0, 4.0) } }
-        63 => { if t == 0 { place(mut w, 63, 3, foe, 4.2, 0.0, 1.4, 1.8, 0) } }
-        70 => { if t == 6 { tell(mut w, E_FIRE, 0, -1, 70, 0, 0.6, me + ALONG * 2.0) } }
-        72 => { if t == 0 { place(mut w, 72, 2, me + ALONG * 2.0, 0.9, 0.0, 1.2, 3.0, 0) } }
-        73 => { if t == 0 { place(mut w, 73, 3, SITE, 5.5, 0.0, 0.2, 4.2, 0) } }
+        40 => { dash(mut w, t, 0, ALONG, 4.2, 0.34, 0.0)
+            if t == 0 { act(mut w, ME, A_Q, 0.96) }
+            if t == 11 { tell_zone(mut w, 40, 5, me, 1.5)
+                tell(mut w, E_HIT, 0, 5, 0, 0, 80.0, foe) } }
+        41 => { if t == 0 { tell_zone(mut w, 41, 1, me, 2.7) }
+            if t == 1 { tell(mut w, E_HIT, 0, 5, 1, 0, 60.0, foe) } }
+        42 => { if t == 0 { place(mut w, 42, 5, me, 0.8, 0.0, 0.0, 0.6, 0) }
+            if t == 20 { tell(mut w, E_KIT, 0, -1, 1, 0, 0.0, me)
+                w.events[(w.event_n - 1).to_usize()].dir = ALONG * -4.0
+                place(mut w, 43, 2, me, 2.3, 0.0, 0.2, 0.8, 0) } }
+        43 => { if t < 40 { w.units[ME].own[1usize] = min(t.to_f32() / 6.0, 1.0) }
+            if t > 12 && t % 9 == 0 && t < 40 { place(mut w, 44, 5, me + ALONG * (0.15 * (t - 12).to_f32()), 0.9, 0.0, 0.1, 2.0, 0) } }
+        50 => { if t == 5 { loose(mut w, 51, 0, me + ALONG * 0.7, ALONG, 14.0, 6.0) } }
+        51 => { if t == 4 { place(mut w, 55, 1, me, 1.0, 0.0, 0.0, 3.0, 0)
+                for i in 0usize..128usize { if w.zones[i].live && w.zones[i].look == 55 { w.zones[i].follow = 0
+                        w.zones[i].a = 150.0 } }
+                w.units[ME].state[S_SHIELD.to_usize()] = 3.0
+                w.units[ME].source[S_SHIELD.to_usize()] = 0
+                w.units[ME].shield = 150.0 }
+            if t == 94 { tell(mut w, E_KIT, 0, -1, 1, 0, 0.0, me) } }
+        52 => { if t == 0 { act(mut w, ME, A_E, 0.95) }
+            if t == 3 { place(mut w, 57, 2, me, 1.6, 0.0, 0.0, 0.5, 0)
+                place(mut w, 52, 2, me + ALONG * 4.0, 1.6, 0.0, 0.36, 0.86, 0) }
+            dash(mut w, t, 3, ALONG, 4.0, 0.36, 0.0) }
+        53 => { if t == 0 { act(mut w, ME, A_R, 0.86) }
+            if t == 9 { place(mut w, 53, 3, foe, 3.6, 0.0, 0.4, 3.5, 0)
+                for i in 0usize..128usize { if w.zones[i].live { w.zones[i].beat = 0.9 } } }
+            if t == 48 || t == 75 || t == 102 { tell(mut w, E_KIT, 0, -1, 2, 0, 0.0, foe) }
+            w.units[ME].own[1usize] = if t >= 9 && t < 120 { 1.0 } else { 0.0 } }
+        60 => { if t == 0 { place(mut w, 61, 0, me, 0.7, 7.0, 0.3, 0.7, 0) } }
+        61 => { if t == 0 { loose(mut w, 62, 1, me + ALONG * 0.7, ALONG, 10.0, 4.0) }
+            if t == 36 { place(mut w, 64, 1, me + ALONG * 4.7, 2.8, 0.0, 0.06, 0.6, 0) } }
+        62 => { if t == 0 { place(mut w, 65, 2, me + ALONG * 4.5, 1.8, 0.0, 0.12, 0.52, 0) }
+            dash(mut w, t, 0, ALONG, 4.5, 0.12, 0.0)
+            if t == 4 { place(mut w, 67, -2, me, 0.55, 4.5, 99.0, 3.0, 0) } }
+        63 => { if t == 0 { place(mut w, 66, 3, foe, 4.2, 0.0, 1.4, 2.0, 0) } }
+        70 => { if t == 0 { sentry(mut w, 20, SITE) } }
+        71 => { if t == 0 { sentry(mut w, 20, SITE + vec2(1.4, 2.6))
+                sentry(mut w, 21, SITE + vec2(-1.6, -2.2))
+                w.event_n = 1
+                place(mut w, 72, 1, me, 0.55, 8.0, 0.2, 0.6, 0)
+                for i in 20usize..22usize { let p = w.units[i].pos
+                    let d = foe - p
+                    act(mut w, i, A_ATTACK, 0.6)
+                    place(mut w, 72, 1, p, 0.4, len2(d) + 1.0, 0.2, 0.6, 0)
+                    w.zones[(i - 19usize)].dir = dir2(d) } } }
+        72 => { if t == 0 { place(mut w, 73, -2, foe, 0.9, 0.0, 0.5, 1.2, 0) }
+            if t == 40 { place(mut w, 74, 2, foe, 1.4, 0.0, 0.05, 0.5, 0) } }
+        73 => { if t == 0 { place(mut w, 75, 3, SITE, 5.5, 0.0, 0.2, 4.2, 0) }
+            if t == 126 { tell(mut w, E_KIT, 0, -1, 2, 0, 0.0, SITE) } }
         80 => { dash(mut w, t, 1, ALONG, 2.6, 0.24, 0.0) }
         81 => { if t == 20 { tell(mut w, E_BLOCK, 5, 0, 0, 0, 0.0, me) }
             if t == 23 { tell(mut w, E_HIT, 0, 5, 1, 0, 90.0, foe) } }
@@ -217,6 +308,10 @@ fn cast_show(mut w: World, champ: i32, slot: i32, t: i32) {
         _ => {}
     }
 }
+fn sentry(mut w: World, i: i32, at: vec2) { stand(mut w, i.to_usize(), K_CHILD, CHILD_SENTRY, 0, at)
+    w.units[i.to_usize()].owner = 0
+    note_child(mut w, i, at) }
+fn note_child(mut w: World, i: i32, at: vec2) { tell(mut w, E_SPAWN, i, 0, CHILD_SENTRY, 0, 0.0, at) }
 fn tell_zone(mut w: World, look: i32, slot: i32, at: vec2, r: f32) { place(mut w, look, slot, at, r, 0.0, 0.0, 0.1, 0) }
 /// Moves the caster `far` along `d` from tick `from` on, over `secs`, `high` in the middle.
 fn dash(mut w: World, t: i32, from: i32, d: vec2, far: f32, secs: f32, high: f32) {
@@ -228,19 +323,42 @@ fn dash(mut w: World, t: i32, from: i32, d: vec2, far: f32, secs: f32, high: f32
     w.units[ME].lift = high * 4.0 * sat(k) * (1.0 - sat(k))
 }
 
+/// Shot `k` of a Spire at one champion, tick `into` of it: as in sim/src/spires.
+fn besiege(mut w: World, k: i32, into: i32) {
+    let i = tower_unit(1, 0).to_usize()
+    if k == 0 && into == 0 { stand(mut w, i, K_TOWER, 0, 1, SITE + ALONG * 3.0)
+        w.units[ME].pos = SITE - ALONG * 3.0
+        w.units[i].target = 0
+        w.units[i].prey = -1 }
+    if into == 0 { w.units[i].wind = 0.30
+        act(mut w, i, A_ATTACK, 0.55) }
+    if into == 17 { w.units[i].act = A_IDLE }
+    if w.units[i].wind <= 0.0 { return }
+    w.units[i].wind -= DT
+    if w.units[i].wind > 0.0 { return }
+    w.units[i].wind = 0.0
+    w.units[i].prey = 0
+    w.units[i].blow_n = k
+    loose(mut w, L_TOWER, -1, SITE + ALONG * 3.0, ALONG * -1.0, 17.0, 6.0)
+    for j in 0usize..256usize { if w.bolts[j].live && w.bolts[j].look == L_TOWER { w.bolts[j].team = 1
+        w.bolts[j].a = k.to_f32() } }
+}
 /// 0 blow, 1 magic blow, 2 crit, 3 heal, 4 level, 5 gold, 6 a champion falls, 7 minions fall, 8 blink, 9 the way home, 10 arrived, 11 back to life,
-/// 12 a Spire shoots, 13 a Spire falls, 14 the Heartwell breaks, 15 minion bolts, 16 primed, 17 Mend, 18 Rush, 19 Barrier, 20 Snare, 21 Watcher,
-/// 22 the land turns, 23 three at once, 24 sigil, 25 parried, 26 a call, 27 warnings of a foe and a friend, 28 a burn's tick, 29 relics, 30 ten champions at once.
+/// 12 a Spire shoots at one champion five times, 13 a Spire falls, 14 the Heartwell breaks, 15 minion bolts, 16 primed, 17 Mend, 18 Rush, 19 Barrier, 20 Snare, 21 Watcher,
+/// 22 the land turns, 23 three at once, 24 sigil, 25 parried, 26 a call, 27 warnings of a foe and a friend, 28 a burn's tick, 29 relics, 30 ten champions at once,
+/// 31 Grumblestone's flop, 32 Emberback's charge, 33 to 36 how a Wisp, a Reedstalker, a Lobber and a Brute strike, 37 to 42 how these six fall.
 fn common_show(mut w: World, a: i32, t: i32) {
     let me = w.units[ME].pos
     let foe = w.units[FOE].pos
     let own = SITE - ALONG * 2.0
     if a == 9 { w.seats[0usize].going_home = max(7.0 - t.to_f32() * DT * 4.0, 0.0) } else { w.seats[0usize].going_home = 0.0 }
-    if a == 12 && t >= 0 && t < 14 { w.units[30usize].act = A_ATTACK }
-    if a == 12 && t == 14 { w.units[30usize].act = A_IDLE
-        loose(mut w, L_TOWER, -1, SITE - ALONG * 1.0, ALONG, 11.0, 3.0) }
+    if a == 12 && t >= 0 && t < 145 { besiege(mut w, t / 29, t % 29) }
     if a == 6 && t >= 0 && t < 30 { w.units[FOE].act = A_DEATH }
     if a == 30 { brawl(mut w, t)
+        return }
+    if a > 42 { if t == 0 { hollowhorn_does(mut w, a - 43) }
+        return }
+    if a > 30 { camp_show(mut w, a, t)
         return }
     if t != 0 { return }
     match a {
@@ -263,13 +381,15 @@ fn common_show(mut w: World, a: i32, t: i32) {
             tell(mut w, E_BLINK, 0, -1, 0, 0, 0.0, me) }
         10 => { tell(mut w, E_HOME, 0, -1, 1, 0, 0.0, me) }
         11 => { tell(mut w, E_SPAWN, 0, -1, 0, 0, 0.0, me) }
-        12 => { stand(mut w, 30usize, K_TOWER, 0, 0, SITE - ALONG * 2.0)
-            w.units[ME].kind = K_NONE
-            w.units[30usize].target = 5
-            act(mut w, 30usize, A_ATTACK, 0.47) }
-        13 => { stand(mut w, 30usize, K_TOWER, 0, 1, SITE)
-            tell(mut w, E_TOWER, 30, -1, 1, 0, 0.0, SITE) }
-        14 => { stand(mut w, 30usize, K_WELL, 0, 1, SITE)
+        13 => { let i = tower_unit(1, 0)
+            stand(mut w, i.to_usize(), K_TOWER, 0, 1, SITE)
+            w.units[i.to_usize()].hp = 0.0
+            act(mut w, i.to_usize(), A_DEATH, 2.0)
+            tell(mut w, E_TOWER, i, -1, 1, 0, 0.0, SITE) }
+        14 => { let i = well_unit(1).to_usize()
+            stand(mut w, i, K_WELL, 0, 1, SITE)
+            w.units[i].hp = 0.0
+            act(mut w, i, A_DEATH, 2.0)
             tell(mut w, E_END, -1, -1, 0, 0, 0.0, SITE) }
         15 => { loose(mut w, L_SPARKER, -1, own + vec2(0.0, -1.0), ALONG, 9.0, 5.0)
             loose(mut w, L_LOBBER, -1, own + vec2(0.0, 1.0), ALONG, 7.0, 5.0) }
@@ -304,6 +424,55 @@ fn common_show(mut w: World, a: i32, t: i32) {
         28 => { tell(mut w, E_HIT, 0, 5, 0, 10, 12.0, foe) }
         _ => { tell(mut w, E_RELIC, 0, 5, 8, 0, 0.0, foe) }
     }
+}
+
+/// The small camps and the large minions, with the timing of packages/sim/src/wilds and folk.
+fn camp_show(mut w: World, a: i32, t: i32) {
+    let k = (a - 31) % 6
+    let small = k > 3
+    let from = SITE - ALONG * (if k == 1 { 3.0 } else if k == 2 || k == 4 { 3.6 } else { 1.7 })
+    if t == 0 { for i in 0usize..9216usize { w.sight[i] = 3 }
+        w.units[ME].kind = K_NONE
+        stand(mut w, 20usize, if small { K_MINION } else { K_BEAST }, if small { k - 2 } else { k }, if small { 0 } else { 2 }, from)
+        w.units[20usize].seen = [true, true]
+        w.units[20usize].face = heading(ALONG)
+        w.units[20usize].old_face = heading(ALONG)
+        w.units[20usize].radius = 0.9 }
+    if a > 36 { if t == 0 { act(mut w, 20usize, A_DEATH, 1.0)
+            tell(mut w, E_DEATH, 20, 0, if small { K_MINION } else { K_BEAST }, k, 0.0, from) }
+        return }
+    if k > 1 { if t == 0 { act(mut w, 20usize, A_ATTACK, if small { 0.75 } else { 0.9 })
+            tell(mut w, E_ATTACK, 20, 5, k, 0, if small { 0.28 } else { 0.35 }, from) }
+        if t == (if small { 8 } else { 10 }) { if k == 2 || k == 4 { loose(mut w, if k == 2 { L_BEAST } else { L_LOBBER }, -1, from + ALONG * 0.4, ALONG, 10.0, 6.0) } else { tell(mut w, E_HIT, 20, 5, -1, 0, 60.0, SITE) } }
+        return }
+    if t == 0 { act(mut w, 20usize, A_Q, if k == 0 { 1.45 } else { 1.35 })
+        if k == 0 { place(mut w, L_BEAST, -1, from + ALONG * 1.2, 2.6, 0.0, 0.75, 1.2, 2) } else { place(mut w, L_BEAST, -1, from, 0.9, 5.5, 0.7, 1.1, 2) } }
+    if k == 1 && t >= 20 && t < 31 { w.units[20usize].dash_t = DT * 1.5
+        w.units[20usize].pos = w.units[20usize].pos + ALONG * (5.0 / 11.0) }
+}
+fn its_place(mut w: World, at: vec2, radius: f32, fuse: f32, life: f32) {
+    place(mut w, L_HOLLOWHORN, -2, at, radius, 0.0, fuse, life, 2)
+    for i in 0usize..128usize { if w.zones[i].live { w.zones[i].owner = HOLLOW.to_i32()
+        w.zones[i].dir = vec2(0.0, 1.0) } } }
+/// Hollowhorn alone with two champions: 0 its claw, 1 the wide sweep, 2 candles, 3 the ground, 4 it wakes, 5 it dies.
+fn hollowhorn_does(mut w: World, n: i32) {
+    let p = w.units[HOLLOW].pos
+    let me = HOLLOW.to_i32()
+    w.units[HOLLOW].act_n += 1
+    match n {
+        0 => { act(mut w, HOLLOW, A_ATTACK, 0.9) }
+        1 => { act(mut w, HOLLOW, A_Q, 1.5)
+            its_place(mut w, p + vec2(0.0, 3.4), 3.2, 0.85, 1.3) }
+        2 => { act(mut w, HOLLOW, A_W, 1.6)
+            w.units[HOLLOW].own[3] = 4.0
+            its_place(mut w, SITE + vec2(0.4, 3.6), 1.7, 1.0, 1.5)
+            its_place(mut w, SITE + vec2(-4.6, 2.4), 1.7, 1.0, 1.5) }
+        3 => { act(mut w, HOLLOW, A_R, 2.0)
+            its_place(mut w, p, 5.0, 1.2, 1.8) }
+        4 => { act(mut w, HOLLOW, A_SPAWN, 2.0)
+            tell(mut w, E_WAKE, me, -1, 5, 0, 0.0, p) }
+        _ => { act(mut w, HOLLOW, A_DEATH, 2.6)
+            tell(mut w, E_DEATH, me, 5, K_BEAST, 5, 0.0, p) } }
 }
 
 /// Five against five, everything thrown within two seconds: the most a fight will ever ask of the pools.

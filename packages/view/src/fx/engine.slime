@@ -134,11 +134,16 @@ struct Trail {
     key: i32, fed: bool, live: bool, flat: bool,
     wide: f32, secs: f32, ink: vec3, cover: f32, style: i32,
 }
+/// One of a champion's other shapes (`mesh_extra`), put on the field for this one picture with light and shadow like any figure.
+/// `gone` 0..1 dissolves it, `clear` below 1 lets one see through.
+@copy
+pub struct Prop { pub mesh: i32, pub at: vec3, pub size: f32, pub yaw: f32, pub gone: f32, pub clear: f32, pub team: i32 }     // team -1: no colour of a side
 @copy
 struct Glint { at: vec3, reach: f32, ink: vec3, age: f32, life: f32, live: bool }
 
 pub struct Fx {
     pub dice: Dice, pub time: f32, pub dt: f32,
+    pub between: f32,                       // how far between the last two ticks this picture is, 0..1
     pub wait: f32,                          // seconds until what is added next begins
     pub on: i32,                            // the unit it moves with, -1 none. Both go back to nothing after every hook
     pub team: i32, pub seat: i32,           // who is looking
@@ -152,13 +157,16 @@ pub struct Fx {
     pub zaps: [Zap; 96], pub zap_i: i32,
     trails: [Trail; 80],
     lights: [Glint; 48], light_i: i32,
+    pub props: [Prop; 64], pub prop_n: i32,
     pub stood: [vec3; 300], pub shift: [vec3; 300],     // where each unit is drawn, and how far it moved since the last picture
+    pub gone: [f32; 300],                   // how far each has walked since it came, to put its steps on the ground
     pub flew: [Bolt; 256], pub flew_at: [vec3; 256],    // bolts that were in the air and where they were last drawn, to see them end
     pub had: [u32; 300],                    // the states each unit was in, one bit each, to see them begin and end
     pub was: [f32; 9216],                   // the land one tick ago, to see it change
     pub met: [f32; 128],                    // the age each zone had when it was last drawn, -1 none, to see it open
     pub fired: [vec3; 16], pub fired_at: [f32; 16], pub fired_i: i32,    // places that went off a moment ago: x, look, z
     pub tick: i32,
+    pub wyrm: [vec3; 20], pub wyrm_act: i32, pub wyrm_t: f32,       // where the Wyrm's body is drawn, see fx/wyrm, and what it did in the last picture
     spark: [f32; 102400], spark_n: [i32; 2],
     stamp: [f32; 6144], stamp_n: [i32; 6],
     glow: [f32; 12800], glow_n: [i32; 20],
@@ -242,6 +250,9 @@ impl Fx {
     pub fn light(mut self, at: vec3, reach: f32, ink: vec3, secs: f32) { let i = (self.light_i + 1) % LIGHTS
         self.light_i = i
         self.lights[i.to_usize()] = Glint { at: at, reach: reach, ink: ink, age: 0.0 - self.wait, life: secs, live: true } }
+    /// Shows a real shape for one picture: call it every picture.
+    pub fn stand(mut self, p: Prop) { if self.prop_n < 64 && p.size > 0.01 { self.props[self.prop_n.to_usize()] = p
+        self.prop_n += 1 } }
     /// Feeds the wake of something that moves. `key` must stay the same from picture to picture. `secs` is how long a point of it lasts.
     pub fn wake(mut self, key: i32, at: vec3, wide: f32, secs: f32, ink: vec3, cover: f32, style: i32, lies_flat: bool) {
         let mut k = -1
@@ -534,7 +545,7 @@ impl Fx {
             from = to
             w0 = w1 } }
 }
-fn apart(a: vec3, b: vec3) -> f32 { let d = a - b
+pub fn apart(a: vec3, b: vec3) -> f32 { let d = a - b
     sqrt(dot3(d, d)) }
 fn place_seed(p: vec3) -> f32 { let x = p.x * 0.317 + p.z * 0.731 + p.y * 0.13
     x - floor(x) }

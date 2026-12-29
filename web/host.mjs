@@ -53,6 +53,8 @@ async function forge(gpu, share) {
   const list = memory(x).slice(512, Int32Array), count = x.jobs(list.ref)
   const only = query.get('only')?.split(',').map(Number)
   const jobs = [...list.data.slice(0, count)].filter(j => !only || j >= 1000 || only.includes(j))
+  // letters and signs before anything else, so that there is something to read while the rest is made
+  for (const j of [1006, 1005]) jobs.push(...jobs.splice(jobs.indexOf(j), 1))
   const total = jobs.length, times = api.times = {}
   const url = URL.createObjectURL(new Blob([smith], {type:'text/javascript'}))
   let done = 0
@@ -103,6 +105,7 @@ function input() {
     if ([8, 9, 18, 32, 37, 38, 39, 40, 112, 114, 191].includes(e.keyCode)) e.preventDefault()
     api.touched?.()
   })
+  addEventListener('paste', e => { for (const c of (e.clipboardData?.getData('text') ?? '').slice(0, 120)) put(6, c.codePointAt(0)) })
   addEventListener('keyup', e => put(2, e.keyCode))
   addEventListener('blur', () => { put(7, 0); at.inside = 0; at.buttons = 0 })
   return {events, at, put}
@@ -112,6 +115,13 @@ function input() {
 const store = {
   read() { const words = []; try { for (const k of Object.keys(localStorage).filter(k => k.startsWith('leyfall.'))) { const v = JSON.parse(localStorage[k]); words.push(+k.slice(8), v.length, ...v) } } catch {} return Uint32Array.from(words) },
   write(key, words) { try { localStorage['leyfall.' + key] = JSON.stringify([...words]) } catch {} },
+}
+
+// Pages opened as a file have no clipboard of their own; the old way still works there.
+function copy(text) {
+  const old = () => { const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select(); try { document.execCommand('copy') } catch {} t.remove(); view.focus() }
+  navigator.clipboard?.writeText ? navigator.clipboard.writeText(text).catch(old) : old()
+  api.copied = text
 }
 
 async function launch() {
@@ -146,7 +156,7 @@ async function launch() {
     if (what === 1) document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {})
     else if (what === 2 || what === 3) net.join(a, what === 3)
     else if (what === 4) net.leave()
-    else if (what === 5) navigator.clipboard?.writeText(net.link(a)).catch(() => {})
+    else if (what === 5) copy(net.link(a))
     else if (what === 6) view.requestPointerLock?.()
     else if (what === 7) document.exitPointerLock?.()
   }
@@ -155,10 +165,11 @@ async function launch() {
     const k = keys.data
     k.fill(0, 0, 16)
     k[0] = dt; k[1] = w; k[2] = h; k[3] = scale; k[4] = hand.at.x; k[5] = hand.at.y; k[6] = hand.at.buttons; k[7] = hand.at.inside
-    k[8] = ready; k[9] = seed & 0xffff; k[10] = net.state()
-    k[15] = hand.events.length
-    hand.events.forEach((e, i) => k.set(e, 16 + i * 4))
-    hand.events.length = 0
+    k[8] = ready; k[9] = seed & 0xffff; k[10] = net.state(); k[11] = net.lonely() ? 1 : 0
+    // what does not fit waits for the next picture: the hand in Slime holds 64
+    const now = hand.events.splice(0, 60)
+    k[15] = now.length
+    now.forEach((e, i) => k.set(e, 16 + i * 4))
     let n = 0
     const p = post.data
     while (inbox.length && n + inbox[0].length + 1 <= p.length) { const m = inbox.shift(); p[n] = m.length; p.set(m, n + 1); n += m.length + 1 }
@@ -168,15 +179,19 @@ async function launch() {
     gpu.play(pool(), tape(), tn, other, dry)
   }
   Object.assign(api, {x, state, slice, gpu, hand, frame, net, audio})
-  await forge(gpu, v => { ready = v })
-  if (harness) { api.ready = true; return }
+  if (harness) { // `only=none` makes nothing at all, for tools that never look at a picture
+    if (query.get('only') === 'none') gpu.early = true; else await forge(gpu, v => { ready = v })
+    ready = 1; api.ready = true; return
+  }
+  gpu.early = true
+  forge(gpu, v => { ready = v }).then(() => { gpu.early = false }, fail)
   let last = performance.now(), quality = 1, slow = 0
   function loop(now) {
     const dt = Math.min(.1, Math.max(0, (now - last) / 1000))
     last = now
     try {
       // Draw fewer pixels when the machine cannot keep up, more again when it can.
-      if (document.visibilityState === 'visible') slow += ((dt > 1 / 45 ? 1 : dt < 1 / 57 ? -.35 : 0) - slow * .02)
+      if (ready === 1 && document.visibilityState === 'visible') slow += ((dt > 1 / 45 ? 1 : dt < 1 / 57 ? -.35 : 0) - slow * .02)
       if (slow > 18 && quality > .5) { quality -= .12; slow = 0 } else if (slow < -14 && quality < 1) { quality += .06; slow = 0 }
       const r = view.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2) * quality
       frame(dt, Math.max(2, Math.round(r.width * dpr)), Math.max(2, Math.round(r.height * dpr)), dpr)
