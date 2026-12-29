@@ -4,7 +4,7 @@ Spells are the loudest thing in the picture. They are painted, not blurred: brus
 
 - `packages/view/src/fx.slime` decides who is asked when: `feel` once a tick (events), `drift` once a picture (units, bolts, places, the land), `show_aim` for the pointer.
 - `fx/engine` holds the pools and draws them. `fx/verbs` is the vocabulary. **Write effects with verbs**; go down to `Speck`, `Print`, `Form`, `Zap` only for what no verb says.
-- `fx/surges`, `fx/common`, `fx/world` are what every match is full of. Each champion has a file.
+- `fx/surges`, `fx/common`, `fx/world` are what every match is full of, `fx/beasts` is the small camps and the two large minions. Each champion has a file.
 - `shaders/fx` draws all of it. The 64 shapes are painted by `packages/forge/src/sprites.slime`, the meshes by `packages/forge/src/shapes.slime`.
 - `fx/stage` makes up units, events, bolts and zones, and `tools/fxsheet.mjs` takes contact sheets of them.
 

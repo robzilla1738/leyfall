@@ -184,8 +184,9 @@ fn attack_heard(mut e: Ear, w: World, air: Air, seat: i32, v: Event, g: f32, mut
             let what = if c == 8 && u.own[0] > 0.95 { V_MORE } else if c == 0 && u.own[1] > 0.5 { V_MORE + 2 } else { V_SWING }
             soon(mut e, max(v.amount - 0.07, 0.0), n_champ(c, what), v.at, g, v.who) },
         K_MINION => { let kind = match u.form { 0 => N_SCRAPPER, 1 => N_SPARKER, 2 => N_LOBBER, _ => N_BRUTE }
-            from(mut e, air, kind, v.at, small * (if kind == N_LOBBER || kind == N_BRUTE { 0.9 } else { 0.75 }), 0.13, mut d) },
-        K_BEAST => { soon(mut e, 0.15, n_beast(u.form, BEAST_STRIKE), v.at, 0.9, v.who) },
+            // the shot and the great fists are heard when they are seen to strike
+            if u.form >= 2 { soon(mut e, v.amount - (if u.form == 3 { 0.06 } else { 0.0 }), kind, v.at, small * 0.9, v.who) } else { from(mut e, air, kind, v.at, small * 0.75, 0.13, mut d) } },
+        K_BEAST => { soon(mut e, if u.form < 4 { v.amount - 0.055 } else { 0.15 }, n_beast(u.form, BEAST_STRIKE), v.at, 0.9, v.who) },
         K_TOWER => { from(mut e, air, N_SPIRE_CHARGE, v.at, 1.0, 0.1, mut d)
             soon(mut e, v.amount, N_SPIRE_FIRE, v.at, 1.0, v.who)
             if v.target == seat { e.heat += 0.2
@@ -253,6 +254,8 @@ fn zone_heard(mut e: Ear, w: World, air: Air, v: Event, g: f32, mut d: Deck) {
     if v.a >= 100 { let u = if v.who >= 0 { w.units[v.who].form } else { 0 }
         let kind = match v.a { L_LOBBER => N_LOBBER_LANDS, L_BEAST => n_beast(u, BEAST_STRIKE), L_WYRM => n_beast(4, BEAST_STRIKE), L_HOLLOWHORN => n_beast(5, BEAST_STRIKE), L_RAIN => N_MEND, _ => 0 }
         from(mut e, air, kind, v.at, 1.0, 0.12, mut d)
+        // Grumblestone does not slap the ground, he falls on it
+        if v.a == L_BEAST && u == 0 { from(mut e, air, N_LOBBER_LANDS, v.at, 1.3, 0.12, mut d) }
         return }
     let c = v.a / 10
     let voice = zone_voice(c, v.a % 10)

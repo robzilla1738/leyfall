@@ -422,11 +422,52 @@ fn fair_trial(mut w: World, mut t: Tally) {
     expect(mut t, ahead >= 2 && ahead <= 8, "neither side is ahead more often ({ahead} of 10)")
 }
 
+// ---------------------------------------------------------------- the small camps
+/// The monster of this form nearest to `p`.
+fn beast_near(w: World, form: i32, p: vec2) -> i32 { let mut best = -1
+    for i in SEATS..UNITS { if w.units[i].kind == K_BEAST && w.units[i].form == form && (best < 0 || dist(w.units[i].pos, p) < dist(w.units[best].pos, p)) { best = i } }
+    best }
+/// Champion 0 stands before monster `i`, with life enough for all of this, and strikes it until it begins its pattern.
+fn provoke(mut w: World, i: i32) -> bool {
+    let p = w.units[i].pos
+    let by = open_spot(w, p + dir2(vec2(0.0, 0.0) - p) * 2.4, 0.6)
+    put(mut w, 0, by)
+    for _ in 0..240 { w.units[0].hp_max = 9000.0
+        w.units[0].hp = 9000.0
+        let _ = harm(mut w, 0, i, 0.1, H_TRUE, ASIDE, 0)
+        step_on(mut w)
+        if w.units[i].act == A_Q { return true } }
+    false }
+fn camp_trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    wait(mut w, 50.0)
+    for c in 0..12 { if camp_beast(c) != 2 { continue }
+        let mut ring = true
+        for i in SEATS..UNITS { if w.units[i].kind != K_BEAST || w.units[i].home != c { continue }
+            if !close_to(dist(w.units[i].pos, camp(c)), 1.1, 0.25) { ring = false }
+            for j in i + 1..UNITS { if w.units[j].kind == K_BEAST && w.units[j].home == c && dist(w.units[i].pos, w.units[j].pos) < 1.5 { ring = false } } }
+        expect(mut t, ring, "the Wisps of camp {c} circle its middle and keep apart") }
+    for side in 0..2 { let near = if side == 0 { vec2(-60.0, 0.0) } else { vec2(60.0, 0.0) }
+        for form in 0..2 { let i = beast_near(w, form, near)
+            expect(mut t, provoke(mut w, i), "monster {form} begins its pattern")
+            let before = w.units[i].pos
+            give(mut w, i, S_STUN, 0.4, 0.0, 0)
+            let life = w.units[0].hp
+            wait(mut w, 0.9)
+            expect(mut t, w.units[0].hp > life - 90.0 && !has(w, 0, S_TOSS) && dist(w.units[i].pos, before) < 2.0, "monster {form} forgets its pattern when it is held")
+            w.units[i].own[1] = 0.0
+            expect(mut t, provoke(mut w, i), "monster {form} begins again")
+            let last = w.units[0].hp
+            let _ = harm(mut w, 0, i, 99999.0, H_TRUE, ASIDE, 0)
+            wait(mut w, 1.2)
+            expect(mut t, w.units[0].hp >= last, "monster {form} strikes nobody once it has fallen") } }
+}
+
 /// All of them, or with `one` above 0 only the trial of champion `one` - 1.
 pub fn trials(mut w: World, one: i32) -> i32 uses { Clock } {
     let mut t = Tally { ok: 0, bad: 0 }
-    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "Kessa", "Mossgar", "Ysmere", "Veyra", "Kindle", "Thimble", "Azhur", "Tock", "Halvard", "Oolo", "combos", "whole matches", "fairness"]
-    for k in 0..24 { if one > 0 && k != 10 + one { continue }
+    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "the small camps", "Kessa", "Mossgar", "Ysmere", "Veyra", "Kindle", "Thimble", "Azhur", "Tock", "Halvard", "Oolo", "combos", "whole matches", "fairness"]
+    for k in 0..25 { if one > 0 && k != 11 + one { continue }
         let from = Clock.now_ns()
         let before = t.bad
         match k {
@@ -441,18 +482,19 @@ pub fn trials(mut w: World, one: i32) -> i32 uses { Clock } {
             8 => { shop_trial(mut w, mut t) }
             9 => { home_trial(mut w, mut t) }
             10 => { end_trial(mut w, mut t) }
-            11 => { kessa.trial(mut w, mut t) }
-            12 => { mossgar.trial(mut w, mut t) }
-            13 => { ysmere.trial(mut w, mut t) }
-            14 => { veyra.trial(mut w, mut t) }
-            15 => { kindle.trial(mut w, mut t) }
-            16 => { thimble.trial(mut w, mut t) }
-            17 => { azhur.trial(mut w, mut t) }
-            18 => { tock.trial(mut w, mut t) }
-            19 => { halvard.trial(mut w, mut t) }
-            20 => { oolo.trial(mut w, mut t) }
-            21 => { combo_trial(mut w, mut t) }
-            22 => { match_trial(mut w, mut t) }
+            11 => { camp_trial(mut w, mut t) }
+            12 => { kessa.trial(mut w, mut t) }
+            13 => { mossgar.trial(mut w, mut t) }
+            14 => { ysmere.trial(mut w, mut t) }
+            15 => { veyra.trial(mut w, mut t) }
+            16 => { kindle.trial(mut w, mut t) }
+            17 => { thimble.trial(mut w, mut t) }
+            18 => { azhur.trial(mut w, mut t) }
+            19 => { tock.trial(mut w, mut t) }
+            20 => { halvard.trial(mut w, mut t) }
+            21 => { oolo.trial(mut w, mut t) }
+            22 => { combo_trial(mut w, mut t) }
+            23 => { match_trial(mut w, mut t) }
             _ => { fair_trial(mut w, mut t) }
         }
         let word = if t.bad == before { "good" } else { "WRONG" }
