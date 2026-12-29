@@ -8,7 +8,7 @@ use crate.fx.engine.*
 use crate.fx.verbs.*
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
-const HANGS: f32 = 2.7         // the underside of a hailcloud
+const HANGS: f32 = 3.0         // the underside of a hailcloud
 const CLOUD_BODY: i32 = 22     // his other two shapes
 const WALL_BODY: i32 = 23
 const RING: f32 = 4.2          // the radius the piece of wall is bent to
@@ -119,17 +119,17 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
             // out of the claw as it comes down, and forked: a trunk for half the way, then two arms to the corners of the lane
             let a = if e.who >= 0 && dist(w.units[e.who.to_usize()].pos, e.at) < 2.0 { reach(x, w, e.who, vec3(-0.46, 1.3, 1.3)) } else { over(e.at + d * 0.8, 1.3) }
             let m = over(e.at + d * (long * 0.52), 0.55)
-            zigzag(mut x, a, m, STORM, 0.44, 2, 0.40)
+            zigzag(mut x, a, m, STORM, 0.36, 2, 0.40)
             zigzag(mut x, a, m, STORM, 0.18, 2, 0.30)
             for k in 0..2 { let f = 1.0 - 2.0 * k.to_f32()
                 let b = over(e.at + d * (long * (0.99 - 0.06 * k.to_f32())) + s * (0.62 * f), 0.15)
-                zigzag(mut x, m, b, STORM, 0.32, 2, 0.40)
+                zigzag(mut x, m, b, STORM, 0.26, 2, 0.42)
                 flash(mut x, b + UP * 0.3, STORM, 1.0)
                 burst(mut x, b + UP * 0.2, STORM, 6, 7.0, 0.42)
                 stain(mut x, b, STORM, 0.9, 1.4) }
             fissure(mut x, at, d, STORM, long, 0.75, 1.1)
-            for k in 0..4 { let p = over(e.at + d * (long * (k.to_f32() + 0.7) / 4.0), 1.0)
-                x.light(p, 5.0, hue(STORM).ink * 1.7, 0.35) } }
+            for k in 0..3 { let p = over(e.at + d * (long * (k.to_f32() + 0.8) / 3.0), 1.0)
+                x.light(p, 4.5, hue(STORM).ink * 1.3, 0.35) } }
         63 => { flash(mut x, at + UP * (HANGS * 0.6), FROST, 1.1)
             shock(mut x, at, FROST, r * 1.05, 0.30)
             hail(mut x, at + UP * HANGS, 14, 3.4)
@@ -219,7 +219,11 @@ fn hangs(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
     let left = z.life - age
     let open = ease_over(sat(0.4 + age / 0.35))
     let p = at + vec3(0.0, HANGS + 0.07 * sine(x.time * 1.7 + z.pos.x), 0.0)
-    x.stand(Prop { mesh: CLOUD_BODY, at: p, size: 1.12 * open, yaw: z.pos.x * 1.7 + 0.25 * age, gone: sat(1.0 - left / 0.45), clear: 1.0, team: -1 })
+    // one can see through it to whoever stands behind
+    let mut near = 9.0
+    for i in 0..10 { let u = w.units[i.to_usize()]
+        if u.kind == K_CHAMP && u.hp > 0.0 && (u.team == x.team || u.seen[x.team.to_usize()]) { near = min(near, dist(u.pos, z.pos)) } }
+    x.stand(Prop { mesh: CLOUD_BODY, at: p, size: 1.12 * open, yaw: z.pos.x * 1.7 + 0.25 * age, gone: sat(1.0 - left / 0.45), clear: 0.40 + 0.60 * ramp(1.9, 3.0, near), team: -1 })
     lasting(mut x, D_RIME, 0, at, FROST, z.radius, age, z.life)
     border(mut x, at, z.radius, z.team)
     if left < 0.3 { return }
@@ -228,7 +232,7 @@ fn hangs(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
         let m = Speck { at: over(q, HANGS - 0.15), go: vec3(o.x, -8.0, o.y), life: 0.55, hold: 0.8, size: x.dice.span(0.08, 0.15), grow: 0.08, long: 0.02, spin: 5.0, ink: h.ink * 1.2, core: h.core, cover: 0.9, shape: SPR_CHUNK, floor: 1, ..speck() }
         x.fling(m) }
     if x.many(2.0) > 0 { let q = x.somewhere(z.pos, 0.8)
-        zigzag(mut x, over(q, HANGS + 0.1), over(q * 1.0, HANGS + 0.5), STORM, 0.06, 1, 0.12)
+        zigzag(mut x, over(q, HANGS + 0.1), over(q, HANGS + 0.5), STORM, 0.06, 1, 0.12)
         x.light(p + UP * 0.3, 3.5, s.two * 1.4, 0.10) }
     // to himself: this one he can go to now
     if z.owner == x.seat && x.seat >= 0 { let me = w.units[z.owner.to_usize()]
@@ -275,11 +279,13 @@ pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
         if left <= 0.0 || w.units[j.to_usize()].kind == K_NONE || w.units[j.to_usize()].act == A_DEATH { continue }
         let foot = part(x, w, j, 0.0)
         let much = sat(left / 0.6)
-        // a hoop of static that turns round them
+        let r = w.units[j.to_usize()].radius * 1.5 + 0.30
+        let up = head(w.units[j.to_usize()])
+        // a hoop of static that turns round their feet, wide enough to be seen past them from above
         for q in 0..3 { let a = x.time * 5.0 + q.to_f32() * TAU / 3.0
             let b = a + 1.5
-            let y = 0.45 + 0.5 * (0.5 + 0.5 * sine(x.time * 3.0 + k.to_f32()))
-            thread(mut x, foot + vec3(sine(a) * 0.75, y, cosine(a) * 0.75), foot + vec3(sine(b) * 0.75, y + 0.15, cosine(b) * 0.75), 0.085 * much, 0.5, if q == 0 { h.ink * 1.7 } else { h.two * 1.7 }) }
+            let y = up * (0.16 + 0.08 * sine(x.time * 3.0 + k.to_f32()))
+            thread(mut x, foot + vec3(sine(a) * r, y, cosine(a) * r), foot + vec3(sine(b) * r, y + 0.15, cosine(b) * r), 0.11 * much, 0.5, if q == 0 { h.ink * 1.7 } else { h.two * 1.7 }) }
         if x.many(4.0) > 0 { let o = x.any_way()
-            cling(mut x, foot + UP * 0.9 + o * 0.5, j, 0.26) } }
+            cling(mut x, foot + UP * (up * 0.5) + o * (r * 0.8), j, 0.28) } }
 }
