@@ -1,8 +1,8 @@
 // Leyfall on Cloudflare: the page is a file next to this program, and every room of friends is a Durable Object. The rules of a room are the ones
 // of the relay (packages/net, written in Slime): here they run as WebAssembly, and this file is only the sockets around them.
-//   tools/build.sh && npx wrangler deploy
+//   tools/build.sh && tools/live.sh && npx wrangler deploy
 import {DurableObject} from 'cloudflare:workers'
-import program from '../build/net.wasm'
+import program from '../live/net.wasm'
 
 const SIGNS = 'BCDFGHJKLMNPQRSTVWXZ', CODES = 20 ** 5
 const text = code => { let v = code - 1, t = ''; for (let i = 0; i < 5; i++) { t = SIGNS[v % 20] + t; v = Math.floor(v / 20) } return t }
