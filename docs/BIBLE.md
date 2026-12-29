@@ -237,7 +237,7 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 **Kit.**
 - *Soft Body (passive)*: when struck he sheds droplets; gathering them heals 80% of the blow, up to 3% of his health. Once every 180 s, instead of dying he melts into a puddle with 25% health; if it lasts 3.5 s he rises again with 30%.
 - *Q Gloop*: stretches an arm of slime 6.5 and drags the first foe to him.
-- *W Swallow* (Astral): engulfs a foe for 1.1 s (harmed, held) or a friend (safe), then spits them toward the pointer. For 1 s after, a foe is too slippery to be held or moved again.
+- *W Swallow* (Astral): engulfs a foe for 1.1 s (harmed, held) or a friend (safe), then spits them toward the pointer. For 1 s after, a foe is too slippery for his own arm and landing; his friends may hold it.
 - *E Big Bounce*: slings himself up to 7 and tosses those he lands on.
 - *R Royal Jelly*: grows huge for 8 s: more health, attacks splash, the ground turns to his Bloom.
 
