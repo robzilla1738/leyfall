@@ -216,7 +216,7 @@ A star falls, freezes the ground, and leaves ice standing.
 
 ## Budgets
 
-Room for 4000 particles, 256 marks, 256 shapes (40 of one mesh, light and paint apart), 96 strokes, 80 trails, 48 lamps. When a pool is full the oldest goes. In one picture an ability should stay under 150 particles, 6 marks and 25 shapes, a Surge under the same; `common:30` reaches about 74 marks and 79 shapes.
+Room for 4000 particles, 256 marks, 256 shapes (64 of one mesh, light and paint apart), 96 strokes, 80 trails, 48 lamps. When a pool is full the oldest goes. In one picture an ability should stay under 150 particles, 6 marks and 25 shapes, a Surge under the same; `common:30` reaches about 74 marks and 79 shapes.
 
 `fx_load(state, k)` tells what is there: 0 particles, 1 marks, 2 shapes, 3 ribbon corners, 4 how full the picture is, 5 how far the land is dark behind a peak, both in hundredths.
 
