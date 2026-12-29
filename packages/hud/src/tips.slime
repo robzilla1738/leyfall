@@ -2,6 +2,7 @@
 use kit.*
 use field.*
 use sim.*
+use sim.growth.{BLINK_FAR}
 use pane.*
 use lore.*
 use crate.desk.*
@@ -117,16 +118,16 @@ fn write(mut t: Slip, d: Desk, w: World, mut pen: Pen, seat: i32, id: i32) {
         t.words(mut pen, ability_words(w, seat, 4))
     } else if id == ID_SLOT + S_BLINK {
         t.head(mut pen, SG_BLINK, "Blink", "D")
-        t.words(mut pen, "Jumps you 4.5 toward the pointer at once, over walls too.")
-        wait(mut t, mut pen, s, S_BLINK, 180.0)
+        t.words(mut pen, "Jumps you {BLINK_FAR:.1} toward the pointer at once, over walls too.")
+        wait(mut t, mut pen, w, seat, S_BLINK)
     } else if id == ID_SLOT + S_SPELL {
         t.head(mut pen, SG_SPELL + s.spell, spell_name(s.spell), "F")
         t.words(mut pen, spell_text(s.spell))
-        wait(mut t, mut pen, s, S_SPELL, 0.0)
+        wait(mut t, mut pen, w, seat, S_SPELL)
     } else if id == ID_SLOT + S_WATCHER {
         t.head(mut pen, SG_WATCHER, "Watcher", "4")
         t.words(mut pen, "Plants a small stone eye that sees around it for 90 s. Two can stand at a time.")
-        wait(mut t, mut pen, s, S_WATCHER, 0.0)
+        wait(mut t, mut pen, w, seat, S_WATCHER)
     } else if id >= ID_RELIC && id < ID_RELIC + 6 { relic_slip(mut t, mut pen, max(s.relics[(id - ID_RELIC).to_usize()], 0), s.relic_cool[(id - ID_RELIC).to_usize()])
     } else if id == ID_FACE { person(mut t, mut pen, s, u)
     } else if id >= ID_TARGET && id < ID_TARGET + 6 { let k = if d.chosen >= 0 && d.chosen < 10 { w.seats[d.chosen.to_usize()].relics[(id - ID_TARGET).to_usize()] } else { -1 }
@@ -165,10 +166,9 @@ fn write(mut t: Slip, d: Desk, w: World, mut pen: Pen, seat: i32, id: i32) {
         t.head(mut pen, SG_STAT + st, stat_name(st), "")
         t.words(mut pen, stat_text(st)) }
 }
-fn wait(mut t: Slip, mut pen: Pen, s: Seat, slot: i32, usual: f32) {
-    let long = if s.cool_max[slot.to_usize()] > 0.0 { s.cool_max[slot.to_usize()] } else { usual }
-    if long > 0.0 { let n = whole(long)
-        t.quiet(mut pen, "Rests {n} s.") } }
+/// How long it rests after a use, as the rules have it: true before the first use too.
+fn wait(mut t: Slip, mut pen: Pen, w: World, seat: i32, slot: i32) { let n = whole(rest_of(w, seat, slot))
+    t.quiet(mut pen, "Rests {n} s.") }
 fn ability(mut t: Slip, mut pen: Pen, w: World, seat: i32, s: Seat, slot: i32) {
     let k = slot.to_usize()
     let m = magic_of(s.champ, slot)
@@ -178,9 +178,8 @@ fn ability(mut t: Slip, mut pen: Pen, w: World, seat: i32, s: Seat, slot: i32) {
     let key = match slot { 0 => "Q", 1 => "W", 2 => "E", _ => "R" }
     t.head(mut pen, SG_ABILITY + s.champ * 5 + slot, ability_name(s.champ, slot), if r == 0 { "{key}  {what} magic, not learnt" } else { "{key}  {what} magic, rank {r} of {top}" })
     let c = whole(cost(w, seat, slot))
-    let long = s.cool_max[k]
-    if long > 0.0 { let w = "{long:.1}"
-        t.pair(mut pen, "{c} mana", MANA_INK, "rests {w} s", QUIET) } else { t.pair(mut pen, "{c} mana", MANA_INK, "", QUIET) }
+    let long = rest_of(w, seat, slot)
+    t.pair(mut pen, "{c} mana", MANA_INK, "rests {long:.1} s", QUIET)
     t.words(mut pen, ability_words(w, seat, slot))
     t.line(mut pen)
     let surge = surge_name(m)
@@ -219,7 +218,7 @@ fn person(mut t: Slip, mut pen: Pen, s: Seat, u: Unit) {
 }
 fn condition(mut t: Slip, mut pen: Pen, u: Unit, k: i32) {
     if k == 40 { t.head(mut pen, SG_CROWN, "Hollow Crown", "From Hollowhorn")
-        t.words(mut pen, "Minions near you are stronger, your Bloom spreads twice as wide, and you go home faster.")
+        t.words(mut pen, "Runelings near you are stronger, your Bloom spreads twice as wide, and you go home faster.")
         return }
     if k == 41 { t.head(mut pen, SG_RUNE_STONE, "Rune of Stone", "From Grumblestone")
         t.words(mut pen, "Out of a fight you grow a shield.")

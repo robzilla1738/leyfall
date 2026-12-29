@@ -65,7 +65,7 @@ In half a second one has to see: where am I, who is with me and who against me, 
 
 **Whatever stands across the picture tells so** with `desk.says(SAID_..., rect)`: words, banners, hints, cards. Plates and numbers keep off it, words stand above it, and `tools/bars.mjs` counts where it was.
 
-**The announcer** waits until a fight is over. What is about people is dropped after 7 seconds, because the news has it, the rest after 25. **Hints** do not begin in a fight; one that a fight cuts short in its first five seconds comes again later. **The choice of a sigil** folds into its stone when a fight breaks out and opens again afterwards, unless the player opens it himself.
+**The announcer** waits until a fight is over. What is about people is dropped after 7 seconds, because the news has it, the rest after 25, and a line that names a time as soon as it is five seconds too late. **Hints** do not begin in a fight; one that a fight cuts short in its first five seconds comes again later, and while the shop, the scores or the menu are open none begins and the time of the one that is there stands still. **The choice of a sigil** folds into its stone when a fight breaks out and opens again afterwards, unless the player opens it himself. The card of a fall stands above it; on a glass too low for both (`cramped`) the choice stays folded until the player is back.
 
 ## Drawing with `Pen`
 
@@ -117,7 +117,7 @@ Numbers are in `packages/pane/src/signs.slime` (sixteen across, thirteen down, 1
 
 `lay` paints without a shadow, `stand_lit` with light behind, `glow_on` only light, `cut` takes away, `hold` and `free` keep paint inside a shape. One idea to a sign, large, with light from the top left; it must still read at 30 pixels. New signs with a full ground belong into `has_ground`.
 
-Letters: `carved_face.slime` and `plain_face.slime` in pane, one arm for each character, measured and painted from the same strokes. `$SLIME test packages/pane --backend jit` says whether the sheet still holds them all.
+Letters: `carved_face.slime` and `plain_face.slime` in pane, one arm for each character, measured and painted from the same strokes. A Latin letter with a mark on it is drawn as the plain one (`plain_of`), and a field takes no letter that cannot be drawn (`drawn`). `$SLIME test packages/pane --backend jit` says whether the sheet still holds them all.
 
 ## Portraits
 

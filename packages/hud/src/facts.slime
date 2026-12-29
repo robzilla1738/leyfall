@@ -25,7 +25,27 @@ pub fn next_wish(s: Seat) -> i32 {
         if carries(s, i) == 0 { return i } }
     -1
 }
-/// The wish itself when there is gold for it, or else its dearest missing part that can be paid. -1 for none.
+/// Why a seat that has the gold cannot take relic `i`. Asks what the rules ask in `has_room`.
+pub fn no_room(w: World, seat: i32, i: i32) -> str {
+    let s = w.seats[seat.to_usize()]
+    let g = relic(i).group
+    if i == 4 && carries(s, 4) > 0 { return "You carry five" }
+    if g >= G_SHOES && carries(s, i) > 0 { return "You have it" }
+    if g == G_SHOES { for k in s.relics { if k >= 0 && relic(k).group == G_SHOES { return "One pair of shoes" } } }
+    "No room"
+}
+/// A relic of the first minutes that is still carried: the one to sell when there is no room. -1 for none.
+pub fn outgrown(s: Seat) -> i32 { let mut old = -1
+    for k in s.relics { if old < 0 && k >= 0 && relic(k).group == G_START { old = k } }
+    old }
+/// The road of one's own side that is short of somebody, as the bots have shared them out: 0 upper, 1 middle, 2 lower. The middle one when none is.
+pub fn free_road(w: World, seat: i32) -> i32 {
+    let mut on = [0; 3]
+    for s in seat / 5 * 5..seat / 5 * 5 + 5 { let q = w.seats[s.to_usize()]
+        if s != seat && q.bot > 0 && q.plan[0] >= 0 && q.plan[0] < 3 { on[q.plan[0].to_usize()] += 1 } }
+    if on[1] == 0 { 1 } else if on[0] == 0 { 0 } else if on[2] < 2 { 2 } else { 1 }
+}
+/// The wish itself when there is gold for it, or else its dearest missing part that can be paid and carried. -1 for none.
 pub fn affordable_step(w: World, seat: i32, want: i32) -> i32 {
     if want < 0 { return -1 }
     let s = w.seats[seat.to_usize()]
@@ -33,7 +53,7 @@ pub fn affordable_step(w: World, seat: i32, want: i32) -> i32 {
     let r = relic(want)
     let mut best = -1
     let mut have = s.relics
-    for p in r.parts { if p < 0 { continue }
+    for p in r.parts { if p < 0 || !has_room(w, seat, p) { continue }
         let mut held = false
         for k in 0usize..6usize { if have[k] == p && !held { have[k] = -1
             held = true } }

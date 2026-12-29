@@ -28,8 +28,18 @@ pub fn code_of(i: i32) -> u32 {
 pub fn glyph_of(c: u32) -> i32 {
     if c >= 32u32 && c < 127u32 { return c.to_i32() - 32 }
     for i in 95..GLYPHS { if code_of(i) == c { return i } }
-    match c { 233u32 | 232u32 | 234u32 => 69, 8226u32 => 103, 8722u32 => 95, 9 | 10 | 160 => 0, _ => 31 }
+    match c { 8226u32 => 103, 8722u32 => 95, 9 | 10 | 160 => 0, _ => plain_of(c).to_i32() - 32 }
 }
+/// Latin letters with a mark on them are drawn as the plain letter under it. A question mark for whatever cannot be drawn.
+fn plain_of(c: u32) -> u32 {
+    if c >= 192u32 && c < 384u32 { return PLAIN_OF.as_bytes()[(c - 192u32).to_usize()].to_u32() }
+    let small = c % 2u32 * 32u32
+    match c { 536 | 537 => 83u32 + small, 538 | 539 => 84u32 + small, 416 | 417 => 79u32 + small, 431 => 85u32, 432 => 117u32,
+        _ => if c < 7840u32 || c > 7929u32 { 63u32 } else { small + if c < 7864u32 { 65u32 } else if c < 7880u32 { 69u32 } else if c < 7884u32 { 73u32 } else if c < 7908u32 { 79u32 } else if c < 7922u32 { 85u32 } else { 89u32 } } }
+}
+const PLAIN_OF: str = "AAAAAAACEEEEIIIIDNOOOOO?OUUUUYTsaaaaaaaceeeeiiiidnooooo?ouuuuytyAaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs"
+/// Can this be written so that others read it?
+pub fn drawn(c: u32) -> bool { c == 63u32 || glyph_of(c) != 31 }
 /// Draws glyph `i` in one of the hands.
 pub fn write_glyph(mut q: Quill, hand: i32, i: i32) -> f32 {
     q.wipe()
@@ -186,6 +196,15 @@ fn spread(p: Glyph, n: Glyph, a: i32, b: i32, hand: i32) -> f32 {
     max(go, p.till - n.from - 16.0)
 }
 
+test "letters with marks are drawn as plain ones" {
+    let marked = "üñçßÅŁžșệƠ"
+    let plain = "uncsALzseO"
+    let mut n = 0usize
+    for c in marked.chars() { assert glyph_of(c.to_u32()) == plain.as_bytes()[n].to_i32() - 32
+        n += 1usize }
+    assert n == 10usize
+    assert drawn(63u32) && drawn(215u32) && drawn(252u32) && !drawn(247u32) && !drawn(1078u32) && !drawn(12354u32) && !drawn(128512u32)
+}
 test "the sheet holds every letter" {
     let mut l = Letters { all: [no_glyph(); 336], pairs: [0.0; 37632], fits: false }
     measure(mut l)

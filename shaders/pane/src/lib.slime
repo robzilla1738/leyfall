@@ -224,9 +224,11 @@ fn vessel(v: Leaf, time: f32) -> vec4 {
     let x = (p.x + lean * 0.6 + v.at.z) / (v.at.z * 2.0)
     let long = v.at.z * 2.0
     let y = p.y / h
+    // how far the picture has faded comes with the light ink, and dims everything here
+    let fade = v.a.w
     // dark below everything
-    let mut c = vec4(0.030, 0.024, 0.062, 1.0) * (0.86 * cover(d))
-    let body = cover(d + rim)
+    let mut c = vec4(0.030, 0.024, 0.062, 1.0) * (0.86 * cover(d) * fade)
+    let body = cover(d + rim) * fade
     c = vec4(c.xyz + vec3(0.075, 0.065, 0.13) * (body * sat(0.0 - y * 0.8) * 0.6), c.w)
     let full = v.q.x
     let was = v.q.y
@@ -243,7 +245,7 @@ fn vessel(v: Leaf, time: f32) -> vec4 {
     let front = exp(0.0 - max(edge, 0.0) / (h * 0.55))
     let mut liquid = mix3(v.b.xyz, v.a.xyz, sat(glow + 0.12)) + v.a.xyz * (max(glow - 0.8, 0.0) * 0.9 + front * 0.42) + vec3(0.9, 0.95, 1.0) * (pow(sat(vein), 3.0) * 0.16 * big + front * front * 0.18)
     liquid = liquid * (1.0 - 0.45 * ramp(0.35, 1.0, y))
-    c = over(c, liquid, lit * body * v.a.w)
+    c = over(c, liquid, lit * body)
     if v.q.z > 0.0 {
         let s0 = if full + v.q.z > 1.0 { 1.0 - v.q.z } else { full }
         let on = sat((x - s0) * long + 0.5) * sat((s0 + v.q.z - x) * long + 0.5)

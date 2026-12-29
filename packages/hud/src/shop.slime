@@ -76,9 +76,12 @@ fn advice(mut d: Desk, mut pen: Pen, w: World, seat: i32, s: Seat, r: Rect, here
     if shown != want { let whole_name = relic_name(want)
         let l = pen.fit(plain(14.0, FAINT), whole_name, 178.0)
         pen.text(icon.right() + 16.0, q.y + 78.0, l, "for {whole_name}") }
+    else if !has_room(w, seat, want) { let old = outgrown(s)
+        let what = if old >= 0 { "Sell {relic_name(old)} first" } else { "Sell something first" }
+        pen.tight(icon.right() + 16.0, q.y + 78.0, plain(14.0, HOLD_INK), what, 178.0); }
     let cost_now = price_for(w, seat, shown)
     let ready = here && step >= 0 && has_room(w, seat, shown)
-    if pen.button(ID_SHOP + 701, rect(q.x + 276.0, q.y + 23.0, 128.0, 42.0), if here && step >= 0 && !ready { "No room".to_string() } else { "Buy  {cost_now}" }, B_MAIN, ready) { d.order(O_BUY, shown) }
+    if pen.button(ID_SHOP + 701, rect(q.x + 276.0, q.y + 23.0, 128.0, 42.0), if here && step >= 0 && !ready { no_room(w, seat, shown).to_string() } else { "Buy  {cost_now}" }, B_MAIN, ready) { d.order(O_BUY, shown) }
     // what comes later
     let mut n = 0
     for k in 1..7 { let i = wish(s.champ, k)
@@ -154,7 +157,7 @@ fn ware(mut d: Desk, mut pen: Pen, w: World, seat: i32, s: Seat, r: Rect, i: i32
     pen.sign_in(r, SG_RELIC + i, 10.0, look, if pay { WHITE } else { vec4(0.70, 0.68, 0.80, 1.0) }, if pay { 0.0 } else { 0.35 }, 0.12 * warm)
     pen.frame(r, 10.0, look, mingle(if pay { mingle(ink, GOLD, 0.35) } else { GOLD_DEEP }, GOLD_LIGHT, max(warm, lit)), 1.6 + 0.8 * lit)
     if carries(s, i) > 0 { pen.gem(r.right() - 5.0, r.y + 5.0, 12.0, 12.0, 1.0, GOOD, deepen(GOOD, 0.4), GOLD_LIGHT, CLEAR) }
-    if id < ID_SHOP + 700 { pen.text(r.mid_x(), r.foot() + 14.5, strong(13.5, if pay { COIN } else { FAINT }).middle(), "{cost_now}") }
+    if id < ID_SHOP + 700 { pen.text(r.mid_x(), r.foot() + 14.5, strong(13.5, if pay && has_room(w, seat, i) { COIN } else { FAINT }).middle(), "{cost_now}") }
     pen.fade = keep
     pen.spot(id, r)
     if pen.clicked == id { if on && here && pay && pen.time - d.shop_click < 0.45 { d.order(O_BUY, i) }
@@ -234,7 +237,7 @@ fn detail(mut d: Desk, mut pen: Pen, w: World, seat: i32, s: Seat, u: Unit, r: R
             k += 1 } }
     let ready = here && s.gold >= now.to_f32() && has_room(w, seat, i)
     let lack = now - s.gold.trunc_i32()
-    let label = if here && lack > 0 { "{lack} gold more" } else { (if !here { "Only at the spring" } else if !has_room(w, seat, i) { "No room" } else { "Buy" }).to_string() }
+    let label = if here && lack > 0 { "{lack} gold more" } else { (if !here { "Only at the spring" } else if !has_room(w, seat, i) { no_room(w, seat, i) } else { "Buy" }).to_string() }
     if pen.button(ID_SHOP + 702, rect(x, carry - 52.0, r.w - 36.0, 38.0), label, B_MAIN, ready) { d.order(O_BUY, i) }
     // what one carries
     pen.divide(x, carry, r.w - 36.0)

@@ -20,14 +20,14 @@ fn look_for(mut d: Desk, w: World, seat: i32) {
         d.suggest(which) }
     // fell with the way out unused
     if s.deaths > 0 && s.cool[4] <= 0.0 && at_spring(w, seat) { d.suggest(HINT_BLINK) }
+    // the gold of the start is told of before the way out of the spring: whoever has walked off cannot buy
+    if at_spring(w, seat) && s.gold >= 500.0 { d.suggest(HINT_SHOP) }
+    if w.clock > 1.0 { d.suggest(HINT_MOVE) }
     if s.offers > 0 { d.suggest(HINT_SIGIL)
         return }
     if s.points > 0 && w.clock > 6.0 { d.suggest(HINT_RANK)
         return }
-    if w.clock > 1.0 { d.suggest(HINT_MOVE) }
     if u.hp < u.hp_max * 0.35 && u.quiet > 4.0 && !at_spring(w, seat) { d.suggest(HINT_HOME)
-        return }
-    if at_spring(w, seat) && s.gold >= 500.0 && w.clock > 8.0 { d.suggest(HINT_SHOP)
         return }
     let mut foe = false
     let mut small = false
@@ -47,7 +47,11 @@ fn cell(p: vec2) -> usize { let x = clamp((p.x / 120.0 + 0.5) * 96.0, 0.0, 95.0)
     let y = clamp((p.y / 120.0 + 0.5) * 96.0, 0.0, 95.0).trunc_i32()
     (y * 96 + x).to_usize() }
 pub fn hints(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
-    if d.page == PAGE_MENU { return }
+    // the shop has been found
+    if d.page == PAGE_SHOP && d.hint == HINT_SHOP { d.hint = -1
+        d.hint_gap = 1.0 }
+    // a page would cover it: it waits, and its time stands still
+    if d.page != PAGE_NONE || d.scores { return }
     if d.hint < 0 { d.hint_gap = if w.seats[seat.to_usize()].back_in > 0.0 { 1.5 } else { d.hint_gap - pen.dt }
         if d.hint_gap <= 0.0 && !d.fighting() { look_for(mut d, w, seat) }
         return }
@@ -64,7 +68,7 @@ pub fn hints(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     // a slip at the left edge, below one's friends
     let wide = 350.0
     let body = plain(17.5, CREAM)
-    let words = hint_text(d.hint)
+    let words = hint_text(d.hint, free_road(w, seat), grouped(w.seats[seat.to_usize()].gold.trunc_i32()))
     let high = pen.prose_high(wide - 92.0, body, words) + 62.0
     let mut friends = 0
     for i in 0..5 { let j = seat / 5 * 5 + i

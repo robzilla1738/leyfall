@@ -84,7 +84,7 @@ fn small_line(w: World, b: Banner, seat: i32) -> String {
         4 => if b.team == seat / 5 { "It was one of yours".to_string() } else { "The way lies open".to_string() },
         5 => if b.a == 4 { let gift = gift_text(b.b)
             let m = magic_name(b.b)
-            "Gift of {m}: {gift}" } else { "The Hollow Crown: strong minions and wide Bloom for 120 s".to_string() },
+            "Gift of {m}: {gift}" } else { "The Hollow Crown: strong runelings and wide Bloom for 120 s".to_string() },
         6 => if b.a == 4 { let m = magic_name(b.b)
             "It carries {m}. Its gift stays with those who slay it" } else { "Whoever fells it wears the Hollow Crown".to_string() },
         8 => { let who = champ_name(w.seats[b.a.to_usize()].champ)
@@ -94,6 +94,8 @@ fn small_line(w: World, b: Banner, seat: i32) -> String {
     }
 }
 fn banner_ink(b: Banner) -> vec4 { if b.kind == 0 { tint(0xc8a4ffu32, 1.0) } else if b.kind == BIG_TOWER { side_ink(1 - b.team) } else if b.kind == BIG_WAKE && b.a == 4 || b.kind == BIG_BEAST && b.a == 4 { magic_ink(b.b) } else if b.team == 0 || b.team == 1 { side_ink(b.team) } else { GOLD_LIGHT } }
+/// A line that names a time is too late once the time has moved on.
+fn stale(w: World, b: Banner) -> bool { b.kind == 0 && (b.a == SAY_WYRM_SOON && w.clock > first_wake(12) - 25.0 || b.a == SAY_LEYFALL_SOON && w.clock > LEYFALL - 55.0) }
 fn of_people(b: Banner) -> bool { b.kind == BIG_TAKEDOWN || b.kind == BIG_MULTI || b.kind == BIG_STREAK || b.kind == BIG_FIRST_FALL }
 pub fn banner(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     // one at a time, the oldest first
@@ -111,8 +113,11 @@ pub fn banner(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     if at < 0 { return }
     let i = at.to_usize()
     let last = d.banners[i].kind == BIG_END
-    // nothing is said across a fight; who fell in it is old news by then, the rest is said afterwards
-    if d.fighting() && !last {
+    if d.banners[i].age == 0.0 && stale(w, d.banners[i]) { d.banners[i].live = false
+        return }
+    // nothing is said across a fight; who fell in it is old news by then, the rest is said afterwards. Nor across the card of a fall
+    // that stands high up over a choice of sigils, nor across the choice itself where the glass is low
+    if (d.fighting() || d.offer_open && (w.seats[seat.to_usize()].back_in > 0.0 || cramped(p))) && !last {
         if d.banners[i].age > 0.0 && d.clash >= 1.0 { if d.banners[i].age > 1.8 { d.banners[i].live = false
                 return }
             d.banners[i].age = 0.0 }
@@ -243,6 +248,8 @@ pub fn fallen(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let up = pen.warm(ID_BLOCK + 9000, on, 5.0)
     if up < 0.01 { return }
     if d.page != PAGE_NONE || d.scores { return }
+    // asked for on a low glass, the choice of a sigil has the picture for itself
+    if s.offers > 0 && d.offer_open && cramped(p) { return }
     pen.fade = up
     // whose blows they were, the hardest first
     let mut sum = 0.0
@@ -255,7 +262,10 @@ pub fn fallen(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
         if best >= 0 { used[best.to_usize()] = true
             order[k] = best
             n += 1 } }
-    let r = around(p.mid, p.low - 118.0 - 24.0 * n.to_f32() * 0.5 + 30.0 * (1.0 - up), 460.0, 118.0 + 30.0 * n.to_f32())
+    let high = 118.0 + 30.0 * n.to_f32()
+    // it stands over a choice of sigils, or over the stone that waits for one
+    let foot = if s.offers <= 0 { p.low - 59.0 + 3.0 * n.to_f32() } else if d.offer_open { p.low - OFFER_HIGH - 8.0 } else { stone_y(w, seat, p) - 42.0 }
+    let r = rect(p.mid - 230.0, pen.toward(ID_BLOCK + 9002, foot, 9.0) - high + 30.0 * (1.0 - up), 460.0, high)
     pen.panel(r, tint(0x8f7fe8u32, 1.0))
     d.says(SAID_PAGE, r)
     let secs = wait_text(s.back_in)

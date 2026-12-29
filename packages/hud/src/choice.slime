@@ -19,10 +19,12 @@ pub fn choice(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     d.offer_t += pen.dt
     // it opens by itself in a calm moment, and stays folded when the player folds it
     let fallen = s.back_in > 0.0
-    if d.offer_new && (u.quiet > 2.5 && !d.fighting() || fallen) { d.offer_open = true
+    // on a low glass it leaves the room to the card that tells of the fall
+    let later = fallen && cramped(p)
+    if d.offer_new && !later && (u.quiet > 2.5 && !d.fighting() || fallen) { d.offer_open = true
         d.offer_new = false }
     // never across a fight: when one breaks out it folds, and comes back afterwards
-    if d.offer_open && !d.offer_asked && !fallen && d.fighting() { d.offer_open = false
+    if d.offer_open && !d.offer_asked && (later || !fallen && d.fighting()) { d.offer_open = false
         d.offer_new = true }
     d.offer_asked = d.offer_asked && d.offer_open
     let up = pen.warm(ID_OFFER + 90, on && d.offer_open, 9.0)
@@ -35,7 +37,7 @@ pub fn choice(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
         pen.fade = fold
         let beat = 0.5 + 0.5 * sine(pen.time * 3.2)
         let x = p.mid
-        let y = p.low - 22.0 + states_row(w, seat, p) - p.hand.y
+        let y = stone_y(w, seat, p)
         d.says(SAID_PAGE, rect(x - 66.0, y - 36.0, 132.0, 92.0))
         let ink = sigil_ink(s.offer[0])
         let hot = pen.heat(ID_OFFER_FOLD, false)
@@ -48,7 +50,7 @@ pub fn choice(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
                 d.offer_asked = true } }
         pen.fade = 1.0 }
     if up < 0.01 { return }
-    d.says(SAID_PAGE, rect(p.mid - wide * 1.5 - gap, foot - high - 60.0, wide * 3.0 + gap * 2.0, high + 100.0))
+    d.says(SAID_PAGE, rect(p.mid - wide * 1.5 - gap, p.low - OFFER_HIGH, wide * 3.0 + gap * 2.0, high + 100.0))
     pen.fade = up
     let x0 = p.mid - wide * 1.5 - gap
     pen.gloom(p.mid, foot - high * 0.5, 1500.0, 800.0, 0.70)
