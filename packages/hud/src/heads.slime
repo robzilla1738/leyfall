@@ -144,6 +144,7 @@ pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32, 
     pen.fade = 1.0
     // then the plates, whoever is about to fall over the others, the player's own over all
     for i in 0..10 { if i != seat && body[i.to_usize()].on { tie(mut pen, champ_ink(i / 5, seat / 5), d.plate_at[i.to_usize()], body[i.to_usize()]) } }
+    for i in 0..10 { if body[i.to_usize()].on && i / 5 != seat / 5 && one_blow(me, w.units[i.to_usize()]) { prize(mut pen, d.plate_at[i.to_usize()], small) } }
     if body[seat.to_usize()].on { you(mut pen, d.plate_at[seat.to_usize()]) }
     for pass in 0..3 { for n in 0..10 { let i = nth(seat, 9 - n)
         let j = i.to_usize()
@@ -239,13 +240,34 @@ fn you(mut pen: Pen, r: Rect) { let x = r.mid_x()
     let y = r.foot() - 1.0 + 1.5 * sine(pen.time * 4.0)
     pen.wire(x, y, x, y + 9.0, x, y + 21.0, 26.0, ENAMEL_PIT, ENAMEL_PIT, 0.0, 1.0)
     pen.wire(x, y, x, y + 8.0, x, y + 17.0, 19.0, WHITE, CREAM, 0.0, 1.0) }
+/// Whether the next blow of `me` is the last for this one.
+fn one_blow(me: Unit, u: Unit) -> bool { u.hp + u.shield <= strike(me, u) && u.state[S_SAFE.to_usize()] <= 0.0 }
+/// The most tempting thing in the picture: light breaks out behind the plate of a foe who falls to the player's next blow. It lies under all plates.
+fn prize(mut pen: Pen, at: Rect, z: f32) {
+    let gold = tint(0xffe08cu32, 1.0)
+    let m = at.h - 3.0 * z
+    let x = at.x + 5.0 * z + m * 0.5
+    let y = at.y + m * 0.5
+    let t = pen.time * 1.15 - floor(pen.time * 1.15)
+    let beat = heart(pen.time)
+    let turn = pen.time * 0.9
+    let bar = rect(at.x + m * 0.7, at.foot() - 27.0 * z, at.w - m * 0.7 + 4.0 * z, 27.0 * z)
+    let look = all_corners(C_CUT)
+    pen.glow(x, y, m * 4.2, m * 4.2, thin(gold, 0.6 + 0.4 * beat))
+    pen.shine(bar, 7.0, look, (24.0 + 14.0 * beat) * z, thin(gold, 0.75 + 0.25 * beat))
+    rays(mut pen, x, y, m * 0.42, m * (1.12 + 0.18 * beat), 10, turn, gold)
+    pen.hoop(x, y, m * (0.5 + 0.85 * ease_out(t)), 7.0 * (1.0 - t) + 0.5, 0.0, 1.0, thin(WHITE, 1.0 - t), thin(gold, 1.0 - t), CLEAR, CLEAR)
+    // a rim of solid light, white at each beat
+    let rim = mingle(gold, WHITE, beat)
+    pen.fill(bar.inset(-3.5), 9.0, look, rim, mingle(tint(0xffa830u32, 1.0), WHITE, 0.7 * beat))
+    pen.fill(around(x, y, m, m).inset(-7.0), m * 0.30 + 5.0, look, rim, mingle(tint(0xffa830u32, 1.0), WHITE, 0.7 * beat)) }
 /// Points of light all round something.
 fn rays(mut pen: Pen, x: f32, y: f32, inner: f32, outer: f32, n: i32, turn: f32, ink: vec4) {
     for i in 0..n { let a = turn + TAU * i.to_f32() / n.to_f32()
         let s = sine(a)
         let c = cosine(a)
         let far = if i % 2 == 0 { outer } else { blend(inner, outer, 0.6) }
-        pen.wire(x + s * inner, y + c * inner, x + s * (inner + far) * 0.5, y + c * (inner + far) * 0.5, x + s * far, y + c * far, inner * 0.40, ink, thin(ink, 0.4), 0.0, 1.0) } }
+        pen.wire(x + s * inner, y + c * inner, x + s * (inner + far) * 0.5, y + c * (inner + far) * 0.5, x + s * far, y + c * far, inner * 0.55, ink, thin(ink, 0.5), 0.0, 1.0) } }
 
 /// A head in the frame of whoever looks: round for a friend, cut like a blade for a foe.
 pub fn medallion(mut pen: Pen, champ: i32, x: f32, y: f32, size: f32, wide: f32, ink: vec4, friend: bool, fallen: bool) {
@@ -270,8 +292,9 @@ fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, at: Rect, was: f32, s
     let share = sat(u.hp / max(u.hp_max, 1.0))
     let low = share < LOW
     // one blow of the player is enough
-    let ready = !friend && u.hp + u.shield <= strike(me, u) && u.state[S_SAFE.to_usize()] <= 0.0
-    let beat = 0.25 + 0.75 * heart(pen.time + i.to_f32() * 0.37)
+    let ready = !friend && one_blow(me, u)
+    let beat = 0.25 + 0.75 * heart(pen.time + if ready { 0.0 } else { i.to_f32() * 0.37 })
+    let gold = tint(0xffe9a0u32, 1.0)
     let thick = if own { 18.0 } else { 14.0 } * z
     // all of the bar is to be seen: it begins where the face ends
     let bar = rect(r.x + m - 1.0, r.foot() - 6.0 * z - thick, r.w - m + 1.0, thick)
@@ -282,10 +305,7 @@ fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, at: Rect, was: f32, s
     let deep = if ready { FOE_LIGHT } else if low { mingle(if own { tint(0x1f7a48u32, 1.0) } else { champ_deep(u.team, seat / 5) }, ink, beat) } else if own { tint(0x1f7a48u32, 1.0) } else { champ_deep(u.team, seat / 5) }
     // life that runs out beats, and light goes out from it; the reward for one more blow shines
     let look = all_corners(if friend { C_ROUND } else { C_CUT })
-    if ready { let gold = tint(0xffe9a0u32, 1.0)
-        let turn = pen.time * 0.7
-        rays(mut pen, r.x + m * 0.5, r.mid_y(), m * 0.5, m * (0.72 + 0.10 * beat), 12, turn, thin(gold, 0.95))
-        pen.shine(case, 6.0, look, 26.0 * z, thin(gold, 0.65 + 0.35 * beat)) } else if low { pen.shine(case, 6.0, look, 22.0 * z, thin(glow, 0.80 * beat)) }
+    if low && !ready { pen.shine(case, 6.0, look, 22.0 * z, thin(glow, 0.80 * beat)) }
     pen.shadow(rect(r.x + 4.0, bar.y, r.w - 4.0, thick + 6.0 * z), 4.0, all_corners(C_SOFT), 9.0 * z, vec4(0.01, 0.005, 0.03, 0.62))
     pen.fill(rect(r.x + m * 0.5, bar.y, m * 0.5, thick + 6.0 * z), 0.0, 0.0, ENAMEL_PIT, ENAMEL_PIT)
     // the shield lies on top of the health and never runs out of the bar
@@ -293,8 +313,8 @@ fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, at: Rect, was: f32, s
     pen.vessel(bar, vec2(0.0, if friend { thick * 0.5 } else { 0.0 }), u.hp / all, was * u.hp_max / all, u.shield / all, 250.0 / all, 4.0, light, deep, if own { CREAM } else if friend { mingle(ink, WHITE, 0.5) } else { ENAMEL_PIT }, if own { 1.0 } else { 0.0 })
     if u.mana_max > 0.0 { let q = rect(bar.x, bar.foot() + 1.0, bar.w - (if friend { thick * 0.5 } else { 0.0 }), 5.0 * z)
         pen.vessel(q, vec2(0.0, 2.0), sat(u.mana / u.mana_max), 0.0, 0.0, 0.0, 0.0, tint(0x9cc4ffu32, 1.0), tint(0x3a50c0u32, 1.0), thin(ENAMEL_PIT, 1.0), 0.0) }
-    if !friend { pen.frame(case, 3.0, look, if ready { mingle(FOE, WHITE, 0.35 + 0.65 * beat) } else { FOE }, if ready { 3.4 } else { 2.4 }) }
-    medallion(mut pen, u.form, r.x + m * 0.5, r.mid_y(), m, if own { 4.0 } else { 3.4 }, if own { CREAM } else if ready { mingle(FOE, WHITE, 0.35 + 0.65 * beat) } else { ink }, friend, false)
+    if !friend { pen.frame(case, 3.0, look, FOE, 2.4) }
+    medallion(mut pen, u.form, r.x + m * 0.5, r.mid_y(), m, if own { 4.0 } else { 3.4 }, if own { CREAM } else { ink }, friend, false)
     // the level in a small cut stone at its foot; in a knot of people nobody counts levels
     let told = if under { 1.0 } else { 1.0 - d.knot }
     if told > 0.02 { let q = around(r.x + 5.0, r.foot() - 5.0, if own { 23.0 } else { 20.0 }, if own { 18.0 } else { 16.0 })
@@ -312,10 +332,12 @@ fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, at: Rect, was: f32, s
     let mut at = bar.x + first * 0.5 + 2.0
     let mut n = 0
     let most = if under { 6 } else if d.knot > 0.5 { 1 } else { 3 }
-    if ready { pen.fill(around(at, top, first + 4.0, first + 4.0), first * 0.5 + 2.0, all_corners(C_ROUND), FOE, FOE_DEEP)
-        pen.hoop(at, top, first * 0.5 + 2.5, 2.2, 0.0, 1.0, WHITE, tint(0xffe9a0u32, 1.0), CLEAR, CLEAR)
-        pen.sign(around(at, top, first, first), SG_SKULL, WHITE)
-        at += first + 1.0
+    if ready { let size = first + 6.0
+        at += 3.0
+        pen.fill(around(at, top - 2.0, size + 4.0, size + 4.0), size * 0.5 + 2.0, all_corners(C_ROUND), FOE, FOE_DEEP)
+        pen.hoop(at, top - 2.0, size * 0.5 + 2.5, 2.6, 0.0, 1.0, WHITE, gold, CLEAR, CLEAR)
+        pen.sign(around(at, top - 2.0, size, size), SG_SKULL, WHITE)
+        at += size + 1.0
         n += 1 }
     for k in 0..STATES_SHOWN { let which = state_at(k)
         let left = u.state[which.to_usize()]

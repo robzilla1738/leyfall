@@ -209,7 +209,7 @@ fn crowd(mut w: World, me: i32, n: i32) {
         w.units[k].prime = if turn % 2 == 0 { turn % 6 } else { -1 }
         w.units[k].prime_t = 2.5 }
 }
-/// Other states of the player on top of `middle_of_match`: 1 hurt badly, 2 fallen, 3 sigils to choose, 4 points to spend at the start, 5 at the spring, 6 going home, 7 E armed, 8 stunned, 20 + n with n champions on one spot.
+/// Other states of the player on top of `middle_of_match`: 1 hurt badly, 2 fallen, 3 sigils to choose, 4 points to spend at the start, 5 at the spring, 6 going home, 7 E armed, 8 stunned, 9 a foe who falls to the next blow, 20 + n with n champions on one spot.
 /// The player stands alone before a stone of the other side; `last` sends the blow that ends it.
 fn siege(mut w: World, me: i32, stone: i32, last: bool) {
     let i = me.to_usize()
@@ -256,6 +256,15 @@ pub fn mood_of(mut w: World, me: i32, n: i32) {
         8 => { w.units[k].state[S_STUN.to_usize()] = 1.3
             w.units[k].state[S_WEAK.to_usize()] = 2.6
             w.units[k].amount[S_WEAK.to_usize()] = 0.10 }
+        9 => { crowd(mut w, me, 4)
+            w.units[k].hp = w.units[k].hp_max
+            // one foe falls to the next blow, another not quite, a friend is nearly gone as well
+            let foe = (1 - me / 5) * 5
+            for i in 0..3 { let j = if i == 2 { me / 5 * 5 + (me % 5 + 1) % 5 } else { foe + i }
+                let o = w.units[k].pos + [vec2(-3.6, 1.0), vec2(4.0, 1.5), vec2(-0.5, -4.2)][i.to_usize()]
+                place(mut w, j, o, i.to_f32())
+                w.units[j.to_usize()].hp = w.units[j.to_usize()].hp_max * [0.04, 0.22, 0.18][i.to_usize()]
+                w.units[j.to_usize()].shield = 0.0 } }
         _ => if n > 20 && n <= 30 { crowd(mut w, me, n - 20) },
     }
 }
