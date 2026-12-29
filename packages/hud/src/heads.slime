@@ -61,29 +61,32 @@ fn furnish(mut d: Desk, w: World, pen: Pen, p: Plan, seat: i32) {
     d.room.clear(pen.w, pen.h, pen.px)
     let mut gifts = false
     for t in 0usize..2usize { for m in 0usize..6usize { gifts = gifts || w.gifts[t][m] > 0 } }
+    let mut friends = 0
+    for j in 0..5 { let i = seat / 5 * 5 + j
+        if i != seat && w.seats[i.to_usize()].taken { friends += 1 } }
+    let mut n = 0
+    for i in 0usize..7usize { if d.news[i].kind != 0 { n += 1 } }
+    if pen.touch { furnish_held(mut d.room, pen, p, friends, min(n, 2), gifts) } else { furnish_wide(mut d, w, pen, p, seat, friends, n, gifts) }
+    for i in 0..d.said_n { d.room.take(d.said[i.to_usize()].at) }
+    d.said_n = 0
+}
+fn furnish_wide(mut d: Desk, w: World, pen: Pen, p: Plan, seat: i32, friends: i32, n: i32, gifts: bool) {
     d.room.take(rect(p.top.x - 8.0, -400.0, p.top.w + 16.0, 400.0 + p.top.foot()))
     if gifts { d.room.take(rect(p.top.mid_x() - 150.0, -400.0, 300.0, 506.0)) }
     d.room.take(rect(pen.w - 276.0, -400.0, 700.0, 446.0))
-    let mut n = 0
-    for i in 0usize..7usize { if d.news[i].kind != 0 { n += 1 } }
     if n > 0 { d.room.take(rect(pen.w - 176.0, 40.0, 600.0, 36.0 + 55.0 * n.to_f32())) }
     if d.chosen >= 0 { d.room.take(rect(-400.0, -400.0, if d.chosen < 10 { 826.0 } else { 728.0 }, 516.0)) }
     let row = states_row(w, seat, p)
     d.room.take(rect(p.hand.x, row - 26.0, 290.0, 60.0))
-    let mut friends = 0
-    for j in 0..5 { let i = seat / 5 * 5 + j
-        if i != seat && w.seats[i.to_usize()].taken { friends += 1 } }
     if friends > 0 { d.room.take(rect(-400.0, 118.0, 488.0, 82.0 * friends.to_f32())) }
     d.room.take(rect(p.face.x - 66.0, p.hand.y - 4.0, p.relics.right() - p.face.x + 70.0, 600.0))
     d.room.take(rect(p.map.x - 6.0, p.map.y - 6.0, 900.0, 900.0))
-    for i in 0..d.said_n { d.room.take(d.said[i.to_usize()].at) }
-    d.said_n = 0
 }
 /// Whether four champions stand so close that their plates would fill the picture. It stays so for a moment after they part.
-fn crowded(mut d: Desk, body: [Body; 10], dt: f32) {
+fn crowded(mut d: Desk, body: [Body; 10], z: f32, dt: f32) {
     let mut most = 0
     for i in 0usize..10usize { let mut n = 0
-        for j in 0usize..10usize { if body[i].on && body[j].on && abs(body[i].x - body[j].x) < 250.0 && abs(body[i].top - body[j].top) < 170.0 { n += 1 } }
+        for j in 0usize..10usize { if body[i].on && body[j].on && abs(body[i].x - body[j].x) < 250.0 * z && abs(body[i].top - body[j].top) < 170.0 * z { n += 1 } }
         most = max(most, n) }
     d.knot_t = if most >= 4 { 1.5 } else { max(d.knot_t - dt, 0.0) }
     d.knot = near(d.knot, flag(d.knot_t > 0.0), dt * 3.0) }
@@ -105,8 +108,11 @@ pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32, 
         if !b.on || b.x < -24.0 || b.x > pen.w + 24.0 || b.foot < 0.0 || b.top > pen.h { continue }
         body[j] = b
         d.room.spare(b.face()) }
-    crowded(mut d, body, dt)
-    let small = blend(1.0, SNUG, ease(d.knot))
+    let held = if pen.phone { HELD } else { 1.0 }
+    crowded(mut d, body, held, dt)
+    let snug = blend(1.0, if pen.phone { HELD_SNUG } else { SNUG }, ease(d.knot))
+    let small = held * snug
+    let own_small = held * blend(1.0, snug, 0.7)
     // where they are now: whoever comes later walks round them
     let mut crowd = Crowd { at: [rect(0.0, 0.0, 0.0, 0.0); 12], n: 0, gap: d.room.gap }
     for n in 0..10 { let i = nth(seat, n)
@@ -115,8 +121,8 @@ pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32, 
             continue }
         let q = above(st, pen, w.units[j], k, 0.36)
         // one's own stays a little larger than the rest
-        let size = if i == seat { OWN_PLATE * blend(1.0, small, 0.7) } else { PLATE * small }
-        let r = rect(clamp(q.x - size.x * 0.5, 6.0, pen.w - size.x - 6.0), clamp(q.y - size.y, 8.0, pen.h - size.y - 6.0), size.x, size.y)
+        let size = if i == seat { OWN_PLATE * own_small } else { PLATE * small }
+        let r = rect(clamp(q.x - size.x * 0.5, pen.edge.x + 6.0, pen.w - pen.edge.z - size.x - 6.0), clamp(q.y - size.y, 8.0, pen.h - size.y - 6.0), size.x, size.y)
         let mut s = d.plates[j]
         let goal = d.room.aside(r, d.stand[j], s.on, if i < 5 { -1.0 } else { 1.0 })
         crowd.walk(mut s, r, goal, dt)
@@ -155,7 +161,7 @@ pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32, 
         if layer != pass { continue }
         let was = chip(mut d, i, i + 1, share, dt)
         pen.fade = clear[j]
-        plate(d, mut pen, w, u, i, d.plate_at[j], was, seat, if i == seat { blend(1.0, small, 0.7) } else { small }) } }
+        plate(d, mut pen, w, u, i, d.plate_at[j], was, seat, if i == seat { own_small } else { small }) } }
     pen.fade = 1.0
     for i in 0..10 { d.flash_t[i.to_usize()] += dt
         if i != seat && !body[i.to_usize()].on && shown(w, i, mine) { outside(mut d, mut pen, st, w, i, seat, k) } }
@@ -180,7 +186,8 @@ fn small_bar(mut d: Desk, mut pen: Pen, me: Unit, u: Unit, i: i32, q: vec3, shar
         5 => vec2(190.0, 12.0),
         _ => vec2(40.0, 5.0 - 1.0 * back),
     }
-    let mut r = around(q.x, q.y, size.x, size.y)
+    // on a phone they are shorter, and hardly slimmer: a thread has to be seen
+    let mut r = around(q.x, q.y, size.x * if pen.phone { 0.76 } else { 1.0 }, size.y * if pen.phone { 0.9 } else { 1.0 })
     let mut goal = 1.0
     // an unhurt one has nothing to tell
     if share >= 0.999 && !under && (u.kind == K_MINION || u.kind == K_CHILD) { goal = 0.0 }
@@ -205,7 +212,8 @@ fn small_bar(mut d: Desk, mut pen: Pen, me: Unit, u: Unit, i: i32, q: vec3, shar
             if ready { pen.shine(r, 3.0, all_corners(C_CUT), 8.0, vec4(1.0, 0.8, 0.35, 0.55)) }
             if great { pen.shadow(r, 6.0, all_corners(C_CUT), 9.0, vec4(0.01, 0.005, 0.03, 0.5)) }
             if u.kind == K_BEAST { pen.vessel(r, vec2(r.h * 0.5, r.h * 0.5), share, was, 0.0, if great { 0.1 } else { 0.0 }, 5.0, light, deep, if great { GOLD } else { thin(ENAMEL_PIT, 0.9) }, 0.0) } else { slim(mut pen, r, share, was, light, deep) }
-            if beast && (great || under) { pen.text(q.x, q.y - 12.0, if great { carved(19.0, GOLD_LIGHT).middle().edged() } else { strong(14.0, CREAM).middle().edged() }, camp_name(u.form)) } }
+            let named = if pen.phone { 16.0 } else { 19.0 }
+            if beast && (great || under) { pen.text(q.x, q.y - 12.0, if great { carved(named, GOLD_LIGHT).middle().edged() } else { strong(14.0, CREAM).middle().edged() }, camp_name(u.form)) } }
     }
 }
 /// A bar too slim for a crystal: a dark thread with colour in it.
@@ -230,16 +238,18 @@ fn tie(mut pen: Pen, ink: vec4, r: Rect, b: Body) {
     let from = vec2(clamp(b.x, r.x + r.h * 0.6, r.right() - 12.0), clamp(to.y, r.y + 12.0, r.foot() - 5.0))
     let much = ramp(26.0, 40.0, len2(to - from))
     if much <= 0.0 { return }
-    pen.rule(from.x, from.y, to.x, to.y, 7.5, thin(ENAMEL_PIT, 0.85 * much), thin(ENAMEL_PIT, 0.85 * much))
-    pen.fill(around(to.x, to.y, 14.0, 14.0), 7.0, all_corners(C_ROUND), thin(ENAMEL_PIT, 0.9 * much), thin(ENAMEL_PIT, 0.9 * much))
-    pen.rule(from.x, from.y, to.x, to.y, 3.4, thin(ink, much), thin(ink, much))
-    pen.fill(around(to.x, to.y, 9.0, 9.0), 4.5, all_corners(C_ROUND), thin(mingle(ink, WHITE, 0.35), much), thin(ink, much)) }
+    let z = if pen.phone { 0.74 } else { 1.0 }
+    pen.rule(from.x, from.y, to.x, to.y, 7.5 * z, thin(ENAMEL_PIT, 0.85 * much), thin(ENAMEL_PIT, 0.85 * much))
+    pen.fill(around(to.x, to.y, 14.0 * z, 14.0 * z), 7.0 * z, all_corners(C_ROUND), thin(ENAMEL_PIT, 0.9 * much), thin(ENAMEL_PIT, 0.9 * much))
+    pen.rule(from.x, from.y, to.x, to.y, 3.4 * z, thin(ink, much), thin(ink, much))
+    pen.fill(around(to.x, to.y, 9.0 * z, 9.0 * z), 4.5 * z, all_corners(C_ROUND), thin(mingle(ink, WHITE, 0.35), much), thin(ink, much)) }
 /// The point under the player's own bar.
-fn you_at(r: Rect) -> Rect { rect(r.mid_x() - 13.0, r.foot() - 2.0, 26.0, 21.0) }
+fn you_at(r: Rect) -> Rect { rect(r.mid_x() - 13.0, r.foot() - 2.0, 26.0, if r.h < OWN_PLATE.y * 0.75 { 16.0 } else { 21.0 }) }
 fn you(mut pen: Pen, r: Rect) { let x = r.mid_x()
     let y = r.foot() - 1.0 + 1.5 * sine(pen.time * 4.0)
-    pen.wire(x, y, x, y + 9.0, x, y + 21.0, 26.0, ENAMEL_PIT, ENAMEL_PIT, 0.0, 1.0)
-    pen.wire(x, y, x, y + 8.0, x, y + 17.0, 19.0, WHITE, CREAM, 0.0, 1.0) }
+    let z = if pen.phone { 0.76 } else { 1.0 }
+    pen.wire(x, y, x, y + 9.0 * z, x, y + 21.0 * z, 26.0 * z, ENAMEL_PIT, ENAMEL_PIT, 0.0, 1.0)
+    pen.wire(x, y, x, y + 8.0 * z, x, y + 17.0 * z, 19.0 * z, WHITE, CREAM, 0.0, 1.0) }
 /// Whether the next blow of `me` is the last for this one.
 fn one_blow(me: Unit, u: Unit) -> bool { u.hp + u.shield <= strike(me, u) && u.state[S_SAFE.to_usize()] <= 0.0 }
 /// The most tempting thing in the picture: light breaks out behind the plate of a foe who falls to the player's next blow. It lies under all plates.
@@ -322,21 +332,22 @@ fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, at: Rect, was: f32, s
     medallion(mut pen, u.form, r.x + m * 0.5, r.mid_y(), m, if own { 4.0 } else { 3.4 }, if own { CREAM } else { ink }, friend, false)
     // the level in a small cut stone at its foot; in a knot of people nobody counts levels
     let told = if under { 1.0 } else { 1.0 - d.knot }
-    if told > 0.02 { let q = around(r.x + 5.0, r.foot() - 5.0, if own { 23.0 } else { 20.0 }, if own { 18.0 } else { 16.0 })
+    if told > 0.02 { let q = around(r.x + 5.0, r.foot() - 5.0, if own || pen.touch { 23.0 } else { 20.0 }, if own || pen.touch { 18.0 } else { 16.0 })
         pen.fade = clear * told
         pen.fill(q, 5.0, all_corners(C_CUT), if friend { tint(0x2b2449u32, 0.98) } else { tint(0x7c0e30u32, 1.0) }, if friend { ENAMEL_PIT } else { tint(0x3a0618u32, 1.0) })
         pen.frame(q, 5.0, all_corners(C_CUT), if own { CREAM } else { ink }, 1.1)
         let level = s.level
-        pen.text_in(q, strong(if own { 15.0 } else { 13.5 }, CREAM).middle(), "{level}")
+        let size = if pen.touch { 15.5 } else if own { 15.0 } else { 13.5 }
+        pen.text_in(q, strong(size, CREAM).middle(), "{level}")
         pen.fade = clear }
 
     // the band above the bar: what holds or guards it, the magic it carries at the right end
-    let sign = blend(19.0, 21.0, d.knot)
-    let first = blend(25.0, 21.0, d.knot)
+    let sign = if pen.phone { 19.0 } else { blend(19.0, 21.0, d.knot) }
+    let first = blend(if pen.phone { 23.0 } else { 25.0 }, 21.0, d.knot)
     let top = bar.y - 2.0 - first * 0.5
     let mut at = bar.x + first * 0.5 + 2.0
     let mut n = 0
-    let most = if under { 6 } else if d.knot > 0.5 { 1 } else { 3 }
+    let most = if under { 6 } else if d.knot > 0.5 || pen.phone { 1 } else { 3 }
     if ready { let size = first + 6.0
         at += 3.0
         pen.fill(around(at, top - 2.0, size + 4.0, size + 4.0), size * 0.5 + 2.0, all_corners(C_ROUND), FOE, FOE_DEEP)
@@ -379,16 +390,21 @@ fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, at: Rect, was: f32, s
         if !primed { pen.sign(around(x, top, size, size), SG_MAGIC + f, WHITE) }
         pen.fade = clear }
     // the name, when it is quiet or asked for
-    if !own { let calm = under || d.clash < 0.05 && d.fought[i.to_usize()] > 4.0 && n == 0
+    if !own { let person = d.names_n[i.to_usize()] > 0
+        // on a phone the head is name enough, but not for a person one plays with
+        let calm = (under || d.clash < 0.05 && d.fought[i.to_usize()] > 4.0 && n == 0) && (person || !pen.phone)
         let up = pen.warm(NAMES_AT + i, calm, 6.0)
         if up > 0.02 { pen.fade = up * clear
             let name = champ_name(u.form)
             let base = if n > 0 { r.y - 5.0 } else { bar.y - 5.0 }
-            let past = pen.write(bar.x + 7.0, base, strong(14.5, if friend { CREAM } else { tint(0xffd2dau32, 1.0) }).edged(), name)
+            let large = if pen.touch { 15.5 } else { 14.5 }
+            let past = if pen.phone { 0.0 } else { pen.write(bar.x + 7.0, base, strong(large, if friend { CREAM } else { tint(0xffd2dau32, 1.0) }).edged(), name) }
             // and who leads it, when that is a person
             let m = d.names_n[i.to_usize()]
-            if m > 0 { let look = pen.codes_fit(strong(13.5, GOLD_LIGHT).edged(), d.names[i.to_usize()], m, 110.0)
-                pen.codes(bar.x + 15.0 + past, base, look, d.names[i.to_usize()], m); } } }
+            let size = if pen.touch { 15.5 } else { 13.5 }
+            let from = bar.x + if pen.phone { 5.0 } else { 15.0 + past }
+            if m > 0 { let look = pen.codes_fit(strong(size, GOLD_LIGHT).edged(), d.names[i.to_usize()], m, 110.0)
+                pen.codes(from, base, look, d.names[i.to_usize()], m); } } }
 }
 /// Whether the player has a different magic at hand to set the Surge off with.
 fn can_finish(w: World, seat: i32, prime: i32) -> bool {
@@ -405,7 +421,7 @@ fn outside(mut d: Desk, mut pen: Pen, st: Stage, w: World, i: i32, seat: i32, k:
     let b = body_of(st, pen, u, k)
     if !b.on { return }
     let y = (b.top + b.foot) * 0.5
-    let want = around(clamp(b.x, 34.0, pen.w - 34.0), clamp(y, 34.0, pen.h - 34.0), 44.0, 44.0)
+    let want = around(clamp(b.x, 34.0 + pen.edge.x, pen.w - 34.0 - pen.edge.z), clamp(y, 34.0, pen.h - 34.0 - pen.edge.w), 44.0, 44.0)
     let step = d.room.aside(want, vec2(0.0, 0.0), false, 0.0)
     let r = want.shift(step.x, step.y)
     d.room.take(r)

@@ -7,9 +7,10 @@ use lore.*
 use crate.desk.*
 use crate.facts.*
 use crate.plan.*
+use crate.room.*
 
 /// Looks for a hint worth giving. The most pressing first. Never while champions fight: nobody could read it.
-fn look_for(mut d: Desk, w: World, seat: i32) {
+fn look_for(mut d: Desk, w: World, seat: i32, touch: bool) {
     let s = w.seats[seat.to_usize()]
     let u = w.units[seat.to_usize()]
     let mine = u.team
@@ -37,6 +38,7 @@ fn look_for(mut d: Desk, w: World, seat: i32) {
         if v.kind == K_TOWER && v.team == 1 - mine && far < 13.0 { d.suggest(HINT_TOWER) }
         if v.kind == K_CHAMP && far < 12.0 && v.seen[mine.to_usize()] { foe = true }
         if v.kind == K_MINION && far < 9.0 { small = true } }
+    if touch && (foe || small) { d.suggest(HINT_STRIKE) }
     if (foe || small) && s.rank[0] + s.rank[1] + s.rank[2] > 0 { d.suggest(HINT_CAST) }
     if small { d.suggest(HINT_LAST) }
     if w.clock > 45.0 && abs(w.land[cell(u.pos)]) > 0.3 { d.suggest(HINT_BLOOM) }
@@ -51,12 +53,16 @@ pub fn hints(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     if d.page == PAGE_SHOP && d.hint == HINT_SHOP { d.hint = -1
         d.hint_gap = 1.0 }
     // a page would cover it: it waits, and its time stands still
-    if d.page != PAGE_NONE || d.scores { return }
+    if pen.touch && d.offer_open && d.hint == HINT_SIGIL { d.hint = -1
+        d.hint_gap = 3.0 }
+    if d.page != PAGE_NONE || d.scores || pen.touch && d.offer_open { return }
     if d.hint < 0 { d.hint_gap = if w.seats[seat.to_usize()].back_in > 0.0 { 1.5 } else { d.hint_gap - pen.dt }
-        if d.hint_gap <= 0.0 && !d.fighting() { look_for(mut d, w, seat) }
+        if d.hint_gap <= 0.0 && !d.fighting() && !(pen.touch && speaking(d)) { look_for(mut d, w, seat, pen.touch) }
         return }
     d.hint_t += pen.dt
     let long = 9.0
+    // on a small picture it goes as soon as the player does what it says
+    if pen.touch && d.hint_t > 2.0 && done_so(d.hint, w, seat) { d.hint_t = max(d.hint_t, long - 0.8) }
     // one that a fight or a fall cuts short comes again
     if d.clash >= 1.0 || w.seats[seat.to_usize()].back_in > 0.0 { if d.hint_t < 5.0 { d.unsay() } else { d.hint = -1
             d.hint_gap = 3.0 }
@@ -64,6 +70,8 @@ pub fn hints(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let up = ease_out(sat(d.hint_t / 0.4)) * ramp(long, long - 0.5, d.hint_t) * (1.0 - d.clash)
     if d.hint_t > long { d.hint = -1
         d.hint_gap = 3.0
+        return }
+    if pen.touch { slip(mut d, w, mut pen, seat, p, up, long)
         return }
     // a slip at the left edge, below one's friends
     let wide = 350.0
@@ -76,10 +84,9 @@ pub fn hints(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let r = rect(18.0 - 50.0 * (1.0 - up), max(min(p.low - high - 40.0, pen.h * 0.60), 126.0 + 82.0 * friends.to_f32()), wide, high)
     d.says(SAID_HINT, r)
     pen.fade = up
-    let grave = d.hint == HINT_SURGE || d.hint == HINT_PRIME
-    let ink = if grave { tint(0xffc070u32, 1.0) } else { tint(0xa890ffu32, 1.0) }
+    let ink = hint_ink(d.hint)
     pen.note(r, ink)
-    let sign = match d.hint { 0 => SG_HAND, 1 => SG_MAGIC, 2 => SG_PLUS, 3 => SG_GOLD, 4 => SG_MAGIC + 5, 5 => SG_SURGE + 4, 6 => SG_DAWN + seat / 5, 7 => SG_HOME, 8 => SG_GOLD, 9 => SG_SPIRE, 10 => SG_SIGIL + 3, 11 => SG_WATCHER, 12 => SG_BLINK, _ => SG_WYRM }
+    let sign = hint_sign(d.hint, seat)
     pen.glow(r.x + 38.0, r.y + 42.0, 80.0, 80.0, thin(ink, 0.35))
     pen.token(r.x + 38.0, r.y + 42.0, 48.0, sign, ink)
     pen.text(r.x + 74.0, r.y + 33.0, carved(20.0, GOLD_LIGHT), hint_head(d.hint))
@@ -90,3 +97,75 @@ pub fn hints(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     pen.spot(ID_BLOCK, r)
     pen.fade = 1.0
 }
+fn hint_ink(i: i32) -> vec4 { if i == HINT_SURGE || i == HINT_PRIME { tint(0xffc070u32, 1.0) } else { tint(0xa890ffu32, 1.0) } }
+fn hint_sign(i: i32, seat: i32) -> i32 { match i { 0 => SG_HAND, 1 => SG_MAGIC, 2 => SG_PLUS, 3 => SG_GOLD, 4 => SG_MAGIC + 5, 5 => SG_SURGE + 4, 6 => SG_DAWN + seat / 5, 7 => SG_HOME, 8 => SG_GOLD, 9 => SG_SPIRE, 10 => SG_SIGIL + 3, 11 => SG_WATCHER, 12 => SG_BLINK, 14 => SG_CLASH, _ => SG_WYRM } }
+/// Whether the announcer speaks: under the score there is room for one of the two.
+fn speaking(d: Desk) -> bool { for b in d.banners { if b.live && b.age > 0.0 { return true } }
+    false }
+
+// ---------------------------------------------------------------- for fingers
+/// Whether the player is just doing what hint `i` tells.
+fn done_so(i: i32, w: World, seat: i32) -> bool {
+    let s = w.seats[seat.to_usize()]
+    let u = w.units[seat.to_usize()]
+    match i { HINT_MOVE => u.act == A_RUN, HINT_CAST => u.act >= A_Q && u.act <= A_R, HINT_RANK => s.points <= 0, HINT_HOME => s.going_home > 0.0, HINT_BLINK => s.cool[4] > 0.0, HINT_STRIKE => u.act == A_ATTACK, _ => false }
+}
+/// Wide and low under the score, where neither thumb is.
+fn slip(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan, up: f32, long: f32) {
+    let left = friend_at(pen, p, 0).right() + 12.0
+    let x = pen.w * 0.5
+    let wide = min((x - left) * 2.0, if pen.phone { 500.0 } else { 620.0 })
+    let body = plain(max(17.5, 13.0 * pen.thumb), CREAM)
+    let words = hint_touch(d.hint, free_road(w, seat), grouped(w.seats[seat.to_usize()].gold.trunc_i32()))
+    let much = wide - 82.0
+    // a phone leaves the title out: every line of it would come down on the champion
+    let title = if pen.phone { 0.0 } else { 22.0 }
+    let high = pen.prose_high(much, body, words) + title + 19.0
+    let r = rect(x - wide * 0.5, told_y(pen) - 16.0 * (1.0 - up), wide, high)
+    d.says(SAID_HINT, r)
+    pen.fade = up
+    let ink = hint_ink(d.hint)
+    pen.note(r, ink)
+    pen.glow(r.x + 36.0, r.mid_y(), 80.0, 80.0, thin(ink, 0.35))
+    if d.hint == HINT_MOVE { let f = 0.5 + 0.5 * sine(pen.time * 2.6)
+        pen.hoop(r.x + 36.0, r.mid_y(), 20.0, 2.0, 0.0, 1.0, GOLD_LIGHT, GOLD_DEEP, thin(ENAMEL_PIT, 0.6), CLEAR)
+        pen.fill(around(r.x + 32.0 + 12.0 * f, r.mid_y(), 21.0, 21.0), 10.5, all_corners(C_ROUND), WHITE, tint(0xb8a8e8u32, 1.0)) } else { pen.token(r.x + 36.0, r.mid_y(), 44.0, hint_sign(d.hint, seat), ink) }
+    let head = legible(pen, 17.0)
+    if title > 0.0 { pen.text(r.x + 68.0, r.y + 24.0, carved(head, GOLD_LIGHT), hint_head(d.hint)) }
+    pen.prose(r.x + 68.0, r.y + title + 8.0, much, body, words)
+    let rest = 1.0 - d.hint_t / long
+    pen.rule(r.x + 18.0, r.foot() - 4.0, r.x + 18.0 + (r.w - 36.0) * rest, r.foot() - 4.0, 1.6, thin(ink, 0.9), thin(ink, 0.2))
+    pen.spot(ID_BLOCK, r)
+    show_how(d, w, mut pen, seat, p)
+    pen.fade = 1.0 }
+/// The place a hint speaks of lights up, and a pale thumb does what the words say.
+fn show_how(d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    let t = pen.thumb
+    if d.hint == HINT_MOVE { let f = fract(d.hint_t / 2.2)
+        let from = vec2(pen.edge.x + 118.0 * t, pen.h - pen.edge.w - 104.0 * t)
+        thumb_print(mut pen, from, vec2(46.0 * t, -14.0 * t), f)
+        return }
+    let mut slot = 0
+    for i in 0..4 { let k = 3 - i
+        if d.hint == HINT_RANK && can_rank(w, seat, k) || d.hint == HINT_CAST && w.seats[seat.to_usize()].rank[k.to_usize()] > 0 { slot = k } }
+    let id = match d.hint { HINT_CAST => ID_SLOT + slot, HINT_RANK => ID_PLUS + slot, HINT_SHOP => ID_GOLD, HINT_WATCHER => ID_SLOT + S_WATCHER, HINT_BLINK => ID_SLOT + S_BLINK, _ => 0 }
+    if id == 0 { return }
+    // what lies there was drawn before this
+    let at = pen.whereabouts(id) * (1.0 / pen.u)
+    if at.x < 0.0 { return }
+    let size = if id == ID_GOLD { 20.0 } else { 27.0 } * t
+    for i in 0..2 { let f = fract(d.hint_t * 0.7 + 0.5 * i.to_f32())
+        pen.hoop(at.x, at.y, size + 16.0 * t * ease_out(f), 3.4 * (1.0 - f) + 0.6, 0.0, 1.0, thin(GOLD_LIGHT, 1.0 - f), thin(GOLD_LIGHT, 1.0 - f), CLEAR, thin(COIN, 0.5 * (1.0 - f))) }
+    // the second half of its time shows how to aim
+    if d.hint == HINT_CAST && d.hint_t > 4.0 { thumb_print(mut pen, at, vec2(-46.0 * t, -40.0 * t), fract((d.hint_t - 4.0) / 2.4)) } }
+/// A thumb that comes down at `at`, draws by `way`, and lifts: `f` is how far it is with that, 0 to 1.
+fn thumb_print(mut pen: Pen, at: vec2, way: vec2, f: f32) {
+    let t = pen.thumb
+    let was = pen.fade
+    pen.fade = was * ramp(0.0, 0.12, f) * ramp(1.0, 0.82, f)
+    let q = at + way * ease(ramp(0.20, 0.62, f))
+    let press = 1.0 + 0.35 * ramp(0.14, 0.0, f)
+    pen.wire(at.x, at.y, (at.x + q.x) * 0.5, (at.y + q.y) * 0.5, q.x, q.y, 9.0 * t, thin(CREAM, 0.0), thin(CREAM, 0.55), 0.3, 1.0)
+    pen.fill(around(q.x, q.y, 34.0 * t * press, 34.0 * t * press), 17.0 * t * press, all_corners(C_ROUND), thin(WHITE, 0.42), thin(CREAM, 0.22))
+    pen.hoop(q.x, q.y, 17.0 * t * press, 2.0, 0.0, 1.0, thin(WHITE, 0.95), thin(CREAM, 0.8), CLEAR, thin(CREAM, 0.35))
+    pen.fade = was }

@@ -6,6 +6,7 @@ use pane.*
 use view.{Stage}
 use crate.desk.*
 use crate.plan.*
+use crate.room.{legible}
 
 fn on_map(r: Rect, p: vec2) -> vec2 { vec2(r.x + (p.x / 120.0 + 0.5) * r.w, r.y + (p.y / 120.0 + 0.5) * r.h) }
 pub fn map(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, p: Plan, k: f32) {
@@ -25,22 +26,23 @@ pub fn map(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, p: Plan, k
     pen.frame(r, round - 3.0, look, thin(GOLD_LIGHT, 0.45), 1.0)
     pen.spot(ID_MAP, r)
     pen.clip(r)
-    let s = r.w / 270.0
+    // on a phone the land is small and what stands on it is not; the small camps, minute by minute the same, are left out
+    let s = r.w / 270.0 * if pen.phone { 1.5 } else { 1.0 }
     // camps that wait for someone
     for i in 0..CAMPS { let at = on_map(r, camp(i))
         let beast = camp_beast(i)
         let j = i.to_usize()
         if w.camp_live[j] > 0 {
             if beast >= 4 { pen.glow(at.x, at.y, 34.0 * s, 34.0 * s, thin(if beast == 4 { magic_ink(w.wyrm_magic) } else { tint(0xffd080u32, 1.0) }, 0.45))
-                pen.sign(around(at.x, at.y, 27.0 * s, 27.0 * s), SG_WYRM + beast - 4, WHITE) } else { pen.gem(at.x, at.y, 8.0 * s, 9.0 * s, 0.8, tint(0xffe6a8u32, 1.0), tint(0xa0703cu32, 1.0), ENAMEL_PIT, CLEAR) } }
-        else if beast >= 4 && w.camp_t[j] > 0.0 { let l = strong(12.0 * s + 1.0, thin(CREAM, 0.8)).middle().edged()
+                pen.sign(around(at.x, at.y, 27.0 * s, 27.0 * s), SG_WYRM + beast - 4, WHITE) } else if !pen.phone { pen.gem(at.x, at.y, 8.0 * s, 9.0 * s, 0.8, tint(0xffe6a8u32, 1.0), tint(0xa0703cu32, 1.0), ENAMEL_PIT, CLEAR) } }
+        else if beast >= 4 && w.camp_t[j] > 0.0 { let l = strong(if pen.touch { legible(pen, 12.0) } else { 12.0 * s + 1.0 }, thin(CREAM, 0.8)).middle().edged()
             pen.text(at.x, at.y + 4.0, l, clock_text(w.camp_t[j])) } }
     // Spires and Heartwells
     for i in 10..UNITS { let u = w.units[i.to_usize()]
         if u.act == A_DEATH { continue }
         if u.kind == K_TOWER || u.kind == K_WELL { let at = on_map(r, u.pos)
             let c = side_ink(u.team)
-            let size = if u.kind == K_WELL { 22.0 * s } else { 15.0 * s }
+            let size = if u.kind == K_WELL { 22.0 * s } else { 15.0 * s } * if pen.phone { 0.76 } else { 1.0 }
             pen.fill(around(at.x, at.y, size + 3.0, size + 3.0), size * 0.6, all_corners(C_CUT), thin(ENAMEL_PIT, 0.85), thin(ENAMEL_PIT, 0.85))
             pen.gem(at.x, at.y, size * 0.86, size, 0.75, mingle(c, WHITE, 0.4), side_deep(u.team), mingle(c, WHITE, 0.3), thin(c, 0.4))
             let share = sat(u.hp / max(u.hp_max, 1.0))
@@ -67,7 +69,7 @@ pub fn map(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, p: Plan, k
     pen.rule(f.x, f.y, a.x, a.y, 1.5, ink, ink)
     // where one is walking to
     let me = w.units[seat.to_usize()]
-    if me.want == W_GO && me.act != A_DEATH && dist(me.goal, me.pos) > 6.0 { let x = on_map(r, me.pos)
+    if !pen.phone && me.want == W_GO && me.act != A_DEATH && dist(me.goal, me.pos) > 6.0 { let x = on_map(r, me.pos)
         let y = on_map(r, me.goal)
         pen.rule(x.x, x.y, y.x, y.y, 1.4, thin(GOLD_LIGHT, 0.0), thin(GOLD_LIGHT, 0.8)) }
     // champions as faces, foes first and oneself last
@@ -122,14 +124,16 @@ pub fn pings(mut d: Desk, st: Stage, mut pen: Pen, seat: i32) {
         let hop = abs(sine(min(g.age * 5.0, 9.42))) * 12.0 * ramp(1.9, 0.2, g.age)
         let mut x = q.x / u
         let mut y = q.y / u
-        let out = x < 60.0 || x > pen.w - 60.0 || y < 90.0 || y > pen.h - 60.0
+        let left = 60.0 + pen.edge.x
+        let right = pen.w - 60.0 - pen.edge.z
+        let out = x < left || x > right || y < 90.0 || y > pen.h - 60.0
         pen.fade = ramp(4.0, 3.4, g.age)
-        if out { x = clamp(x, 60.0, pen.w - 60.0)
+        if out { x = clamp(x, left, right)
             y = clamp(y, 110.0, pen.h - 220.0) } else { for j in 0..3 { let t = g.age * 0.8 - j.to_f32() * 0.25
                 let f = t - floor(t)
                 if t > 0.0 && g.age < 3.0 { pen.hoop(x, y, 8.0 + 46.0 * ease_out(f), 3.0 * (1.0 - f) + 0.5, 0.0, 1.0, thin(c, 1.0 - f), thin(c, 1.0 - f), CLEAR, CLEAR) } }
             pen.wire(x, y, x, y - 20.0, x, y - 44.0 - hop, 3.0, thin(c, 0.9), thin(mingle(c, WHITE, 0.5), 0.9), 1.0, 0.0) }
-        let s = 54.0 * (1.0 + 0.8 * drop)
+        let s = if pen.phone { 42.0 } else { 54.0 } * (1.0 + 0.8 * drop)
         let cy = if out { y } else { y - 66.0 - hop }
         pen.glow(x, cy, s * 2.0, s * 2.0, thin(c, 0.45))
         pen.sign(around(x, cy, s, s), SG_PING + g.kind, WHITE)

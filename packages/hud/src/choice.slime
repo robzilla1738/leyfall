@@ -5,6 +5,8 @@ use pane.*
 use lore.*
 use crate.desk.*
 use crate.plan.*
+use crate.facts.*
+use crate.room.*
 
 /// Glow of a sigil by the level that gives it: silver, fire, violet, as they are painted.
 fn sigil_ink(i: i32) -> vec4 { if i < 8 { tint(0x9cc4ffu32, 1.0) } else if i < 16 { tint(0xffb050u32, 1.0) } else { tint(0xc890ffu32, 1.0) } }
@@ -21,7 +23,9 @@ pub fn choice(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     let fallen = s.back_in > 0.0
     // on a low glass it leaves the room to the card that tells of the fall
     let later = fallen && cramped(p)
-    if d.offer_new && !later && (u.quiet > 2.5 && !d.fighting() || fallen) { d.offer_open = true
+    // under two thumbs it opens by itself only where nobody has to walk or fight: anywhere else the stone waits to be tapped
+    let still = !pen.touch || at_spring(w, seat) && u.act == A_IDLE
+    if d.offer_new && !later && still && (u.quiet > 2.5 && !d.fighting() || fallen) { d.offer_open = true
         d.offer_new = false }
     // never across a fight: when one breaks out it folds, and comes back afterwards
     if d.offer_open && !d.offer_asked && (later || !fallen && d.fighting()) { d.offer_open = false
@@ -29,6 +33,8 @@ pub fn choice(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     d.offer_asked = d.offer_asked && d.offer_open
     let up = pen.warm(ID_OFFER + 90, on && d.offer_open, 9.0)
     let fold = pen.warm(ID_OFFER + 91, on && !d.offer_open, 9.0)
+    if pen.touch { held(mut d, w, mut pen, seat, p, fold, up, on)
+        return }
     let wide = 236.0
     let high = 292.0
     let gap = 20.0
@@ -101,3 +107,98 @@ pub fn choice(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     if d.offer_open && pen.clicked == ID_OFFER_FOLD { d.offer_open = false }
     pen.fade = 1.0
 }
+
+// ---------------------------------------------------------------- for fingers
+/// Folded it is a stone with its name between the thumbs. Open, it has the whole picture, and a tap beside the cards puts it away again.
+fn held(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan, fold: f32, up: f32, on: bool) {
+    let t = pen.thumb
+    let s = w.seats[seat.to_usize()]
+    let title = "Choose a sigil"
+    if fold > 0.01 { pen.fade = fold
+        let r = stone_at(pen, p)
+        d.says(SAID_PAGE, r)
+        let ink = sigil_ink(s.offer[0])
+        let beat = 0.5 + 0.5 * sine(pen.time * 3.2)
+        let hot = pen.heat(ID_OFFER_FOLD, false)
+        let look = corners(C_ROUND, C_CUT, C_CUT, C_ROUND)
+        let gx = r.x + r.h * 0.5
+        pen.shine(r, r.h * 0.4, look, 16.0 + 10.0 * beat, thin(ink, 0.30 + 0.30 * beat + 0.2 * hot))
+        let mut e = enamel()
+        e.radius = r.h * 0.4
+        e.look = look
+        e.head = mingle(tint(0x342b58u32, 0.95), thin(deepen(ink, 0.5), 0.95), 0.35 + 0.2 * hot)
+        e.line = GOLD_LIGHT
+        e.wide = 1.8
+        pen.plate(r, e)
+        pen.glow(gx, r.mid_y(), r.h * 1.5, r.h * 1.4, thin(ink, 0.45))
+        pen.gem(gx, r.mid_y(), r.h * 0.66, r.h * 0.80, 0.9 + 0.3 * beat, mingle(ink, WHITE, 0.45), deepen(ink, 0.35), GOLD_LIGHT, thin(ink, 0.7))
+        pen.sign(around(gx, r.mid_y(), r.h * 0.48, r.h * 0.48), SG_SIGIL + s.offer[0], thin(WHITE, 0.9))
+        let words = rect(gx + r.h * 0.36, r.y, r.right() - gx - r.h * 0.36 - 10.0, r.h)
+        let l = pen.fit(strong(13.5 * t, CREAM), title, words.w)
+        pen.text_in(words, l.middle(), title)
+        if !d.offer_open && on { pen.spot(ID_OFFER_FOLD, r)
+            if pen.clicked == ID_OFFER_FOLD { d.offer_open = true
+                d.offer_asked = true } }
+        pen.fade = 1.0 }
+    if up < 0.01 { return }
+    // as large as the room under the score allows
+    let gap = 10.0 * t
+    let room = pen.w - pen.edge.x - pen.edge.z - 16.0 * t
+    let wide = min((room - gap * 2.0) / 3.0, 210.0 * t)
+    let below = 40.0 * t + gap
+    let top = told_y(pen)
+    let space = p.hand.y - 6.0 * t - top
+    let look = plain(max(18.0, 14.0 * t), CREAM).middle()
+    let mut tall = 0.0
+    for i in 0usize..3usize { if s.offer[i] >= 0 { let words = sigil_text(s.offer[i])
+        tall = max(tall, pen.prose_high(wide - 28.0, look, words)) } }
+    let head_high = 46.0
+    let high = min(space - head_high - below, tall + 190.0)
+    let y0 = top + (space - head_high - below - high) * 0.5
+    let mid = centre(pen)
+    let x0 = mid - wide * 1.5 - gap
+    pen.fade = up
+    let all = rect(0.0, 0.0, pen.w, pen.h)
+    pen.fill(all, 0.0, 0.0, vec4(0.03, 0.02, 0.09, 0.70), vec4(0.03, 0.02, 0.09, 0.80))
+    // stray fingers under the cards give no orders
+    if d.offer_open { pen.spot(ID_OFFER_FOLD, all) }
+    let mut head = gilded(max(25.0, 16.0 * t)).middle()
+    head.air = 2.0
+    head.edge = vec4(0.05, 0.02, 0.10, 0.9)
+    pen.text(mid, y0 + 22.0, head, title)
+    let half = pen.wide(head, title) * 0.5
+    for i in 0..2 { let q = if i == 0 { 1.0 } else { -1.0 }
+        pen.wire(mid + (half + 16.0) * q, y0 + 14.0, mid + (half + 80.0) * q, y0 + 2.0, mid + (half + 170.0) * q, y0 + 16.0, 2.6, GOLD_LIGHT, thin(GOLD, 0.2), 0.3, 1.0) }
+    let foot = y0 + head_high + high
+    let time = pen.time
+    for i in 0..3 { let k = s.offer[i.to_usize()]
+        if k < 0 { continue }
+        let ink = sigil_ink(k)
+        let late = ease_over(sat((d.offer_t - 0.10 * i.to_f32()) / 0.42))
+        let id = ID_OFFER + i
+        let q = rect(x0 + i.to_f32() * (wide + gap), foot - high + 40.0 * (1.0 - min(late, up)), wide, high)
+        pen.shadow(q.shift(0.0, 6.0), 18.0, all_corners(C_CUT), 26.0, vec4(0.01, 0.005, 0.03, 0.75))
+        pen.card(id, q, false, ink);
+        pen.crest(q.mid_x(), q.y, wide * 0.36, ink)
+        let words = sigil_text(k)
+        // the picture takes what the longest words leave
+        let size = clamp(high - tall - 76.0, 44.0, 104.0)
+        let cy = q.y + 16.0 + size * 0.5
+        pen.glow(q.mid_x(), cy, size * 2.3, size * 2.0, thin(ink, 0.36))
+        pen.hoop(q.mid_x(), cy, size * 0.60, 1.5, time * 0.09 + i.to_f32() * 0.3, 0.62, thin(ink, 0.9), thin(ink, 0.0), CLEAR, CLEAR)
+        pen.sign(around(q.mid_x(), cy + 2.0 * sine(time * 1.7 + i.to_f32()), size, size), SG_SIGIL + k, WHITE)
+        let name = sigil_name(k)
+        let l = pen.fit(carved(max(20.0, 14.0 * t), GOLD_LIGHT), name, wide - 26.0).middle()
+        let ny = cy + size * 0.5 + 27.0
+        pen.text(q.mid_x(), ny, l, name)
+        pen.prose(q.x + 14.0, ny + 9.0, wide - 28.0, look, words)
+        // a finger that was on its way to something else must not choose
+        if d.offer_open && up > 0.9 && pen.clicked == id { d.order(O_SIGIL, i) } }
+    let r = around(mid, foot + gap + 20.0 * t, 120.0 * t, 40.0 * t)
+    pen.fill(r, 12.0, all_corners(C_CUT), thin(ENAMEL_HIGH, 0.9), thin(ENAMEL_PIT, 0.9))
+    pen.frame(r, 12.0, all_corners(C_CUT), GOLD, 1.4)
+    pen.text_in(r, strong(14.0 * t, CREAM).middle(), "Later")
+    if d.offer_open && up > 0.9 && pen.clicked == ID_OFFER_FOLD { d.offer_open = false }
+    pen.fade = 1.0 }
+/// The middle between what a notch takes at both ends.
+fn centre(pen: Pen) -> f32 { (pen.edge.x + pen.w - pen.edge.z) * 0.5 }

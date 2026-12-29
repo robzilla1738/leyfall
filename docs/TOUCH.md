@@ -59,7 +59,21 @@ Left thumb walks, right thumb fights. The middle of the picture stays free.
 
 **Shop**: the gold is the button. At the spring the part that is advised can be bought with one tap beside it.
 
-**Words**: whatever names a key on the desktop names what to touch here ("Tap the gold"), never a key. Ask `pen.touch`.
+**Words**: whatever names a key on the desktop names what to touch here ("Tap the gold"), never a key. Ask `pen.touch`. Hints for fingers are texts of their own (`hint_touch` in `packages/lore/src/voice.slime`), short enough for two lines on the smallest phone.
+
+## Over the world
+
+All places are functions at the head of `packages/hud/src/room.slime`: `score_at`, `row_at`, `friend_at`, `news_at`, `told_y`, `plight_y`, `stone_at`. Bars, numbers and words keep clear of them and of what the thumbs cover.
+
+- **The score** is slim on a phone: takedowns, clock, land. The Wyrm's gifts hang beside it, the Spires are only on the map. Right of it one's own count, the button of the scores (`ID_TALLY`, tap again to close) and the gear.
+- **Friends** are four heads beside the map with a ring of health, a light for an R that is ready, and the wait of whoever has fallen. On a phone they are only to be read, on a tablet a tap looks there.
+- **The map** of a phone leaves out small camps and the line of one's own walk; heads and signs on it are half as large again.
+- **Bars over heads** are three quarters of their size on a phone, with one state beside the head and no name of a champion. The name of a person one plays with stays.
+- **Under the score** is the one place for what is told in passing: a hint or the announcer, never both, never while three cards are open. A hint for fingers has no title on a phone, goes as soon as one does what it says, and the thing it speaks of lights up; a pale thumb shows walking and aiming.
+- **News** are two lines at the right, above the thumb.
+- **What one is under** is a row of signs over the own bars (`plight` in `feed.slime`), and what one just did stands above it.
+- **Three sigils** open by themselves only at one's own spring while one stands still. Anywhere else a stone waits between the thumbs. Open, they have the whole picture; "Later" or a tap beside them puts them away.
+- **Who was tapped** has no card: the bar over the head says enough.
 
 ## The machine
 
@@ -95,6 +109,7 @@ The keyboard covers the lower half of a phone held sideways, and the right end o
 | `packages/hud/src/pick.slime` | whom a place on the glass means and why something cannot be cast, for both ways of playing |
 | `packages/hud/src/thumbs.slime` | the stick, the attack, the abilities, small buttons, own bars |
 | `packages/hud/src/plan.slime` | `plan(pen)` gives the places for both ways of playing |
+| `packages/hud/src/room.slime` | the places of everything over the world, and who steps aside for whom |
 | `packages/front/src/phone/`, `slate.slime` | the pages before and after a match on a phone, and where one writes |
 | `web/device.mjs`, `web/sharp.mjs`, `web/audio.mjs`, the rest of `web/host.mjs` | the picture, its size and pace, the sound, loading |
 | `web/host.mjs` `hold`, `input`, `writer` | the page, fingers, edges, the field for a phone's keyboard |
