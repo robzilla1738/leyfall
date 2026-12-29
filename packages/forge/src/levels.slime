@@ -2,17 +2,20 @@
 use wire.*
 use kit.*
 use sculpt.*
+use crate.shapes.{collar}
 use land.{casts, thins, model, SAVES, PROPS, FLORAS, NEST}
 
-/// How much may change, in units at size 1, and how much looks count. A match is seen from 34, where a point of a large screen is 0.014 wide;
-/// towers and props are drawn larger. From farther off, mist lies over the looks.
-const NEAR: vec2 = vec2(0.014, 1.0)
-const NEAR_LARGE: vec2 = vec2(0.009, 1.0)
+/// How much may change, in units at size 1, and how much looks count. A match is seen from 34, where a point of a large screen is 0.014 wide
+/// and few corners move by as much as they may; towers and props are drawn larger. From farther off, mist lies over the looks.
+const NEAR: vec2 = vec2(0.018, 1.0)
+const NEAR_TOWER: vec2 = vec2(0.009, 1.0)
+const NEAR_PROP: vec2 = vec2(0.011, 1.0)
+const NEAR_NEST: vec2 = vec2(0.025, 0.6)          // all small bumps
 const OFF: vec2 = vec2(0.05, 0.6)
 const OFF_TOWER: vec2 = vec2(0.04, 0.6)
 const OFF_PROP: vec2 = vec2(0.055, 0.7)
 const FAR_PROP: vec2 = vec2(0.13, 0.35)
-const OFF_NEST: vec2 = vec2(0.08, 0.5)           // all small bumps
+const OFF_NEST: vec2 = vec2(0.08, 0.5)
 const HEART: vec2 = vec2(0.2, 0.3)
 /// The same for shadows and silhouettes, which have no looks.
 const SHAPE: f32 = 0.035
@@ -22,9 +25,10 @@ const SHAPE_PROP: f32 = 0.055
 pub fn cut(mesh: i32, mut s: Shape, mut cuts: Vec<i32>) {
     let plant = mesh - mesh_flora(0)
     if mesh < mesh_tower(0) { levels(mut s, mut cuts, NEAR, OFF, SHAPE) }
-    else if mesh < MESH_SWATCH { levels(mut s, mut cuts, NEAR_LARGE, OFF_TOWER, SHAPE) }
+    else if mesh < MESH_SWATCH { levels(mut s, mut cuts, NEAR_TOWER, OFF_TOWER, SHAPE) }
     else if mesh >= mesh_prop(0) && plant < 0 { let mut kept: Vec<u32> = Vec.with_capacity(s.indices.len())
-        coarser(s, 0usize, s.indices.len(), NEAR_LARGE.x, NEAR_LARGE.y.to_f64(), mut kept)
+        let near = if mesh == mesh_prop(NEST) { NEAR_NEST } else { NEAR_PROP }
+        coarser(s, 0usize, s.indices.len(), near.x, near.y.to_f64(), mut kept)
         s.indices = kept
         levels(mut s, mut cuts, if mesh == mesh_prop(NEST) { OFF_NEST } else { OFF_PROP }, FAR_PROP, SHAPE_PROP) }
     else if plant >= 0 && casts(plant) { leafy(mut s, mut cuts) }
@@ -100,12 +104,11 @@ fn grassy(mut s: Shape, mut cuts: Vec<i32>) {
             k += 3usize } }
     one_more(s, end, mut cuts)
 }
-/// The disc from far off: itself in as few triangles as a flat picture on it needs.
+/// The disc in as few triangles as a small picture on it needs.
 fn rough(mut s: Shape, mut cuts: Vec<i32>) {
     let end = s.indices.len()
-    let spot = |ring: i32, i: i32| 1 + (ring - 1) * 40 + i * 2 % 40
-    for i in 0..20 { s.face(0, spot(3, i), spot(3, i + 1))
-        s.quad(spot(3, i), spot(5, i), spot(5, i + 1), spot(3, i + 1)) }
+    collar(mut s, 0, 2, 2)
+    collar(mut s, 2, 5, 2)
     one_more(s, end, mut cuts)
 }
 struct Sorted { all: Vec<u32>, edge: usize }
