@@ -1,6 +1,9 @@
-//! Azhur, the Thunder Djinn. Mage, Storm with Frost. A plain kit: right numbers, simple shapes.
-//! Looks: 60 attack, 61 Forked Bolt (lane zone), 62 the hailcloud thrown, 63 the hailcloud (zone), 64 a cloud bursts (zone), 65 Thunderstep lands (zone), 66 Eye of the Storm (zone).
-//! own 0-3: none yet.
+//! Azhur, the Thunder Djinn. Mage, Storm with Frost. Lightning loves his own clouds.
+//! Looks: 60 attack, 61 Forked Bolt (lane zone), 62 the hailcloud thrown, 63 the hailcloud (zone, `life - age` seconds left), 64 a cloud bursts (zone),
+//! 65 Thunderstep lands (zone), 66 Eye of the Storm (zone, closes at `fuse`), 67 charged air (lane zone, a stretch of his path), 68 the wall of the Eye (zone).
+//! own 0: somebody is charged (1) or not   1: a hailcloud he can step to is near   2: his Eye stands open   3: none yet   4-8: seconds each enemy champion stays
+//! charged, by seat in its team   9, 10: where the path was last laid down   11: 1 once 9 and 10 mean something.
+//! Tells: 0 somebody walks into charged air (at them)   1 a hailcloud bursts   2 the wall of the Eye catches somebody   3 he steps to a cloud (`dir`: the way, whole length).
 use kit.*
 use crate.types.*
 use crate.magic.*
@@ -12,25 +15,39 @@ use crate.verbs.*
 
 pub fn base() -> Base { Base { hp: 575.0, hp_up: 89.0, mana: 430.0, mana_up: 43.0, attack: 53.0, attack_up: 2.8, armor: 21.0, armor_up: 3.7, ward: 28.0, ward_up: 1.1, rate: 0.62, rate_up: 0.016,
     regen: 0.8, regen_up: 0.09, mana_regen: 2.4, mana_regen_up: 0.16, reach: 5.4, speed: 3.8, radius: 0.65 } }
+const CHARGE: f32 = 0.08       // more harm from him
+const CHARGE_T: f32 = 3.0      // for so long, and so long the path stays
+const STRETCH: f32 = 1.1       // the path is laid down in pieces this long
+const STEP_FAR: f32 = 9.0      // Thunderstep to a cloud
+const CLOUD: f32 = 2.4         // how wide a hailcloud is
+const BURST: f32 = 2.8         // and how far it bursts
+const BURST_SHARE: f32 = 0.6   // of the bolt's harm
+const STEP_SPEED: f32 = 38.0
+
 pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
         0 => { let mut a = ability_new(aim(AIM_LINE, 7.0, 0.7), 50.0, per(rank, 6.5, -0.5), 0.10)
             a.aim.delay = 0.30
             a.base = per(rank, 70.0, 40.0)
             a.by_magic = 0.65
+            a.a = BURST_SHARE   // of it, from a cloud that bursts
+            a.show = 1.10       // his hand comes down with the bolt
             a }
-        1 => { let mut a = ability_new(aim(AIM_SPOT, 7.5, 2.4), 60.0, per(rank, 13.0, -0.8), 0.15)
-            a.aim.delay = 0.45
+        1 => { let mut a = ability_new(aim(AIM_SPOT, 7.5, CLOUD), 60.0, per(rank, 13.0, -0.8), 0.20)
+            a.aim.delay = 0.40
             a.aim.holds = true
             a.base = per(rank, 45.0, 30.0)
             a.by_magic = 0.40
             a.a = 0.30      // slow
             a.b = 4.0       // seconds it hangs
+            a.c = 0.8       // silence where it lands
             a }
         2 => { let mut a = ability_new(aim(AIM_DASH, 4.5, 1.8), 60.0, per(rank, 16.0, -1.3), 0.12)
             a.aim.moves = true
             a.base = per(rank, 60.0, 35.0)
             a.by_magic = 0.45
+            a.a = STEP_FAR  // to a cloud
+            a.show = 0.64
             a }
         _ => { let mut a = ability_new(aim(AIM_SPOT, 7.5, 4.2), 100.0, per(rank, 115.0, -15.0), 0.30)
             a.aim.delay = 1.40
@@ -41,32 +58,93 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a }
     }
 }
-pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
+/// With a cloud of his in reach Thunderstep goes further; `cast` sees to it that it goes only there.
+pub fn able(w: World, me: i32, slot: i32, mut a: Ability) { if slot == E && cloud_near(w, me, w.units[me].pos, STEP_FAR) >= 0 { a.aim.range = STEP_FAR } }
 pub fn tally(w: World, me: i32, mut n: Numbers) {}
 pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
+
+/// His hailcloud with its middle closest to `at`, within `r` of it and in reach of a step, or -1.
+fn cloud_near(w: World, me: i32, at: vec2, r: f32) -> i32 {
+    let p = w.units[me].pos
+    let mut best = -1
+    let mut low = r
+    for k in 0..ZONES { let z = w.zones[k]
+        if !z.live || z.look != 63 || z.owner != me || dist(z.pos, p) > STEP_FAR { continue }
+        let d = dist(z.pos, at)
+        if d <= low { low = d
+            best = k } }
+    best
+}
+/// The cloud Thunderstep would go to if the pointer were at `at`, or -1: the pointer needs only be near it.
+fn step_cloud(w: World, me: i32, at: vec2) -> i32 { cloud_near(w, me, at, CLOUD + 0.6) }
 
 pub fn cast(mut w: World, me: i32, c: Cast) {
     let p = w.units[me].pos
     match c.slot {
-        0 => { let _ = lay_lane(mut w, me, Q, 61, p, c.dir, c.a.aim.range, c.a.aim.width, c.a.aim.delay, 0.7, c.harm) }
+        0 => { let k = lay_lane(mut w, me, Q, 61, p, c.dir, c.a.aim.range, c.a.aim.width, c.a.aim.delay, 0.7, c.harm)
+            w.zones[k].a = c.a.a }
         1 => { let k = lob(mut w, me, W, 62, c.at, c.a.aim.delay)
             w.bolts[k].harm = c.harm
             w.bolts[k].a = c.a.a
             w.bolts[k].b = c.a.b }
-        2 => { let t = dash_to(mut w, me, c.at, c.a.aim.range, 22.0, D_OVER)
-            let _ = lay(mut w, me, E, 65, c.at, c.a.aim.width, t, t + 0.4, c.harm) }
+        2 => { let k = step_cloud(w, me, c.at)
+            let short = min(dist(c.at, p), ability(E, 1).aim.range)
+            let goal = if k >= 0 { w.zones[k].pos } else { p + c.dir * short }
+            let t = dash_to(mut w, me, goal, STEP_FAR, STEP_SPEED, D_OVER)
+            give(mut w, me, S_GHOST, t + 0.05, 1.0, me)
+            let end = p + w.units[me].dash_v * t
+            w.units[me].act_len = (c.a.wind + t) / 0.38
+            let z = lay(mut w, me, E, 65, end, c.a.aim.width, t, t + 0.4, c.harm)
+            w.zones[z].dir = dir2(end - p)
+            // the air he tore through is charged too
+            charge_air(mut w, me, p, end)
+            if k >= 0 { tell(mut w, me, 3, p, end - p) } }
         _ => { let k = lay(mut w, me, R, 66, c.at, c.a.aim.width, c.a.aim.delay, 2.0, c.harm)
             w.zones[k].a = c.a.a
+            let wall = lay(mut w, me, ASIDE, 68, c.at, c.a.aim.width, 0.0, c.a.aim.delay, 0.0)
+            w.zones[wall].beat = DT
+            w.zones[wall].a = c.a.a
             burst(mut w, me, c.at, 4.5, 0.7) }
     }
 }
 pub fn again(mut w: World, me: i32, c: Cast) {}
-pub fn tick(mut w: World, me: i32) {}
+/// A stretch of his path. It never goes off: `tick` sees who touches it.
+fn charge_air(mut w: World, me: i32, a: vec2, b: vec2) {
+    let k = lay_lane(mut w, me, ASIDE, 67, a, dir2(b - a), dist(a, b), 0.55, 99.0, 99.0, 0.0)
+    w.zones[k].life = CHARGE_T
+    w.units[me].own[9] = b.x
+    w.units[me].own[10] = b.y
+    w.units[me].own[11] = 1.0
+}
+pub fn tick(mut w: World, me: i32) {
+    let p = w.units[me].pos
+    let last = vec2(w.units[me].own[9], w.units[me].own[10])
+    let d = dist(p, last)
+    // Charged Air. A jump that is not his own leaves no path
+    if w.units[me].own[11] <= 0.0 || d > 3.0 && w.units[me].dash_t <= 0.0 { w.units[me].own[9] = p.x
+        w.units[me].own[10] = p.y
+        w.units[me].own[11] = 1.0 } else if d >= STRETCH && w.units[me].dash_t <= 0.0 { charge_air(mut w, me, last, p) }
+    let mut any = 0.0
+    for i in 4..9 { w.units[me].own[i] = max(w.units[me].own[i] - DT, 0.0)
+        any = max(any, w.units[me].own[i]) }
+    w.units[me].own[0] = flag(any > 0.0)
+    w.units[me].own[1] = flag(cloud_near(w, me, p, STEP_FAR) >= 0)
+    let mut eye = 0.0
+    for k in 0..ZONES { if !w.zones[k].live || w.zones[k].owner != me { continue }
+        if w.zones[k].look == 66 && !w.zones[k].done { eye = 1.0 }
+        if w.zones[k].look != 67 || (w.tick + k) % 4 != 0 { continue }
+        let f = foes_in(w, k)
+        for i in 0..f.n { let j = f.id[i]
+            if j < SEATS { if w.units[me].own[4 + j % 5] <= 0.0 { let q = w.units[j].pos
+                    tell(mut w, me, 0, q, vec2(0.0, 0.0)) }
+                w.units[me].own[4 + j % 5] = CHARGE_T } else { give(mut w, j, S_MARK, CHARGE_T, CHARGE, me) } } }
+    w.units[me].own[2] = eye
+}
 pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {}
 pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {}
 pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
     let b = w.bolts[k]
-    if b.look == 62 { let z = lay(mut w, me, W, 63, b.pos, 2.4, 0.0, b.b, b.harm)
+    if b.look == 62 { let z = lay(mut w, me, W, 63, b.pos, CLOUD, 0.0, b.b, b.harm)
         w.zones[z].a = b.a
         w.zones[z].beat = 0.3 }
 }
@@ -74,20 +152,72 @@ pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
     let z = w.zones[k]
     let f = foes_in(w, k)
     match z.look {
-        61 => { if n == 0 { for j in 0..ZONES { if w.zones[j].live && w.zones[j].look == 63 && w.zones[j].owner == me && seg_dist(w.zones[j].pos, z.pos, z.pos + z.dir * z.reach) < w.zones[j].radius {
+        // where lightning crosses one of his clouds, the cloud goes too
+        61 => { if n == 0 { for j in 0..ZONES { let o = w.zones[j]
+            if !o.live || o.look != 63 || o.owner != me || seg_dist(o.pos, z.pos, z.pos + z.dir * z.reach) > o.radius { continue }
             w.zones[j].live = false
-            let at = w.zones[j].pos
-            lay(mut w, me, W, 64, at, 2.8, 0.05, 0.5, z.harm * 0.6) } } } }
-        63 => { if n == 0 { give_all(mut w, me, f, S_SILENCE, 0.8, 1.0) }
+            lay(mut w, me, W, 64, o.pos, BURST, 0.06, 0.6, z.harm * z.a)
+            tell(mut w, me, 1, o.pos, z.dir) } } }
+        63 => { if n == 0 { give_all(mut w, me, f, S_SILENCE, ability(W, 1).c, 1.0) }
             if n >= 0 { give_all(mut w, me, f, S_SLOW, 0.45, z.a) } }
-        66 => { if n == 0 { for i in 0..f.n { let j = f.id[i]
-            if dist(w.units[j].pos, z.pos) > z.radius - 1.2 { give(mut w, j, S_STUN, z.a, 1.0, me) } } } }
+        // `hit` remembers who is inside. Whoever changes sides has crossed it
+        68 => { for i in 0..UNITS { if !live(w, i) || w.units[i].team == z.team || stone(w, i) || dist(w.units[i].pos, z.pos) > z.radius + 4.0 { continue }
+                let was = marked(z.hit, i)
+                let now = dist(w.units[i].pos, z.pos) < z.radius + (if was { 0.15 } else { -0.15 })
+                if was == now { continue }
+                w.zones[k].hit[i / 32] = w.zones[k].hit[i / 32] ^ (1u32 << (i % 32).to_u32())
+                if n <= 0 { continue }
+                give(mut w, i, S_STUN, z.a, 1.0, me)
+                let q = w.units[i].pos
+                tell(mut w, me, 2, q, dir2(q - z.pos)) } }
         _ => {}
     }
 }
-pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {}
+/// Whoever is charged takes more from his attacks and abilities.
+pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {
+    if slot < -1 || slot > R { return }
+    let charged = if foe < SEATS { w.units[me].own[4 + foe % 5] > 0.0 } else { has(w, foe, S_MARK) && w.units[foe].source[S_MARK] == me }
+    if charged { harm(mut w, me, foe, amount * CHARGE, H_TRUE, ASIDE, 0) }
+}
 pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {}
 pub fn takedown(mut w: World, me: i32, foe: i32) {}
 pub fn fall(mut w: World, me: i32) -> bool { false }
+
 /// When bots should use this ability; `foe` is the champion they fight, or -1. See `Urge`.
-pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge { as_usual() }
+/// First the cloud, then the bolt through it; the step to get away, or on to a cloud beside somebody weak; the Eye on whoever cannot run.
+pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
+    if foe < 0 { return if slot == E || slot == R { not_now() } else { as_usual() } }
+    let p = w.units[me].pos
+    let u = w.units[foe]
+    let v = (u.pos - u.old) * 30.0
+    let d = dist(p, u.pos)
+    let weak = u.hp / max(u.hp_max, 1.0)
+    let mine = w.units[me].hp / max(w.units[me].hp_max, 1.0)
+    let stuck = u.state[S_STUN] > 0.0 || u.state[S_ROOT] > 0.0 || u.state[S_TOSS] > 0.0
+    match slot {
+        0 => { let k = cloud_near(w, me, u.pos, BURST)
+            if k >= 0 && dist(p, w.zones[k].pos) < 7.0 + CLOUD * 0.8 { // through both if they lie in one line, else the cloud alone
+                let at = u.pos + v * 0.35
+                let way = dir2(at - p)
+                if d < 7.0 && seg_dist(w.zones[k].pos, p, p + way * 7.0) < CLOUD - 0.2 { return now_at(at, foe) }
+                return now_at(w.zones[k].pos, foe) }
+            if d < 7.3 && cloud_first(w, me) { not_now() } else { as_usual() } }
+        1 => { let at = u.pos + v * 0.5
+            if dist(p, at) < 7.5 && (cloud_first(w, me) || u.job >= 0) { now_at(at, foe) } else { as_usual() } }
+        2 => { if mine < 0.38 && d < 4.5 && w.units[me].struck < 1.5 { // away: to a cloud on the far side if there is one
+                let k = cloud_near(w, me, p + dir2(p - u.pos) * 6.0, 5.0)
+                if k >= 0 && dist(w.zones[k].pos, u.pos) > d + 2.0 { return now_at(w.zones[k].pos, -1) }
+                return now_at(p + dir2(p - u.pos) * 4.5, -1) }
+            let k = cloud_near(w, me, u.pos, CLOUD)
+            if k >= 0 && weak < 0.35 && mine > 0.4 && d > 4.0 && champs_near(w, u.team, u.pos, 6.0).n < 2 { return now_at(w.zones[k].pos, foe) }
+            not_now() }
+        _ => { let at = u.pos + v * 0.5
+            let crowd = champs_near(w, u.team, at, 3.6).n
+            if dist(p, at) < 7.5 && (crowd >= 2 || (stuck || u.state[S_SLOW] > 0.3) && weak > 0.18 && weak < 0.8) { now_at(at, foe) } else { not_now() } }
+    }
+}
+/// Is there a cloud to throw first, and mana for the bolt after it?
+fn cloud_first(w: World, me: i32) -> bool {
+    let u = w.units[me]
+    w.seats[me].rank[W] > 0 && w.seats[me].cool[W] <= 0.0 && u.mana > 115.0 && u.mana > u.mana_max * 0.32 && u.state[S_SILENCE] <= 0.0
+}
