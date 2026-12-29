@@ -39,7 +39,7 @@ pub struct Body {
 /// Something ready to draw.
 @copy
 pub struct Thing { pub mesh: i32, pub ghost: bool, pub a: vec4, pub b: vec4, pub tint: vec4, pub fx: vec4, pub foot: vec4, pub ring: vec4,
-    pub who: vec3 }         // champions: side, 1 for one's own, how loud the line around it is (0 none)
+    pub who: vec4 }         // champions: side, 1 for one's own, how loud the line around it is (0 none), how much effects give way to it
 /// The last of something that left the world before it had come apart.
 @copy
 pub struct Husk { pub live: bool, pub body: Body, pub cue: Cue }
@@ -153,7 +153,7 @@ fn lie(mut t: Troupe, z: Zone, mesh: i32, air: Air, mut d: Deck, bones: i32) {
     rows(skeleton(MESH_WATCHER), at_rest(), mut out)
     for j in 0..3 { d.put4(bones + t.row * 480 + j * 4, out[j.to_usize()]) }
     t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: z.age < 0.4, a: on(at, z.radius * 1.4), b: vec4(0.0, 1.0, t.row.to_f32(), 0.0),
-        tint: on(team_ink(z.team), 0.99), fx: vec4(0.0, 1.0 - sat(z.age / 0.4), 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, z.radius), ring: vec4(0.0), who: vec3(0.0) }
+        tint: on(team_ink(z.team), 0.99), fx: vec4(0.0, 1.0 - sat(z.age / 0.4), 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, z.radius), ring: vec4(0.0), who: vec4(0.0) }
     t.thing_n += 1
     t.row += 1
 }
@@ -177,7 +177,7 @@ fn ruins(mut t: Troupe, w: World, team: i32, air: Air, mut d: Deck, bones: i32) 
             rows(r, p, mut out)
             for j in 0..r.n * 3 { d.put4(bones + row * 480 + j * 4, out[j.to_usize()]) } }
         t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: false, a: on(at, 1.0), b: vec4(sine(u.face), cosine(u.face), row.to_f32(), 0.0),
-            tint: on(team_ink(team), 0.99), fx: vec4(0.0, 0.0, 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, 1.5), ring: vec4(0.0), who: vec3(0.0) }
+            tint: on(team_ink(team), 0.99), fx: vec4(0.0, 0.0, 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, 1.5), ring: vec4(0.0), who: vec4(0.0) }
         t.thing_n += 1 }
 }
 /// Seconds into its fall when a Spire's ruin comes up through the dust.
@@ -369,8 +369,8 @@ fn show(mut t: Troupe, i: usize, w: World, seat: i32) {
     t.thing[t.thing_n.to_usize()] = Thing { mesh: b.mesh, ghost: clear < 0.995 || b.gone > 0.0,
         a: on(b.at, b.size), b: vec4(sine(b.yaw), cosine(b.yaw), t.row.to_f32(), 0.0),
         tint: on(ink, coat + 0.99), fx: vec4(b.flash, b.gone, b.power, clear),
-        foot: vec4(slope.x, slope.y, ring * u.grow, wide * u.grow), ring: on(circle, whose + 0.99 * live * b.show * (1.0 - 0.5 * b.veil) * (if me == b.team || b.team > 1 || hot || mine { 0.85 } else { 1.0 })),
-        who: if b.mesh < 10 && (b.kind == K_CHAMP || b.kind == K_CHILD) { vec3(b.team.to_f32(), if mine { 1.0 } else { 0.0 }, live * line_of(t, i, b.team != me)) } else { vec3(0.0) } }
+        foot: vec4(slope.x, slope.y, ring * u.grow, wide * u.grow), ring: on(circle, whose + 0.99 * live * b.show * (if mine { 1.0 } else { 1.0 - 0.5 * b.veil }) * (if me == b.team || b.team > 1 || hot || mine { 0.85 } else { 1.0 })),
+        who: if b.mesh < 10 && (b.kind == K_CHAMP || b.kind == K_CHILD) { vec4(b.team.to_f32(), if mine { 1.0 } else { 0.0 }, live * line_of(t, i, b.team != me), b.show) } else { vec4(0.0) } }
     t.thing_n += 1
 }
 
@@ -419,7 +419,7 @@ fn crumble(mut t: Troupe, i: usize, air: Air, mut d: Deck, bones: i32, dt: f32) 
     rows(r, p, mut out)
     for j in 0..r.n * 3 { d.put4(bones + t.row * 480 + j * 4, out[j.to_usize()]) }
     t.thing[t.thing_n.to_usize()] = Thing { mesh: b.mesh, ghost: true, a: on(b.at, b.size), b: vec4(sine(b.yaw), cosine(b.yaw), t.row.to_f32(), 0.0),
-        tint: on(team_ink(b.team), 0.99), fx: vec4(max(b.flash - b.dead * 7.5, 0.0), gone, 0.0, b.show), foot: vec4(0.0), ring: vec4(0.0), who: vec3(0.0) }
+        tint: on(team_ink(b.team), 0.99), fx: vec4(max(b.flash - b.dead * 7.5, 0.0), gone, 0.0, b.show), foot: vec4(0.0), ring: vec4(0.0), who: vec4(0.0) }
     t.thing_n += 1
     t.row += 1
 }
@@ -445,7 +445,7 @@ pub fn line_up(mut t: Troupe, mut d: Deck, at: i32) -> i32 {
         if g.foot.w <= 0.0 { continue }
         let ground = height(vec2(g.a.x, g.a.z))
         let up = sat(1.0 - (g.a.y - ground) * 0.28)
-        put_thing(mut d, at + n * 16, vec4(g.a.x, ground, g.a.z, g.foot.w * (1.15 - 0.15 * up)), vec4(g.foot.x, g.foot.y, g.foot.z, g.a.x * 0.37 + g.a.z * 0.21), g.ring, vec4(0.55 * up, 0.0, 0.0, g.fx.w * (1.0 - g.fx.y)))
+        put_thing(mut d, at + n * 16, vec4(g.a.x, ground, g.a.z, g.foot.w * (1.15 - 0.15 * up)), vec4(g.foot.x, g.foot.y, g.foot.z, g.a.x * 0.37 + g.a.z * 0.21), g.ring, vec4(0.55 * up, 0.0, 0.0, max(g.fx.w, g.who.w) * (1.0 - g.fx.y)))
         n += 1 }
     t.foot_n = n - t.foot_first
     t.roll_first = n
@@ -453,7 +453,7 @@ pub fn line_up(mut t: Troupe, mut d: Deck, at: i32) -> i32 {
     for i in 0..t.thing_n { let g = t.thing[i.to_usize()]
         if g.who.z <= 0.0 || t.roll_n >= 24 { continue }
         // below 1, so that all of it is drawn and not only what is clear
-        put_thing(mut d, at + n * 16, g.a, g.b, on(g.who, 0.0), vec4(0.0, g.fx.y, 0.0, min(g.fx.w, 0.996)))
+        put_thing(mut d, at + n * 16, g.a, g.b, g.who, vec4(0.0, g.fx.y, 0.0, min(g.who.w, 0.996)))
         t.roll[t.roll_n.to_usize()] = g.mesh
         t.roll_n += 1
         n += 1 }

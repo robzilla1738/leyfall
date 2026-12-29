@@ -105,7 +105,7 @@ async function measure(name) {
       await g.shot()                                   // the lens moves only while pictures are drawn
       const ten = near(await truth(g), W, H), r = await g.page.evaluate(look, [W, H, ten])
       fs.writeFileSync(`${dir}/${String(i).padStart(2, '0')}.png`, Buffer.from(r.url.slice(22), 'base64'))
-      done.push({moment: i, ...m, tick: await g.call('told', 5), cover: r.cover, white: r.white, ten: ten.map(u => ({...u, ...(r.out.find(x => x.i === u.i) ?? {pixels: 0})}))}) }
+      done.push({moment: i, ...m, tick: await g.call('told', 5), load: await g.page.evaluate(() => [0, 1, 2, 3, 4].map(k => leyfall.x.fx_load(leyfall.state, k))), cover: r.cover, white: r.white, ten: ten.map(u => ({...u, ...(r.out.find(x => x.i === u.i) ?? {pixels: 0})}))}) }
     await g.close() } }))
   done.sort((a, b) => a.moment - b.moment)
   fs.writeFileSync(`${dir}/${name}.json`, JSON.stringify(done, null, 1))

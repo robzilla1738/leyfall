@@ -124,7 +124,7 @@ fn happened(mut x: Fx, w: World, e: Event) {
         E_RELIC => { common.relic_wakes(mut x, w, e) }
         E_BLINK => { common.blinked(mut x, w, e) }
         E_HOME => { common.home(mut x, w, e) }
-        E_SPAWN => { if e.a == CHILD_SENTRY && form_of(w, e.target) == 7 { tock.planted(mut x, w, e) } else { common.arrive(mut x, over(p, 0.0), verbs.side_hue(max(w.units[max(e.who, 0).to_usize()].team, 0))) } }
+        E_SPAWN => { if e.a == CHILD_SENTRY && form_of(w, e.target) == 7 { tock.planted(mut x, w, e) } else if w.units[max(e.who, 0).to_usize()].kind == K_MINION { common.mustered(mut x, over(p, 0.0), verbs.side_hue(w.units[e.who.to_usize()].team)) } else { common.arrive(mut x, over(p, 0.0), verbs.side_hue(max(w.units[max(e.who, 0).to_usize()].team, 0))) } }
         E_PING => { common.called(mut x, w, e) }
         E_BLOCK => { common.parried(mut x, w, e) }
         E_WAKE => { if is_wyrm(w, e.who) { wyrm.wake(mut x, w, e) } else if hollow(w, e.who) { hollowhorn.wake(mut x, w, e) } else { beasts.wakes(mut x, e.a, over(e.at, 0.0)) } }
@@ -233,7 +233,8 @@ pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
         x.stood[i] = at }
     for i in 0..300 { let u = w.units[i.to_usize()]
         if u.kind == K_NONE || !visible(x, w, i) || !close_by(x, u.pos, 2.0) { continue }
-        let first = rank_of(x, i, u.team)
+        // a Spire threatens whom it aims at
+        let first = if u.kind == K_TOWER { rank(x, w, i, u.target) } else { rank_of(x, i, u.team) }
         x.speaks(first)
         attend(mut x, w, i, u)
         x.rest() }
