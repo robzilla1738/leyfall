@@ -235,7 +235,7 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 **Look.** A big wobbling dome of translucent jade slime under a small crooked golden crown, with things swallowed long ago drifting inside: a little glowing moon, a fish skeleton, a silver key, a sword. Two dark bead eyes, a wide soft mouth. Everything refracts.
 **Moves.** Squash and stretch, every hop. Ripples when struck. The crown is always late.
 **Kit.**
-- *Soft Body (passive)*: when struck he sheds droplets; gathering them heals 60% of the blow, up to 3% of his health. Once every 180 s, instead of dying he melts into a puddle with 25% health; if it lasts 3.5 s he rises again with 30%.
+- *Soft Body (passive)*: when struck he sheds droplets; gathering them heals 80% of the blow, up to 3% of his health. Once every 180 s, instead of dying he melts into a puddle with 25% health; if it lasts 3.5 s he rises again with 30%.
 - *Q Gloop*: stretches an arm of slime 6.5 and drags the first foe to him.
 - *W Swallow* (Astral): engulfs a foe for 1.1 s (harmed, held) or a friend (safe), then spits them toward the pointer. For 1 s after, a foe is too slippery to be held or moved again.
 - *E Big Bounce*: slings himself up to 7 and tosses those he lands on.
