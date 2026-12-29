@@ -1,130 +1,356 @@
-//! Oolo, the Slime King. Tank, Wild with Astral. A plain kit: right numbers, simple shapes.
-//! Looks: 90 the arm of Gloop, 91 he comes down (zone), 92 the ground of Royal Jelly (zone, follows him).
-//! own 0-3: Royal Jelly 1..0; 1 while a puddle; 1 with somebody inside; none.
+//! Oolo, the Slime King. Tank, Wild with Astral.
+//! Looks: 90 the hand of Gloop (bolt), 91 where he comes down (zone), 92 the ground of Royal Jelly (zone, follows him).
+//! For the animation, own 0-3: Royal Jelly 1..0; 1 while a puddle; 1 with somebody inside and -1 while he spits; how far the arm is out, 0..1 of its 6.5.
+//! Told (E_KIT): 0 a droplet comes home, 1 he melts, 2 he rises, 3 he spits, 4 he sheds a droplet, 5 the hand has somebody.
 use kit.*
+use field.*
 use crate.types.*
 use crate.magic.*
 use crate.body.*
+use crate.ground.*
 use crate.state.*
 use crate.fight.*
 use crate.bloom.*
+use crate.spires.{TOWER_REACH}
+use crate.walk.*
 use crate.verbs.*
 
+const LONG: f32 = 6.5          // the arm of Gloop
+const HAND: f32 = 0.62         // where the hand is with the arm in
+const BACK: f32 = 24.0         // how fast it comes back with nothing in it
+const SPIT: f32 = 4.5          // how far he spits
+const BREATH: f32 = 0.17       // and how long he draws breath for it
+const SMALL: f32 = 0.62        // how much of somebody is left inside him
+const BIG: f32 = 1.42
+const SPLASH: f32 = 2.2
+const SHED: f32 = 1.1          // seconds between two droplets
+const MOST: i32 = 5
+const DROP: f32 = 9.0          // seconds a droplet lasts: it lies, hops after him, and tires
+const LIES: f32 = 0.9
+const TIRES: f32 = 5.5
+const PUDDLE: f32 = 3.5
+const REST: f32 = 180.0
+const STRUCK: f32 = 0.35        // the share of an act at which it strikes
+// the rest of `own`: 4 seconds somebody stays inside, 5 and 6 where to spit, 7 seconds of Royal Jelly, 8 the health it adds, 9 when he may melt again, 10 seconds as a puddle, 11 seconds to the next droplet
+// tag 0 who is inside, 1 the bolt of the hand, 2 whom it holds: each one more than its number, 0 for none
 pub fn base() -> Base { Base { hp: 675.0, hp_up: 98.0, mana: 320.0, mana_up: 36.0, attack: 58.0, attack_up: 3.3, armor: 34.0, armor_up: 4.0, ward: 30.0, ward_up: 1.7, rate: 0.62, rate_up: 0.018,
     regen: 1.8, regen_up: 0.18, mana_regen: 1.6, mana_regen_up: 0.11, reach: 1.8, speed: 3.8, radius: 0.85 } }
 pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
-        0 => { let mut a = ability_new(aim(AIM_LINE, 6.5, 0.55), 55.0, per(rank, 12.0, -1.0), 0.22)
-            a.aim.speed = 16.0
+        0 => { let mut a = ability_new(aim(AIM_LINE, LONG, 0.55), 55.0, per(rank, 13.0, -1.0), 0.38)
+            a.aim.speed = 17.0
             a.aim.holds = true
             a.base = per(rank, 65.0, 40.0)
             a.by_magic = 0.50
             a }
-        1 => { let mut a = ability_new(aim(AIM_FOE, 2.2, 0.0), 60.0, per(rank, 15.0, -1.0), 0.12)
+        1 => { let mut a = ability_new(aim(AIM_ANY, 1.9, 0.0), 60.0, per(rank, 15.0, -1.0), 0.24)
             a.aim.holds = true
-            a.base = per(rank, 80.0, 45.0)
+            a.base = per(rank, 70.0, 40.0)
             a.by_magic = 0.55
             a.a = 1.4       // seconds inside
+            a.b = SPIT
             a }
-        2 => { let mut a = ability_new(aim(AIM_DASH, 6.5, 2.0), 60.0, per(rank, 16.0, -1.2), 0.30)
+        2 => { let mut a = ability_new(aim(AIM_DASH, 7.0, 2.1), 60.0, per(rank, 16.0, -1.2), 0.30)
             a.aim.moves = true
             a.aim.holds = true
             a.base = per(rank, 60.0, 40.0)
             a.by_magic = 0.50
             a.a = 0.75      // tossed
             a }
-        _ => { let mut a = ability_new(aim(AIM_SELF, 0.0, 4.0), 100.0, per(rank, 120.0, -15.0), 0.10)
-            a.base = per(rank, 200.0, 150.0)    // more health
+        _ => { let mut a = ability_new(aim(AIM_SELF, 0.0, 3.4), 100.0, per(rank, 120.0, -15.0), 0.35)
+            a.base = per(rank, 250.0, 200.0)    // more health
             a.by_magic = 0.50
             a.a = 8.0
+            a.b = 0.5       // share of an attack that splashes
+            a.c = 0.20      // slow on his ground
             a }
     }
 }
 pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
 pub fn tally(w: World, me: i32, mut n: Numbers) { if w.units[me].own[7] > 0.0 { n.hp += w.units[me].own[8]
-        n.grow = 1.35 } }
+        n.reach += 0.6
+        n.grow = BIG } }
 pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
 
 pub fn cast(mut w: World, me: i32, c: Cast) {
-    let p = w.units[me].pos
     match c.slot {
-        0 => { let _ = shoot(mut w, me, Q, 90, c.dir, c.a.aim.speed, c.a.aim.range, c.a.aim.width, c.harm) }
-        1 => { if movable(w, c.to) { w.units[me].own[4] = c.a.a
-                w.units[me].tag[0] = c.to
-                give(mut w, c.to, S_STUN, c.a.a, 1.0, me) }
-            harm(mut w, me, c.to, c.harm, H_MAGIC, W, 0)
-            let v = c.dir
-            w.units[me].own[5] = v.x
-            w.units[me].own[6] = v.y }
-        2 => { let t = dash_to(mut w, me, c.at, c.a.aim.range, 12.0, D_LEAP + D_OVER)
-            let k = lay(mut w, me, E, 91, c.at, c.a.aim.width, t, t + 0.5, c.harm)
+        0 => { let k = shoot(mut w, me, Q, 90, c.dir, c.a.aim.speed, c.a.aim.range, c.a.aim.width, c.harm)
+            w.units[me].tag[1] = k + 1
+            w.units[me].tag[2] = 0
+            lengthen(mut w, me, 1.3)
+            stand(mut w, me, 1.1) }
+        1 => { swallow(mut w, me, c) }
+        2 => { let far = min(dist(w.units[me].pos, c.at), c.a.aim.range)
+            let t = dash_to(mut w, me, c.at, c.a.aim.range, far / (0.42 + 0.028 * far), D_LEAP + D_OVER)
+            // the act has him in the air for this share of it
+            lengthen(mut w, me, t / 0.28)
+            let at = w.units[me].pos + w.units[me].dash_v * t
+            let k = lay(mut w, me, E, 91, at, c.a.aim.width, t, t + 0.5, c.harm)
             w.zones[k].a = c.a.a }
-        _ => { w.units[me].own[7] = c.a.a
+        _ => { let p = w.units[me].pos
+            w.units[me].own[7] = c.a.a
             w.units[me].own[8] = c.harm
-            w.units[me].hp += c.harm
-            let k = lay(mut w, me, ASIDE, 92, p, 3.0, 0.0, c.a.a, 0.0)
+            let k = lay(mut w, me, ASIDE, 92, p, c.a.aim.width, 0.0, c.a.a, 0.0)
             w.zones[k].follow = me
-            w.zones[k].beat = 0.5 }
+            w.zones[k].beat = 0.5
+            w.zones[k].a = c.a.c }
     }
 }
-pub fn again(mut w: World, me: i32, c: Cast) {}
+/// The act under way takes `secs` in all, from the moment of its strike on.
+fn lengthen(mut w: World, me: i32, secs: f32) { w.units[me].act_len = secs
+    w.units[me].act_t = secs * STRUCK }
+/// Swallow pressed again: out with them.
+pub fn again(mut w: World, me: i32, c: Cast) { if c.slot == W { w.units[me].own[5] = c.dir.x
+        w.units[me].own[6] = c.dir.y
+        w.units[me].own[4] = min(w.units[me].own[4], BREATH) } }
+
 pub fn tick(mut w: World, me: i32) {
     w.units[me].own[7] = max(w.units[me].own[7] - DT, 0.0)
     w.units[me].own[0] = w.units[me].own[7] / 8.0
-    w.units[me].own[9] = max(w.units[me].own[9] - DT, 0.0)
-    // somebody inside goes where he goes
-    if w.units[me].own[4] > 0.0 { let foe = w.units[me].tag[0]
-        w.units[me].own[4] -= DT
-        w.units[me].own[2] = 1.0
-        if live(w, foe) { let p = w.units[me].pos
-            keep_at(mut w, foe, p)
-            if w.units[me].own[4] <= 0.0 { let d = vec2(w.units[me].own[5], w.units[me].own[6])
-                lose(mut w, foe, S_STUN)
-                push(mut w, foe, d, 3.0) } }
-        if w.units[me].own[4] <= 0.0 { w.units[me].own[2] = 0.0 } }
-    // a puddle that is left alone rises again
-    if w.units[me].own[1] > 0.0 { w.units[me].own[10] -= DT
-        if w.units[me].own[10] <= 0.0 { w.units[me].own[1] = 0.0
-            let a = w.units[me].hp_max * 0.05
-            mend(mut w, me, a, me) } }
+    w.units[me].own[11] = max(w.units[me].own[11] - DT, 0.0)
+    if w.units[me].tag[1] > 0 || w.units[me].tag[2] > 0 || w.units[me].own[3] > 0.0 { reach_out(mut w, me) }
+    if w.units[me].own[4] > 0.0 { digest(mut w, me) } else if w.units[me].own[2] < 0.0 && w.units[me].act != A_W { w.units[me].own[2] = 0.0 }
+    if w.units[me].own[10] > 0.0 { lie(mut w, me) }
+    for d in OTHERS..UNITS { if w.units[d].kind == K_CHILD && w.units[d].owner == me && w.units[d].hp > 0.0 && (w.units[d].form == CHILD_SLIMELING || w.units[d].form == CHILD_PUDDLE) { follow(mut w, me, d) } }
 }
+
+// ---------------------------------------------------------------- Gloop
+/// The arm is as long as the hand is far, on the way out and on the way back.
+fn reach_out(mut w: World, me: i32) {
+    let k = w.units[me].tag[1] - 1
+    let g = w.units[me].tag[2] - 1
+    let p = w.units[me].pos
+    if k >= 0 { if w.bolts[k].live && w.bolts[k].owner == me && w.bolts[k].look == 90 {
+            if held(w, me) { w.bolts[k].live = false }
+            w.units[me].own[3] = arm_to(dist(w.bolts[k].pos, p))
+            return }
+        w.units[me].tag[1] = 0 }
+    if g >= 0 && live(w, g) && w.units[g].dash_t > 0.0 && w.units[g].dash_kind & D_FORCED != 0 { w.units[me].own[3] = arm_to(dist(w.units[g].pos, p))
+        return }
+    w.units[me].tag[2] = 0
+    w.units[me].own[3] = max(w.units[me].own[3] - DT * BACK / LONG, 0.0)
+    if w.units[me].own[3] <= 0.0 && w.units[me].own[10] <= 0.0 { w.units[me].busy = 0.0 }
+}
+fn arm_to(far: f32) -> f32 { clamp((far - HAND) / LONG, 0.01, 1.0) }
+
+// ---------------------------------------------------------------- Swallow
+fn swallow(mut w: World, me: i32, c: Cast) {
+    let g = c.to
+    let friend = w.units[g].team == w.units[me].team
+    let goes = movable(w, g)
+    if !friend { harm(mut w, me, g, c.harm, H_MAGIC, W, 0) }
+    // the great beasts are too much for him
+    if !goes || !live(w, g) { return }
+    w.units[me].own[4] = c.a.a
+    w.units[me].own[5] = 0.0
+    w.units[me].own[6] = 0.0
+    w.units[me].tag[0] = g + 1
+    break_off(mut w, g)
+    w.units[g].dash_t = 0.0
+    if friend { give(mut w, g, S_SAFE, c.a.a + 0.1, 1.0, me) } else { give(mut w, g, S_STUN, c.a.a, 1.0, me) }
+    arm(mut w, me, W, c.a.a - BREATH)
+}
+/// Somebody inside goes where he goes.
+fn digest(mut w: World, me: i32) {
+    let g = w.units[me].tag[0] - 1
+    let friend = live(w, g) && w.units[g].team == w.units[me].team
+    if !live(w, g) || !friend && !movable(w, g) { let_out(mut w, me)
+        w.units[me].own[2] = 0.0
+        return }
+    let was = w.units[me].own[4]
+    let left = was - DT
+    w.units[me].own[4] = left
+    let p = w.units[me].pos
+    let up = w.units[me].lift
+    w.units[g].pos = p
+    w.units[g].lift = up
+    if friend { stand(mut w, g, DT * 2.0) } else { give(mut w, g, S_GHOST, 0.1, 1.0, me) }
+    // its own numbers let it grow a little each tick, before this or after
+    let after = if (w.tick % 2 == 0) == (me > g) { 0.0 } else { DT * 1.2 }
+    if is_champ(w, g) { w.units[g].grow = near(w.units[g].grow, SMALL - after, DT * 6.0) }
+    if left > BREATH { w.units[me].own[2] = near(max(w.units[me].own[2], 0.0), 1.0, DT * 5.0)
+        return }
+    if w.units[me].own[2] > 0.0 { w.units[me].own[2] = -1.0
+        disarm(mut w, me, W)
+        show(mut w, me, A_W, BREATH / STRUCK) }
+    let d = vec2(w.units[me].own[5], w.units[me].own[6])
+    let to = if dot2(d, d) > 0.5 { d } else { from_heading(w.units[me].face) }
+    look(mut w, me, to)
+    if left > 0.0 { return }
+    let_out(mut w, me)
+    lengthen(mut w, me, 0.8)
+    dash(mut w, g, to, SPIT, 11.0, D_FORCED + D_LEAP + D_OVER)
+    tell(mut w, me, 3, p, to)
+}
+fn let_out(mut w: World, me: i32) {
+    let g = w.units[me].tag[0] - 1
+    w.units[me].tag[0] = 0
+    w.units[me].own[4] = 0.0
+    disarm(mut w, me, W)
+    if g < 0 || !live(w, g) { return }
+    let by = if w.units[g].team == w.units[me].team { S_SAFE } else { S_STUN }
+    lose(mut w, g, by)
+}
+
+// ---------------------------------------------------------------- Soft Body
+pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {
+    if !is_champ(w, by) || w.units[me].own[11] > 0.0 || w.units[me].own[10] > 0.0 || w.units[me].hp <= 0.0 { return }
+    if children(w, me, CHILD_SLIMELING).n + children(w, me, CHILD_PUDDLE).n >= MOST { return }
+    w.units[me].own[11] = SHED
+    let p = w.units[me].pos
+    let dir = turned(dir2(p - w.units[by].pos), w.dice.span(-1.3, 1.3))
+    let at = p + dir * w.dice.span(1.9, 2.7)
+    let hp = 20.0 + 6.0 * w.seats[me].level.to_f32()
+    let d = child(mut w, me, CHILD_SLIMELING, at, hp, DROP)
+    if d < 0 { return }
+    w.units[d].sight = 2.0
+    let q = w.units[d].pos
+    let f = bearing(p - q)
+    w.units[d].face = f
+    tell(mut w, me, 4, q, dir)
+}
+/// A droplet lies where it fell, hops after him, and lies down again when it is tired. Touched, it is his again.
+fn follow(mut w: World, me: i32, d: i32) {
+    let age = DROP - w.units[d].life
+    let p = w.units[me].pos
+    let q = w.units[d].pos
+    let far = dist(p, q)
+    if age > 0.4 && far < w.units[me].radius + 0.75 { dismiss(mut w, d)
+        let x = 0.022 * w.units[me].hp_max
+        mend(mut w, me, x, me)
+        tell(mut w, me, 0, q, dir2(p - q))
+        return }
+    if age > TIRES { w.units[d].form = CHILD_PUDDLE
+        w.units[d].lift = 0.0
+        return }
+    let hop = (age - LIES) * 1.8
+    let x = (hop - floor(hop)) / 0.62
+    if age < LIES { let y = sat(age / 0.35)
+        w.units[d].lift = 3.6 * y * (1.0 - y)
+        return }
+    if x >= 1.0 || far > 14.0 { w.units[d].lift = 0.0
+        return }
+    let dir = dir2(p - q)
+    w.units[d].lift = 2.2 * x * (1.0 - x)
+    look(mut w, d, dir)
+    w.units[d].pos = fit(w, q + dir * (4.6 * DT), 0.4)
+}
+pub fn fall(mut w: World, me: i32) -> bool {
+    let_out(mut w, me)
+    for i in 0..4 { w.units[me].own[i] = 0.0 }
+    w.units[me].own[7] = 0.0
+    w.units[me].own[10] = 0.0
+    w.units[me].tag[1] = 0
+    w.units[me].tag[2] = 0
+    if w.clock < w.units[me].own[9] { return false }
+    w.units[me].own[9] = w.clock + REST
+    w.units[me].own[10] = PUDDLE
+    w.units[me].hp = w.units[me].hp_max * 0.25
+    break_off(mut w, me)
+    free(mut w, me)
+    w.units[me].dash_t = 0.0
+    show(mut w, me, A_IDLE, 0.0)
+    let p = w.units[me].pos
+    tell(mut w, me, 1, p, vec2(0.0, 0.0))
+    true
+}
+/// A puddle can do nothing but wait. Left alone it stands up again.
+fn lie(mut w: World, me: i32) {
+    w.units[me].own[10] -= DT
+    w.units[me].own[1] = near(w.units[me].own[1], 1.0, DT * 4.0)
+    if w.units[me].own[10] > 0.0 { stand(mut w, me, DT * 2.0)
+        return }
+    w.units[me].own[1] = 0.0
+    w.units[me].own[10] = 0.0
+    w.units[me].busy = 0.0
+    w.units[me].hp = max(w.units[me].hp, w.units[me].hp_max * 0.30)
+    let p = w.units[me].pos
+    show(mut w, me, A_SPAWN, 0.8)
+    tell(mut w, me, 2, p, vec2(0.0, 0.0))
+}
+
+// ---------------------------------------------------------------- what else happens
 pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {}
+/// While he is huge every attack lands on everyone around the one it was meant for.
 pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {
-    if w.units[me].own[7] > 0.0 { let at = w.units[foe].pos
-        let f = in_ring(w, me, at, 2.0)
-        let x = w.units[me].attack * 0.4
-        strike(mut w, me, f, x, H_BODY, ASIDE) }
+    if w.units[me].own[7] <= 0.0 { return }
+    let at = w.units[foe].pos
+    let x = w.units[me].attack * ability(R, 1).b
+    let f = in_ring(w, me, at, SPLASH)
+    for k in 0..f.n { if f.id[k] != foe { harm(mut w, me, f.id[k], x, H_BODY, ASIDE, 0) } }
 }
 pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
-    if foe >= 0 { let to = w.units[me].pos
-        pull(mut w, foe, to, 1.5)
-        give(mut w, foe, S_SLOW, 1.0, 0.35, me) }
+    if foe < 0 || !movable(w, foe) { return }
+    let to = w.units[me].pos
+    let short = w.units[me].radius + w.units[foe].radius + 0.25
+    pull(mut w, foe, to, short)
+    give(mut w, foe, S_SLOW, 1.0, 0.35, me)
+    w.units[me].tag[2] = foe + 1
+    let at = w.units[foe].pos
+    tell(mut w, me, 5, at, dir2(to - at))
 }
 pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
     let z = w.zones[k]
     let f = foes_in(w, k)
-    if z.look == 91 && n == 0 { for i in 0..f.n { toss(mut w, me, f.id[i], z.a, 1.5) } }
-    if z.look == 92 && n >= 0 { burst(mut w, me, z.pos, 3.6, 0.35) }
+    if z.look == 91 && n == 0 { for i in 0..f.n { toss(mut w, me, f.id[i], z.a, 1.5) }
+        burst(mut w, me, z.pos, 2.4, 0.3) }
+    if z.look == 92 && n >= 0 { burst(mut w, me, z.pos, 3.6, 0.35)
+        give_all(mut w, me, f, S_SLOW, 0.6, z.a) }
 }
 pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {}
-pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {
-    if by >= 0 && is_champ(w, by) { let a = w.units[me].hp_max * 0.012
-        mend(mut w, me, a, me) }
-}
 pub fn takedown(mut w: World, me: i32, foe: i32) {}
-pub fn fall(mut w: World, me: i32) -> bool {
-    // whoever is inside comes out
-    if w.units[me].own[4] > 0.0 { let foe = w.units[me].tag[0]
-        w.units[me].own[4] = 0.0
-        w.units[me].own[2] = 0.0
-        lose(mut w, foe, S_STUN) }
-    if w.units[me].own[9] > 0.0 { return false }
-    w.units[me].own[9] = 180.0
-    w.units[me].own[1] = 1.0
-    w.units[me].own[10] = 3.5
-    w.units[me].hp = w.units[me].hp_max * 0.25
-    give(mut w, me, S_STUN, 3.5, 1.0, me)
-    true
-}
+
+// ---------------------------------------------------------------- advice to bots
+fn share(w: World, i: i32) -> f32 { w.units[i].hp / w.units[i].hp_max }
+/// Where it will be in `secs` if it goes on like this.
+fn ahead(w: World, i: i32, secs: f32) -> vec2 { let v = (w.units[i].pos - w.units[i].old) * (1.0 / DT)
+    w.units[i].pos + (if len2(v) < 9.0 { v * secs } else { vec2(0.0, 0.0) }) }
+/// Nobody else stands between the hand and this one.
+fn way_free(w: World, me: i32, at: vec2, j: i32) -> bool { let p = w.units[me].pos
+    let f = in_line(w, me, p, dir2(at - p), dist(p, at), 0.6)
+    for k in 0..f.n { if f.id[k] != j && dist(w.units[f.id[k]].pos, p) < dist(w.units[j].pos, p) { return false } }
+    clear(w, p, at, 0.2) }
+fn under_tower(w: World, team: i32, at: vec2) -> bool { for k in 0..8 { let t = tower_unit(1 - team, k)
+        if w.units[t].hp > 0.0 && dist(w.units[t].pos, at) < TOWER_REACH + 0.5 { return true } }
+    false }
 /// When bots should use this ability; `foe` is the champion they fight, or -1. See `Urge`.
-pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge { as_usual() }
+pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
+    let p = w.units[me].pos
+    let team = w.units[me].team
+    let home = dir2(seat(SPRING, team) - p)
+    if w.units[me].own[10] > 0.0 { return not_now() }
+    // out with them at the last moment: a friend toward safety, a foe toward our side
+    if slot == W && w.units[me].own[4] > 0.0 { return if w.units[me].own[4] < BREATH + 0.2 { now_at(p + home * 5.0, -1) } else { not_now() } }
+    let foes_here = champs_near(w, 1 - team, p, 8.0)
+    let pals_here = champs_near(w, team, p, 9.0)
+    if slot == W { for k in 0..pals_here.n { let j = pals_here.id[k]
+            if j != me && share(w, j) < 0.30 && w.units[j].struck < 1.0 && within(w, me, j, 3.4) && foes_here.n > 0 { return now_at(w.units[j].pos, j) } }
+        if foe >= 0 && within(w, me, foe, 2.1) { return now_at(w.units[foe].pos, foe) }
+        return not_now() }
+    if slot == Q { let mut best = not_now()
+        let mut low = 1.0e9
+        for k in 0..foes_here.n { let j = foes_here.id[k]
+            let far = dist(w.units[j].pos, p)
+            if !shown(w, j, team) || !movable(w, j) || far < 2.6 { continue }
+            let at = ahead(w, j, 0.38 + far / 17.0)
+            let v = w.units[j].hp / through(w.units[j].armor)
+            if v >= low || dist(at, p) > LONG || !way_free(w, me, at, j) { continue }
+            if pals_here.n < 2 && share(w, j) > share(w, me) + 0.1 { continue }
+            low = v
+            best = now_at(at, j) }
+        return best }
+    if slot == E { let mut best = not_now()
+        let mut top = 0.0
+        for k in 0..foes_here.n { let j = foes_here.id[k]
+            let at = ahead(w, j, 0.7)
+            let far = dist(at, p)
+            if !shown(w, j, team) || far > 7.0 { continue }
+            let n = champs_near(w, 1 - team, at, 2.0).n
+            let v = n.to_f32() + (if share(w, j) < 0.35 { 1.5 } else { 0.0 }) + (if far > 3.0 { 0.4 } else { 0.0 }) + 0.3 * (pals_here.n - foes_here.n).to_f32()
+            if v < 1.4 || v <= top || share(w, me) < 0.3 || under_tower(w, team, at) && share(w, j) > 0.25 { continue }
+            top = v
+            best = now_at(at, j) }
+        return best }
+    let close = champs_near(w, 1 - team, p, 5.0).n
+    if close >= 2 && share(w, me) < 0.85 || close >= 1 && share(w, me) < 0.55 && pals_here.n >= foes_here.n { now_at(p, -1) } else { not_now() }
+}
