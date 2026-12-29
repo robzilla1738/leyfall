@@ -357,13 +357,18 @@ fn room(mut f: Front, mut pen: Pen, mut l: Link, small: bool) {
     let mid = sw * 0.5
     let y = if small { 16.0 } else { 26.0 }
     let size = if small { 34.0 } else { 48.0 }
-    let step = size * 0.92
-    let whole = step * 5.0 + 210.0
+    let letters = size * 4.6
+    let whole = letters + 210.0
     pen.gloom(mid, y + 36.0, whole + 380.0, 230.0, 0.92)
     let x = mid - whole * 0.5
-    for i in 0..5 { pen.codes(x + (i.to_f32() + 0.5) * step, y + size * 0.80, gilded(size).middle(), [code[i.to_usize()].to_u32()], 1); }
+    // the same gap after a narrow letter as after a wide one
+    let gold = gilded(size)
+    let mut gap = letters - size * 0.24
+    for c in code { gap -= pen.codes_wide(gold, [c.to_u32()], 1) }
+    let mut at = x + size * 0.12
+    for c in code { at += pen.codes(at, y + size * 0.80, gold, [c.to_u32()], 1) + gap * 0.25 }
     let fresh = f.copied < 2.0
-    if pen.button(ID_CHOOSE + 41, rect(x + step * 5.0 + 24.0, y + size * 0.42 - 20.0, 186.0, 40.0), if fresh { "Copied" } else { "Copy the link" }, if fresh { B_QUIET } else { B_MAIN }, true) { l.copy_link()
+    if pen.button(ID_CHOOSE + 41, rect(x + letters + 24.0, y + size * 0.42 - 20.0, 186.0, 40.0), if fresh { "Copied" } else { "Copy the link" }, if fresh { B_QUIET } else { B_MAIN }, true) { l.copy_link()
         f.copied = 0.0 }
     let watching = watchers(l.lobby)
     pen.text(mid, y + size * 0.8 + 26.0, plain(16.0, tint(0xd8d0e8u32, 1.0)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), if watching > 0 { "{watching} more are watching" } else if f.tabs { "Friends type these letters in another tab of this browser".to_string() } else { "Friends type these letters, or open the link".to_string() })
