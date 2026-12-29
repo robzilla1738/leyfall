@@ -1,4 +1,4 @@
-//! Does Oolo do what the bible says? Nothing is checked yet.
+//! Does Oolo do what the bible says?
 use kit.*
 use field.*
 use sim.*
@@ -12,4 +12,126 @@ use sim.growth.*
 use sim.shop.*
 use crate.bench.{ALL, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet, step_on, wait, well_placed}
 
-pub fn trial(mut w: World, mut t: Tally) {}
+const ME: usize = 9
+const HERE: vec2 = vec2(0.0, 0.0)
+
+pub fn trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    let foe = 0
+    let other = 2
+    let pal = 5
+    put(mut w, 9, HERE)
+    put(mut w, foe, vec2(5.8, 0.0))
+    for i in [9, foe, other, pal] { grown(mut w, i, 9) }
+    wait(mut w, 0.5)
+    // Gloop: the arm goes out as far as the hand is, and comes back with somebody
+    let a = w.units[0].hp
+    bid(mut w, 9, O_CAST, Q, -1, vec2(9.0, 0.0))
+    let mut longest = 0.0
+    for _ in 0..34 { step_on(mut w)
+        longest = max(longest, w.units[ME].own[3]) }
+    expect(mut t, w.units[0].hp < a - 60.0 && w.units[0].pos.x < 2.6, "Gloop drags the first foe to him ({w.units[0].pos.x:.2})")
+    expect(mut t, longest > 0.6 && w.units[ME].own[3] <= 0.0, "the arm is as long as the hand is far ({longest:.2}), and in again")
+    halt_all(mut w)
+    // Swallow a foe: held, harmed, carried along, spat where he is told
+    put(mut w, 0, vec2(2.0, 0.0))
+    wait(mut w, 0.3)
+    let b = w.units[0].hp
+    bid(mut w, 9, O_CAST, W, 0, vec2(2.0, 0.0))
+    wait(mut w, 0.6)
+    expect(mut t, w.units[0].hp < b - 60.0 && w.units[0].state[S_STUN] > 0.0 && dist(w.units[0].pos, w.units[ME].pos) < 0.1 && w.units[ME].own[2] > 0.5, "Swallow has a foe inside")
+    bid(mut w, 9, O_MOVE, 0, -1, vec2(-6.0, 0.0))
+    wait(mut w, 0.4)
+    expect(mut t, w.units[ME].pos.x < -0.5 && dist(w.units[0].pos, w.units[ME].pos) < 0.2, "whom he swallowed goes where he goes")
+    let c = w.units[ME].pos
+    bid(mut w, 9, O_CAST, W, -1, c + vec2(0.0, 6.0))
+    wait(mut w, 0.7)
+    expect(mut t, w.units[0].pos.y > 3.5 && w.units[0].state[S_STUN] <= 0.0 && w.units[ME].own[4] <= 0.0, "pressed again he spits toward the pointer ({w.units[0].pos.y:.2})")
+    halt_all(mut w)
+    // without a second press they come out by themselves
+    put(mut w, 9, HERE)
+    put(mut w, 0, vec2(2.0, 0.0))
+    wait(mut w, 0.3)
+    bid(mut w, 9, O_CAST, W, 0, vec2(2.0, 0.0))
+    wait(mut w, 1.5)
+    let still = w.units[0].state[S_STUN] > 0.0
+    wait(mut w, 0.8)
+    expect(mut t, still && w.units[0].state[S_STUN] <= 0.0 && w.units[0].pos.x > 3.4 && close_to(w.units[0].grow, 1.0, 0.05), "after 1.4 seconds they come out by themselves, whole again")
+    halt_all(mut w)
+    // Swallow a friend: nothing can hurt it
+    put(mut w, 0, vec2(20.0, 20.0))
+    put(mut w, pal, vec2(-2.0, 0.0))
+    wait(mut w, 0.3)
+    bid(mut w, 9, O_CAST, W, pal, vec2(-2.0, 0.0))
+    wait(mut w, 0.5)
+    let e = w.units[5].hp
+    let _ = harm(mut w, 0, pal, 300.0, H_TRUE, Q, 0)
+    wait(mut w, 0.2)
+    expect(mut t, w.units[5].hp >= e - 0.1 && dist(w.units[5].pos, w.units[ME].pos) < 0.1, "a friend inside is safe")
+    wait(mut w, 1.6)
+    expect(mut t, w.units[5].state[S_SAFE] <= 0.0 && dist(w.units[5].pos, w.units[ME].pos) > 3.0, "and comes out again")
+    halt_all(mut w)
+    // Big Bounce: up to 7, and everyone he lands on goes up
+    put(mut w, 9, HERE)
+    put(mut w, pal, vec2(-20.0, 20.0))
+    put(mut w, 0, vec2(6.0, 0.8))
+    put(mut w, other, vec2(6.4, -1.0))
+    wait(mut w, 0.3)
+    let f = w.units[0].hp
+    bid(mut w, 9, O_CAST, E, -1, vec2(6.0, 0.0))
+    let mut both = false
+    for _ in 0..36 { step_on(mut w)
+        both = both || w.units[0].state[S_TOSS] > 0.0 && w.units[2].state[S_TOSS] > 0.0 }
+    expect(mut t, both && w.units[0].hp < f - 50.0 && close_to(w.units[ME].pos.x, 6.0, 0.9), "Big Bounce tosses everyone he lands on ({w.units[ME].pos.x:.2})")
+    halt_all(mut w)
+    // Royal Jelly: more health, bigger, attacks splash, his Bloom
+    put(mut w, 9, HERE)
+    put(mut w, 0, vec2(2.2, 0.0))
+    put(mut w, other, vec2(3.2, 1.0))
+    wait(mut w, 0.5)
+    let most = w.units[ME].hp_max
+    let now = w.units[ME].hp
+    for k in 0..w.land.len() { w.land[k] = 0.0 }
+    bid(mut w, 9, O_CAST, R, -1, HERE)
+    wait(mut w, 1.0)
+    expect(mut t, w.units[ME].hp_max > most + 200.0 && w.units[ME].hp > now + 200.0 && w.units[ME].grow > 1.3, "Royal Jelly makes him huge")
+    let g = w.units[2].hp
+    bid(mut w, 9, O_HIT, 0, 0, HERE)
+    wait(mut w, 1.8)
+    expect(mut t, w.units[2].hp < g - 10.0, "his attacks splash")
+    expect(mut t, favour(w, HERE, 1) > 0.4 && w.units[2].state[S_SLOW] > 0.0, "the ground turns to his Bloom and clings")
+    halt_all(mut w)
+    wait(mut w, 7.0)
+    expect(mut t, close_to(w.units[ME].hp_max, most, 1.0) && w.units[ME].grow < 1.05, "after eight seconds he is himself again")
+    // Soft Body: struck he sheds a droplet, and it comes back to him
+    put(mut w, 0, vec2(5.0, 0.0))
+    put(mut w, other, vec2(20.0, 15.0))
+    for d in children(w, 9, CHILD_SLIMELING).id { if d > 0 { dismiss(mut w, d) } }
+    w.units[ME].hp = w.units[ME].hp_max * 0.5
+    bid(mut w, 0, O_HIT, 0, 9, HERE)
+    let mut n = 0
+    while children(w, 9, CHILD_SLIMELING).n == 0 && n < 60 { step_on(mut w)
+        n += 1 }
+    put(mut w, 0, vec2(20.0, 20.0))
+    let shed = children(w, 9, CHILD_SLIMELING).n
+    let low = w.units[ME].hp
+    let mut home = 0
+    for _ in 0..150 { step_on(mut w)
+        for k in 0..w.event_n { if w.events[k].kind == E_KIT && w.events[k].a == 0 { home += 1 } } }
+    expect(mut t, shed == 1 && home == 1 && w.units[ME].hp > low + w.units[ME].hp_max * 0.02, "a droplet he lost comes home and heals him ({shed}, {home})")
+    // instead of dying he melts, and rises when he is left alone
+    let _ = harm(mut w, 0, 9, 99999.0, H_TRUE, Q, 0)
+    wait(mut w, 0.4)
+    let flat = w.units[ME].own[1]
+    let left = w.units[ME].hp / w.units[ME].hp_max
+    bid(mut w, 9, O_MOVE, 0, -1, vec2(5.0, 0.0))
+    let p = w.units[ME].pos
+    wait(mut w, 1.0)
+    expect(mut t, flat > 0.9 && close_to(left, 0.25, 0.03) && dist(w.units[ME].pos, p) < 0.1, "he melts into a puddle with a quarter of his health ({left:.2})")
+    wait(mut w, 2.4)
+    expect(mut t, w.units[ME].own[1] <= 0.0 && w.units[ME].hp >= w.units[ME].hp_max * 0.295, "and rises with 30%")
+    // once in 180 seconds
+    let _ = harm(mut w, 0, 9, 99999.0, H_TRUE, Q, 0)
+    wait(mut w, 0.2)
+    expect(mut t, w.units[ME].hp <= 0.0, "the second time he dies")
+}
