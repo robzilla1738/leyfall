@@ -1,6 +1,7 @@
-//! Kindle, the Ember Fox. Fighter, Ember with Shade. A plain kit: right numbers, simple shapes.
-//! Looks (zones): 40 the bite of Pounce, 41 Cinder Ring, 42 Foxfire's double, 43 it explodes, 44 a burning footprint.
-//! own 0-3: tails held 0..1; Ninefold 1..0; none; none.
+//! Kindle, the Ember Fox. Fighter, Ember with Shade.
+//! Looks (zones): 40 the bite of Pounce, 41 Cinder Ring, 42 where the double was left, 43 it explodes, 44 a burning footprint.
+//! own 0-3: tails missing, 0 all three to 1 none; Ninefold 0..1, falling in its last second; 1 while her double stands; 1 on the double itself.
+//! Told (E_KIT): 0 a tail is back, 1 she and the double change places, 2 the double bursts, 3 the nine tails go out.
 use kit.*
 use crate.types.*
 use crate.magic.*
@@ -10,112 +11,247 @@ use crate.fight.*
 use crate.bloom.*
 use crate.verbs.*
 
+const TAIL_T: f32 = 4.0        // seconds until a tail is back
+const SOONER: f32 = 1.2        // seconds an attack takes off that
+const COLD: f32 = 0.6          // what is left of an ability with no tail to burn
+const QUICK: f32 = 0.05        // attack speed of each tail
+const SWIFT: f32 = 0.02        // speed of each tail
+const NINE_T: f32 = 8.0
+const MORE_T: f32 = 3.0        // seconds a takedown adds to Ninefold
+const FREE: f32 = 0.5          // what is left of the waiting during Ninefold
+const BITE: f32 = 1.6          // how near the landing the bite finds somebody
+const STEP: f32 = 1.3          // from one burning footprint to the next
+// the rest of `own`: 4 seconds of Ninefold left, 5 harm of the pounce in the air, 6 its burn, 7 tails held 0..3, 8 harm of the double, 9 tails shown, 10 and 11 the last footprint;
+// tag 0: 1 once she has been lit
 pub fn base() -> Base { Base { hp: 625.0, hp_up: 95.0, mana: 300.0, mana_up: 32.0, attack: 62.0, attack_up: 3.7, armor: 31.0, armor_up: 4.0, ward: 29.0, ward_up: 1.5, rate: 0.68, rate_up: 0.028,
     regen: 1.4, regen_up: 0.14, mana_regen: 1.7, mana_regen_up: 0.11, reach: 1.8, speed: 4.0, radius: 0.7 } }
 pub fn ability(slot: i32, rank: i32) -> Ability {
     match slot {
-        0 => { let mut a = ability_new(aim(AIM_DASH, 4.5, 1.5), 35.0, per(rank, 9.0, -0.8), 0.05)
+        0 => { let mut a = ability_new(aim(AIM_DASH, 4.5, 1.5), 32.0, per(rank, 7.5, -0.7), 0.0)
             a.aim.moves = true
-            a.base = per(rank, 55.0, 32.0)
-            a.by_attack = 0.60
+            a.base = per(rank, 50.0, 28.0)
+            a.by_attack = 0.55
             a.by_magic = 0.35
-            a.a = per(rank, 8.0, 5.0)       // burn a second, 3 s
+            a.a = per(rank, 8.0, 5.0)       // burn a second
+            a.b = 3.0                       // seconds
             a }
-        1 => { let mut a = ability_new(aim(AIM_SELF, 0.0, 2.7), 40.0, per(rank, 8.0, -0.6), 0.10)
+        1 => { let mut a = ability_new(aim(AIM_SELF, 0.0, 2.7), 38.0, per(rank, 7.0, -0.6), 0.16)
             a.walk = true
-            a.base = per(rank, 50.0, 32.0)
-            a.by_attack = 0.50
+            a.show = 0.55
+            a.base = per(rank, 45.0, 28.0)
+            a.by_attack = 0.45
             a.by_magic = 0.40
-            a.a = per(rank, 25.0, 12.0)     // healed for each champion
+            a.a = per(rank, 28.0, 14.0)     // healed for each champion
             a }
-        2 => { let mut a = ability_new(aim(AIM_SELF, 0.0, 2.2), 45.0, per(rank, 15.0, -1.0), 0.0)
+        2 => { let mut a = ability_new(aim(AIM_SELF, 0.0, 2.3), 45.0, per(rank, 15.0, -1.2), 0.0)
             a.walk = true
             a.base = per(rank, 60.0, 35.0)
             a.by_attack = 0.40
             a.by_magic = 0.45
-            a.a = 4.0       // seconds the double stays
+            a.a = 4.0                       // seconds the double stays
+            a.b = 0.25                      // haste for a moment
             a }
-        _ => { let mut a = ability_new(aim(AIM_SELF, 0.0, 5.0), 100.0, per(rank, 100.0, -12.0), 0.0)
-            a.walk = true
-            a.base = per(rank, 18.0, 12.0)      // each footprint
-            a.by_magic = 0.10
-            a.a = 8.0
-            a.b = per(rank, 0.30, 0.10)     // attack speed
+        _ => { let mut a = ability_new(aim(AIM_SELF, 0.0, 3.5), 100.0, per(rank, 100.0, -12.0), 0.35)
+            a.show = 1.0
+            a.base = per(rank, 16.0, 10.0)  // each footprint, twice a second
+            a.by_magic = 0.08
+            a.a = NINE_T
+            a.b = per(rank, 0.05, 0.10)     // attack speed beside that of the tails
+            a.c = MORE_T
             a }
     }
 }
-pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
-pub fn tally(w: World, me: i32, mut n: Numbers) { n.rate *= 1.0 + 0.05 * w.units[me].own[7]
-    n.speed *= 1.0 + 0.02 * w.units[me].own[7] }
+/// Without a tail to burn an ability is weaker. During Ninefold it costs nothing and waits half as long.
+pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {
+    if slot > E { return }
+    if nine(w, me) { a.cost = 0.0
+        a.rest *= FREE
+        return }
+    if w.units[me].own[7] >= 1.0 { return }
+    a.base *= COLD
+    a.by_attack *= COLD
+    a.by_magic *= COLD
+    if slot < E { a.a *= COLD }
+}
+fn nine(w: World, me: i32) -> bool { w.units[me].own[4] > 0.0 }
+/// Whole tails that burn right now.
+fn tails(w: World, me: i32) -> f32 { if nine(w, me) { 9.0 } else { floor(w.units[me].own[7]) } }
+pub fn tally(w: World, me: i32, mut n: Numbers) { let k = tails(w, me)
+    n.rate *= 1.0 + QUICK * k
+    n.speed *= 1.0 + SWIFT * k }
 pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
 
 pub fn cast(mut w: World, me: i32, c: Cast) {
     let p = w.units[me].pos
+    if c.slot < R && !nine(w, me) { w.units[me].own[7] = max(w.units[me].own[7] - 1.0, 0.0) }
     match c.slot {
-        0 => { dash_to(mut w, me, c.at, c.a.aim.range, 13.0, D_LEAP + D_OVER)
+        0 => { let t = dash_to(mut w, me, c.at, c.a.aim.range, 12.5, D_LEAP + D_OVER)
+            // the forepaws come down when the leap is over
+            show(mut w, me, A_Q, t / 0.35)
             w.units[me].own[5] = c.harm
             w.units[me].own[6] = c.a.a }
         1 => { let k = lay(mut w, me, W, 41, p, c.a.aim.width, 0.0, 0.45, 0.0)
+            w.zones[k].follow = me
             let f = foes_in(w, k)
             let n = strike(mut w, me, f, c.harm, H_BODY, W)
             heal(mut w, me, me, c.a.a * n.to_f32())
             burst(mut w, me, p, 2.7, 0.3) }
-        2 => { w.units[me].tag[0] = lay(mut w, me, ASIDE, 42, p, 0.8, c.a.a, c.a.a, 0.0)
-            arm(mut w, me, E, c.a.a)
-            give(mut w, me, S_HASTE, 1.2, 0.25, me) }
+        2 => { leave_double(mut w, me, c) }
         _ => { w.units[me].own[4] = c.a.a
+            w.units[me].own[10] = 99.0
             give(mut w, me, S_FRENZY, c.a.a, c.a.b, me)
-            give(mut w, me, S_HASTE, c.a.a, 0.15, me)
-            show(mut w, me, A_R, 0.6) }
+            burst(mut w, me, p, 3.0, 0.4) }
     }
 }
+/// A double of violet flame that stays where she stood. Whatever fights without thinking takes it for her.
+fn leave_double(mut w: World, me: i32, c: Cast) {
+    let p = w.units[me].pos
+    let old = children(w, me, CHILD_DOUBLE)
+    for k in 0..old.n { dismiss(mut w, old.id[k]) }
+    let life = 0.25 * w.units[me].hp_max
+    let d = child(mut w, me, CHILD_DOUBLE, p, life, c.a.a)
+    if d < 0 { return }
+    let face = w.units[me].face
+    w.units[d].radius = w.units[me].radius
+    w.units[d].face = face
+    w.units[d].own[3] = 1.0
+    show(mut w, d, A_IDLE, 0.0)
+    lay(mut w, me, ASIDE, 42, p, 0.8, 0.0, 0.6, 0.0)
+    w.units[me].own[8] = c.harm
+    arm(mut w, me, E, c.a.a)
+    give(mut w, me, S_HASTE, 1.2, c.a.b, me)
+    for i in OTHERS..UNITS { let k = w.units[i].kind
+        if (k == K_MINION || k == K_TOWER || k == K_BEAST) && w.units[i].target == me { w.units[i].target = d } }
+}
+/// They change places, and the double bursts where she was.
 pub fn again(mut w: World, me: i32, c: Cast) {
-    let z = w.units[me].tag[0]
-    if c.slot != E || !w.zones[z].live || w.zones[z].look != 42 { return }
-    let to = w.zones[z].pos
+    let f = children(w, me, CHILD_DOUBLE)
+    if c.slot != E || f.n == 0 { return }
+    let d = f.id[0]
+    let to = w.units[d].pos
     let from = w.units[me].pos
-    let a = ability(E, rank_of(w, me, E))
-    let x = power(w, me, a)
-    w.zones[z].live = false
     disarm(mut w, me, E)
+    w.units[d].pos = from
+    w.units[d].old = from
+    w.units[d].life = 1.0
     blink(mut w, me, to, 60.0)
-    lay(mut w, me, E, 43, from, a.aim.width, 0.05, 0.6, x)
+    show(mut w, me, A_E, 0.45)
+    let x = w.units[me].own[8]
+    lay(mut w, me, E, 43, from, c.a.aim.width, 0.2, 0.8, x)
+    tell(mut w, me, 1, from, to - from)
 }
 pub fn tick(mut w: World, me: i32) {
-    w.units[me].own[7] = min(w.units[me].own[7] + DT / 4.0, 3.0)
-    w.units[me].own[0] = w.units[me].own[7] / 3.0
-    w.units[me].own[4] = max(w.units[me].own[4] - DT, 0.0)
-    w.units[me].own[1] = w.units[me].own[4] / 8.0
-    if w.units[me].own[4] > 0.0 && w.tick % 15 == 0 { let a = ability(R, rank_of(w, me, R))
-        let x = power(w, me, a)
-        let p = w.units[me].pos
-        let k = lay(mut w, me, R, 44, p, 0.9, 0.1, 2.0, x)
-        w.zones[k].beat = 0.5
-        w.zones[k].a = x }
-    if w.units[me].own[5] > 0.0 && landed_now(w, me) { let p = w.units[me].pos
-        let x = w.units[me].own[5]
-        w.units[me].own[5] = 0.0
-        lay(mut w, me, ASIDE, 40, p, 1.5, 0.0, 0.3, 0.0)
-        let j = closest(w, in_ring(w, me, p, 1.6), p, -1)
-        if j >= 0 { harm(mut w, me, j, x, H_BODY, Q, 0)
-            let a = w.units[me].own[6]
-            give(mut w, j, S_BURN, 3.0, a, me) } }
+    if w.units[me].tag[0] == 0 { w.units[me].tag[0] = 1
+        w.units[me].own[7] = 3.0
+        w.units[me].own[9] = 3.0 }
+    kindle(mut w, me, DT)
+    let left = max(w.units[me].own[4] - DT, 0.0)
+    let p = w.units[me].pos
+    if left <= 0.0 && nine(w, me) { tell(mut w, me, 3, p, vec2(0.0, 0.0)) }
+    w.units[me].own[4] = left
+    // what the body shows: a tail comes back as a small flame and leaps up when it is whole
+    let held = if left > 0.0 { 3.0 } else { w.units[me].own[7] }
+    let goal = floor(held) + 0.35 * (held - floor(held))
+    let was = w.units[me].own[9]
+    w.units[me].own[9] = was + clamp(goal - was, -6.0 * DT, 5.0 * DT)
+    w.units[me].own[0] = 1.0 - w.units[me].own[9] / 3.0
+    w.units[me].own[1] = min(w.units[me].own[1] + 5.0 * DT, min(left, 1.0))
+    let double = children(w, me, CHILD_DOUBLE).n > 0
+    w.units[me].own[2] = flag(double)
+    if !double { disarm(mut w, me, E) }
+    if left > 0.0 { footprints(mut w, me) }
+    if w.units[me].own[5] > 0.0 && landed_now(w, me) { bite(mut w, me) }
+}
+/// Brings the next tail closer by so many seconds.
+fn kindle(mut w: World, me: i32, secs: f32) {
+    let had = w.units[me].own[7]
+    let now = min(had + secs / TAIL_T, 3.0)
+    w.units[me].own[7] = now
+    if floor(now) > floor(had) && !nine(w, me) { let p = w.units[me].pos
+        tell(mut w, me, 0, p, vec2(0.0, 0.0)) }
+}
+fn footprints(mut w: World, me: i32) {
+    let p = w.units[me].pos
+    let last = vec2(w.units[me].own[10], w.units[me].own[11])
+    if w.units[me].dash_t > 0.0 || dist(p, last) < STEP { return }
+    let a = ability(R, rank_of(w, me, R))
+    let k = lay(mut w, me, ASIDE, 44, p, 0.9, 0.1, 2.0, 0.0)
+    w.zones[k].beat = 0.5
+    w.zones[k].a = power(w, me, a)
+    w.units[me].own[10] = p.x
+    w.units[me].own[11] = p.y
+}
+/// The landing: the nearest champion within the jaws, or else whoever is nearest.
+fn bite(mut w: World, me: i32) {
+    let p = w.units[me].pos
+    let x = w.units[me].own[5]
+    let burn = w.units[me].own[6]
+    w.units[me].own[5] = 0.0
+    lay(mut w, me, ASIDE, 40, p, 1.5, 0.0, 0.3, 0.0)
+    let f = in_ring(w, me, p, BITE)
+    let g = champs_of(w, f)
+    let j = closest(w, if g.n > 0 { g } else { f }, p, -1)
+    if j < 0 { return }
+    let d = w.units[j].pos - p
+    face(mut w, me, d)
+    harm(mut w, me, j, x, H_BODY, Q, 0)
+    give(mut w, j, S_BURN, 3.0, burn, me)
+    fresh_attack(mut w, me)
 }
 pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {}
-pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {
-    w.units[me].own[7] = min(w.units[me].own[7] + 0.25, 3.0)
-}
+pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) { kindle(mut w, me, SOONER) }
 pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {}
 pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
     if w.zones[k].look == 44 && n > 0 { let f = foes_in(w, k)
         let x = w.zones[k].a
         strike(mut w, me, f, x, H_MAGIC, ASIDE) }
+    if w.zones[k].look == 43 && n == 0 { let p = w.zones[k].pos
+        let f = children(w, me, CHILD_DOUBLE)
+        for i in 0..f.n { dismiss(mut w, f.id[i]) }
+        tell(mut w, me, 2, p, vec2(0.0, 0.0)) }
 }
 pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {}
 pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {}
 pub fn takedown(mut w: World, me: i32, foe: i32) {
-    if w.units[me].own[4] > 0.0 { w.units[me].own[4] = min(w.units[me].own[4] + 3.0, 8.0) }
+    if !nine(w, me) { return }
+    let left = min(w.units[me].own[4] + MORE_T, NINE_T)
+    w.units[me].own[4] = left
+    let a = ability(R, rank_of(w, me, R))
+    give(mut w, me, S_FRENZY, left, a.b, me)
 }
-pub fn fall(mut w: World, me: i32) -> bool { false }
+/// She comes back with all her tails and nothing left burning.
+pub fn fall(mut w: World, me: i32) -> bool { w.units[me].own[4] = 0.0
+    w.units[me].own[5] = 0.0
+    w.units[me].own[7] = 3.0
+    false }
 /// When bots should use this ability; `foe` is the champion they fight, or -1. See `Urge`.
-pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge { as_usual() }
+/// Leave a double, pounce in, ring, attack, and when it gets hot or late change places with the double and let it burst among them.
+pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
+    let p = w.units[me].pos
+    let life = w.units[me].hp / w.units[me].hp_max
+    let armed = w.seats[me].armed[E]
+    if slot == E && armed > 0.0 {
+        let f = children(w, me, CHILD_DOUBLE)
+        if f.n == 0 { return not_now() }
+        let met = champs_of(w, in_ring(w, me, p, 2.0))
+        // only if it is safer over there
+        let there = champs_of(w, in_ring(w, me, w.units[f.id[0]].pos, 2.5))
+        if there.n < max(met.n, 1) && (life < 0.4 && w.units[me].struck < 1.0 || met.n > 0 && armed < 0.8) { return now_at(p, -1) }
+        for k in 0..met.n { if w.units[met.id[k]].hp < 0.7 * w.units[me].own[8] { return now_at(p, -1) } }
+        return not_now() }
+    if foe < 0 { return if slot == R || slot == E { not_now() } else { as_usual() } }
+    let d = dist(p, w.units[foe].pos)
+    let weak = w.units[foe].hp / w.units[foe].hp_max
+    match slot {
+        0 => { // the double first, while there is still room for it
+            if feints(w, me, d, life) || life < 0.3 && weak > life { not_now() } else { as_usual() } }
+        1 => { if champs_of(w, in_ring(w, me, p, 2.6)).n > 0 { now_at(p, -1) } else { as_usual() } }
+        2 => { if feints(w, me, d, life) || life < 0.4 && d < 4.0 && w.units[me].struck < 1.0 { now_at(p, -1) } else { not_now() } }
+        _ => { if d < 3.2 && life > 0.3 && weak > 0.25 && (w.units[me].struck < 2.0 || weak < 0.75) { now_at(p, -1) } else { not_now() } }
+    }
+}
+/// Is this the moment to leave a double behind before going in?
+fn feints(w: World, me: i32, d: f32, life: f32) -> bool {
+    life > 0.4 && d > 2.6 && d < 5.6 && w.seats[me].rank[E] > 0 && w.seats[me].armed[E] <= 0.0 && w.seats[me].cool[E] <= 0.0 && w.seats[me].rank[Q] > 0 && w.seats[me].cool[Q] <= 0.5 &&
+        w.units[me].mana >= 80.0 && w.units[me].own[7] >= 2.0
+}
