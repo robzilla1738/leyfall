@@ -138,6 +138,19 @@ pub fn writing(mut f: Front, mut pen: Pen, r: Rect, sides: bool) {
         if pen.clicked == ID_TALK + 1 { f.side = !f.side } }
     if pen.field(ID_TALK, rect(r.x + w, r.y, r.w - w, r.h), plain(min(r.h * 0.44, 18.0), CREAM), f.line, on, "Say something (Enter)") { f.field = FIELD_TALK }
 }
+/// One who came by a link has not said yet who they are.
+pub fn ask_name(mut f: Front, mut pen: Pen) {
+    let sw = pen.w
+    let sh = pen.h
+    if f.field == FIELD_NONE { f.field = FIELD_NAME }
+    shade(mut pen, 0.6, ID_BLOCK)
+    let r = around(sw * 0.5, sh * 0.45, 520.0, 254.0)
+    pen.panel(r, tint(0xa890ffu32, 1.0))
+    pen.text(r.mid_x(), r.y + 62.0, carved(27.0, CREAM).middle(), "What should they call you?")
+    pen.field(ID_NAME, rect(r.x + 60.0, r.y + 92.0, r.w - 120.0, 56.0), strong(24.0, CREAM).middle(), f.name, true, "Your name");
+    // the pen is put down by whoever presses anything but the field, and the question goes once there is a name
+    pen.button(ID_NAME + 1, rect(r.mid_x() - 90.0, r.foot() - 78.0, 180.0, 46.0), "That is me", B_MAIN, f.name.n > 0);
+}
 
 /// What lies over a match: chat, and how the connection stands.
 pub fn overlay(mut f: Front, mut pen: Pen, l: Link, w: World) {
@@ -154,6 +167,10 @@ pub fn overlay(mut f: Front, mut pen: Pen, l: Link, w: World) {
         pen.text(26.0, foot + 20.0, plain(15.0, tint(0xc9c0dcu32, 1.0)).edged(), "Tab changes who hears it, Escape closes")
         pen.fade = 1.0 }
     let mid = sw * 0.5
+    if f.name.n == 0 || f.field == FIELD_NAME { ask_name(mut f, mut pen) }
+    if l.lobby.seat() < 0 { pen.gloom(mid, sh - 58.0, 900.0, 260.0, 0.85)
+        pen.text(mid, sh - 62.0, carved(32.0, CREAM).middle(), "You are watching")
+        pen.text(mid, sh - 32.0, plain(17.5, tint(0xd8d0e8u32, 1.0)).middle(), "Every seat was taken when you came. Press Enter to talk with the others.") }
     let y = max(sh * 0.24, 150.0)
     // a short gap is made up before anyone could read of it
     if !l.hurry { f.behind = -1 } else if f.behind < 0 && l.have - l.tick > 75 { f.behind = l.tick }

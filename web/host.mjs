@@ -194,7 +194,7 @@ async function launch() {
     const k = keys.data
     k.fill(0, 0, 16)
     k[0] = dt; k[1] = w; k[2] = h; k[3] = scale; k[4] = hand.at.x; k[5] = hand.at.y; k[6] = hand.at.buttons; k[7] = hand.at.inside
-    k[8] = ready; k[9] = seed & 0xffff; k[10] = net.state(); k[11] = net.lonely() ? 1 : 0
+    k[8] = ready; k[9] = seed & 0xffff; k[10] = net.state(); k[11] = net.lonely()
     // what does not fit waits for the next picture: the hand in Slime holds 64
     const now = hand.events.splice(0, 60)
     k[15] = now.length

@@ -21,8 +21,11 @@ export function room({deliver, page = globalThis.location, program = id => bytes
   const secret = () => [...crypto.getRandomValues(new Uint32Array(2))].map(v => (v || 1) >>> 0)
   let me = keep('sessionStorage', 'leyfall-me')?.split(',').map(Number)
   if (me?.length !== 2) { me = secret(); keep('sessionStorage', 'leyfall-me', me.join()) }
-  // The seat this browser had in a room before the page was closed.
-  const before = code => { const [c, a, b, at] = (keep('localStorage', 'leyfall-seat') ?? '').split(',').map(Number); return c === code && Date.now() - at < 3 * 3600e3 ? [a, b] : [0, 0] }
+  // The seats that pages of this browser have or had, one line for each page: room, secret, when it was last noted, 1 when the page was closed.
+  const seats = () => (keep('localStorage', 'leyfall-seats') ?? '').split(';').map(t => t.split(',').map(Number)).filter(s => s.length === 5 && Date.now() - s[3] < 3 * 3600e3)
+  const note = (code, closed = 0) => keep('localStorage', 'leyfall-seats', [...seats().filter(s => s[1] !== me[0] || s[2] !== me[1]), ...code ? [[code, ...me, Date.now(), closed]] : []].slice(-16).join(';'))
+  // The one a new page may take over: the page closed last, or else the one not heard of for longest. The relay refuses it while that page is still there.
+  const before = code => { const s = seats().filter(s => s[0] === code && (s[1] !== me[0] || s[2] !== me[1])).sort((a, b) => b[4] - a[4] || (a[4] ? b[3] - a[3] : a[3] - b[3]))[0]; return s ? [s[1], s[2]] : [0, 0] }
 
   const give = b => { const w = new Uint32Array((b.length + 3) >> 2); new Uint8Array(w.buffer).set(b); deliver(w) }
   const say = (how, why = 0) => { state = how; give([FROM.WIRE, how, why, rtt & 255, rtt >> 8]) }
@@ -31,6 +34,7 @@ export function room({deliver, page = globalThis.location, program = id => bytes
   function call() {
     clearTimeout(again)
     say(WIRE.CALLING)
+    told = 0
     heard = performance.now()
     const mine = line = (relay() ? socket : tabs)({
       open() {
@@ -52,7 +56,7 @@ export function room({deliver, page = globalThis.location, program = id => bytes
       const code = new DataView(b.buffer, b.byteOffset).getUint32(1, true)
       if (state !== WIRE.ROOM) { tries = 0; since = 0; say(WIRE.ROOM); show(code) }
       if (want) want.code = code
-      if (Date.now() - told > 20000 || want?.shown !== code) { told = Date.now(); want.shown = code; keep('localStorage', 'leyfall-seat', [code, ...me, told].join()) }
+      if (!told || want?.shown !== code) { told = Date.now(); want.shown = code; note(code) }
     }
     give(b)
   }
@@ -83,18 +87,21 @@ export function room({deliver, page = globalThis.location, program = id => bytes
     if (globalThis.top && globalThis.top !== globalThis.self) return null
     return /^https?:$/.test(page.protocol) ? page.origin.replace(/^http/, 'ws') + '/ws' : null
   }
+  /// A page without an origin of its own shares nothing with other tabs. A file has none either, but files find each other.
+  const sealed = () => globalThis.origin === 'null' && page.protocol !== 'file:'
   /// Which game this is: people with different builds would soon see different matches.
   function mark() { if (!build) { build = 2166136261; for (const v of program('play')) build = Math.imul(build ^ v, 16777619); build >>>= 0 } return build }
 
   const pulse = setInterval(() => {
     if (!line || state !== WIRE.ROOM) { if (line && performance.now() - heard > 10000) { line.close(); broke() } return }
     if (performance.now() - heard > 9000) { line.close(); return broke() }
+    if (Date.now() - told > 5000) { told = Date.now(); note(want.shown) }
     const b = new DataView(new ArrayBuffer(7))
     b.setUint8(0, TO.BEAT); b.setUint16(1, rtt, true); b.setUint32(3, performance.now() >>> 0, true)
     line.send(new Uint8Array(b.buffer))
   }, 1000)
   globalThis.addEventListener?.('online', () => { if (want && !line) call() })
-  globalThis.addEventListener?.('pagehide', () => line?.close(true))
+  globalThis.addEventListener?.('pagehide', () => { if (want?.shown) note(want.shown, 1); line?.close(true) })
   globalThis.addEventListener?.('pageshow', e => { if (e.persisted && want) { line = null; call() } })
 
   // ---------------------------------------------------------------- a relay over a WebSocket
@@ -104,8 +111,11 @@ export function room({deliver, page = globalThis.location, program = id => bytes
     ws.binaryType = 'arraybuffer'
     ws.onopen = open
     ws.onmessage = e => { if (typeof e.data !== 'string' && e.data.byteLength) hear(new Uint8Array(e.data)) }
-    ws.onclose = () => closed()
-    return {send(b) { if (ws.readyState === 1 && ws.bufferedAmount < 1e6) ws.send(b) }, close() { ws.onclose = ws.onmessage = null; ws.close() }}
+    const shut = () => { ws.onclose = ws.onerror = null; closed() }
+    ws.onclose = shut
+    // a call that the page is not allowed to make ends with an error alone
+    ws.onerror = () => { if (ws.readyState === 3) shut() }
+    return {send(b) { if (ws.readyState === 1 && ws.bufferedAmount < 1e6) ws.send(b) }, close() { ws.onclose = ws.onerror = ws.onmessage = null; ws.close() }}
   }
 
   // ---------------------------------------------------------------- other tabs
@@ -140,8 +150,8 @@ export function room({deliver, page = globalThis.location, program = id => bytes
   if (start) setTimeout(() => start === 'new' ? api.join(0, true) : api.join(roomNumber(start)))
   const api = {
     state:() => state,
-    /// Is there no relay behind this page, so that only tabs of this browser can meet?
-    lonely:() => !relay(),
+    /// Who can meet here: 0 everyone over a relay, 1 only tabs of this browser, 2 nobody.
+    lonely:() => relay() ? 0 : sealed() ? 2 : 1,
     send(b) { if (state === WIRE.ROOM) line?.send(b) },
     join(code, host = false) {
       const old = line
@@ -153,7 +163,7 @@ export function room({deliver, page = globalThis.location, program = id => bytes
       call()
     },
     /// The goodbye itself is said by the game; give it a moment to get out.
-    leave() { const old = line; line = want = null; clearTimeout(again); setTimeout(() => old?.close(), 60); say(WIRE.ALONE); show(0); keep('localStorage', 'leyfall-seat', null) },
+    leave() { const old = line; line = want = null; clearTimeout(again); setTimeout(() => old?.close(), 60); say(WIRE.ALONE); show(0); note(0) },
     link(code) { const u = new URL(page.href); u.search = ''; u.hash = ''; if (query.get('relay')) u.searchParams.set('relay', query.get('relay')); u.searchParams.set('room', roomText(code)); return u.href },
     /// Goes without a word, as a closed page does. For tools/nettest.mjs.
     quit() { const old = line; line = want = null; clearTimeout(again); clearInterval(pulse); old?.close() },

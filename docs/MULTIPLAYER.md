@@ -69,7 +69,7 @@ DynamicUser=yes
 
 **A page elsewhere** can use a relay with `?relay=wss://play.example.org`. A page served by `https` can only reach `wss`.
 
-**Without any server**, two tabs or windows of the same browser play together when the game is opened as a file. The tab that opens the room keeps it; when it closes, the room is gone. `?relay=tabs` does the same on a served page.
+**Without any server**, two tabs or windows of the same browser play together when the game is opened as a file. The tab that opens the room keeps it; when it closes, the room is gone. `?relay=tabs` does the same on a served page. A page inside another page does it too, as it does not come from a relay; when it is sealed off, so that it has no origin of its own, tabs cannot find each other either, and it offers no rooms.
 
 ## How it works
 
@@ -130,7 +130,7 @@ If a new kind of `Order` is added to `sim`, or an `a` may be larger, say so in `
 | `alone()` | a room with no wire. `alone_with(setup)` begins at once |
 | `host()`, `join(code)`, `leave()`, `copy_link()` | |
 | `name(n)` | once is enough, also before joining; `name_of("Rowan")` makes one |
-| `sit(seat)` | -1 watches. In a running match a watcher may take a bot's place |
+| `sit(seat)` | -1 watches. In a running match a watcher may take a bot's place; the relay does it by itself for whoever comes in |
 | `champ(seat, c)`, `spell(seat, s)` | one's own seat until ready; the host also chooses for bots. What a bot has is free for a person: the bot takes another |
 | `ready(on)` | |
 | `bot(seat, strength)` | host only; seat -1 is how strong all bots are, also those that fill open places |
@@ -145,8 +145,10 @@ If a new kind of `Order` is added to `sim`, or an `a` may be larger, say so in `
 | A connection breaks for less than 2.5 s | Nothing. The page comes back by itself and catches up |
 | It breaks for longer | A bot of strength 3 plays for them, from the same tick on every page. The page keeps trying for three minutes |
 | The page is out of sight or its machine sleeps | The same after 8 s |
-| They come back | They get the match so far, run through it quickly, and have their seat again once they are within 1.5 s of the present. Reloading the page or opening the link again in the same browser is enough |
-| They leave on purpose | The bot stays. A watcher may take the seat |
+| They come back | They get the match so far, run through it quickly, and have their seat again once they are within 1.5 s of the present. Reloading the page or opening the link again in the same browser is enough; with several tabs in one room, a new tab gets the seat of the one closed last |
+| They leave on purpose | The bot stays. When they come back while the match runs, it hands the champion back |
+| Someone new comes while a match runs | They take over the first champion that a bot leads. When people lead all ten, they watch |
+| The match is over | Chairs that were open before it are open again |
 | The host goes | After 8 s whoever has been there longest is host |
 | Everyone goes | The match stands still and the room closes after five minutes; before a match, after one |
 
