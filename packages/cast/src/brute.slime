@@ -1,0 +1,204 @@
+//! The Brute: what becomes of a runeling that nobody stops from growing. All of it went into the shoulders and the fists; the head was
+//! forgotten. On its back it carries the stone of a banner that broke before anybody now alive was born.
+use kit.*
+use wire.*
+use sculpt.*
+use crate.rig.*
+use crate.runeling.{quarry, face, crest}
+
+// singles
+const BODY: i32 = 1
+const HEAD: i32 = 2
+const BANNER: i32 = 3
+// pairs, left first
+const ARM: i32 = 4
+const FORE: i32 = 6
+const FIST: i32 = 8
+const LEG: i32 = 10
+
+pub fn brute_rig() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(0, 0.0, 0.74, -0.10)
+    r.joint(BODY, 0.0, 1.16, 0.20)
+    r.joint(BODY, 0.0, 1.22, -0.36)
+    r.pair(BODY, 0.50, 1.26, -0.02)
+    r.pair(ARM, 0.80, 0.84, 0.10)
+    r.pair(FORE, 0.80, 0.40, 0.28)
+    r.pair(0, 0.20, 0.36, -0.16)
+    r }
+pub fn brute_body(team: i32, mut s: Shape) {
+    let q = quarry(team)
+    let edge = if team == 0 { 0.10 } else { 0.028 }
+    let round = if team == 0 { 0.045 } else { 0.014 }
+    let stone = glaze(q.stone, M_STONE, BODY)
+    let mut c = clay(0.030, ARM)
+    // a chest like a gate, hips like an afterthought
+    c.add(brick(vec3(0.0, 1.04, -0.06), vec3(0.330, 0.330, 0.270), edge).tapered(1.45, 1.15).chipped(0.30, 0.03, 3u32 + team.to_u32()), stone.fade(q.pale, 0.25, 1.0))
+    c.wear(orb(vec3(0.0, 1.0, -0.05), 0.9).cracked(0.40, 0.018, 0.075, if team == 0 { 8u32 } else { 5u32 }), q.trim.on(BODY), 1.0)
+    c.add(brick(vec3(0.0, 0.655, -0.12), vec3(0.265, 0.050, 0.215), 0.03), q.trim.on(BODY))
+    c.add(brick(vec3(0.0, 0.540, -0.14), vec3(0.225, 0.085, 0.180), edge * 0.6), stone.inked(q.dark))
+    // the head sits where another would have a collarbone
+    c.add(brick(vec3(0.0, 1.185, 0.335), vec3(0.155, 0.145, 0.120), edge * 0.6).tapered(1.12, 1.0), stone.on(HEAD).fade(q.pale, 0.1, 0.9))
+    c.carve(egg(vec3(0.0, 1.190, 0.470), vec3(0.128, 0.122, 0.055)), glaze(0x1d1626u32, M_STONE, HEAD))
+    c.twin = true
+    c.add(rock(vec3(0.555, 1.345, -0.03), vec3(0.300, 0.235, 0.290), 10, round, 5u32).turned(0.0, 0.0, -0.18), stone.on(ARM).fade(q.pale, 0.35, 1.0))
+    c.add(limb(vec3(0.60, 1.24, 0.0), vec3(0.785, 0.86, 0.09), 0.140, 0.120), stone.on(ARM).inked(q.dark))
+    c.add(rock(vec3(0.800, 0.640, 0.180), vec3(0.185, 0.215, 0.190), 9, round, 7u32), stone.on(FORE))
+    c.add(rock(vec3(0.800, 0.270, 0.300), vec3(0.310, 0.270, 0.310), 11, round, 8u32), stone.on(FIST).fade(q.pale, 0.4, 1.0))
+    for i in 0..3 { c.add(brick(vec3(0.795 + (i.to_f32() - 1.0) * 0.165, 0.210, 0.575), vec3(0.070, 0.115, 0.075), round * 0.8), stone.on(FIST).inked(q.pale)) }
+    c.add(brick(vec3(0.205, 0.190, -0.135), vec3(0.150, 0.190, 0.175), edge * 0.6).tapered(0.80, 0.80), stone.on(LEG).inked(q.dark))
+    c.twin = false
+    c.fire(mut s, 1130)
+    face(mut s, team, vec3(0.0, 1.190, 0.425), vec3(0.0, 0.0, 1.0), 0.112, HEAD)
+    crest(mut s, team, vec3(0.0, 1.330, 0.27), 0.95, HEAD)
+    banner(mut s, team)
+    // a band of the team's metal round each wrist
+    let half = s.mark()
+    s.turned(vec3(0.800, 0.500, 0.225), vec3(0.0, 0.92, -0.35), [vec2(0.165, -0.040), vec2(0.205, -0.030), vec2(0.205, 0.030), vec2(0.165, 0.040)], if team == 0 { 9 } else { 6 }, q.trim.on(FORE))
+    s.mirror(half, ARM)
+}
+/// A standing stone, snapped across the top, its sign still awake; what is left of the cloth hangs from a ring.
+fn banner(mut s: Shape, team: i32) {
+    let q = quarry(team)
+    let stone = glaze(q.stone, M_STONE, BANNER)
+    let back = dir3(vec3(0.05, 0.22, -1.0))
+    let up = vec3(-0.14, 1.0, 0.2)
+    s.slab(vec3(0.0, 1.62, -0.42), back, up, if team == 0 { [vec2(-0.27, -0.42), vec2(0.27, -0.42), vec2(0.30, 0.20), vec2(0.16, 0.34), vec2(0.03, 0.27), vec2(-0.13, 0.50), vec2(-0.30, 0.40)] } else { [vec2(-0.22, -0.46), vec2(0.22, -0.46), vec2(0.32, 0.10), vec2(0.17, 0.20), vec2(0.08, 0.44), vec2(-0.12, 0.30), vec2(-0.32, 0.56)] },
+        0.15, 0.0, 0.02, 0.045, stone.inked(q.pale), q.trim.on(BANNER))
+    face(mut s, team, vec3(0.0, 1.62, -0.42) + back * 0.105, back, 0.165, BANNER)
+    s.sheet(2, 3, |u, v| { let w = 0.5 - u
+            vec3(-0.02, 1.33, -0.475) + vec3(w * (0.40 - 0.05 * v), 0.0 - 0.62 * v + 0.10 * w * v, -0.03 - 0.20 * v) }, 0.012, glaze(0xffffffu32, M_TEAM, BANNER).swaying(0.8), glaze(0xffffffu32, M_TEAM, BANNER).swaying(0.8), 1)
+}
+
+// ---------------------------------------------------------------- movement
+pub const BRUTE_TALL: f32 = 1.75
+/// When its fists land, as a share of an attack: the rules strike after 0.28 of 0.75 seconds.
+const BLOW: f32 = 0.373
+/// Ground covered by both fists and both legs, once each.
+const LUMBER: f32 = 1.9
+
+@copy
+struct Heave { body: vec3, lean: vec3, head: vec3, fists: [vec3; 2], feet: [vec3; 2], rock: f32 }
+fn mixed(a: Heave, b: Heave, k: f32) -> Heave {
+    Heave { body: blend3(a.body, b.body, k), lean: blend3(a.lean, b.lean, k), head: blend3(a.head, b.head, k), fists: [blend3(a.fists[0], b.fists[0], k), blend3(a.fists[1], b.fists[1], k)],
+        feet: [blend3(a.feet[0], b.feet[0], k), blend3(a.feet[1], b.feet[1], k)], rock: blend(a.rock, b.rock, k) } }
+
+pub fn brute_pose(c: Cue, mut p: Pose) { let r = brute_rig()
+    let b = breath(c, 0.28)
+    let g = glance(c, 3.2)
+    let still = 1.0 - c.pace
+    // leaning on its knuckles; each breath lifts the whole gate
+    let base = Heave { body: vec3(0.03 * sway(c, 8.0), 0.030 * b - 0.02, 0.02) * still, lean: vec3(0.10 - 0.035 * b, 0.05 * g.x * still, 0.03 * sway(c, 8.0) * still),
+        head: vec3(-0.08 + 0.14 * g.y, 0.42 * g.x, 0.10 * g.x), fists: [vec3(0.0, 0.0, 0.05), vec3(0.0, 0.0, -0.03)], feet: [vec3(0.0), vec3(0.0)], rock: 0.0 }
+    let mut h = base
+    if c.pace > 0.0 { let phase = c.stride * BRUTE_TALL / LUMBER
+        let mut w = base
+        // a fist, the leg behind it, the other fist, the other leg
+        for i in 0usize..2usize { let half = 0.5 * i.to_i32().to_f32()
+            let f = tread(phase + half, LUMBER, 0.56)
+            let l = tread(phase + half + 0.30, LUMBER, 0.58)
+            let x = 1.0 - 4.0 * half
+            w.fists[i] = vec3(0.10 * f.up * x, f.up * 0.30, f.ahead * 0.9 + 0.10)
+            w.feet[i] = vec3(0.0, l.up * 0.15, l.ahead * 0.62) }
+        let turn = phase * TAU
+        w.body = vec3(0.05 * sine(turn), 0.045 * cosine(turn * 2.0) - 0.02, 0.05)
+        w.lean = vec3(0.26 + 0.05 * sine(turn * 2.0), 0.16 * sine(turn), 0.13 * sine(turn))
+        w.head = vec3(-0.22, -0.12 * sine(turn), -0.08 * sine(turn))
+        w.rock = 0.12 * sine(turn * 2.0 - 0.9)
+        h = mixed(base, w, c.pace) }
+    let mut spread = 0.0
+    if c.act == 2 { let w = beats(c.t, BLOW, 0.12)
+        if c.n % 2 == 0 { h = hammer(base, w, c.t) } else { h = haymaker(base, w, if c.n % 4 == 1 { 1.0 } else { -1.0 }, c.t) } }
+    if c.act == 7 { let k = ramp(0.0, 0.14, c.since)
+        let mut w = base
+        w.body = vec3(0.07 * sine(c.time * 4.0), -0.10, 0.0)
+        w.lean = vec3(0.30, 0.10 * cosine(c.time * 4.0), 0.12 * sine(c.time * 4.0))
+        w.head = vec3(0.3, 0.4 * sine(c.time * 4.0), 0.35 * cosine(c.time * 4.0))
+        h = mixed(base, w, k) }
+    if c.act == 11 { let up = ease_over(c.t * 1.15)
+        p.slide(0, vec3(0.0, -1.9 * (1.0 - up), 0.0))
+        h.rock = 0.25 * ring(c.t, 2.0) }
+    h.lean = h.lean + vec3(-0.14, 0.08, 0.0) * c.flinch
+    h.head = h.head + vec3(-0.3, 0.2, 0.1) * c.flinch
+    p.slide(BODY, h.body)
+    p.tilt(BODY, h.lean)
+    p.tilt(HEAD, h.head)
+    p.bend(BANNER, 0.0 - h.rock, 0.0, 0.03 * sine(c.time * 1.3))
+    if c.act == 8 { spread = c.t }
+    for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
+        let k = i.to_usize()
+        p.slide(LEG + i, h.feet[k])
+        p.bend(LEG + i, 0.9 * h.feet[k].z * h.feet[k].y, 0.0, 0.0)
+        let goal = r.at[(FIST + i).to_usize()] + h.fists[k]
+        r.reach(mut p, ARM + i, FORE + i, FIST + i, goal, vec3(x, 0.25, -0.8))
+        // a fist that carries weight stays flat, one in the air follows the arm
+        let free = sat(h.fists[k].y * 1.6)
+        let q = qmix(no_turn(), r.stand(p, FORE + i).turn, free)
+        r.face(mut p, FIST + i, q) }
+    if spread > 0.0 { apart(r, spread, mut p) }
+}
+fn no_turn() -> vec4 { vec4(0.0, 0.0, 0.0, 1.0) }
+/// Both fists over its head, and down.
+fn hammer(base: Heave, w: vec3, t: f32) -> Heave {
+    let mut up = base
+    up.body = vec3(0.0, 0.10, -0.16)
+    up.lean = vec3(-0.42, 0.0, 0.0)
+    up.head = vec3(0.05, 0.0, 0.0)
+    up.fists = [vec3(-0.34, 1.62, -0.34), vec3(0.34, 1.62, -0.34)]
+    up.feet = [vec3(0.0, 0.0, 0.08), vec3(0.0, 0.0, -0.04)]
+    up.rock = -0.2
+    let mut down = base
+    down.body = vec3(0.0, -0.13, 0.24)
+    down.lean = vec3(0.62, 0.0, 0.0)
+    down.head = vec3(-0.45, 0.0, 0.0)
+    down.fists = [vec3(-0.40, 0.0, 0.82), vec3(0.40, 0.0, 0.82)]
+    down.feet = [vec3(0.0, 0.0, 0.08), vec3(0.0, 0.0, -0.04)]
+    down.rock = 0.3
+    let mut a = mixed(mixed(base, up, w.x), down, w.y)
+    // they come over the top, not through its own chest
+    let over = pulse(sat((t - 0.24) / 0.16), 0.6) * 0.30
+    for i in 0usize..2usize { a.fists[i].z += over
+        a.fists[i].y += 0.05 * abs(jolt(t, BLOW)) }
+    a.body.y -= 0.05 * jolt(t, BLOW)
+    a }
+/// One fist from far behind, round and through; the other holds on to the ground. `x` is 1 for the left.
+fn haymaker(base: Heave, w: vec3, x: f32, t: f32) -> Heave {
+    let me = if x > 0.0 { 0usize } else { 1usize }
+    let mut wind = base
+    wind.body = vec3(-0.06 * x, -0.03, -0.12)
+    wind.lean = vec3(0.02, 0.62 * x, -0.16 * x)
+    wind.head = vec3(-0.05, -0.50 * x, 0.0)
+    wind.fists[me] = vec3(0.34 * x, 0.72, -0.86)
+    wind.fists[1usize - me] = vec3(0.06 * x, 0.0, 0.14)
+    let mut blow = base
+    blow.body = vec3(0.04 * x, -0.06, 0.26)
+    blow.lean = vec3(0.26, -0.62 * x, 0.12 * x)
+    blow.head = vec3(-0.15, 0.45 * x, 0.0)
+    blow.fists[me] = vec3(-0.78 * x, 0.42, 0.98)
+    blow.fists[1usize - me] = vec3(0.06 * x, 0.0, 0.14)
+    blow.feet[me] = vec3(0.0, 0.0, 0.16)
+    blow.rock = 0.15
+    let mut a = mixed(mixed(base, wind, w.x), blow, w.y)
+    // the fist goes round the outside
+    a.fists[me].x += 0.42 * x * pulse(sat((t - 0.24) / 0.15), 0.5)
+    a }
+/// Somebody has taken the word out of it: it stands a moment, then there is only a heap of good building stone.
+fn apart(r: Rig, t: f32, mut p: Pose) {
+    let go = ease_out(sat((t - 0.10) / 0.45))
+    let fall = ease_in(sat((t - 0.12) / 0.34))
+    p.slide(0, vec3(0.0, -0.70 * ramp(0.72, 1.0, t), 0.0))
+    p.slide(BODY, vec3(0.0, 0.10 * sine(sat(t / 0.24) * PI) - 0.46 * fall + 0.05 * jolt(t, 0.46), 0.14 * go))
+    p.bend(BODY, 0.55 * fall, 0.18 * go, 0.16 * go)
+    p.slide(HEAD, vec3(0.10 * go, 0.32 * sine(sat((t - 0.06) / 0.40) * PI) - 0.42 * ease_in(sat((t - 0.10) / 0.40)), 0.42 * go))
+    p.bend(HEAD, 1.7 * go, 0.4 * go, 0.5 * go)
+    p.slide(BANNER, vec3(-0.12 * go, 0.05 * sine(sat(t / 0.3) * PI) - 0.30 * ease_in(sat((t - 0.2) / 0.36)), -0.30 * go))
+    p.bend(BANNER, -1.15 * ease_in(sat((t - 0.16) / 0.42)), 0.0, 0.3 * go)
+    for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
+        let late = 0.05 * i.to_f32()
+        let drop = ease_in(sat((t - 0.10 - late) / 0.32))
+        let rest = r.at[(FIST + i).to_usize()] + vec3(0.16 * x * go, 0.14 * sine(sat((t - 0.05) / 0.36) * PI) - 0.10 * drop, 0.10 * go)
+        r.put(mut p, FIST + i, rest)
+        r.face(mut p, FIST + i, euler(0.7 * go, 0.4 * x * go, -0.5 * x * go))
+        p.slide(LEG + i, vec3(0.10 * x, 0.0, -0.10) * go)
+        p.bend(LEG + i, -0.4 * go, 0.0, -0.3 * x * go) }
+}

@@ -1,0 +1,176 @@
+//! The Lobber: a snail built of ashlar, whose shell is a mortar. The coil winds up out of the middle, opens at the top, and there lies the
+//! shot, already glowing. It aims with both eyes, fires, and hides from the noise.
+use kit.*
+use wire.*
+use sculpt.*
+use crate.rig.*
+use crate.runeling.{quarry, face}
+
+// singles
+const FRONT: i32 = 1     // the three blocks of the foot
+const MID: i32 = 2
+const REAR: i32 = 3
+const HEAD: i32 = 4
+const SHELL: i32 = 5
+const MUZZLE: i32 = 6
+const SHOT: i32 = 7
+// pair, left first
+const EYE: i32 = 8
+
+/// The middle of the coil, and the way its mouth looks.
+const HUB: vec3 = vec3(0.0, 0.73, -0.12)
+const AIM: vec3 = vec3(0.0, 0.743, 0.669)
+const MOUTH: vec3 = vec3(0.0, 1.185, -0.225)
+
+pub fn lobber_rig() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(0, 0.0, 0.12, 0.38)
+    r.joint(0, 0.0, 0.14, 0.04)
+    r.joint(0, 0.0, 0.11, -0.36)
+    r.joint(FRONT, 0.0, 0.26, 0.50)
+    r.joint(MID, 0.0, 0.30, -0.10)
+    r.joint(SHELL, 0.0, 1.03, -0.36)
+    r.joint(SHELL, 0.0, 1.14, -0.265)
+    r.pair(HEAD, 0.075, 0.62, 0.66)
+    r }
+pub fn lobber_body(team: i32, mut s: Shape) {
+    let q = quarry(team)
+    let edge = if team == 0 { 0.055 } else { 0.016 }
+    let stone = glaze(q.stone, M_STONE, MID)
+    let mut c = clay(0.0205, EYE)
+    // a foot of three dressed blocks and a wedge
+    c.add(brick(vec3(0.0, 0.125, 0.40), vec3(0.225, 0.120, 0.165), edge).tapered(0.86, 0.90), stone.on(FRONT).inked(q.dark).fade(q.stone, 0.3, 0.9))
+    c.add(brick(vec3(0.0, 0.135, 0.045), vec3(0.275, 0.130, 0.180), edge).tapered(0.84, 0.94), stone.on(MID).inked(q.dark).fade(q.stone, 0.3, 0.9))
+    c.add(brick(vec3(0.0, 0.110, -0.315), vec3(0.225, 0.105, 0.165), edge).tapered(0.82, 0.90), stone.on(REAR).inked(q.dark).fade(q.stone, 0.3, 0.9))
+    c.add(brick(vec3(0.0, 0.065, -0.555), vec3(0.120, 0.060, 0.090), edge * 0.6).tapered(0.7, 0.6), stone.on(REAR).inked(q.dark))
+    // neck and head, the brow juts over a mouth that disapproves
+    c.add(brick(vec3(0.0, 0.33, 0.535), vec3(0.120, 0.135, 0.100), edge * 0.7).turned(0.30, 0.0, 0.0), stone.on(HEAD).inked(q.dark))
+    c.add(brick(vec3(0.0, 0.515, 0.640), vec3(0.180, 0.115, 0.145), edge).tapered(0.86, 0.90), stone.on(HEAD).fade(q.pale, 0.2, 1.0))
+    c.carve(brick(vec3(0.0, 0.470, 0.795), vec3(0.120, 0.018, 0.060), 0.01), glaze(0x1d1626u32, M_STONE, HEAD))
+    // ---- the shell: an arch that did not stop, eight stones laid round the hub, each larger than the last, and then the barrel
+    c.add(cone(HUB - vec3(0.205, 0.0, 0.0), HUB + vec3(0.205, 0.0, 0.0), 0.265, 0.265, 0.03), stone.on(SHELL).inked(q.dark))
+    let mut a = 0.62
+    for i in 0..8 { let u = i.to_f32() / 7.0
+        let r = 0.262 + 0.108 * u
+        let long = 0.076 + 0.056 * u
+        a -= long / r
+        let at = HUB + vec3(0.0, sine(a), cosine(a)) * r
+        c.add(brick(at, vec3(0.165 + 0.095 * u, 0.078 + 0.062 * u, long - 0.006), edge * (0.6 + 0.4 * u)).tapered(1.0, 1.14).turned(PI * 0.5 - a, 0.0, 0.0), stone.on(SHELL).inked(if i % 2 == 0 { q.stone } else { q.pale }))
+        a -= long / r + 0.02 }
+    c.add(cone(MOUTH - AIM * 0.25, MOUTH, 0.205, 0.245, 0.02), stone.on(SHELL).inked(q.pale))
+    c.wear(orb(HUB, 0.75).cracked(0.34, 0.012, 0.060, if team == 0 { 9u32 } else { 4u32 }), q.trim.on(SHELL), 1.0)
+    // the bore
+    c.carve(limb(MOUTH - AIM * 0.16, MOUTH + AIM * 0.30, 0.165, 0.185), glaze(0x1d1626u32, M_STONE, SHELL))
+    // the hub is hollow on both sides, and the rune looks out
+    c.twin = true
+    c.carve(egg(HUB + vec3(0.225, 0.0, 0.0), vec3(0.070, 0.175, 0.175)), glaze(0x1d1626u32, M_STONE, SHELL))
+    c.twin = false
+    c.fire(mut s, 1130)
+    for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
+        face(mut s, team, HUB + vec3(0.172 * x, 0.0, 0.0), vec3(x, 0.0, 0.0), 0.150, SHELL) }
+    muzzle(mut s, team)
+    // eyes on stalks
+    let half = s.mark()
+    s.rod([vec4(0.075, 0.60, 0.655, 0.036), vec4(0.105, 0.76, 0.675, 0.026), vec4(0.150, 0.885, 0.745, 0.030)], stone.on(EYE).inked(q.dark), 5, 3)
+    ball(mut s, vec3(0.155, 0.925, 0.765), vec3(0.066, 0.066, 0.066), glaze(0xffffffu32, M_CORE, EYE).lit(1.0), 8, 5)
+    s.vane(V_SCALE, vec3(0.155, 0.965, 0.690), vec3(0.0, 0.32, 1.0), vec3(0.0, 1.0, -0.3), 0.155, 0.165, -0.25, stone.on(EYE).inked(q.dark), 1)
+    s.mirror(half, EYE)
+}
+/// Gold leaf round the mouth like the rays of a sun, or splinters of crystal that have grown there.
+fn muzzle(mut s: Shape, team: i32) {
+    let q = quarry(team)
+    let f = facing(AIM, vec3(0.0, 1.0, 0.0))
+    s.turned(MOUTH - AIM * 0.035, AIM, [vec2(0.245, 0.0), vec2(0.285, 0.035), vec2(0.250, 0.075), vec2(0.188, 0.062), vec2(0.176, 0.0)], if team == 0 { 12 } else { 7 }, q.trim.on(MUZZLE))
+    ball(mut s, MOUTH - AIM * 0.060, vec3(0.146, 0.146, 0.146), glaze(0xffffffu32, M_CORE, SHOT).lit(1.0), 9, 6)
+    if team == 0 { for i in 0..9 { let a = (i.to_f32() + 0.5) / 9.0 * TAU
+            let o = qrot(f, vec3(sine(a), cosine(a), 0.0))
+            s.vane(V_LEAF, MOUTH + o * 0.245, o + AIM * 0.35, AIM - o * 0.3, if i % 2 == 0 { 0.250 } else { 0.170 }, 0.130, 0.0, q.trim.on(MUZZLE).fade(0xffe9a0u32, 0.4, 1.0), 1) } }
+    else { let set = [vec3(-1.0, 0.35, 0.19), vec3(1.0, 0.35, 0.19), vec3(-0.62, 0.85, 0.27), vec3(0.62, 0.85, 0.25), vec3(0.0, 1.0, 0.35)]
+        for i in 0..5 { let k = set[i.to_usize()]
+            let o = qrot(f, dir3(vec3(k.x, k.y, 0.0)))
+            let root = MOUTH + o * 0.225 - AIM * 0.06
+            s.gem(root, root + dir3(o + AIM * 0.55) * (k.z + 0.05), 0.052, 5, 0.55, if i == 4 { glaze(0xffffffu32, M_TEAM, MUZZLE).glossy(0.8) } else { q.trim.on(MUZZLE).fade(0xd8ccffu32, 0.3, 1.0) }, 60u32 + i.to_u32()) } }
+}
+
+// ---------------------------------------------------------------- movement
+pub const LOBBER_TALL: f32 = 1.2
+/// When it fires, as a share of an attack: the rules let go after 0.28 of 0.75 seconds.
+const BANG: f32 = 0.373
+/// Ground covered while one wave runs through the foot.
+const CREEP: f32 = 0.62
+
+pub fn lobber_pose(c: Cue, mut p: Pose) { let r = lobber_rig()
+    let b = breath(c, 0.35)
+    let g = glance(c, 2.6)
+    let k = c.pace
+    let phase = c.stride * LOBBER_TALL / CREEP
+    // ---- the foot: a swelling that runs from back to front, and carries each block forward in its turn
+    let mut lifts = [0.0, 0.0, 0.0]
+    for i in 0..3 { let f = fract(phase + i.to_f32() * 0.30)
+        let up = if f < 0.42 { sine(f / 0.42 * PI) } else { 0.0 }
+        let ahead = if f < 0.42 { ease(f / 0.42) - 0.5 } else { 0.5 - (f - 0.42) / 0.58 }
+        lifts[i.to_usize()] = up * k
+        p.slide(FRONT + i, vec3(0.0, 0.075 * up, 0.15 * ahead) * k)
+        p.bend(FRONT + i, -0.20 * up * k * (if f < 0.21 { 1.0 } else { 0.3 }), 0.0, 0.0) }
+    let rock = sine(phase * TAU)
+    let mut shell = vec3(0.07 * rock * k, 0.0, 0.05 * cosine(phase * TAU) * k + 0.015 * sway(c, 6.0))
+    let mut sink = 0.012 * b
+    let mut head = vec3(0.10 * g.y - 0.05 * b, 0.32 * g.x, 0.0) * (1.0 - 0.6 * k)
+    let mut hide = [0.0, 0.0]
+    let mut back = 0.0
+    let mut glow = 0.04 * sine(c.time * 3.0)
+    let mut mouth = 0.0
+    let mut sag = 0.0
+    if c.act == 2 { let w = beats(c.t, BANG, 0.05)
+        // it draws itself together, swells, and the shell kicks down and back; then the eyes come out again, one before the other
+        let kick = ramp(BANG - 0.03, BANG + 0.02, c.t)
+        let calm = 1.0 - ease(sat((c.t - BANG - 0.10) / 0.45))
+        shell = shell + vec3(-0.20, 0.0, 0.0) * w.x + vec3(-0.44, 0.0, 0.0) * (kick * calm) + vec3(0.16 * ring(sat((c.t - BANG) / 0.6), 2.0), 0.0, 0.0)
+        sink += -0.05 * w.x - 0.15 * kick * calm
+        head = head + vec3(-0.42, 0.0, 0.0) * w.x
+        back = kick * (1.0 - ease(sat((c.t - 0.62) / 0.30)))
+        hide = [kick * (1.0 - ease_over(sat((c.t - 0.60) / 0.20))), kick * (1.0 - ease_over(sat((c.t - 0.76) / 0.20)))]
+        mouth = 0.10 * w.x + 0.34 * pulse(sat((c.t - BANG + 0.04) / 0.26), 0.25)
+        // the shot is gone, and the next one kindles
+        glow += 0.22 * w.x - 1.0 * kick * (1.0 - ease_over(sat((c.t - 0.66) / 0.32)))
+        sag = kick * calm }
+    if c.act == 7 { let q = ramp(0.0, 0.12, c.since)
+        shell = shell + vec3(0.0, 0.0, 0.16 * sine(c.time * 6.0)) * q
+        head = head + vec3(0.25, 0.3 * cosine(c.time * 6.0), 0.2 * sine(c.time * 6.0)) * q
+        hide = [0.45 * q, 0.15 * q] }
+    head = head + vec3(-0.25, 0.0, 0.10) * c.flinch
+    hide = [hide[0] + 0.6 * c.flinch, hide[1] + 0.6 * c.flinch]
+    if c.act == 11 { let up = ease_over(c.t * 1.2)
+        p.slide(0, vec3(0.0, -1.25 * (1.0 - up), 0.0))
+        shell.z += 0.18 * ring(c.t, 2.0)
+        hide = [1.0 - ease_over(sat((c.t - 0.55) / 0.3)), 1.0 - ease_over(sat((c.t - 0.68) / 0.3))] }
+    p.slide(SHELL, vec3(0.0, sink + 0.05 * (lifts[1] + lifts[2]), -0.13 * sag))
+    p.tilt(SHELL, shell)
+    p.slide(FRONT, vec3(0.0, 0.0, -0.06 * sag))
+    p.slide(REAR, vec3(0.0, 0.0, 0.05 * sag))
+    p.slide(HEAD, vec3(0.0, -0.10, -0.26) * back)
+    p.tilt(HEAD, head)
+    p.swell(MUZZLE, vec3(1.0 + mouth, 1.0 + mouth, 1.0 + mouth))
+    p.swell(SHOT, vec3(clamp(1.0 + glow, 0.02, 1.4)))
+    for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
+        let h = clamp(hide[i.to_usize()], -0.2, 1.0)
+        p.swell(EYE + i, vec3(1.0 - 0.25 * h, 1.0 - 0.80 * h, 1.0 - 0.25 * h))
+        p.bend(EYE + i, 0.10 * sine(c.time * 1.7 + i.to_f32() * 2.2) - 0.25 * head.x, 0.0, x * (0.05 + 0.08 * sine(c.time * 1.2 + i.to_f32()))) }
+    if c.act == 8 { apart(r, c.t, mut p) }
+}
+/// The fire goes out of the mortar, the shell rolls off, the blocks slide from under one another.
+fn apart(r: Rig, t: f32, mut p: Pose) {
+    let go = ease_out(t / 0.45)
+    let fall = ease_in(sat((t - 0.10) / 0.36))
+    let sink = 0.50 * ramp(0.72, 1.0, t)
+    p.slide(0, vec3(0.0, 0.0 - sink, 0.0))
+    p.slide(SHELL, vec3(0.20 * go, 0.30 * sine(sat(t / 0.34) * PI) - 0.24 * fall + 0.05 * jolt(t, 0.46), -0.10 * go))
+    p.bend(SHELL, -0.3 * go, 0.4 * go, -1.25 * ease(sat((t - 0.05) / 0.42)))
+    p.swell(SHOT, vec3(max(1.0 - 1.6 * t, 0.02)))
+    p.slide(HEAD, vec3(-0.10 * go, 0.16 * sine(sat(t / 0.40) * PI) - 0.24 * ease_in(sat(t / 0.44)), 0.12 * go))
+    p.bend(HEAD, 0.8 * go, 0.5 * go, 0.4 * go)
+    p.slide(FRONT, vec3(-0.06, 0.0, 0.10) * go)
+    p.slide(REAR, vec3(0.05, 0.0, -0.12) * go)
+    p.bend(REAR, 0.0, 0.4 * go, 0.0)
+    for i in 0..2 { p.swell(EYE + i, vec3(1.0, max(1.0 - 0.8 * go, 0.2), 1.0)) }
+}

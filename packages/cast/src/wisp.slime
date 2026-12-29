@@ -1,0 +1,170 @@
+//! Wisps: small flames that have put on bells of glass, so that no wind can reach them. They rise with every beat of the bell and sink
+//! between the beats, and three of them never stop dancing round one another.
+use kit.*
+use wire.*
+use sculpt.*
+use crate.rig.*
+
+const BODY: i32 = 1
+const BELL: i32 = 2
+const HEM: i32 = 3
+const FIRE: i32 = 4      // two
+const ARM: i32 = 6       // three ribbons of three
+const THREAD: i32 = 15   // six threads of three, round the hem
+const ROUND: f32 = 0.47
+
+/// Where thread `i` of six leaves the hem.
+fn rim(i: i32) -> vec3 { let a = (i.to_f32() + 0.5) / 6.0 * TAU
+    vec3(sine(a), 0.0, cosine(a)) }
+fn thread(i: i32) -> [vec4; 4] { let o = rim(i)
+    let long = 0.86 + 0.16 * hash1(i, 3u32)
+    [up4(o * (ROUND * 0.98), 1.04, 0.017), up4(o * (ROUND * 1.04), 1.04 - 0.30 * long, 0.013), up4(o * (ROUND * 0.90), 1.04 - 0.62 * long, 0.010), up4(o * (ROUND * 1.02), 1.04 - 0.98 * long, 0.0)] }
+fn ribbon(i: i32) -> [vec4; 4] { let a = i.to_f32() / 3.0 * TAU + 0.5
+    let o = vec3(sine(a), 0.0, cosine(a)) * 0.10
+    [up4(o, 1.10, 0.060), up4(o * 1.7, 0.84, 0.075), up4(o * 1.1, 0.56, 0.062), up4(o * 2.0, 0.26, 0.0)] }
+fn up4(p: vec3, y: f32, r: f32) -> vec4 { vec4(p.x, y, p.z, r) }
+
+pub fn wisp_rig() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(0, 0.0, 1.20, 0.0)
+    r.joint(BODY, 0.0, 1.40, 0.0)
+    r.joint(BELL, 0.0, 1.10, 0.0)
+    r.joint(BODY, 0.0, 1.14, 0.0)
+    r.joint(FIRE, 0.0, 1.38, 0.0)
+    for i in 0..3 { r.string(BODY, ribbon(i), 3) }
+    for i in 0..6 { r.string(HEM, thread(i), 3) }
+    r }
+
+const DEW: u32 = 0xa9f2c4u32       // the glass, pale green
+const VIOLET: u32 = 0x9a6cf0u32    // where it ends
+const LIGHT: u32 = 0xf2ffd8u32
+const SEED: u32 = 0x35d08au32
+
+pub fn wisp_body(mut s: Shape) {
+    let glass = glaze(DEW, M_JELLY, BELL).lit(0.35).sheer(0.86)
+    let mut c = clay(0.030, -1)
+    // a bell like a foxglove's, thinner than an eggshell
+    c.add(egg(vec3(0.0, 1.30, 0.0), vec3(ROUND, 0.44, ROUND)), glass)
+    c.add(disc(vec3(0.0, 1.12, 0.0), vec3(0.0, 1.0, 0.0), ROUND * 1.04, 0.05).melt(0.06).grip(0.22), glass.on(HEM).inked(0x9fc4f4u32))
+    c.carve(egg(vec3(0.0, 1.22, 0.0), vec3(ROUND - 0.045, 0.44, ROUND - 0.045)), glass)
+    c.cut(half(vec3(0.0, 1.075, 0.0), vec3(0.0, 1.0, 0.0)))
+    // ribs of light run down from the crown
+    for i in 0..6 { let a = i.to_f32() / 6.0 * PI
+        c.paint(brick(vec3(0.0, 1.4, 0.0), vec3(0.013, 0.5, 0.7), 0.01).turned(0.0, a, 0.0), glaze(LIGHT, M_JELLY, BELL).lit(0.9).sheer(0.5), 0.9) }
+    c.paint(egg(vec3(0.0, 1.76, 0.0), vec3(0.13, 0.08, 0.13)), glaze(LIGHT, M_JELLY, BELL).lit(1.0).sheer(0.3), 1.0)
+    c.fire(mut s, 1100)
+    // lappets hang from the hem like the petals of a flower turned over
+    for i in 0..12 { let a = i.to_f32() / 12.0 * TAU
+        let o = vec3(sine(a), 0.0, cosine(a))
+        let big = i % 2 == 0
+        s.vane(V_PETAL, up4(o * (ROUND * 0.98), 1.125, 0.0).xyz, o * 0.95 - vec3(0.0, 0.85, 0.0), o + vec3(0.0, 0.7, 0.0), if big { 0.27 } else { 0.18 }, if big { 0.23 } else { 0.17 }, -0.5, glaze(0x9fc4f4u32, M_JELLY, HEM).fade(VIOLET, 0.0, 0.75).lit(0.5).sheer(0.55).swaying(0.3), 3) }
+    // the flame, and two eyes in it
+    ball(mut s, vec3(0.0, 1.17, 0.0), vec3(0.135, 0.150, 0.130), glaze(0xeaffc8u32, M_FLAME, FIRE).lit(1.0), 9, 7)
+    for i in 0..6 { let a = i.to_f32() / 6.0 * TAU
+        let o = vec3(sine(a), 0.0, cosine(a))
+        s.vane(V_TONGUE, vec3(0.0, 1.13, 0.0) + o * 0.085, vec3(0.0, 1.0, 0.0) - o * 0.10, o, 0.36 + 0.08 * hash1(i, 5u32), 0.150, 0.12, glaze(SEED, M_FLAME, FIRE).chained(2, 1).fade(LIGHT, 0.0, 0.8).lit(0.8), 3) }
+    for i in 0..2 { let x = 1.0 - 2.0 * i.to_f32()
+        s.vane(V_LEAF, vec3(0.050 * x, 1.130, 0.140), vec3(0.10 * x, 1.0, -0.10), vec3(0.2 * x, 0.0, 1.0), 0.090, 0.042, 0.0, glaze(0x16243cu32, M_PLAIN, FIRE), 2) }
+    // ribbons, crumpled at the edge like lettuce
+    for i in 0..3 { let first = ARM + i * 3
+        let look = glaze(LIGHT, M_JELLY, first).chained(3, 1).fade(VIOLET, 0.1, 0.9).lit(0.7).sheer(0.4)
+        let n = ribbon(i)
+        s.sweep(n, vec3(1.0, 0.0, 0.3), [vec2(1.0, 0.0), vec2(0.35, 0.30), vec2(-0.35, -0.30), vec2(-1.0, 0.0), vec2(-0.35, -0.38), vec2(0.35, 0.22)], false, 2.4 + 0.8 * i.to_f32(), look, 9) }
+    // threads finer than hair, with dew on them
+    for i in 0..6 { let first = THREAD + i * 3
+        let n = thread(i)
+        s.rod(n, glaze(DEW, M_JELLY, first).chained(3, 1).fade(VIOLET, 0.2, 1.0).lit(0.9).sheer(0.3), 4, 8)
+        for k in 1..4 { let q = n[k.to_usize()]
+            let r = 0.036 - 0.004 * k.to_f32()
+            s.gem(q.xyz + vec3(0.0, r * 1.5, 0.0), q.xyz - vec3(0.0, r * 1.5, 0.0), r, 4, 0.5, glaze(if k == 3 { 0xe6c8ffu32 } else { LIGHT }, M_CRYSTAL, first + min(k, 2)).lit(1.0), 5u32) } }
+}
+
+// ---------------------------------------------------------------- movement
+pub const WISP_TALL: f32 = 1.7
+/// When its light leaves it, as a share of an attack: the rules let fly after 0.35 of 0.9 seconds.
+const SPIT: f32 = 0.385
+/// One beat of the bell in 2.6 seconds.
+const BEAT: f32 = 0.385
+
+/// `pinch` is how far the hem has drawn together (negative: opened out), `burn` how high the flame stands.
+@copy
+struct Drift { at: vec3, turn: vec3, pinch: f32, tall: f32, burn: f32, lash: f32, wide: f32 }
+
+/// A quick squeeze, then a long time to open again: 0 open, 1 shut.
+fn squeeze(phase: f32) -> f32 { let f = fract(phase)
+    ease(f / 0.22) * (1.0 - ease(sat((f - 0.22) / 0.62))) }
+/// It rises on the squeeze and sinks until the next.
+fn lift(phase: f32) -> f32 { let f = fract(phase)
+    if f < 0.38 { ease(f / 0.38) } else { 1.0 - ease((f - 0.38) / 0.62) } }
+
+pub fn wisp_pose(c: Cue, mut p: Pose) { let r = wisp_rig()
+    let phase = c.time * BEAT + c.seed * 7.0
+    let still = 1.0 - c.pace
+    // the dance: a slow ring about the place where it belongs
+    let a = c.time * 0.75 + c.seed * TAU
+    let round = vec3(sine(a) * 0.20, 0.0, cosine(a) * 0.20) * still
+    let base = Drift { at: round + vec3(0.0, 0.17 * lift(phase) - 0.05, 0.0), turn: vec3(0.05 * cosine(a), 0.0, 0.0 - 0.06 * sine(a)) * still,
+        pinch: squeeze(phase), tall: 0.0, burn: 0.10 * sine(c.time * 7.0 + c.seed * 9.0) + 0.05 * sine(c.time * 11.3), lash: 0.0, wide: 1.0 }
+    let mut d = base
+    if c.pace > 0.0 { let run = c.stride * WISP_TALL / 1.7
+        // it swims: each squeeze throws it forward, bell first
+        d.pinch = blend(d.pinch, squeeze(run), c.pace)
+        d.at = blend3(d.at, vec3(0.0, 0.12 * lift(run), 0.16 * lift(run) - 0.08), c.pace)
+        d.turn = blend3(d.turn, vec3(0.52 + 0.10 * lift(run), 0.0, 0.0), c.pace) }
+    if c.act == 2 { let w = beats(c.t, SPIT, 0.06)
+        // it fills like a cheek, then shuts with a snap and is thrown back by its own light
+        d.at = d.at + vec3(0.0, 0.14, -0.20) * w.x + vec3(0.0, 0.10, -0.24) * w.y
+        d.turn = d.turn + vec3(-0.40, 0.0, 0.0) * w.x + vec3(0.62, 0.0, 0.0) * w.y
+        d.pinch = d.pinch * (1.0 - w.x) * (1.0 - w.y) - 0.65 * w.x + 1.35 * w.y
+        d.burn += 0.60 * w.x - 0.40 * w.y
+        d.lash = w.y - 0.4 * w.x
+        d.tall = 0.18 * w.x - 0.16 * w.y }
+    if c.act == 7 { let k = ramp(0.0, 0.14, c.since)
+        d.at = d.at + vec3(0.05 * sine(c.time * 9.0), -0.20, 0.0) * k
+        d.turn = d.turn + vec3(0.25 * cosine(c.time * 4.5), 0.0, 0.35 * sine(c.time * 4.5)) * k
+        d.pinch = blend(d.pinch, -0.35, k)
+        d.burn -= 0.40 * k
+        d.tall = -0.18 * k }
+    if c.act == 8 { // one last great breath, then the bell bursts open and the little flame goes up without it
+        let fill = ease_out(c.t / 0.22) * (1.0 - ramp(0.24, 0.32, c.t))
+        let burst = ease_out(sat((c.t - 0.24) / 0.22))
+        let fall = ease_in(sat((c.t - 0.30) / 0.70))
+        d.pinch = d.pinch * (1.0 - fill) * (1.0 - burst) - 0.5 * fill - 1.35 * burst
+        d.tall = 0.30 * fill - 0.62 * burst
+        d.at = d.at + vec3(0.0, 0.16 * fill - 0.80 * fall, 0.0)
+        d.turn = d.turn + vec3(0.30, 0.0, 0.42) * fall
+        d.burn = (d.burn + 0.7 * fill) * (1.0 - burst) + burst * (0.9 * (1.0 - sat((c.t - 0.3) / 0.45)) - 0.95 * sat((c.t - 0.3) / 0.45)) }
+    if c.act == 11 { // a bud of light that opens
+        let k = ease_over(c.t)
+        d.wide = max(k, 0.03)
+        d.pinch = d.pinch * k + 1.3 * (1.0 - k)
+        d.at = d.at - vec3(0.0, 0.70 * (1.0 - k), 0.0)
+        d.turn = d.turn + vec3(0.0, 2.6 * (1.0 - k), 0.0) }
+    d.at = d.at + vec3(0.0, 0.06, -0.05) * c.flinch
+    d.pinch -= 0.5 * c.flinch
+    settle(r, c, d, mut p)
+}
+fn settle(r: Rig, c: Cue, d: Drift, mut p: Pose) {
+    p.slide(BODY, d.at)
+    p.tilt(BODY, d.turn)
+    p.swell(BODY, vec3(d.wide))
+    // the crown rises as the hem closes, and the hem is a little late
+    p.swell(BELL, vec3(1.0 - 0.07 * d.pinch, 1.0 + 0.13 * d.pinch + d.tall, 1.0 - 0.07 * d.pinch))
+    let hem = 1.0 - 0.27 * clamp(d.pinch, -1.4, 1.4)
+    p.swell(HEM, vec3(hem, 1.0, hem))
+    p.slide(HEM, vec3(0.0, -0.05 * max(d.pinch, 0.0) + 0.05 * max(0.0 - d.pinch, 0.0), 0.0))
+    // the flame stands upright whatever the bell does, and leans out of the wind
+    p.swell(FIRE, vec3(1.0 + 0.30 * d.burn, max(1.0 + 0.95 * d.burn, 0.05), 1.0 + 0.30 * d.burn))
+    p.bend(FIRE, 0.0 - d.turn.x * 0.6, 0.0, 0.0 - d.turn.z * 0.6)
+    p.bend(FIRE + 1, 0.10 * sine(c.time * 5.3) - 0.35 * c.pace, 0.0, 0.12 * sine(c.time * 4.1 + 1.0))
+    for i in 0..3 { r.trail(mut p, c, ARM + i * 3, 3, 1, 1.5)
+        r.wave(mut p, c.time + i.to_f32() * 0.7, ARM + i * 3, 3, 1, 0.20, 0.16, 0.45, 0.7)
+        p.curl(ARM + i * 3, 3, 1, -0.30 * d.lash, 0.0, 0.0) }
+    for i in 0..6 { let o = rim(i)
+        let first = THREAD + i * 3
+        r.trail(mut p, c, first, 3, 1, 1.9)
+        // when the hem opens they are flung out, when it shuts they lag and sweep in
+        let out = 0.13 * d.pinch + 0.16 * sine(c.time * 1.5 + i.to_f32() * 1.05 + c.seed * 5.0) - 0.25 * abs(d.lash)
+        p.curl(first, 3, 1, o.z * out - 0.35 * d.lash, 0.0, 0.0 - o.x * out)
+        r.wave(mut p, c.time + i.to_f32() * 0.37, first, 3, 1, 0.12, 0.12, 0.40, 0.8) }
+}
