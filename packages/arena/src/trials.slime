@@ -297,10 +297,14 @@ fn tower_trial(mut w: World, mut t: Tally) {
     let _ = harm(mut w, 0, at(4), 500.0, H_BODY, -1, 0)
     wait(mut w, 0.1)
     expect(mut t, !guarded(w, at(6)) && !guarded(w, at(7)) && guarded(w, well_unit(1)), "then both beside the well")
-    for k in 6..8 { w.units[at(k)].hp = 1.0
+    // and a tower of another lane after them
+    let mut told = 0
+    for k in [6, 7, 0] { w.units[at(k)].hp = 1.0
         let _ = harm(mut w, 0, at(k), 500.0, H_BODY, -1, 0)
-        wait(mut w, 0.1) }
-    expect(mut t, !guarded(w, well_unit(1)), "and at last the well")
+        step_on(mut w)
+        for q in 0..w.event_n { if w.events[q].kind == E_SAY && w.events[q].a == SAY_HEART { told += 1 } } }
+    expect(mut t, !guarded(w, well_unit(1)) && w.down[1][0], "and at last the well")
+    expect(mut t, told == 1, "it is called out once that the well lies open ({told})")
     w.units[well_unit(1)].hp = 1.0
     let _ = harm(mut w, 0, well_unit(1), 500.0, H_BODY, -1, 0)
     wait(mut w, 0.1)
@@ -358,11 +362,126 @@ fn shop_trial(mut w: World, mut t: Tally) {
     expect(mut t, worth_of(w.units[0]) > before, "it makes one stronger")
     w.seats[0].gold = 0.0
     bid(mut w, 0, O_SELL, 0, -1, vec2(0.0, 0.0))
-    expect(mut t, close_to(w.seats[0].gold, r.cost.to_f32() * 0.7, 2.0) && w.seats[0].relics[0] < 0, "seven tenths come back")
+    expect(mut t, close_to(w.seats[0].gold, r.cost.to_f32(), 2.0) && w.seats[0].relics[0] < 0, "what was bought during this stay at the spring is given back for all of it")
+    let home = w.units[0].pos
+    w.seats[0].gold = relic(r.parts[0]).cost.to_f32()
+    bid(mut w, 0, O_BUY, r.parts[0], -1, vec2(0.0, 0.0))
+    out_and_back(mut w, home)
+    expect(mut t, close_to(worth_back(w, 0, 0).to_f32(), relic(r.parts[0]).cost.to_f32() * 0.7, 2.0), "seven tenths come back for what was carried off")
+    w.seats[0].gold = price_for(w, 0, id).to_f32()
+    let paid = w.seats[0].gold
+    bid(mut w, 0, O_BUY, id, -1, vec2(0.0, 0.0))
+    w.seats[0].gold = 0.0
+    bid(mut w, 0, O_SELL, 0, -1, vec2(0.0, 0.0))
+    expect(mut t, close_to(w.seats[0].gold, paid + relic(r.parts[0]).cost.to_f32() * 0.7, 2.0), "an old part in a new piece brings its seven tenths")
+    // a draught is not drunk for nothing
+    w.seats[0].gold = 150.0
+    for _ in 0..3 { bid(mut w, 0, O_BUY, 4, -1, vec2(0.0, 0.0)) }
+    w.units[0].hp = w.units[0].hp_max
+    bid(mut w, 0, O_USE, 0, -1, home)
+    expect(mut t, w.seats[0].relic_n[0] == 3 && !has(w, 0, S_MEND), "nobody drinks in full health")
+    w.units[0].hp = w.units[0].hp_max * 0.4
+    bid(mut w, 0, O_USE, 0, -1, home)
+    expect(mut t, w.seats[0].relic_n[0] == 2 && has(w, 0, S_MEND), "whoever is hurt does")
+    expect(mut t, worth_back(w, 0, 0) == 100, "what is drunk is not given back, the rest is")
+    w.seats[0].gold = 0.0
+    bid(mut w, 0, O_SELL, 0, -1, vec2(0.0, 0.0))
+    // the almanac earns nothing before it is carried off
+    w.seats[0].gold = 400.0
+    bid(mut w, 0, O_BUY, 3, -1, vec2(0.0, 0.0))
+    let from = w.seats[1].gold
+    wait(mut w, 5.0)
+    bid(mut w, 0, O_SELL, 0, -1, vec2(0.0, 0.0))
+    expect(mut t, w.seats[0].gold <= 400.0 + w.seats[1].gold - from + 0.3, "a relic lent by the shop earns nothing")
     put(mut w, 0, vec2(0.0, 0.0))
     w.seats[0].gold = 9000.0
     bid(mut w, 0, O_BUY, id, -1, vec2(0.0, 0.0))
     expect(mut t, w.seats[0].relics[0] < 0, "the shop is at the spring")
+}
+/// Leaves the spring for a moment.
+fn out_and_back(mut w: World, home: vec2) { put(mut w, 0, vec2(0.0, 0.0))
+    step_on(mut w)
+    step_on(mut w)
+    put(mut w, 0, home)
+    step_on(mut w) }
+/// All that seat 0 could have in gold right now, less what it earned.
+fn wealth(w: World) -> f32 { let mut x = w.seats[0].gold - w.seats[0].earned
+    for k in 0..6 { x += worth_back(w, 0, k).to_f32() }
+    x }
+/// Nobody gets richer in the shop, whatever is bought, joined, sold, used, carried off or fallen with, in any order. And whoever stays and uses nothing gets back all of it.
+/// With Thrift a finished piece can bring more than its old parts did, but never more than was paid for it from the first part on.
+fn trade_trial(mut w: World, mut t: Tally) {
+    let mut d = dice(57u32)
+    let mut rich = 0
+    let mut poor = 0
+    let mut joined = 0
+    let mut sold = 0
+    let mut left = 0
+    for round in 0..80 { quiet(mut w)
+        step_on(mut w)
+        let home = w.units[0].pos
+        w.seats[0].gold = d.span(300.0, 9000.0)
+        let start = wealth(w)
+        let mut had = start
+        let mut new = true          // nothing carried is older than this stay
+        for _ in 0..160 {
+            let what = d.below(100)
+            let want = 15 + d.below(RELICS - 15)
+            if what < 40 { let q = relic(want).parts[d.below(3)]
+                bid(mut w, 0, O_BUY, q, -1, home) }
+            else if what < 65 { let id = if what < 50 { d.below(RELICS) } else { want }
+                if can_buy(w, 0, id) && price_for(w, 0, id).to_f32() < relic(id).cost.to_f32() * 0.9 { joined += 1 }
+                bid(mut w, 0, O_BUY, id, -1, home) }
+            else if what < 85 { let k = d.below(6)
+                if w.seats[0].relics[k] >= 0 { sold += 1 }
+                bid(mut w, 0, O_SELL, k, -1, home) }
+            else if what < 92 { if w.units[0].hp > 0.0 { w.units[0].hp = w.units[0].hp_max * 0.5 }
+                let k = d.below(6)
+                if w.seats[0].relics[k] >= 0 && relic(w.seats[0].relics[k]).usable { new = false }
+                bid(mut w, 0, O_USE, k, -1, home) }
+            else if what < 96 { if w.units[0].hp > 0.0 { out_and_back(mut w, home)
+                left += 1
+                new = false } }
+            else if what < 98 { w.seats[0].sigils[0] = SIG_THRIFT
+                step_on(mut w) }
+            else { let _ = harm(mut w, 5, 0, 99999.0, H_TRUE, ASIDE, 0)
+                step_on(mut w)
+                if w.seats[0].back_in > 0.5 { w.seats[0].back_in = d.span(0.1, 0.5) } }
+            let has_now = wealth(w)
+            if has_now > had + 0.5 && w.seats[0].sigils[0] != SIG_THRIFT || has_now > start + 1.0 { rich += 1
+                println("    round {round}: {had:.1} became {has_now:.1} by {what}") }
+            if new && has_now < start - 1.0 { poor += 1 }
+            had = has_now } }
+    expect(mut t, joined > 100 && sold > 500 && left > 200, "there was much trade ({joined} joined, {sold} sold, {left} carried off)")
+    expect(mut t, rich == 0, "nobody gets richer by buying and selling ({rich} times)")
+    expect(mut t, poor == 0, "and all of a stay can be taken back ({poor} times not)")
+}
+/// What relics and sigils promise holds for whoever strikes by hand and from afar, and for abilities that hold several uses.
+fn promise_trial(mut w: World, mut t: Tally) {
+    let o = vec2(0.0, 0.0)
+    for c in 0..10 { quiet(mut w)
+        let foe = if c < 5 { 7 } else { 2 }
+        put(mut w, c, o)
+        put(mut w, foe, vec2(1.6, 0.0))
+        w.seats[c].relics[0] = 22
+        step_on(mut w)
+        w.seats[c].power_n[Z_HUNTER] = 1
+        bid(mut w, c, O_HIT, 0, foe, o)
+        let mut slow = 0.0
+        for _ in 0..45 { step_on(mut w)
+            slow = max(slow, much(w, foe, S_SLOW)) }
+        expect(mut t, close_to(slow, 0.25, 0.001), "the Hunting Moon slows for champion {c} ({slow:.2})") }
+    for c in [0, 7, 8] { quiet(mut w)
+        put(mut w, c, o)
+        grown(mut w, c, 9)
+        w.seats[c].sigils[0] = SIG_OVERFLOW
+        step_on(mut w)
+        w.seats[c].charges[Q] = if ability_of(w, c, Q).charges > 1 { 0 } else { 1 }
+        for q in 0..3 { w.seats[c].cool[q] = 2.0 }
+        bid(mut w, c, O_CAST, R, -1, vec2(4.0, 0.0))
+        wait(mut w, 0.6)
+        let most = ability_of(w, c, Q).charges
+        expect(mut t, ready_uses(w, c, Q) == most && w.seats[c].cool[W] <= 0.0 && w.seats[c].cool[E] <= 0.0, "Overflow readies all of champion {c} ({ready_uses(w, c, Q)} of {most})") }
 }
 fn end_trial(mut w: World, mut t: Tally) {
     quiet(mut w)
@@ -572,7 +691,9 @@ pub fn trials(mut w: World, one: i32) -> i32 uses { Clock } {
             5 => { surge_trial(mut w, mut t) }
             6 => { tower_trial(mut w, mut t) }
             7 => { aim_trial(mut w, mut t) }
-            8 => { shop_trial(mut w, mut t) }
+            8 => { shop_trial(mut w, mut t)
+                trade_trial(mut w, mut t)
+                promise_trial(mut w, mut t) }
             9 => { home_trial(mut w, mut t) }
             10 => { end_trial(mut w, mut t) }
             11 => { camp_trial(mut w, mut t) }

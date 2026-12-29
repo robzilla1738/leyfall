@@ -120,7 +120,7 @@ A grid of 96 x 96 cells holding a value from -1 (Dusk) to +1 (Dawn). In the code
 
 - Level 1 to 15 by experience shared nearby. Q, W, E have 4 ranks, R has 3 (levels 5, 9, 13).
 - Gold from last hits, takedowns, assists, towers, monsters and a slow trickle.
-- **Relics**: six places. Parts (300 to 500 gold) build into finished relics (2200 to 3200). Bought at the spring.
+- **Relics**: six places. Parts (300 to 500 gold) build into finished relics (2200 to 3200). Bought at the spring. What was bought during the present stay there and not used yet is given back for all that was paid, anything older for 70%.
 - **Sigils**: at levels 3, 7 and 11 the match offers three; pick one. Each changes a rule for you.
 - **Spells**: everyone has *Blink* on D (a short jump through space, 180 s) and picks one for F: *Mend* (heals you and the most hurt friend near), *Rush* (speed), *Barrier* (brief shield), *Snare* (slows and shows one foe).
 - **Watcher** on 4: a small stone eye, planted in the ground, that sees around it for 90 s. Two at a time.
