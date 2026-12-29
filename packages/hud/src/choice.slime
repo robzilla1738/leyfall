@@ -115,12 +115,15 @@ fn held(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan, fold: f32, up: 
     let s = w.seats[seat.to_usize()]
     let title = "Choose a sigil"
     if fold > 0.01 { pen.fade = fold
-        let r = stone_at(pen, p)
+        // in the middle of a fight it is only the stone, without its name
+        let calm = ease(pen.warm(ID_OFFER_FOLD + 1000000, !d.fighting(), 5.0))
+        let whole = stone_at(pen, p)
+        let r = rect(whole.mid_x() - blend(whole.h, whole.w, calm) * 0.5, whole.y, blend(whole.h, whole.w, calm), whole.h)
         d.says(SAID_PAGE, r)
         let ink = sigil_ink(s.offer[0])
         let beat = 0.5 + 0.5 * sine(pen.time * 3.2)
         let hot = pen.heat(ID_OFFER_FOLD, false)
-        let look = corners(C_ROUND, C_CUT, C_CUT, C_ROUND)
+        let look = if calm > 0.1 { corners(C_ROUND, C_CUT, C_CUT, C_ROUND) } else { all_corners(C_ROUND) }
         let gx = r.x + r.h * 0.5
         pen.shine(r, r.h * 0.4, look, 16.0 + 10.0 * beat, thin(ink, 0.30 + 0.30 * beat + 0.2 * hot))
         let mut e = enamel()
@@ -133,7 +136,8 @@ fn held(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan, fold: f32, up: 
         pen.glow(gx, r.mid_y(), r.h * 1.5, r.h * 1.4, thin(ink, 0.45))
         pen.gem(gx, r.mid_y(), r.h * 0.66, r.h * 0.80, 0.9 + 0.3 * beat, mingle(ink, WHITE, 0.45), deepen(ink, 0.35), GOLD_LIGHT, thin(ink, 0.7))
         pen.sign(around(gx, r.mid_y(), r.h * 0.48, r.h * 0.48), SG_SIGIL + s.offer[0], thin(WHITE, 0.9))
-        let words = rect(gx + r.h * 0.36, r.y, r.right() - gx - r.h * 0.36 - 10.0, r.h)
+        pen.fade = fold * ramp(0.6, 1.0, calm)
+        let words = rect(gx + r.h * 0.36, r.y, whole.w - r.h * 0.86 - 10.0, r.h)
         let l = pen.fit(strong(13.5 * t, CREAM), title, words.w)
         pen.text_in(words, l.middle(), title)
         if !d.offer_open && on { pen.spot(ID_OFFER_FOLD, r)

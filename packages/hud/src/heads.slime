@@ -11,6 +11,7 @@ use crate.facts.*
 use crate.control.*
 use crate.plan.*
 use crate.room.*
+use crate.touch.{advised}
 
 /// Under this share of health a bar beats like a heart. It keeps its colour: red says who is a foe, never how one is.
 pub const LOW: f32 = 0.25
@@ -23,6 +24,8 @@ impl Body {
     /// The part one knows it by.
     pub fn face(self) -> Rect { let high = self.foot - self.top
         around(self.x, self.top + high * 0.34, self.wide * 0.8, high * 0.66) }
+    /// All of it, but no wider than it is for the eye.
+    pub fn stands(self) -> Rect { rect(self.x - self.wide * 0.4, self.top, self.wide * 0.8, max(self.foot - self.top, 1.0)) }
 }
 pub fn body_of(st: Stage, pen: Pen, u: Unit, k: f32) -> Body {
     let p = u.old + (u.pos - u.old) * k
@@ -66,7 +69,10 @@ fn furnish(mut d: Desk, w: World, pen: Pen, p: Plan, seat: i32) {
         if i != seat && w.seats[i.to_usize()].taken { friends += 1 } }
     let mut n = 0
     for i in 0usize..7usize { if d.news[i].kind != 0 { n += 1 } }
-    if pen.touch { furnish_held(mut d.room, pen, p, friends, min(n, 2), gifts) } else { furnish_wide(mut d, w, pen, p, seat, friends, n, gifts) }
+    if pen.touch { let mut said = rect(0.0, 0.0, 0.0, 0.0)
+        for i in 0..min(n, 2) { let r = news_spot(pen, w, seat, i)
+            if r.w > 0.0 { said = if i == 0 { r } else { rect(r.x, said.y, r.w, r.foot() - said.y) } } }
+        furnish_held(mut d.room, pen, p, friends, said, gifts, row_end(pen, d.talks, advised(w, seat) >= 0)) } else { furnish_wide(mut d, w, pen, p, seat, friends, n, gifts) }
     for i in 0..d.said_n { d.room.take(d.said[i.to_usize()].at) }
     d.said_n = 0
 }
@@ -125,6 +131,17 @@ pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32, 
         let r = rect(clamp(q.x - size.x * 0.5, pen.edge.x + 6.0, pen.w - pen.edge.z - size.x - 6.0), clamp(q.y - size.y, 8.0, pen.h - size.y - 6.0), size.x, size.y)
         let mut s = d.plates[j]
         let goal = d.room.aside(r, d.stand[j], s.on, if i < 5 { -1.0 } else { 1.0 })
+        // under a thumb, the map or the rim there may be no place near enough: a bar far from its body tells of nobody, so it goes
+        if pen.touch && i != seat { let there = r.shift(goal.x, goal.y)
+            let off = apart(there, body[j].stands())
+            let lost = q.y < size.y || d.room.buried(r) > 0.0
+            let keep = if lost { ramp(62.0, 40.0, off / pen.thumb) } else { 1.0 } * ramp(0.35, 0.15, d.room.buried(there))
+            d.dim[j] = near(d.dim[j], keep, dt * 6.0)
+            if keep <= 0.0 && d.dim[j] <= 0.02 { d.plates[j].on = false
+                d.stand[j] = goal
+                body[j].on = false
+                continue }
+            clear[j] = d.dim[j] }
         crowd.walk(mut s, r, goal, dt)
         d.plates[j] = s
         d.stand[j] = goal
@@ -149,7 +166,9 @@ pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32, 
         small_bar(mut d, mut pen, me, u, i, q, share, was) }
     pen.fade = 1.0
     // then the plates, whoever is about to fall over the others, the player's own over all
-    for i in 0..10 { if i != seat && body[i.to_usize()].on { tie(mut pen, champ_ink(i / 5, seat / 5), d.plate_at[i.to_usize()], body[i.to_usize()]) } }
+    for i in 0..10 { if i != seat && body[i.to_usize()].on { pen.fade = clear[i.to_usize()]
+        tie(mut pen, champ_ink(i / 5, seat / 5), d.plate_at[i.to_usize()], body[i.to_usize()]) } }
+    pen.fade = 1.0
     for i in 0..10 { if body[i.to_usize()].on && i / 5 != seat / 5 && one_blow(me, w.units[i.to_usize()]) { prize(mut pen, d.plate_at[i.to_usize()], small) } }
     if body[seat.to_usize()].on { you(mut pen, d.plate_at[seat.to_usize()]) }
     for pass in 0..3 { for n in 0..10 { let i = nth(seat, 9 - n)
@@ -232,11 +251,15 @@ pub fn heart(t: f32) -> f32 { let f = t * 1.15 - floor(t * 1.15)
     let a = sat(1.0 - f / 0.30)
     let b = if f > 0.32 { sat(1.0 - (f - 0.32) / 0.42) } else { sat((f - 0.27) / 0.05) }
     max(a, 0.8 * b) }
+/// How far two places are from each other, 0 when they touch.
+fn apart(a: Rect, b: Rect) -> f32 { len2(vec2(max(max(a.x - b.right(), b.x - a.right()), 0.0), max(max(a.y - b.foot(), b.y - a.foot()), 0.0))) }
 /// One short line from a plate that had to step aside to the head it belongs to.
 fn tie(mut pen: Pen, ink: vec4, r: Rect, b: Body) {
     let to = vec2(b.x, b.top - 4.0)
     let from = vec2(clamp(b.x, r.x + r.h * 0.6, r.right() - 12.0), clamp(to.y, r.y + 12.0, r.foot() - 5.0))
     let much = ramp(26.0, 40.0, len2(to - from))
+    // for fingers the picture is small, and a bar that lies on its own body needs no line
+        * if pen.touch { ramp(4.0, 16.0, apart(r, b.stands())) } else { 1.0 }
     if much <= 0.0 { return }
     let z = if pen.phone { 0.74 } else { 1.0 }
     pen.rule(from.x, from.y, to.x, to.y, 7.5 * z, thin(ENAMEL_PIT, 0.85 * much), thin(ENAMEL_PIT, 0.85 * much))
