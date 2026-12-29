@@ -224,7 +224,7 @@ fn mask(mut s: Shape) {
     let mut c = clay(0.0135, SHOULDER)
     let gold = glaze(0xffce72u32, M_GOLD, MASK)
     let dark = glaze(DEEP, M_CLOUD, HEAD).lit(0.3)
-    let light = glaze(FIRE, M_RUNE, MASK).lit(1.0)
+    let light = glaze(0xc8eaffu32, M_RUNE, MASK).lit(1.0)
     c.open()
     c.add(egg(vec3(0.0, 1.985, 0.130), vec3(0.235, 0.300, 0.200)).fine(1.3), gold)
     c.keep(plate(vec3(0.0, 1.985, 0.30), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), 0.150, [vec2(0.0, 0.262), vec2(-0.070, 0.160), vec2(-0.200, 0.175), vec2(-0.232, 0.020), vec2(-0.200, -0.130), vec2(-0.125, -0.265), vec2(-0.075, -0.190), vec2(0.0, -0.150), vec2(0.075, -0.190), vec2(0.125, -0.265), vec2(0.200, -0.130), vec2(0.232, 0.020), vec2(0.200, 0.175), vec2(0.070, 0.160)]))
@@ -241,9 +241,9 @@ fn mask(mut s: Shape) {
     let up = vec3(0.0, 1.0, 0.0)
     let ahead = vec3(0.0, 0.0, 1.0)
     let split = |dir: vec3, pts: [vec2]| plate(vec3(0.0, 1.985, 0.36), dir, up, 0.20, pts).melt(0.004).fine(2.0)
-    c.carve(split(ahead, [vec2(0.098, -0.020), vec2(0.132, -0.020), vec2(0.128, -0.075), vec2(0.176, -0.125), vec2(0.140, -0.150), vec2(0.150, -0.235), vec2(0.112, -0.140), vec2(0.136, -0.115), vec2(0.100, -0.080)]), light)
-    c.carve(split(ahead, [vec2(-0.240, 0.010), vec2(-0.185, -0.020), vec2(-0.170, -0.070), vec2(-0.120, -0.100), vec2(-0.165, -0.100), vec2(-0.200, -0.050), vec2(-0.240, -0.030)]), light)
-    c.carve(split(ahead, [vec2(-0.052, 0.280), vec2(-0.020, 0.180), vec2(-0.052, 0.130), vec2(-0.030, 0.070), vec2(-0.012, 0.130), vec2(0.008, 0.185), vec2(-0.012, 0.280)]), light)
+    c.carve(split(ahead, [vec2(0.090, -0.015), vec2(0.140, -0.015), vec2(0.138, -0.070), vec2(0.192, -0.122), vec2(0.152, -0.152), vec2(0.150, -0.250), vec2(0.100, -0.142), vec2(0.126, -0.112), vec2(0.090, -0.080)]), light)
+    c.carve(split(ahead, [vec2(-0.240, 0.020), vec2(-0.178, -0.014), vec2(-0.160, -0.066), vec2(-0.100, -0.104), vec2(-0.172, -0.112), vec2(-0.208, -0.056), vec2(-0.240, -0.040)]), light)
+    c.carve(split(ahead, [vec2(-0.066, 0.285), vec2(-0.026, 0.182), vec2(-0.062, 0.130), vec2(-0.032, 0.058), vec2(-0.004, 0.128), vec2(0.020, 0.186), vec2(-0.012, 0.285)]), light)
     c.close(0.0)
     // what is behind it
     c.add(egg(vec3(0.0, 2.000, 0.050), vec3(0.205, 0.240, 0.185)).pebbled(0.12, 0.030, 51u32), dark)
@@ -262,6 +262,11 @@ fn mask(mut s: Shape) {
 /// Lightning that stands: a flat blade of light with corners, through `pts` (place and half its width), broad toward `see`.
 fn jag(mut s: Shape, pts: [vec4], see: vec3, g: Glaze) {
     let n = pts.len().to_i32()
+    // white along its ridge, its own colour deepened at the edges
+    let c = ink3(g.ink)
+    let ridge = Look { ink: blend3(c, vec3(1.0), 0.5), ..look_of(g) }
+    let edge = Look { ink: c * c * c, ..ridge }
+    let bone = vec4(g.bone.to_f32(), 0.0, 0.0, 0.0)
     let first = s.count()
     for i in 0..n { let q = pts[i.to_usize()]
         let t = dir3(pts[min(i + 1, n - 1).to_usize()].xyz - pts[max(i - 1, 0).to_usize()].xyz)
@@ -269,7 +274,7 @@ fn jag(mut s: Shape, pts: [vec4], see: vec3, g: Glaze) {
         let y = cross3(x, t)
         for k in 0..4 { let a = k.to_f32() * 1.5707964
             let d = x * cosine(a) + y * (sine(a) * 0.55)
-            s.corner(q.xyz + d * max(q.w, 0.0008), dir3(d + y * 0.3), g, 1.0, 0.0) } }
+            s.stand(q.xyz + d * max(q.w, 0.0008), dir3(d + y * 0.3), if k % 2 == 0 { edge } else { ridge }, 1.0, 0.0, bone, vec4(1.0, 0.0, 0.0, 0.0)) } }
     for i in 0..n - 1 { for k in 0..4 { let a = first + i * 4 + k
         let b = first + i * 4 + (k + 1) % 4
         s.quad(a, a + 4, b + 4, b) } }
@@ -348,14 +353,43 @@ fn rain(mut s: Shape) {
         let p = vec3(sine(a) * r, y, cosine(a) * r * 0.8)
         jag(mut s, [on(p, 0.0), on(p - vec3(0.02, 0.10, 0.0), 0.018), on(p - vec3(0.05, 0.26, 0.0), 0.0)], vec3(0.0, 0.5, 0.86), g) }
 }
-/// 0: the hailcloud, dark and flat below, with ice in its belly. 1: a piece of the storm wall.
+/// 0: the hailcloud, flat and dark below, with its hail already hanging out of it; its underside is at 0. 1: a piece of the storm wall, bent to
+/// a ring of 4.2 round (0, 0, -4.2). It runs toward +x, its foot is at 0.
 pub fn other(k: i32, mut s: Shape) {
-    let g = glaze(STORM, M_CLOUD, 0).lit(0.8)
-    let mut c = clay(0.05, -1)
-    c.add(egg(vec3(0.0, 0.10, 0.0), vec3(0.60, 0.40, 0.50)).pebbled(0.3, 0.06, 3u32), g)
-    c.fire(mut s, 900)
+    let g = glaze(0x1c2450u32, M_CLOUD, 0).lit(0.45)
     let from = s.mark()
-    s.brush(from, billow)
+    if k == 0 {
+        let mut c = clay(0.055, -1)
+        c.add(egg(vec3(0.0, 0.13, 0.0), vec3(1.12, 0.22, 0.84)).pebbled(0.24, 0.07, 3u32), g)
+        let heads = [vec4(-0.18, 0.44, -0.05, 0.43), vec4(0.00, 0.76, -0.14, 0.27), vec4(0.20, 0.60, 0.12, 0.23), vec4(-0.42, 0.66, 0.06, 0.20), vec4(0.52, 0.33, 0.04, 0.31), vec4(0.68, 0.48, -0.14, 0.19), vec4(-0.80, 0.26, 0.08, 0.26), vec4(-0.70, 0.44, -0.14, 0.17), vec4(-0.30, 0.24, 0.58, 0.24), vec4(0.24, 0.22, 0.62, 0.20), vec4(0.96, 0.20, -0.04, 0.19)]
+        for i in 0..11 { let q = heads[i.to_usize()]
+            c.add(orb(q.xyz, q.w).pebbled(0.10 + 0.32 * q.w, 0.03 + 0.10 * q.w, 4u32 + i.to_u32()).melt(0.045), g) }
+        c.cut(brick(vec3(0.0, -0.60, 0.0), vec3(2.0, 0.62, 2.0), 0.03).lumpy(0.40, 0.05, 11u32).melt(0.03))
+        c.fire(mut s, 1900)
+        s.brush(from, loom)
+        let ice = glaze(0x8fe4ffu32, M_ICE, 0).glossy(0.9).lit(0.45)
+        for i in 0..9 { let a = i.to_f32() * 2.4
+            let r = 0.86 * sqrt((i.to_f32() + 0.4) / 9.0)
+            let at = vec3(sine(a) * r * 1.1, 0.10, cosine(a) * r * 0.80)
+            let long = 0.36 + 0.34 * hash1(i, 4u32)
+            s.gem(at, at + vec3(at.x * 0.12, 0.0 - long, at.z * 0.12), 0.115 + 0.03 * hash1(i, 9u32), 5, 0.62, ice, 70u32 + i.to_u32()) }
+        return }
+    // a wave that never breaks: a tail that thins out behind, a heavy head, and spray torn back from its crest
+    let ring = |a: f32, r: f32, y: f32, fat: f32| vec4(sine(a) * r, y, cosine(a) * r - 4.2, fat)
+    let mut c = clay(0.060, -1)
+    c.add(tube([ring(-0.46, 4.2, 0.16, 0.0), ring(-0.30, 4.2, 0.24, 0.15), ring(-0.12, 4.2, 0.33, 0.29), ring(0.08, 4.2, 0.42, 0.40), ring(0.24, 4.2, 0.46, 0.40), ring(0.36, 4.2, 0.36, 0.22)]).oval(1.0, 1.2, vec3(0.0, 1.0, 0.0)).pebbled(0.26, 0.08, 3u32), g)
+    c.add(tube([ring(0.28, 4.10, 0.72, 0.28), ring(0.18, 4.12, 1.06, 0.22), ring(0.04, 4.18, 1.32, 0.13), ring(-0.10, 4.26, 1.46, 0.0)]).pebbled(0.20, 0.05, 4u32).melt(0.05), g)
+    c.add(tube([ring(0.08, 4.36, 0.62, 0.22), ring(-0.05, 4.46, 0.88, 0.16), ring(-0.21, 4.58, 1.04, 0.0)]).pebbled(0.18, 0.045, 5u32).melt(0.04), g)
+    c.add(orb(ring(0.36, 4.14, 0.52, 0.0).xyz, 0.23).pebbled(0.18, 0.05, 6u32).melt(0.03), g)
+    c.add(orb(ring(0.20, 3.90, 0.26, 0.0).xyz, 0.22).pebbled(0.18, 0.05, 7u32).melt(0.03), g)
+    c.fire(mut s, 1700)
+    s.brush(from, loom)
+}
+/// The same light on his small clouds, colder.
+fn loom(d: Dab) -> Dab {
+    let y = d.n.y + 0.6 * (d.shade - 0.75)
+    let low = blend3(ink3(DEEP), d.look.ink, ramp(-0.70, 0.45, y + 0.5 * (d.at.y - 0.5)))
+    Dab { look: Look { ink: blend3(low, ink3(0x7f9ddcu32), ramp(0.25, 1.05, y) * (0.10 + 0.80 * ramp(0.35, 1.05, d.at.y))), ..d.look }, ..d }
 }
 // ---------------------------------------------------------------- movement
 // What the puppet's strings mean here. He has no feet, so `foot_l` and `foot_r` say where the fingers point and `sole_l` and `sole_r` where

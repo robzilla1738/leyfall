@@ -1,9 +1,30 @@
-//! What Azhur does, in words. Without numbers until the kit is finished.
+//! What Azhur does, in words, with his numbers.
 use sim.*
+use sim.kits.azhur.{ability, CHARGE, CHARGE_T}
 use crate.figures.*
 
 /// One short line without numbers, for the choosing screen.
-pub fn line(slot: i32) -> str { match slot { 0 => "Lightning strikes along a line. It bursts your hail clouds.", 1 => "A cloud that silences where it lands, then slows.", 2 => "Become lightning and strike down somewhere else.", 3 => "A wall of storm closes in. Crossing it stuns.", _ => "Your path stays charged. Foes who touch it take more." } }
+pub fn line(slot: i32) -> str { match slot { 0 => "Lightning strikes along a line. Hailclouds it crosses burst.", 1 => "A cloud that silences where it lands, then slows.", 2 => "Become lightning and strike down nearby, or far off at a hailcloud.", 3 => "A wall of storm that closes in. Crossing it stuns.", _ => "Your path stays charged. Foes who touch it take more harm." } }
 /// `slot` 0-3 for Q W E R, 4 the passive. `a` is the ability as it is now, `n` its harm or healing with the shares of attack and magic in it.
-pub fn text(slot: i32, a: Ability, n: f32) -> String { let short = line(slot)
-    "{short}" }
+pub fn text(slot: i32, a: Ability, n: f32) -> String {
+    let harm = many(n)
+    match slot {
+        0 => { let long = fine(a.aim.range)
+            let wait = fine(a.aim.delay)
+            let more = many(n * a.a)
+            "After {wait} s lightning strikes a line {long} long for {harm} harm. Each hailcloud it crosses bursts for {more} harm to foes around it." }
+        1 => { let hush = fine(a.c)
+            let long = fine(a.b)
+            let slow = share(a.a)
+            "The cloud lands for {harm} harm and silences for {hush} s. It hangs there for {long} s and slows foes under it {slow}%." }
+        2 => { let near = fine(ability(2, 1).aim.range)
+            let far = fine(a.a)
+            "Become lightning and strike down up to {near} away for {harm} harm. Point near one of your hailclouds to strike down there instead, up to {far} away." }
+        3 => { let wait = fine(a.aim.delay)
+            let hold = fine(a.a)
+            "A wall of storm stands in a ring for {wait} s, then closes for {harm} harm. Foes who cross the wall are stunned for {hold} s." }
+        _ => { let more = share(CHARGE)
+            let long = fine(CHARGE_T)
+            "The air stays charged for {long} s where you pass. Foes who touch it take {more}% more harm from you for {long} s." }
+    }
+}
