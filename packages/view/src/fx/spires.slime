@@ -46,11 +46,12 @@ pub fn spire(mut x: Fx, w: World, i: i32) {
         x.fling(s) }
     if draws { show(mut x, top, SPR_GLINT, 0.5 + 0.9 * t * (1.0 + 0.4 * rage), 0.2, h.ink, h.core, 0.0) }
     if w.winner >= 0 { return }
-    // how far it reaches, for a foe who is about to find out
+    // how far it reaches, for a foe who is about to find out: a pale broken line, red once it means him
     let me = w.units[x.seat.to_usize()]
     if u.team != x.team && me.kind == K_CHAMP && me.hp > 0.0 { let near = ramp(TOWER_REACH + 3.2, TOWER_REACH + 0.6, dist(me.pos, u.pos))
+        let meant = u.target == x.seat
         if near > 0.0 { let d = hue(DANGER)
-            x.lay(Print { at: foot, radius: TOWER_REACH + 0.35, life: 0.0, grow: 1.0, ink: d.ink * 0.8, core: d.core * 0.35, much: 0.42 * near, drawing: D_BORDER, layer: 0, seed: 0.4, ..print() }) } }
+            x.lay(Print { at: foot, radius: TOWER_REACH + 0.35, life: 0.0, grow: 1.0, ink: if meant { d.ink } else { vec3(0.80, 0.74, 0.68) }, core: d.core * 0.35, much: if meant { 0.85 } else { 0.40 * near }, drawing: D_BORDER, layer: 0, seed: 0.4, ..print() }) } }
     if u.target < 0 || u.target >= 10 { return }
     let v = w.units[u.target.to_usize()]
     if v.hp <= 0.0 || v.act == A_DEATH || dist(v.pos, u.pos) > TOWER_REACH + 1.4 { return }
@@ -107,11 +108,10 @@ pub fn spire_falls(mut x: Fx, w: World, e: Event) {
     streak(mut x, top, at + UP * 1.0, vec3(0.0), m, 0.26, 0.45)
     x.wait = CRYSTAL_BURSTS
     let low = at + UP * 0.9
-    flash(mut x, low, m, 2.6)
-    burst(mut x, low, FROST, 12, 9.0, 0.5)
+    let _ = peak(mut x, at, m, 1.0)
+    shock(mut x, at, m, 6.5, 0.42)
+    chunks(mut x, low, m, 12, 9.0, 0.9)
     burst(mut x, low, m, 14, 10.0, 0.5)
-    shock(mut x, at, m, 5.0, 0.42)
-    crack(mut x, at, m, 3.4, 2.6)
     pillar(mut x, at, m, 0.6, 9.0, 0.9)
     glow(mut x, at + UP * 1.5, m, 11.0, 1.8)
     shake(mut x, at, 0.22)
@@ -168,6 +168,8 @@ pub fn springs(mut x: Fx, w: World) {
 /// Light wells up and circles the crystal, quicker when it is hurt; then sparks leak from it too.
 pub fn well(mut x: Fx, w: World, i: i32) {
     let u = w.units[i.to_usize()]
+    // while it draws all light in, the land goes dark
+    if u.act == A_DEATH && u.act_t < WELL_BURST { x.hush = max(x.hush, 0.85 * ramp(0.7, 2.1, u.act_t)) }
     if u.act == A_DEATH || u.hp <= 0.0 { return }
     let h = hue(side_hue(u.team))
     let at = x.stood[i.to_usize()]
@@ -208,12 +210,15 @@ pub fn well_breaks(mut x: Fx, w: World, i: i32) {
     let v = side_hue(1 - team)
     let n = hue(v)
     x.wait = WELL_BURST
+    let _ = peak(mut x, at, m, 1.0)
+    blast(mut x, at, m, 11.0, 0.36)
+    chunks(mut x, core, m, 24, 14.0, 1.25)
     flash(mut x, core, m, 6.5)
     dome(mut x, at, m, 13.0, 0.7)
     crown(mut x, at, m, 7.0, 5.0, 0.9)
     pillar(mut x, at, m, 2.2, 30.0, 3.0)
-    burst(mut x, core, FROST, 34, 15.0, 0.9)
-    burst(mut x, core, m, 40, 18.0, 0.8)
+    burst(mut x, core, FROST, 20, 15.0, 0.9)
+    burst(mut x, core, m, 24, 18.0, 0.8)
     glow(mut x, core, m, 34.0, 3.0)
     shake(mut x, at, 0.5)
     for k in 0..3 { x.wait = WELL_BURST + 0.05 + k.to_f32() * 0.16

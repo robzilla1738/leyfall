@@ -22,6 +22,9 @@ pub use camera.*
 
 const GLOWS: i32 = 6
 const LEYFALL: f32 = 840.0
+/// How much of the light of the land is taken away while everybody fights, and at the height of a great blow.
+const STEP_BACK: f32 = 0.26
+const PEAK: f32 = 0.42
 /// Side of one head in X_FACES, four to a row.
 pub const FACE: i32 = 256
 
@@ -75,9 +78,9 @@ fn easel(mut s: Stage, mut d: Deck, w: i32, h: i32) {
     d.target(S_SCENE, w, h, X_COLOR, -1, X_DEPTH, 4)
     d.texture(X_MAGIC, F_RGBA16F, w, h, 1, T_LINEAR)
     d.again(S_MAGIC, S_SCENE, X_MAGIC)
-    d.texture(X_WHO, F_RGBA8, w, h, 5, T_LINEAR)
+    d.texture(X_WHO, F_RGBA8, w, h, 7, T_LINEAR)
     d.target(S_WHO, w, h, X_WHO, -1, X_DEPTH, 1)
-    d.target(S_MEET, w, h, X_COLOR, -1, -1, 1)
+    d.target(S_MEET, w, h, X_COLOR, -1, X_DEPTH, 1)
     for i in 0..GLOWS { let k = 1 << (i + 1).to_u32()
         d.texture(X_GLOW0 + i, F_R11G11B10F, max(w / k, 1), max(h / k, 1), 1, T_LINEAR)
         d.target(S_GLOW0 + i, max(w / k, 1), max(h / k, 1), X_GLOW0 + i, -1, -1, 1) }
@@ -202,6 +205,7 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     fx.wyrm.follow(mut s.fx, s.troupe)
     drift(mut s.fx, w, mut s.air, dt, k, seat)
     s.air.full = s.fx.full
+    s.air.back = STEP_BACK * s.fx.full + PEAK * s.fx.hush
     // effects may have moved the lens a little
     s.air.aim()
     if !s.nobody { score(mut s.ear, w, seat, dt, mut d) }
@@ -235,14 +239,13 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     if s.bare & 1 == 0 { magic(s, mut d) }
     finish(mut s, mut d, S_SCREEN, vec4(0.0, 0.0, 1.0, 1.0), 1.0)
 }
-/// Effects get a picture of their own, with the rings under feet on top. Then it meets the scene:
+/// Effects get a picture of their own. Then it meets the scene, and the rings under feet lie on top:
 /// see `meet` in shaders/post and docs/EFFECTS.md, "In a crowd".
 fn magic(s: Stage, mut d: Deck) {
     let none = vec4(0.0)
     d.pass(S_MAGIC, 1, none)
     marks(s.fx, mut d)
     motes(s.fx, mut d)
-    d.draw(P_FOOT, MESH_DISC, B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)
     d.resolve(S_MAGIC, true, false)
     d.pass(S_WHO, 1, none)
     for i in 0..s.troupe.roll_n { d.draw(P_WHO, s.troupe.roll[i.to_usize()], B_FIGURES, s.troupe.roll_first + i, 1) }
@@ -251,6 +254,8 @@ fn magic(s: Stage, mut d: Deck) {
     d.tap(6, X_WHO)
     d.pass(S_MEET, 0, none)
     d.bare(P_MEET, 3, -1, 0, 1)
+    d.tap(7, X_PIGMENT)
+    d.draw(P_FOOT, MESH_DISC, B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)
 }
 /// What one can see through, what fades and what falls apart: first only its depth, so nobody sees his own back through his chest.
 fn ghosts(t: Troupe, first: usize, mut d: Deck) {

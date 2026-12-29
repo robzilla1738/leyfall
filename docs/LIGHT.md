@@ -131,7 +131,7 @@ Champions have a third one (`P_WHO`): their shape alone, `tint` side, one's own,
 2. **Scene**, HDR, four samples: towers, beasts and wells, stones, ground; champions hidden behind any of these as slanted strokes (`P_BEHIND`); all other figures; the outline
    of what the pointer is on; plants; sky; water; clear parts and ghosts.
 3. **Effects**, a second picture on the same four samples and the same depth (`X_MAGIC`): marks, rings under feet, everything in the air. Then the shapes of the champions
-   (`X_WHO`), and `meet` lays effects over the scene: a ceiling for light, champions come through, a line in the colour of their side. See EFFECTS.md, "In a crowd".
+   (`X_WHO`), and `meet` lays effects over the scene: a ceiling for light, champions come through, a line that says whose they are, and the land steps back (`world.w`). See EFFECTS.md, "In a crowd".
 4. **Glow**: six halvings with a soft threshold, added up again from the smallest. It spreads far and stays faint; it must never lift the dark.
 5. **Finish**: slight blur at the far top and near bottom, glow, exposure, a tone curve that keeps hue in the lights, saturation, a red frame when hurt, grey while dead, white flash,
    vignette, dither.

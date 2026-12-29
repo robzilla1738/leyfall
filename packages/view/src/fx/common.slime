@@ -8,7 +8,7 @@ use crate.fx.verbs.*
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
 
 // ---------------------------------------------------------------- blows
-/// An attack lands. Steel throws sparks on along the blow, magic breaks in its own manner, a crit is cut twice.
+/// An attack lands: one small sharp star where it touches, two or three chips of whatever strikes, gone in a quarter of a second. A crit is cut twice.
 pub fn strike_home(mut x: Fx, w: World, e: Event) {
     let k = e.target.to_usize()
     let small = e.who >= 10 && w.units[e.who.to_usize()].kind == K_MINION
@@ -16,22 +16,33 @@ pub fn strike_home(mut x: Fx, w: World, e: Event) {
     let from = if e.who >= 0 { w.units[e.who.to_usize()].pos } else { e.at }
     let d = w.units[k].pos - from
     let way = if len2(d) > 0.05 { dir2(d) } else { vec2(0.0, 1.0) }
-    let hit = at - vec3(way.x, -0.2, way.y) * (w.units[k].radius * 0.7)
+    // at the edge of the body, on the side the blow comes from: on the body itself nobody would see it
+    let hit = at - vec3(way.x, -0.2, way.y) * (w.units[k].radius * 0.8 + head(w.units[k]) * 0.30) - x.front * 0.5
     let own = nature(w, e.who)
     let magic = if (e.b & 4) != 0 { GOLD } else if (e.b & 2) != 0 { own } else { PLAIN }
     if small { spray(mut x, hit, vec3(way.x, 0.5, way.y), own, 2, 4.0, 0.16, 0.6)
         return }
     let much = 0.5 + min(e.amount / max(w.units[k].hp_max, 1.0), 0.2) * 2.0
-    let on = vec3(way.x, 0.45, way.y)
     let close = e.who >= 0 && w.units[e.who.to_usize()].reach < 3.0
-    spray(mut x, hit, on, magic, 3 + (much * 4.0).trunc_i32(), 6.0, 0.26 + much * 0.12, 0.45)
-    let s = Speck { at: hit, life: 0.11, hold: 0.2, size: 0.25 * much, grow: 0.85 * much, turn: x.dice.span(0.0, TAU), ink: hue(magic).ink * 1.3, core: hue(magic).core, cover: 0.2, shape: SPR_BURST, traits: AFLOAT, ..speck() }
-    x.fling(s)
+    touch(mut x, hit, way, magic, 0.55 + 0.45 * much)
     if e.who < 10 { x.light(hit, 2.6, hue(own).ink * 1.1, 0.14) }
     if close && e.who < 10 { let lean = if w.units[e.who.to_usize()].act_n % 2 == 0 { 0.55 } else { -0.55 }
         slash(mut x, hit, way, own, 0.85 + much * 0.3, lean, 0.20) }
     if (e.b & 1) != 0 { crit(mut x, hit, way, own)
         if e.who == x.seat { shake(mut x, at, 0.07) } }
+}
+/// A small sharp star and two or three chips that fly on along `way`.
+fn touch(mut x: Fx, at: vec3, way: vec2, magic: i32, size: f32) {
+    let h = hue(magic)
+    let ink = if magic == PLAIN { h.core * 0.8 } else { h.ink * 1.5 }
+    let turn = x.dice.span(-0.5, 0.5)
+    x.fling(Speck { at: at, life: 0.20, hold: 0.30, size: 1.15 * size, grow: 0.25 * size, turn: turn, ink: ink, core: h.core, cover: 0.30, shape: SPR_STAR, traits: AFLOAT, ..speck() })
+    x.fling(Speck { at: at, life: 0.10, hold: 0.0, size: 0.5 * size, grow: 1.10 * size, turn: turn + 0.7854, ink: ink, core: h.core, cover: 0.0, shape: SPR_GLINT, traits: AFLOAT, ..speck() })
+    let chip = match magic { 0 => SPR_EMBER, 1 => SPR_SHARD, 2 => SPR_FORK, 3 => SPR_THORN, 4 => SPR_GLINT, 5 => SPR_CLAW, _ => SPR_SHARD }
+    for i in 0..3 { let lean = (i.to_f32() - 1.0) * 0.7 + x.dice.span(-0.2, 0.2)
+        let d = vec2(way.x * cosine(lean) + way.y * sine(lean), way.y * cosine(lean) - way.x * sine(lean))
+        let go = vec3(d.x, x.dice.span(0.35, 0.9), d.y) * (7.5 * x.dice.span(0.7, 1.2))
+        x.fling(Speck { at: at + go * 0.03, go: go, drag: 3.0, fall: 14.0, life: 0.30, hold: 0.55, size: 0.17 * size, grow: 0.08 * size, long: 0.04, ink: ink, core: h.core, cover: if magic == STORM || magic == ASTRAL { 0.1 } else { 0.7 }, shape: chip, ..speck() }) }
 }
 fn crit(mut x: Fx, at: vec3, way: vec2, magic: i32) {
     let s = vec3(way.y, 0.0, 0.0 - way.x)
@@ -48,9 +59,19 @@ pub fn struck(mut x: Fx, w: World, e: Event, magic: i32) { let at = part(x, w, e
     let from = if e.who >= 0 { w.units[e.who.to_usize()].pos } else { e.at }
     let d = w.units[e.target.to_usize()].pos - from
     impact(mut x, at, if len2(d) > 0.05 { dir2(d) } else { vec2(0.0, 1.0) }, magic, 0.65) }
-/// Fire eats on.
+/// Fire eats on: two sparks and a coal.
 pub fn singed(mut x: Fx, w: World, e: Event) { let at = part(x, w, e.target, 0.6)
-    burst(mut x, at, EMBER, 2, 1.8, 0.26) }
+    let h = hue(EMBER)
+    for i in 0..3 { let go = x.any_way() * 2.2 + UP * 2.0
+        x.fling(Speck { at: at, go: go, drag: 1.5, fall: 8.0, life: 0.45, hold: 0.4, size: if i == 0 { 0.13 } else { 0.10 }, grow: 0.04, long: if i == 0 { 0.0 } else { 0.05 }, ink: h.ink * 1.4, core: h.core, cover: if i == 0 { 0.8 } else { 0.0 }, shape: if i == 0 { SPR_EMBER } else { SPR_SPARK }, floor: 1, ..speck() }) } }
+/// A blow that takes a third of somebody's health, or an ultimate that lands.
+pub fn heavy(mut x: Fx, w: World, e: Event) {
+    let u = w.units[e.target.to_usize()]
+    let ultimate = e.who < 10 && e.a == 3
+    if u.kind != K_CHAMP || e.amount < u.hp_max * (if ultimate { 0.12 } else { 0.30 }) { return }
+    let at = part(x, w, e.target, 0.0)
+    let magic = if e.who >= 0 && e.who < 10 { if e.a >= 0 && e.a < 4 { magic_of(w.units[e.who.to_usize()].form, e.a) } else { nature(w, e.who) } } else { PLAIN }
+    let _ = peak(mut x, at, magic, (if ultimate { 0.55 } else { 0.35 }) + 0.5 * sat(e.amount / max(u.hp_max, 1.0))) }
 /// Something was parried or swallowed by a shield: a pane of light where it met.
 pub fn parried(mut x: Fx, w: World, e: Event) {
     let k = if e.target >= 0 { e.target } else { e.who }
@@ -116,19 +137,20 @@ pub fn fallen(mut x: Fx, w: World, e: Event) {
         let big = if u.kind == K_CHAMP { 1.0 } else { clamp(u.radius, 0.5, 1.4) }
         let heavy = u.kind == K_CHAMP || u.radius > 0.6
         // first the light inside goes out
-        flash(mut x, mid, magic, 1.3 * big)
-        shock(mut x, at, magic, 2.6 * big, 0.45)
-        burst(mut x, mid, magic, 9, 6.0, 0.42)
-        if heavy { crack(mut x, at, magic, 1.7 * big, 2.4) }
-        glow(mut x, mid, magic, 7.0 * big, 1.2)
-        for i in 0..(if heavy { 46 } else { 24 }) { let a = x.dice.span(0.0, TAU)
+        if u.kind == K_CHAMP { let _ = peak(mut x, at, magic, 0.85) }
+        else { flash(mut x, mid, magic, 1.3 * big)
+            shock(mut x, at, magic, 2.6 * big, 0.45)
+            if heavy { crack(mut x, at, magic, 1.7 * big, 2.4) } }
+        burst(mut x, mid, magic, 7, 6.0, 0.42)
+        for i in 0..(if heavy { 32 } else { 18 }) { let a = x.dice.span(0.0, TAU)
             let r = sqrt(x.dice.unit()) * u.radius * 1.2
             x.wait = 0.10 + x.dice.unit() * 1.1
             let s = Speck { at: at + vec3(sine(a) * r, x.dice.unit() * tall, cosine(a) * r), go: vec3(sine(a) * 0.5, 0.6, cosine(a) * 0.5), hub: mid, swirl: 1.2, fall: -1.7, curl: 1.8, drag: 0.6, life: x.dice.span(0.8, 1.9), hold: 0.5, size: x.dice.span(0.08, 0.20), grow: 0.02,
                 ink: if i % 3 == 0 { h.two * 1.4 } else { h.ink * 1.6 }, core: h.core, cover: 0.15, shape: if i % 5 == 0 { SPR_RUNE + i % 8 } else if i % 2 == 0 { SPR_MOTE } else { SPR_GLINT }, ..speck() }
             x.fling(s) }
         x.wait = 0.25
-        if heavy { pillar(mut x, at, magic, 0.55 * big, 5.0, 1.2) }
+        if heavy { let foot = behind(x, at, 0.5)
+            pillar(mut x, foot, magic, 0.55 * big, 6.0, 0.9) }
         if u.kind == K_CHAMP && (e.who == x.seat || e.target == x.seat) { x.freeze = max(x.freeze, 0.07)
             shake(mut x, at, 0.14) } }
     else if u.kind == K_CHILD { burst(mut x, mid, nature(w, e.who), 6, 4.0, 0.34) }
@@ -238,10 +260,10 @@ pub fn states(mut x: Fx, w: World, i: i32) {
             x.on = i
             if old & b == 0u32 { begins(mut x, w, i, s, at, mid, top, wide) }
             lasts(mut x, w, i, s, at, mid, top, wide)
-            x.rest() }
+            x.at_once() }
         else if old & b != 0u32 { x.on = i
             ends(mut x, w, i, s, at, mid, wide)
-            x.rest() } }
+            x.at_once() } }
 }
 fn maker(w: World, i: i32, s: i32) -> i32 { let by = w.units[i.to_usize()].source[s.to_usize()]
     if by < 0 { PLAIN } else { nature(w, by) } }

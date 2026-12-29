@@ -31,6 +31,8 @@ pub const BY_FOES: i32 = 2      // what other champions do
 pub const BY_FRIENDS: i32 = 3
 pub const BY_SMALL: i32 = 4     // minions, beasts, towers
 pub const FOR_SHOW: i32 = 5     // the land
+/// Large shapes are few and speak louder than sparks: of a foe's nothing is taken away.
+fn loud(voice: f32) -> f32 { min(voice * 1.45, 1.0) }
 fn voice_of(rank: i32, full: f32) -> f32 { blend(1.0, match rank { 0 => 1.0, 1 => 0.85, 2 => 0.70, 3 => 0.42, 4 => 0.30, _ => 0.25 }, full) }
 /// How full a picture is with `champs` champions in it and `din` asked for by effects in a second. Alone about 0, a duel 0.1 to 0.5, five at once 0.9.
 fn fullness(champs: f32, din: f32) -> f32 { sat(0.55 * ramp(2.5, 7.0, champs) + 0.75 * ramp(200.0, 1200.0, din)) }
@@ -86,6 +88,9 @@ pub const D_BORDER: i32 = 11
 pub const D_SHEEN: i32 = 12
 pub const D_GUST: i32 = 13
 pub const D_RIME: i32 = 14
+pub const D_BLAST: i32 = 15    // petals with sharp tips, `number` is the magic
+pub const D_SHADOW: i32 = 16   // of something in the air
+pub const D_DART: i32 = 17     // under what a foe has loosed: as wide as what it hits, pointed behind, a red edge
 /// Something drawn on the ground.
 @copy
 pub struct Print {
@@ -114,17 +119,19 @@ pub const G_STORM: i32 = 8
 pub const G_STARS: i32 = 9
 pub const G_PLATES: i32 = 10
 pub const G_WIND: i32 = 11
+pub const G_BLAST: i32 = 12    // rolling fire: hot within, a dark crust as it dies
 /// A glowing shape in the air.
 @copy
 pub struct Form {
     pub at: vec3, pub go: vec3, pub face: vec4, pub spin: f32,      // place, speed, turn (quaternion), turning about up a second
+    pub roll: vec3, pub fall: f32, pub drag: f32,                   // turning about any other line, pull downward, how quickly the air stops both. What falls bounces and has a shadow
     pub wide: f32, pub wide_to: f32, pub high: f32, pub high_to: f32,
     pub age: f32, pub life: f32, pub rise: f32, pub hold: f32, pub wear: f32,    // `rise`: seconds in which it springs up from nothing
     pub ink: vec3, pub core: vec3, pub cover: f32,                 // cover 2 shows the inside of ice, stone and bark too: for open sheets
     pub mesh: i32, pub pattern: i32, pub seed: f32, pub on: i32, pub live: bool,
 }
 pub fn form() -> Form {
-    Form { at: vec3(0.0), go: vec3(0.0), face: no_turn(), spin: 0.0, wide: 1.0, wide_to: 1.0, high: 1.0, high_to: 1.0, age: 0.0, life: 0.5, rise: 0.0, hold: 0.2, wear: 0.0,
+    Form { at: vec3(0.0), go: vec3(0.0), face: no_turn(), spin: 0.0, roll: vec3(0.0), fall: 0.0, drag: 0.0, wide: 1.0, wide_to: 1.0, high: 1.0, high_to: 1.0, age: 0.0, life: 0.5, rise: 0.0, hold: 0.2, wear: 0.0,
         ink: vec3(1.0), core: vec3(2.0), cover: 0.3, mesh: MESH_BALL, pattern: G_VEIL, seed: -1.0, on: -1, live: true }
 }
 
@@ -137,21 +144,22 @@ pub const R_STARS: i32 = 4
 pub const R_VINE: i32 = 5
 pub const R_ICE: i32 = 6
 pub const R_WIND: i32 = 7
+pub const R_BEAM: i32 = 8      // straight and clean: a bright core a fifth as wide as the whole, sparks racing along it
 /// A ribbon between two points that needs no history: lightning (`wild` > 0 is redrawn many times a second) or one stroke.
 @copy
 pub struct Zap {
     pub a: vec3, pub b: vec3, pub bow: vec3,        // `bow` pushes its middle out
     pub age: f32, pub life: f32, pub hold: f32, pub reach: f32,     // `reach`: seconds until it has run from a to b
     pub wide: f32, pub wild: f32, pub limbs: i32, pub seed: u32,
-    pub ink: vec3, pub cover: f32, pub style: i32, pub live: bool,
+    pub ink: vec3, pub cover: f32, pub style: i32, pub red: bool, pub live: bool,     // `red`: a foe's, see `foe` in Fx
 }
 pub fn zap() -> Zap {
-    Zap { a: vec3(0.0), b: vec3(0.0), bow: vec3(0.0), age: 0.0, life: 0.2, hold: 0.3, reach: 0.0, wide: 0.12, wild: 0.0, limbs: 0, seed: 0u32, ink: vec3(1.0), cover: 0.0, style: R_BOLT, live: true }
+    Zap { a: vec3(0.0), b: vec3(0.0), bow: vec3(0.0), age: 0.0, life: 0.2, hold: 0.3, reach: 0.0, wide: 0.12, wild: 0.0, limbs: 0, seed: 0u32, ink: vec3(1.0), cover: 0.0, style: R_BOLT, red: false, live: true }
 }
 /// The wake of something that moves. Fed every picture under its key; it dies away when it is not.
 struct Trail {
     p: [vec3; 30], when: [f32; 30], far: [f32; 30], n: i32,
-    key: i32, fed: bool, live: bool, flat: bool,
+    key: i32, fed: bool, live: bool, flat: bool, red: bool,
     wide: f32, secs: f32, ink: vec3, cover: f32, style: i32,
 }
 /// One of a champion's other shapes (`mesh_extra`), put on the field for this one picture with light and shadow like any figure.
@@ -166,12 +174,19 @@ pub struct Fx {
     pub between: f32,                       // how far between the last two ticks this picture is, 0..1
     pub wait: f32,                          // seconds until what is added next begins
     pub on: i32,                            // the unit it moves with, -1 none. Both go back to nothing after every hook
+    pub foe: bool,                          // it belongs to a foe of whoever looks: his ribbons keep the colour of their magic and get a red edge
+    pub mine: bool,                         // it is done by the player or to him
+    pub brew: i32,                          // the magic of whoever does it: what fills a warning, -1 nothing
+    pub hollow: bool,                       // a warning laid over another shows only its rim
     pub team: i32, pub seat: i32,           // who is looking
     pub full: f32,                          // how much is going on in the picture, 0 quiet .. 1 everybody at once
     pub voice: f32,                         // how loud what is added next may be, 0..1: see `speaks`
     heard: f32, din: f32,                   // what was added since the last picture, and that averaged over about a second
     pub shake: f32,                         // how far the camera shakes, in units; `drift` applies it and lets it fade
     pub swayed: vec3, pub put: vec3,        // what it has moved the camera by, and where to
+    pub hush: f32,                          // 1 at the height of a great blow, gone in a fifth of a second: the land goes dark behind it
+    hush_at: f32, hush_to: f32,             // when the next one comes, and how deep it goes
+    peaks: [vec4; 4], peak_i: i32,          // the last great blows: place, weight, when
     pub freeze: f32,                        // seconds of stillness wanted for a heavy blow; whoever keeps time may grant it
     pub focus: vec3, pub front: vec3, pub away: f32,
     pub specks: [Speck; 4000], pub speck_i: i32,
@@ -199,11 +214,14 @@ pub struct Fx {
 /// Memory starts out as zeros. Only what must not be zero is set, in place: a big array must never be built as a value.
 pub fn open_fx(mut x: Fx) { x.dice = dice(11u32)
     x.on = -1
+    x.brew = -1
     x.front = vec3(0.0, -0.8, -0.6)
     x.away = 36.0
     x.time = 0.0
     x.shake = 0.0
     x.freeze = 0.0
+    x.hush = 0.0
+    x.hush_to = 0.0
     x.swayed = vec3(0.0)
     x.put = vec3(0.0)
     quiet(mut x) }
@@ -219,6 +237,7 @@ pub fn quiet(mut x: Fx) {
     for i in 0usize..300usize { x.had[i] = 0u32 }
     for i in 0usize..128usize { x.met[i] = -1.0 }
     for i in 0usize..16usize { x.fired_at[i] = -9.0 }
+    for i in 0usize..4usize { x.peaks[i] = vec4(0.0, 0.0, 0.0, -9.0) }
     x.rest()
 }
 
@@ -242,6 +261,28 @@ impl Fx {
         let goal = fullness(champs, self.din)
         self.full = blend(self.full, goal, chase(if goal > self.full { 5.0 } else { 1.4 }, self.dt)) }
 
+    /// A great blow of `weight` 0..1 strikes at `at`. Returns what it may have of everything a peak consists of: all for the two gravest of a
+    /// moment, half for the others, nothing for what belongs to one that is there already. The land goes dark behind the first two.
+    pub fn grave(mut self, at: vec3, weight: f32) -> f32 {
+        let now = self.time + self.wait
+        let mut before = 0
+        for i in 0usize..4usize { let p = self.peaks[i]
+            if abs(now - p.w) > 0.32 || p.y < weight { continue }
+            if dist(vec2(p.x, p.z), flat(at)) < 1.5 { return 0.0 }
+            before += 1 }
+        self.peaks[self.peak_i.to_usize()] = vec4(at.x, weight, at.z, now)
+        self.peak_i = (self.peak_i + 1) % 4
+        if before >= 2 { return 0.5 }
+        self.hush_at = now
+        self.hush_to = max(self.hush_to, weight * ramp(15.0, 9.0, dist(flat(at), flat(self.focus))))
+        1.0 }
+    /// The dark behind a peak comes at once and is gone in a fifth of a second.
+    pub fn calm_down(mut self) {
+        self.hush = max(self.hush - self.dt * 4.5, 0.0)
+        if self.hush_to > 0.0 && self.time >= self.hush_at { self.hush = max(self.hush, self.hush_to)
+            self.hush_to = 0.0 }
+        self.freeze = max(self.freeze - self.dt, 0.0) }
+
     // ------------------------------------------------------------ adding things
     pub fn fling(mut self, s: Speck) { let v = self.voice
         self.heard += max(s.life, self.dt)
@@ -257,8 +298,8 @@ impl Fx {
         p.ground = height(flat(s.at))
         if p.on < 0 { p.on = self.on }
         if p.tail.x < 0.0 { p.tail = p.ink }
-        if v < 1.0 { let k = 0.40 + 0.60 * v
-            p.core = blend3(p.ink * 1.2, p.core, v) * k
+        if v < 1.0 { let k = 0.55 + 0.45 * loud(v)
+            p.core = blend3(p.ink * 1.2, p.core, loud(v)) * k
             p.ink = p.ink * k
             p.tail = p.tail * k
             p.size = p.size * (0.70 + 0.30 * v)
@@ -273,12 +314,13 @@ impl Fx {
         p.age = 0.0 - self.wait
         if p.on < 0 { p.on = self.on }
         if p.seed < 0.0 { p.seed = place_seed(m.at) }
-        let v = self.voice
+        let v = loud(self.voice)
         self.heard += 8.0 * max(m.life, self.dt)
         p.core = blend3(p.ink, p.core, v)
         p.much = p.much * (0.35 + 0.65 * v)
         // a magic circle that nobody has to heed is decoration, and the first to step back
-        if m.drawing == D_CIRCLE && m.life > 0.0 { p.much = p.much * (1.0 - 0.45 * self.full) }
+        if m.drawing == D_CIRCLE && m.life > 0.0 { p.much = p.much * (1.0 - 0.78 * self.full)
+            p.life = p.life * (1.0 - 0.45 * self.full) }
         p.life = p.life * (0.70 + 0.30 * v)
         self.prints[i.to_usize()] = p }
     pub fn conjure(mut self, m: Form) { let mut i = self.form_i
@@ -289,7 +331,7 @@ impl Fx {
         p.age = 0.0 - self.wait
         if p.on < 0 { p.on = self.on }
         if p.seed < 0.0 { p.seed = place_seed(m.at) }
-        let v = self.voice
+        let v = loud(self.voice)
         self.heard += 14.0 * max(m.life, self.dt)
         p.core = blend3(p.ink, p.core, v) * (0.45 + 0.55 * v)
         if p.cover < 0.75 { p.ink = p.ink * (0.40 + 0.60 * v)
@@ -303,13 +345,17 @@ impl Fx {
         let mut p = z
         p.age = 0.0 - self.wait
         p.seed = self.dice.bits()
-        let v = self.voice
+        p.red = self.foe
+        let v = loud(self.voice)
         self.heard += 6.0 * max(z.life, self.dt)
         p.ink = p.ink * (0.40 + 0.60 * v)
         p.wide = p.wide * (0.65 + 0.35 * v)
         self.zaps[i.to_usize()] = p }
     /// A light on the things around: brightness fades over `secs`, 0 is this picture only.
-    pub fn light(mut self, at: vec3, reach: f32, ink: vec3, secs: f32) { let i = (self.light_i + 1) % LIGHTS
+    pub fn light(mut self, at: vec3, reach: f32, ink: vec3, secs: f32) {
+        // in a crowd the lamps of minions and friends would only be coloured puffs on the grass
+        if self.voice < 0.5 && reach < 5.0 { return }
+        let i = (self.light_i + 1) % LIGHTS
         self.light_i = i
         self.lights[i.to_usize()] = Glint { at: at, reach: reach, ink: ink * (self.voice * (1.0 - 0.35 * self.full)), age: 0.0 - self.wait, life: secs, live: true } }
     /// Shows a real shape for one picture: call it every picture.
@@ -328,12 +374,13 @@ impl Fx {
             self.trails[k.to_usize()].key = key }
         let t = k.to_usize()
         self.trails[t].fed = true
-        self.trails[t].wide = wide * (0.65 + 0.35 * self.voice)
+        self.trails[t].wide = wide * (0.65 + 0.35 * loud(self.voice))
         self.trails[t].secs = secs
-        self.trails[t].ink = ink * (0.40 + 0.60 * self.voice)
+        self.trails[t].ink = ink * (0.40 + 0.60 * loud(self.voice))
         self.trails[t].cover = cover
         self.trails[t].style = style
         self.trails[t].flat = lies_flat
+        self.trails[t].red = self.foe
         let n = self.trails[t].n
         if n >= 2 { // the last point rides along until it is far enough from the one before
             let j = (n - 2).to_usize()
@@ -351,10 +398,17 @@ impl Fx {
         self.trails[t].far[j] = if n > 0 { self.trails[t].far[j - 1usize] + apart(self.trails[t].p[j - 1usize], at) } else { self.dice.unit() * 9.0 }
         self.trails[t].n = min(n + 1, 30)
     }
-    /// Forgets the delay, the unit to follow and the voice. The dispatcher does this after every hook.
+    /// Forgets the delay and the unit to follow.
+    pub fn at_once(mut self) { self.wait = 0.0
+        self.on = -1 }
+    /// Forgets the delay, the unit to follow, the voice and whose it is. The dispatcher does this after every hook.
     pub fn rest(mut self) { self.wait = 0.0
         self.voice = 1.0
-        self.on = -1 }
+        self.on = -1
+        self.foe = false
+        self.mine = false
+        self.hollow = false
+        self.brew = -1 }
     /// How many of `rate` a second fall into this picture.
     pub fn many(mut self, rate: f32) -> i32 { let n = rate * self.dt
         let whole = floor(n)
@@ -460,6 +514,9 @@ impl Fx {
         let wear = max(m.wear, sat((t - m.hold) / max(1.0 - m.hold, 0.001)))
         let d = m.at - self.focus
         if abs(d.x) > self.away * 0.8 + m.radius + m.long || abs(d.z) > self.away * 0.8 + m.radius + m.long { return }
+        self.press(m, wear, grow)
+    }
+    fn press(mut self, m: Print, wear: f32, grow: f32) {
         let k = clamp(m.layer.to_f32(), 0.0, 2.0).trunc_i32() * 2 + if m.long > 0.0 { 1 } else { 0 }
         let n = self.stamp_n[k.to_usize()]
         if n >= PRINT_ROOM { return }
@@ -472,6 +529,28 @@ impl Fx {
         let own = if m.drawing == D_FAN { m.number } else { floor(m.number) + 0.05 + m.seed * 0.9 }
         four(mut self.stamp, o + 12usize, vec3(wear, grow, put_ink(m.core)), own)
     }
+    /// One step of a form through the air.
+    fn tumble(mut self, i: usize) {
+        let mut m = self.forms[i]
+        let dt = self.dt
+        if m.drag > 0.0 { let k = 1.0 / (1.0 + m.drag * dt)
+            m.go = m.go * k
+            m.roll = m.roll * k }
+        m.go.y -= m.fall * dt
+        m.at = m.at + m.go * dt
+        if m.fall > 0.0 { let ground = height(flat(m.at))
+            let low = ground + m.wide * 0.30
+            if m.at.y < low && m.go.y < 0.0 { m.at.y = low
+                let hard = m.go.y < -2.5
+                m.go = if hard { vec3(m.go.x * 0.45, m.go.y * -0.32, m.go.z * 0.45) } else { vec3(0.0) }
+                m.roll = if hard { m.roll * 0.5 } else { vec3(0.0) } }
+            let up = m.at.y - ground
+            self.press(Print { at: m.at, radius: m.wide * (0.9 + 0.25 * up), much: 0.55 * ramp(3.5, 0.2, up) * ramp(m.life, m.life * 0.7, m.age), drawing: D_SHADOW, layer: 0, ..print() }, 0.0, 1.0) }
+        if m.spin != 0.0 { m.face = qnorm(qmul(turn(vec3(0.0, 1.0, 0.0), m.spin * dt), m.face)) }
+        let fast = sqrt(dot3(m.roll, m.roll))
+        if fast > 0.01 { m.face = qnorm(qmul(turn(m.roll * (1.0 / fast), fast * dt), m.face)) }
+        self.forms[i] = m
+    }
     fn swell(mut self, i: usize) {
         let mut m = self.forms[i]
         let once = m.life <= 0.0
@@ -479,9 +558,9 @@ impl Fx {
         if m.on >= 0 { m.at = m.at + self.shift[m.on.to_usize()] }
         if m.age < 0.0 { self.forms[i] = m
             return }
-        if !once { m.at = m.at + m.go * self.dt
-            if m.spin != 0.0 { m.face = qnorm(qmul(turn(vec3(0.0, 1.0, 0.0), m.spin * self.dt), m.face)) } }
         self.forms[i] = m
+        if !once { self.tumble(i)
+            m = self.forms[i] }
         if once || m.age >= m.life { self.forms[i].live = false
             if !once { return } }
         let t = if once { 0.0 } else { m.age / m.life }
@@ -539,8 +618,10 @@ impl Fx {
         let style = self.trails[i].style.to_f32()
         let wide = self.trails[i].wide
         let c = self.trails[i].ink
-        let bright = max(max(c.x, c.y), max(c.z, 0.001))
-        let ink = pack4(root(c.x / bright), root(c.y / bright), root(c.z / bright), self.trails[i].cover)
+        let most = max(max(c.x, c.y), max(c.z, 0.001))
+        let ink = pack4(root(c.x / most), root(c.y / most), root(c.z / most), self.trails[i].cover)
+        // below zero: with a red edge
+        let bright = if self.trails[i].red { 0.0 - most } else { most }
         let mut from = vec3(0.0)
         let mut last = vec3(0.0)
         let mut ran = 0.0
@@ -577,6 +658,7 @@ impl Fx {
         let ink = pack4(root(z.ink.x / bright), root(z.ink.y / bright), root(z.ink.z / bright), z.cover)
         // lightning flickers and thins; a stroke is eaten away
         let shine = if z.style == R_BOLT { bright * (1.0 - wear) * (0.75 + 0.45 * hash1(beat, z.seed)) } else { bright }
+        let shine = if z.red { 0.0 - shine } else { shine }
         self.jag(z.a, z.a + (z.b - z.a) * run, z.bow, z.wide * (if z.style == R_BOLT { 1.0 - wear * 0.6 } else { 1.0 }), z.wild, seed, ink, shine, z.style.to_f32() + (if z.style == R_BOLT { 0.0 } else { wear * 0.985 }), z.limbs)
     }
     fn jag(mut self, a: vec3, b: vec3, bow: vec3, wide: f32, wild: f32, seed: u32, ink: u32, bright: f32, look: f32, limbs: i32) {
@@ -597,9 +679,10 @@ impl Fx {
             let sway = hash1(i / 3, seed ^ 13u32) - 0.5
             let to = a + d * t + bow * (4.0 * t * (1.0 - t)) + p1 * (loose * ((hash1(i, seed) - 0.5) * 2.2 + sway * 1.6)) + p2 * (loose * (hash1(i, seed ^ 77u32) - 0.5) * 2.0)
             let way = dir3(cross3(to - from, self.front))
-            let taper = if wild > 0.0 { sqrt(sat((1.02 - t) * 6.0)) } else { sqrt(sat(4.4 * t * (1.02 - t))) }
+            // a beam is a needle: it comes to a point far off and ends blunt where it strikes
+            let taper = if look >= R_BEAM.to_f32() { min(0.10 + t * 1.6, 1.0) * min(1.0, 0.25 + (1.0 - t) * 14.0) } else if wild > 0.0 { sqrt(sat((1.02 - t) * 6.0)) } else { sqrt(sat(4.4 * t * (1.02 - t))) }
             let w1 = way * (wide * taper)
-            if i == 1 { w0 = way * (wide * (if wild > 0.0 { 0.8 } else { 0.05 })) }
+            if i == 1 { w0 = way * (wide * (if look >= R_BEAM.to_f32() { 0.10 } else if wild > 0.0 { 0.8 } else { 0.05 })) }
             self.piece(from, to, w0, w1, last_t * long, t * long, look, look, ink, bright)
             if limbs > 0 && i < n && hash1(i, seed ^ 991u32) < limbs.to_f32() / n.to_f32() * 1.2 {
                 let out = if hash1(i, seed ^ 5u32) < 0.5 { -0.8 } else { 0.8 }
@@ -659,13 +742,14 @@ pub fn motes(x: Fx, mut d: Deck) {
     for k in 0..SHAPES { d.draw(P_FXMESH, slot_mesh(k), B_GLOWS, (k * 2 + 1) * FORM_ROOM, x.glow_n[(k * 2 + 1).to_usize()]) }
     d.bare(P_SPARK, 6, B_SPARKS, PAINT_ROOM, x.spark_n[1usize])
 }
-/// What the pools hold, for tests and budgets: particles, marks, shapes, ribbon corners, and how full the picture is in hundredths.
-pub fn load_of(x: Fx) -> [i32; 5] {
+/// What the pools hold, for tests and budgets: particles, marks, shapes, ribbon corners, then in hundredths how full the picture is and how
+/// far the land has gone dark behind a great blow.
+pub fn load_of(x: Fx) -> [i32; 6] {
     let mut marks_n = 0
     for k in 0usize..6usize { marks_n += x.stamp_n[k] }
     let mut forms_n = 0
     for k in 0usize..20usize { forms_n += x.glow_n[k] }
-    [x.spark_n[0usize] + x.spark_n[1usize], marks_n, forms_n, x.strip_n, (x.full * 100.0).trunc_i32()]
+    [x.spark_n[0usize] + x.spark_n[1usize], marks_n, forms_n, x.strip_n, (x.full * 100.0).trunc_i32(), (x.hush * 100.0).trunc_i32()]
 }
 /// Hands the lamps to the frame, which has room for 24. Those of the match come first, then the newest.
 pub fn shine(mut x: Fx, mut air: Air) {
@@ -681,5 +765,7 @@ pub fn shine(mut x: Fx, mut air: Air) {
         let k = if once { 1.0 } else { 1.0 - age / x.lights[i].life }
         let d = x.lights[i].at - x.focus
         if abs(d.x) > x.away * 0.8 || abs(d.z) > x.away * 0.8 { continue }
-        air.lamp(x.lights[i].at, x.lights[i].reach, x.lights[i].ink * (k * k)) }
+        // not so low that it burns a spot into the grass
+        let at = x.lights[i].at
+        air.lamp(vec3(at.x, max(at.y, 1.0), at.z), x.lights[i].reach, x.lights[i].ink * (k * k)) }
 }
