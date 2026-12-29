@@ -81,7 +81,7 @@ fn toll(x: f32, y: f32, lean: f32) -> f32 { let a = abs(x) * if x * lean > 0.0 {
     sqrt(a * a + b * b) }
 
 /// What it costs to be somewhere else than a moment ago.
-fn stay(far: f32) -> f32 { min(far, 60.0) * 1.2 }
+fn stay(far: f32) -> f32 { min(far, 75.0) * 1.3 }
 
 /// A thing that follows its place softly: no jump, no swing past it, no trembling along.
 @copy
@@ -141,32 +141,46 @@ impl Crowd {
             return }
         let from = home.shift(s.at.x, s.at.y)
         let mut aim = goal
-        if self.blocked(from, goal - s.at) { let mut least = 1.0e9
-            for i in 0..self.n { let o = self.at[i.to_usize()]
-                for c in 0..4 { let p = vec2(if c % 2 == 0 { o.x - home.right() - self.gap } else { o.right() - home.x + self.gap }, if c < 2 { o.y - home.foot() - self.gap } else { o.foot() - home.y + self.gap })
-                    let far = len2(p - s.at) + len2(goal - p)
-                    if far >= least || !self.free(home.shift(p.x, p.y)) || self.blocked(from, p - s.at) { continue }
-                    let whole = far + if self.blocked(home.shift(p.x, p.y), goal - p) { 160.0 } else { 0.0 }
-                    if whole < least { least = whole
-                        aim = p } } } }
-        s.go(aim, 18.0, dt)
+        if self.blocked(from, goal - s.at) { let mut corners = [vec2(0.0, 0.0); 48]
+            let mut n = 0usize
+            for i in 0..self.n * 4 { let o = self.at[(i / 4).to_usize()]
+                let c = i % 4
+                let p = vec2(if c % 2 == 0 { o.x - home.right() - self.gap } else { o.right() - home.x + self.gap }, if c < 2 { o.y - home.foot() - self.gap } else { o.foot() - home.y + self.gap })
+                if self.free(home.shift(p.x, p.y)) { corners[n] = p
+                    n += 1usize } }
+            // round one corner or two
+            let mut least = 1.0e9
+            for i in 0usize..n { let p = corners[i]
+                let there = home.shift(p.x, p.y)
+                let first = len2(p - s.at)
+                if first < 3.0 || first + len2(goal - p) >= least || self.blocked(from, p - s.at) { continue }
+                let mut rest = len2(goal - p)
+                if self.blocked(there, goal - p) { rest = 1.0e9
+                    for j in 0usize..n { let q = corners[j]
+                        let far = len2(q - p) + len2(goal - q)
+                        if j == i || first + far >= least || far >= rest || self.blocked(there, q - p) { continue }
+                        rest = min(rest, far + if self.blocked(home.shift(q.x, q.y), goal - q) { 160.0 } else { 0.0 }) } }
+                if first + rest < least { least = first + rest
+                    aim = p } }
+            }
+        s.go(aim, 12.0, dt)
         // whoever is pushed gives way at once, but does not leap
         let r = home.shift(s.at.x, s.at.y)
         if self.free(r) { return }
-        let out = self.nearest(r)
+        let out = self.nearest(r, goal - s.at)
         let far = len2(out)
         if far <= 0.0 { return }
         let step = out * min(1.0, LEAP * dt / far)
         s.at = s.at + step
         if step.x * s.speed.x < 0.0 { s.speed.x = 0.0 }
         if step.y * s.speed.y < 0.0 { s.speed.y = 0.0 } }
-    /// The shortest step by which `r` stands free of everybody.
-    fn nearest(self, r: Rect) -> vec2 {
+    /// A short step by which `r` stands free of everybody, rather toward `there`.
+    fn nearest(self, r: Rect, there: vec2) -> vec2 {
         let mut best = vec2(0.0, 0.0)
         let mut least = 1.0e9
         for i in 0..self.n * 2 + 1 { let x = self.edge(r, i, 0)
             for j in 0..self.n * 2 + 1 { let y = self.edge(r, j, 1)
-                let far = len2(vec2(x, y))
+                let far = len2(vec2(x, y)) + 0.2 * len2(there - vec2(x, y))
                 if far < least && self.free(r.shift(x, y)) { least = far
                     best = vec2(x, y) } } }
         best }
@@ -217,21 +231,35 @@ test "bars of people who mill about part calmly" {
     let mut fastest = 0.0
     let mut away = 0.0
     let mut touching = 0
-    for t in 0..1800 { let s = t.to_f32() / 60.0
+    let mut fro = 0
+    let mut way = [vec2(0.0, 0.0); 10]
+    let mut since = [9.0; 10]
+    let mut late = 0
+    let dt = 1.0 / 60.0
+    for t in 0..3600 { let s = t.to_f32() * dt
         let mut at = [vec2(900.0, 450.0); 10]
         for i in 1usize..10usize { let k = i.to_f32()
             at[i] = vec2(900.0 + 210.0 * sine(s * (0.31 + 0.05 * k) + k * 2.1), 450.0 + 110.0 * sine(s * (0.27 + 0.04 * k) + k * 1.3)) }
         let was = c.bar
         let old = c.place
-        picture(mut c, at, 10usize, PLATE * SNUG, 1.0 / 60.0)
+        picture(mut c, at, 10usize, PLATE * SNUG, dt)
         assert overlaps(c.room) == 0
         if t > 0 { for i in 0usize..10usize { if dist(old[i], c.place[i]) > 30.0 { turns += 1 }
-            away += len2(c.bar[i].at) / 18000.0
+            away += len2(c.bar[i].at) / 36000.0
+            if dist(c.bar[i].at, c.place[i]) > 57.0 { late += 1 }
             for j in 0usize..i { if meets(c.crowd.at[i], c.crowd.at[j]) { touching += 1 } }
-            fastest = max(fastest, dist(was[i].at, c.bar[i].at) * 60.0) } } }
-    // half a minute of ten people walking through each other: how often a bar changes its side, and how fast it goes there at most
-    let share = touching.to_f32() / 18000.0
-    println("changes {turns}, away {away}, fastest {fastest} units a second, touching {share}")
-    assert turns < 130
+            let v = (c.bar[i].at - was[i].at) * 60.0
+            // to and fro: one way and back within four tenths of a second
+            since[i] += dt
+            if len2(v) > 80.0 { if since[i] < 0.4 && dot2(v, way[i]) < 0.0 { fro += 1 }
+                way[i] = v
+                since[i] = 0.0 }
+            fastest = max(fastest, len2(v)) } } }
+    // a minute of ten people walking through each other: how often a bar changes its side, and how fast it goes there at most
+    let share = touching.to_f32() / 36000.0
+    let slow = late.to_f32() / 36000.0
+    println("late {slow}, changes {turns}, to and fro {fro}, away {away}, fastest {fastest} units a second, touching {share}")
+    assert turns < 260
+    assert fro < 300 && slow < 0.4
     assert share < 0.004
 }
