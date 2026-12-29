@@ -125,8 +125,35 @@ function copy(text) {
   api.copied = text
 }
 
+// How fast the pictures come. What draws them is named too, because a browser that draws without the graphics card is the usual reason for a slow game.
+const card = gl => { try { const e = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) } catch { return '' } }
+const byHand = name => /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name)
+const plainName = name => { const n = name.replace(/\((?:R|TM|C)\)/gi, ''); return (n.match(/^ANGLE \([^,]*, (?:ANGLE Metal Renderer: )?([^,(]+)/)?.[1] ?? n).replace(/ Direct3D.*| OpenGL.*/, '').trim().slice(0, 48) }
+function pacer(name) {
+  const line = document.getElementById('pace')
+  let on = false, times = [], since = 0
+  return {
+    show(v) { on = v; line.hidden = !v; times = [] },
+    beat(ms, now, share) {
+      if (!on) return
+      times.push(ms)
+      if (now - since < 500 || times.length < 5) return
+      const mean = times.reduce((a, b) => a + b, 0) / times.length, worst = Math.max(...times)
+      line.textContent = `${Math.round(1000 / mean)} pictures a second, the slowest took ${Math.round(worst)} ms\n${view.width} × ${view.height}${share < .995 ? `, ${Math.round(share * 100)}% of full sharpness` : ''}\n${name}`
+      since = now; times = []
+    },
+  }
+}
+let pace
+
 async function launch() {
-  const gpu = device(view, bundle)
+  const gpu = device(view, bundle), name = card(gpu.gl)
+  pace = pacer(plainName(name))
+  if (byHand(name) && !harness) {
+    word.textContent = 'This browser draws without your graphics card, so Leyfall will be very slow.\nTurn on hardware acceleration in its settings and open the page again.\n\nClick to go on all the same.'
+    word.hidden = false; word.className = 'over'
+    word.addEventListener('pointerdown', () => { word.hidden = true; word.className = ''; view.focus() }, {once:true})
+  }
   const {instance:{exports:x}} = await WebAssembly.instantiate(bytes('play'))
   const {slice, alloc} = memory(x)
   const state = alloc(bundle.gameBytes), keys = slice(1024), kept = slice(4096, Uint32Array), post = slice(65536, Uint32Array)
@@ -160,6 +187,7 @@ async function launch() {
     else if (what === 5) copy(net.link(a))
     else if (what === 6) view.requestPointerLock?.()
     else if (what === 7) document.exitPointerLock?.()
+    else if (what === 8) pace.show(a === 1)
   }
   // One frame. `size` is the picture in pixels, `scale` how large the interface should be.
   function frame(dt, w, h, scale, dry) {
@@ -188,7 +216,7 @@ async function launch() {
   forge(gpu, v => { ready = v }).then(() => { gpu.early = false }, fail)
   let last = performance.now(), quality = 1, slow = 0
   function loop(now) {
-    const dt = Math.min(.1, Math.max(0, (now - last) / 1000))
+    const gone = now - last, dt = Math.min(.1, Math.max(0, gone / 1000))
     last = now
     try {
       // Draw fewer pixels when the machine cannot keep up, more again when it can.
@@ -196,6 +224,7 @@ async function launch() {
       if (slow > 18 && quality > .5) { quality -= .12; slow = 0 } else if (slow < -14 && quality < 1) { quality += .06; slow = 0 }
       const r = view.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2) * quality
       frame(dt, Math.max(2, Math.round(r.width * dpr)), Math.max(2, Math.round(r.height * dpr)), dpr)
+      pace.beat(gone, now, quality)
       requestAnimationFrame(loop)
     } catch (e) { fail(e) }
   }

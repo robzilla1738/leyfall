@@ -88,16 +88,20 @@ pub fn settings(mut d: Desk, mut pen: Pen, mut deck: Deck, r: Rect) {
         d.wish.pointer = pen.toggle(ID_MENU + 43, rect(r.right() - 66.0, y3 + 9.0, 60.0, 28.0), d.wish.pointer)
         let y4 = row(mut pen, r, 4, "Full screen", "The game and nothing else")
         if pen.button(ID_MENU + 44, rect(r.right() - 140.0, y4 + 3.0, 136.0, 38.0), "Change", B_QUIET, true) { deck.ask(1, 0) }
+        let y5 = row(mut pen, r, 5, "Speed", "How many pictures a second, in the corner")
+        d.wish.speed = pen.toggle(ID_MENU + 45, rect(r.right() - 66.0, y5 + 9.0, 60.0, 28.0), d.wish.speed)
     }
     if !same(before, d.wish) { d.save = true }
 }
-fn same(a: Wishes, b: Wishes) -> bool { a.loud == b.loud && a.under == b.under && a.effects == b.effects && a.cast == b.cast && a.locked == b.locked && a.edge == b.edge && a.pan == b.pan && a.size == b.size && a.numbers == b.numbers && a.hints == b.hints && a.pointer == b.pointer && a.shake == b.shake }
+fn same(a: Wishes, b: Wishes) -> bool { a.loud == b.loud && a.under == b.under && a.effects == b.effects && a.cast == b.cast && a.locked == b.locked && a.edge == b.edge && a.pan == b.pan && a.size == b.size && a.numbers == b.numbers && a.hints == b.hints && a.pointer == b.pointer && a.shake == b.shake && a.speed == b.speed }
 
 // ---------------------------------------------------------------- kept between visits
 /// Under this key the page keeps the wishes. It is the caller's to choose others that differ.
 pub const KEPT_WISHES: i32 = 1
 /// Hands changed wishes to the page to keep, at most once a second while a slider is drawn.
 pub fn keep_wishes(mut d: Desk, mut deck: Deck, pen: Pen) {
+    if d.wish.speed != d.speed_told { d.speed_told = d.wish.speed
+        deck.ask(8, if d.wish.speed { 1 } else { 0 }) }
     if !d.save || pen.grip != 0 { return }
     d.save = false
     let w = d.wish
@@ -108,7 +112,7 @@ pub fn keep_wishes(mut d: Desk, mut deck: Deck, pen: Pen) {
     deck.put(at + 2, w.effects)
     deck.put(at + 3, w.pan)
     deck.put(at + 4, w.size)
-    let bits = bit(w.locked, 0u32) | bit(w.edge, 1u32) | bit(w.numbers, 2u32) | bit(w.hints, 3u32) | bit(w.pointer, 4u32) | bit(w.shake, 5u32) | (w.cast.to_u32() << 8u32)
+    let bits = bit(w.locked, 0u32) | bit(w.edge, 1u32) | bit(w.numbers, 2u32) | bit(w.hints, 3u32) | bit(w.pointer, 4u32) | bit(w.shake, 5u32) | bit(w.speed, 6u32) | (w.cast.to_u32() << 8u32)
     deck.word(at + 5, bits)
     deck.word(at + 6, d.hints)
     deck.keep(KEPT_WISHES, at, 7)
@@ -133,6 +137,7 @@ pub fn recall_wishes(mut d: Desk, kept: [u32]) {
             d.wish.hints = (b & 8u32) != 0u32
             d.wish.pointer = (b & 16u32) != 0u32
             d.wish.shake = (b & 32u32) != 0u32
+            d.wish.speed = (b & 64u32) != 0u32
             d.wish.cast = min(((b >> 8u32) & 3u32).to_i32(), 2)
             d.hints = kept[a + 6usize] }
         i += 2usize + n }
