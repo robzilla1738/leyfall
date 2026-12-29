@@ -10,7 +10,7 @@
 use kit.*
 use wire.*
 use field.*
-use sculpt.{Shape}
+use sculpt.{Shape, shape}
 pub mod spare
 pub mod carve
 pub mod rocks
@@ -33,7 +33,7 @@ pub use meadow.{sprigs, Sprig, FLORAS}
 pub mod plants
 use plants.{flora}
 pub mod yard
-pub use yard.{Yard, open_yard, gather, stir, casts, prop_casts}
+pub use yard.{Yard, Outlook, open_yard, gather, stir, hides, casts, prop_casts}
 
 /// What each kind of stand is.
 fn prop(kind: i32, mut s: Shape) {
@@ -56,4 +56,11 @@ pub fn model(mesh: i32, mut s: Shape) {
     else if mesh == MESH_WATER { water(mut s) }
     else if mesh >= 110 { flora(mesh - 110, mut s) }
     else if mesh >= 70 { prop(mesh - 70, mut s) }
+}
+test "nothing that stands reaches beyond its extent" {
+    for kind in 0..PROPS { let mut s = shape()
+        model(mesh_prop(kind), mut s)
+        let most = yard.EXTENT[kind.to_usize()]
+        for k in 0usize..s.indices.len() { let p = spare.where_is(s, s.indices[k].to_i32())
+            assert p.x * p.x + p.z * p.z < most.x * most.x && p.y < most.y } }
 }

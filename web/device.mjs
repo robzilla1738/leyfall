@@ -82,14 +82,16 @@ export function device(canvas, bundle) {
     else gl.bufferData(gl.ARRAY_BUFFER, b.size, gl.DYNAMIC_DRAW) // fresh storage, so nothing waits for the last frame
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data)
   }
-  function mesh(id, corners, indices) {
+  // `cuts`: how many indices a plain mesh number draws, then where each piece begins, and where the last one ends.
+  function mesh(id, corners, indices, cuts = [indices.length]) {
     const m = meshes[id] ??= {v:gl.createBuffer(), i:gl.createBuffer(), arrays:new Map()}
-    m.count = indices.length
+    m.cuts = cuts
+    m.wide = corners.length > 8 * 65536
     gl.bindVertexArray(null)
     gl.bindBuffer(gl.ARRAY_BUFFER, m.v)
     gl.bufferData(gl.ARRAY_BUFFER, corners, gl.STATIC_DRAW)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i)
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.wide ? indices : new Uint16Array(indices), gl.STATIC_DRAW)
   }
   function texture(id, format, w, h, levels, traits) {
     const old = textures[id]
@@ -247,24 +249,23 @@ export function device(canvas, bundle) {
         }
         case 9: wanted[n(0)] = n(1); i += 2; break
         case 10: {
-          const p = pipelines[n(0)], m = meshes[n(1)], layout = layouts[p.layout], buf = n(2), first = n(3), times = n(4)
+          const p = pipelines[n(0)], m = meshes[n(1) & 255], piece = n(1) >> 8 & 255, more = n(1) >> 16, layout = layouts[p.layout], buf = n(2), first = n(3), times = n(4)
           i += 5
-          if (!m || !m.count) break
+          if (!m) break
+          const from = piece ? m.cuts[piece] : 0, count = piece ? m.cuts[piece + more + 1] - from : m.cuts[0]
+          if (!count) break
           use(p)
-          const key = p.layout + '/' + buf + '/' + first
-          let vao = m.arrays.get(key)
-          if (!vao) {
-            // Few distinct (buffer, first) pairs live long; forget the rest now and then.
-            if (m.arrays.size > 64) { for (const v of m.arrays.values()) gl.deleteVertexArray(v); m.arrays.clear() }
-            vao = gl.createVertexArray()
-            gl.bindVertexArray(vao)
-            const loc = attributes(m.v, layout.vertex, 0, layout.vertexBytes, 0, 0)
-            attributes(buffer(buf).gl, layout.instance, loc, layout.instanceBytes, 1, first)
+          const key = p.layout + '/' + buf
+          let a = m.arrays.get(key)
+          if (!a) {
+            m.arrays.set(key, a = {vao:gl.createVertexArray(), first:-1})
+            gl.bindVertexArray(a.vao)
+            a.loc = attributes(m.v, layout.vertex, 0, layout.vertexBytes, 0, 0)
             gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i)
-            m.arrays.set(key, vao)
-          } else gl.bindVertexArray(vao)
-          gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, times)
-          stats.draws++; stats.instances += times; stats.triangles += m.count / 3 * times
+          } else gl.bindVertexArray(a.vao)
+          if (a.first !== first) { attributes(buffer(buf).gl, layout.instance, a.loc, layout.instanceBytes, 1, first); a.first = first }
+          gl.drawElementsInstanced(gl.TRIANGLES, count, m.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, from * (m.wide ? 4 : 2), times)
+          stats.draws++; stats.instances += times; stats.triangles += count / 3 * times
           break
         }
         case 11: {

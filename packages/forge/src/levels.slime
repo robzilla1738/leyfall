@@ -1,0 +1,82 @@
+//! Cuts a finished model into pieces, so that a picture can ask for just those it needs: see "Pieces of a model" in wire.
+use wire.*
+use kit.*
+use sculpt.*
+use land.{casts}
+
+/// How much may change, in units at size 1. A match is seen from 34, where a point of a large screen is 0.014 wide; towers and props are drawn larger.
+const NEAR: f32 = 0.014
+const NEAR_LARGE: f32 = 0.009
+const FAR_OFF: f32 = 0.055
+const SHAPE: f32 = 0.035
+
+/// Where each piece begins among the indices, and at last where they end. Without pieces the list stays empty.
+pub fn cut(mesh: i32, mut s: Shape, mut cuts: Vec<i32>) {
+    let plant = mesh - mesh_flora(0)
+    if mesh < MESH_SWATCH { levels(mut s, mut cuts, if mesh < mesh_tower(0) { NEAR } else { NEAR_LARGE }) }
+    else if mesh >= mesh_prop(0) && plant < 0 { let mut kept: Vec<u32> = Vec.with_capacity(s.indices.len())
+        coarser(s, 0usize, s.indices.len(), NEAR_LARGE, true, mut kept)
+        s.indices = kept
+        levels(mut s, mut cuts, 0.0) }
+    else if plant >= 0 && casts(plant) { levels(mut s, mut cuts, 0.0) }
+    else if mesh == MESH_GROUND { tiles(mut s, mut cuts) }
+    else if mesh == MESH_DISC { rough(mut s, mut cuts) }
+}
+/// All levels of one model: see wire. Without `near` there is no middle one.
+fn levels(mut s: Shape, mut cuts: Vec<i32>, near: f32) {
+    let fine = sorted(s, s.indices, false)
+    s.indices = fine.all
+    let solid = fine.edge
+    let end = s.indices.len()
+    let mut more: Vec<u32> = Vec.with_capacity(end)
+    cuts.push(0)
+    cuts.push(solid.to_i32())
+    for loose in [near, FAR_OFF] { for part in 0..2 { cuts.push((end + more.len()).to_i32())
+        if loose > 0.0 { coarser(s, if part == 0 { 0usize } else { solid }, if part == 0 { solid } else { end }, loose, true, mut more) } } }
+    let mut shape: Vec<u32> = Vec.with_capacity(end)
+    coarser(s, 0usize, end, SHAPE, false, mut shape)
+    let parted = sorted(s, shape, true)
+    cuts.push((end + more.len()).to_i32())
+    cuts.push((end + more.len() + parted.edge).to_i32())
+    for i in 0usize..parted.all.len() { more.push(parted.all[i]) }
+    for i in 0usize..more.len() { s.indices.push(more[i]) }
+    cuts.push(s.indices.len().to_i32())
+}
+/// The disc from far off: itself in as few triangles as a flat picture on it needs.
+fn rough(mut s: Shape, mut cuts: Vec<i32>) {
+    cuts.push(0)
+    for _ in 0..4 { cuts.push(s.indices.len().to_i32()) }
+    let spot = |ring: i32, i: i32| 1 + (ring - 1) * 40 + i * 2 % 40
+    for i in 0..20 { s.face(0, spot(5, i), spot(5, i + 1))
+        s.quad(spot(5, i), spot(9, i), spot(9, i + 1), spot(5, i + 1)) }
+    for _ in 0..4 { cuts.push(s.indices.len().to_i32()) }
+}
+struct Sorted { all: Vec<u32>, edge: usize }
+/// Triangles that are lights (`lights`) or that one can see through come last, from `edge` on.
+fn sorted(s: Shape, from: Vec<u32>, lights: bool) -> Sorted {
+    let mut out = Sorted { all: Vec.with_capacity(from.len()), edge: 0usize }
+    for pass in 0..2 { out.edge = if pass == 1 { out.all.len() } else { 0usize }
+        for t in 0usize..from.len() / 3usize { let k = t * 3usize
+            let mut late = true
+            for e in 0usize..3usize { let w = s.corners[from[k + e].to_usize() * 8usize + 5usize]
+                let m = (w >> 24u32).to_i32()
+                if !(if lights { m == M_FLAME || m == M_CORE } else { sheer(w) }) { late = false } }
+            if late == (pass == 1) { for e in 0usize..3usize { out.all.push(from[k + e]) } } } }
+    out
+}
+
+/// The ground in strips from west to east, `ACROSS` squares each and `DOWN` strips from north to south.
+fn tiles(mut s: Shape, mut cuts: Vec<i32>) {
+    let from = s.indices.clone()
+    s.indices.clear()
+    let mut home: Vec<i32> = Vec.with_capacity(from.len() / 3usize)
+    for t in 0usize..from.len() / 3usize { let mut x = 0.0
+        let mut z = 0.0
+        for e in 0usize..3usize { let c = from[t * 3usize + e].to_usize() * 8usize
+            x += f32.from_bits(s.corners[c])
+            z += f32.from_bits(s.corners[c + 2usize]) }
+        home.push(tile_of(x / 3.0, z / 3.0)) }
+    for i in 0..TILES_X * TILES_Z { cuts.push(s.indices.len().to_i32())
+        for t in 0usize..home.len() { if home[t] == i { for e in 0usize..3usize { s.indices.push(from[t * 3usize + e]) } } } }
+    cuts.push(s.indices.len().to_i32())
+}

@@ -9,6 +9,7 @@ use cast.{pose as move_body, skeleton, rows, at_rest, between, cue, tall, Cue, P
 use cast.spires.{CRYSTAL_BURSTS, WELL_BURST}
 use crate.frame.*
 use crate.fx.{in_sight}
+use land.{Yard, hides}
 
 /// How long one act takes to melt into the next.
 const MELT: f32 = 0.13
@@ -40,7 +41,11 @@ pub struct Body {
 /// Something ready to draw.
 @copy
 pub struct Thing { pub mesh: i32, pub ghost: bool, pub a: vec4, pub b: vec4, pub tint: vec4, pub fx: vec4, pub foot: vec4, pub ring: vec4,
-    pub who: vec4 }         // champions: side, 1 for one's own, how loud the line around it is (0 none), how much effects give way to it
+    pub who: vec4,          // champions: side, 1 for one's own, how loud the line around it is (0 none), how much effects give way to it
+    pub seen: bool, pub lit: bool }     // is it in the picture, is its shadow
+/// Where the things of one mesh are among the instances: `n` that are seen from `first` on, and `lit_n` that throw a shadow from `lit` on.
+@copy
+pub struct Few { pub first: i32, pub n: i32, pub lit: i32, pub lit_n: i32 }
 /// The last of something that left the world before it had come apart.
 @copy
 pub struct Husk { pub live: bool, pub body: Body, pub cue: Cue }
@@ -49,8 +54,7 @@ pub struct Troupe {
     pub body: [Body; 300], pub now: [Pose; 300], pub was: [Pose; 300],
     pub husk: [Husk; 40], pub husk_i: i32,
     pub thing: [Thing; 420], pub thing_n: i32,
-    pub first: [i32; 160], pub count: [i32; 160],              // solids by mesh, among the instances
-    pub ghost_first: [i32; 160], pub ghost_count: [i32; 160],
+    pub solid: [Few; 56], pub ghost: [Few; 56],                 // by mesh
     pub foot_first: i32, pub foot_n: i32, pub edge: i32, pub edge_mesh: i32,
     pub roll: [i32; 24], pub roll_first: i32, pub roll_n: i32,  // champions once more, one after another: their models, where they begin among the instances
     pub row: i32, pub hover: i32,       // the unit under the pointer, plus one
@@ -68,9 +72,6 @@ pub fn mesh_of(u: Unit) -> i32 {
         _ => -1,
     }
 }
-/// Models that may have parts one can see through (`thin` over 0.6 on ice, jelly and glass, and all slime). They are drawn a second time
-/// for those. Minions may not, since there are many of them, and stones have none.
-pub fn glassy(mesh: i32) -> bool { mesh < 30 || mesh >= 38 && (mesh < mesh_tower(0) || mesh > mesh_ruin(1)) }
 pub fn team_ink(team: i32) -> vec3 { if team == 0 { hex(0xff8a34u32) } else if team == 1 { hex(0x3fd8f0u32) } else { hex(0x7fe0a8u32) } }
 /// Colour of a magic (sim.magic), for light.
 pub fn magic_glow(m: i32) -> vec3 { match m { 0 => hex(0xff5a24u32), 1 => hex(0x9fe8ffu32), 2 => hex(0xffe14au32), 3 => hex(0x6fdc4au32), 4 => hex(0xa77bffu32), _ => hex(0xe23b7au32) } }
@@ -133,9 +134,12 @@ pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f3
         if b.show <= 0.0 || b.gone >= 1.0 { t.body[i].posed = false
             continue }
         let reach = tall(mesh) * b.size * 1.25 + 1.0
-        // Spires cost most, so they are measured closer: the stones, and the shadow they throw
-        let near = if u.kind == K_TOWER { air.sees(b.at + vec3(0.0, 2.7, 0.0), 3.3) || air.sees(b.at - air.key * (2.6 / air.key.y) + vec3(0.0, 2.6, 0.0), 3.2) } else { air.sees(b.at + vec3(0.0, reach * 0.4, 0.0), reach) }
-        if !near || t.row >= ROWS { t.body[i].posed = false
+        // Spires cost most, so they are measured closer
+        let mid = b.at + vec3(0.0, if u.kind == K_TOWER { 2.7 } else { reach * 0.4 }, 0.0)
+        let round = if u.kind == K_TOWER { 3.3 } else { reach }
+        let seen = air.sees(mid, round)
+        let lit = air.lights(mid, round)
+        if !seen && !lit || t.row >= ROWS { t.body[i].posed = false
             continue }
         let mut c = cue_of(b, u, air.time, i.to_i32())
         // the match begins with every stone waking
@@ -147,7 +151,7 @@ pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f3
             t.body[i].act_n = u.act_n }
         stand_up(mut t, i, mesh, c, mut d, bones)
         t.body[i].posed = true
-        show(mut t, i, w, seat)
+        show(mut t, i, w, seat, seen, lit)
         t.row += 1
     }
     for i in 0usize..40usize { if t.husk[i].live { crumble(mut t, i, air, mut d, bones, dt) } }
@@ -163,7 +167,7 @@ fn lie(mut t: Troupe, z: Zone, mesh: i32, air: Air, mut d: Deck, bones: i32) {
     rows(skeleton(MESH_WATCHER), at_rest(), mut out)
     for j in 0..3 { d.put4(bones + t.row * 480 + j * 4, out[j.to_usize()]) }
     t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: z.age < 0.4, a: on(at, z.radius * 1.4), b: vec4(0.0, 1.0, t.row.to_f32(), 0.0),
-        tint: on(team_ink(z.team), 0.99), fx: vec4(0.0, 1.0 - sat(z.age / 0.4), 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, z.radius), ring: vec4(0.0), who: vec4(0.0) }
+        tint: on(team_ink(z.team), 0.99), fx: vec4(0.0, 1.0 - sat(z.age / 0.4), 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, z.radius), ring: vec4(0.0), who: vec4(0.0), seen: true, lit: true }
     t.thing_n += 1
     t.row += 1
 }
@@ -174,7 +178,9 @@ fn ruins(mut t: Troupe, w: World, team: i32, air: Air, mut d: Deck, bones: i32) 
     for f in 0..8 { let u = w.units[tower_unit(team, f).to_usize()]
         if u.kind != K_TOWER || u.act != A_DEATH || u.act_t < RISES || t.thing_n >= THINGS { continue }
         let at = vec3(u.pos.x, height(u.pos) - 1.3 * (1.0 - ease((u.act_t - RISES) / 1.0)), u.pos.y)
-        if !air.sees(at, 3.0) { continue }
+        let seen = air.sees(at, 3.0)
+        let lit = air.lights(at, 3.0)
+        if !seen && !lit { continue }
         if row < 0 { if t.row >= ROWS { return }
             row = t.row
             t.row += 1
@@ -189,7 +195,7 @@ fn ruins(mut t: Troupe, w: World, team: i32, air: Air, mut d: Deck, bones: i32) 
         // no two lie alike
         let yaw = u.face + ([0.0, 0.65, -0.55, 0.30, -0.70, 0.85, -0.25, 0.60])[f.to_usize()]
         t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: false, a: on(at, 0.92 + 0.04 * (f % 4).to_f32()), b: vec4(sine(yaw), cosine(yaw), row.to_f32(), 0.0),
-            tint: on(team_ink(team), 0.99), fx: vec4(0.0, 0.0, 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, 2.5), ring: vec4(0.0), who: vec4(0.0) }
+            tint: on(team_ink(team), 0.99), fx: vec4(0.0, 0.0, 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, 2.5), ring: vec4(0.0), who: vec4(0.0), seen: seen, lit: lit }
         t.thing_n += 1 }
 }
 /// Seconds into its fall when a Spire's ruin comes up through the dust.
@@ -359,7 +365,7 @@ fn cue_of(b: Body, u: Unit, time: f32, i: i32) -> Cue {
     c
 }
 /// Puts one figure on the list. Colour and depth of a magic lying on it travel in the whole part of `tint.w`.
-fn show(mut t: Troupe, i: usize, w: World, seat: i32) {
+fn show(mut t: Troupe, i: usize, w: World, seat: i32, seen: bool, lit: bool) {
     if t.thing_n >= THINGS { return }
     let u = w.units[i]
     let ink = if u.kind == K_BEAST && u.form == 4 { magic_glow(u.own[3].trunc_i32()) } else if u.kind == K_BEAST && u.form == 5 { hex(0xb84c1cu32) } else { team_ink(u.team) }
@@ -384,7 +390,7 @@ fn show(mut t: Troupe, i: usize, w: World, seat: i32) {
         a: on(b.at, b.size), b: vec4(sine(b.yaw), cosine(b.yaw), t.row.to_f32(), 0.0),
         tint: on(ink, coat + 0.99), fx: vec4(b.flash, b.gone, b.power, clear),
         foot: vec4(slope.x, slope.y, ring * u.grow, wide * u.grow), ring: on(circle, whose + 0.99 * live * b.show * (if mine { 1.0 } else { 1.0 - 0.5 * b.veil }) * (if me == b.team || b.team > 1 || hot || mine { 0.85 } else { 1.0 })),
-        who: if b.mesh < 10 && (b.kind == K_CHAMP || b.kind == K_CHILD) { vec4(b.team.to_f32(), if mine { 1.0 } else { 0.0 }, live * line_of(t, i, b.team != me), b.show) } else { vec4(0.0) } }
+        who: if b.mesh < 10 && (b.kind == K_CHAMP || b.kind == K_CHILD) { vec4(b.team.to_f32(), if mine { 1.0 } else { 0.0 }, live * line_of(t, i, b.team != me), b.show) } else { vec4(0.0) }, seen: seen, lit: lit }
     t.thing_n += 1
 }
 
@@ -424,7 +430,10 @@ fn crumble(mut t: Troupe, i: usize, air: Air, mut d: Deck, bones: i32, dt: f32) 
     let gone = max(sat((b.dead - e.x) / e.y), b.gone)
     if gone >= 1.0 { t.husk[i].live = false
         return }
-    if t.row >= ROWS || t.thing_n >= THINGS || !air.sees(b.at, tall(b.mesh) * b.size * 1.25 + 1.0) { return }
+    let round = tall(b.mesh) * b.size * 1.25 + 1.0
+    let seen = air.sees(b.at, round)
+    let lit = air.lights(b.at, round)
+    if t.row >= ROWS || t.thing_n >= THINGS || !seen && !lit { return }
     let mut c = t.husk[i].cue
     c.since = b.dead
     c.t = sat(b.dead / (if b.kind == K_BEAST && form == 5 { 2.6 } else { 1.0 }))
@@ -436,30 +445,33 @@ fn crumble(mut t: Troupe, i: usize, air: Air, mut d: Deck, bones: i32, dt: f32) 
     rows(r, p, mut out)
     for j in 0..r.n * 3 { d.put4(bones + t.row * 480 + j * 4, out[j.to_usize()]) }
     t.thing[t.thing_n.to_usize()] = Thing { mesh: b.mesh, ghost: true, a: on(b.at, b.size), b: vec4(sine(b.yaw), cosine(b.yaw), t.row.to_f32(), 0.0),
-        tint: on(b.ink, 0.99), fx: vec4(max(b.flash - b.dead * 7.5, 0.0), gone, 0.0, b.show), foot: vec4(0.0), ring: vec4(0.0), who: vec4(0.0) }
+        tint: on(b.ink, 0.99), fx: vec4(max(b.flash - b.dead * 7.5, 0.0), gone, 0.0, b.show), foot: vec4(0.0), ring: vec4(0.0), who: vec4(0.0), seen: seen, lit: lit }
     t.thing_n += 1
     t.row += 1
 }
 
-/// Writes the instances, solids first, then ghosts, each kind of model together. Returns how many there are.
+/// Writes the instances, solids first, then ghosts, each kind of model together: what throws no shadow into the picture, what does and is
+/// seen, and what only throws one. Returns how many there are.
 pub fn line_up(mut t: Troupe, mut d: Deck, at: i32) -> i32 {
     let mut n = 0
     t.edge_mesh = -1
     let edge = t.edge - 1
-    for pass in 0..2 { for m in 0..56 { let from = n
-        for i in 0..t.thing_n { let j = i.to_usize()
-            if t.thing[j].mesh != m || t.thing[j].ghost != (pass == 1) { continue }
-            let g = t.thing[j]
-            if i == edge { t.edge = n
-                t.edge_mesh = m }
-            put_thing(mut d, at + n * 16, g.a, g.b, g.tint, g.fx)
-            n += 1 }
-        if pass == 0 { t.first[m.to_usize()] = from
-            t.count[m.to_usize()] = n - from } else { t.ghost_first[m.to_usize()] = from
-            t.ghost_count[m.to_usize()] = n - from } } }
+    let mut any = [false; 56]
+    for i in 0usize..t.thing_n.to_usize() { any[t.thing[i].mesh.to_usize()] = true }
+    for pass in 0..2 { for m in 0..56 { let mut f = Few { first: n, n: 0, lit: n, lit_n: 0 }
+        if any[m.to_usize()] { for part in 0..3 { if part == 1 { f.lit = n }
+            if part == 2 { f.n = n - f.first }
+            for i in 0..t.thing_n { let j = i.to_usize()
+                if t.thing[j].mesh != m || t.thing[j].ghost != (pass == 1) || t.thing[j].seen != (part < 2) || t.thing[j].lit != (part > 0) { continue }
+                let g = t.thing[j]
+                if i == edge { t.edge_mesh = m }
+                put_thing(mut d, at + n * 16, g.a, g.b, g.tint, g.fx)
+                n += 1 } } }
+        f.lit_n = n - f.lit
+        if pass == 0 { t.solid[m.to_usize()] = f } else { t.ghost[m.to_usize()] = f } } }
     t.foot_first = n
     for i in 0..t.thing_n { let g = t.thing[i.to_usize()]
-        if g.foot.w <= 0.0 { continue }
+        if g.foot.w <= 0.0 || !g.seen { continue }
         let ground = height(vec2(g.a.x, g.a.z))
         let up = sat(1.0 - (g.a.y - ground) * 0.28)
         put_thing(mut d, at + n * 16, vec4(g.a.x, ground, g.a.z, g.foot.w * (1.15 - 0.15 * up)), vec4(g.foot.x, g.foot.y, g.foot.z, g.a.x * 0.37 + g.a.z * 0.21), g.ring, vec4(0.55 * up, 0.0, 0.0, max(g.fx.w, g.who.w) * (1.0 - g.fx.y)))
@@ -468,7 +480,7 @@ pub fn line_up(mut t: Troupe, mut d: Deck, at: i32) -> i32 {
     t.roll_first = n
     t.roll_n = 0
     for i in 0..t.thing_n { let g = t.thing[i.to_usize()]
-        if g.who.z <= 0.0 || t.roll_n >= 24 { continue }
+        if g.who.z <= 0.0 || !g.seen || t.roll_n >= 24 { continue }
         // below 1, so that all of it is drawn and not only what is clear
         put_thing(mut d, at + n * 16, g.a, g.b, g.who, vec4(0.0, g.fx.y, 0.0, min(g.who.w, 0.996)))
         t.roll[t.roll_n.to_usize()] = g.mesh
@@ -479,6 +491,29 @@ pub fn line_up(mut t: Troupe, mut d: Deck, at: i32) -> i32 {
         t.edge = n
         n += 1 }
     n
+}
+/// Might champion `i` of the list stand behind something? The hatched silhouette is drawn only then. Errs on the side of yes: other bodies
+/// and whatever stands count as balls, and any wall close to him on the side of the eye.
+fn covered(t: Troupe, y: Yard, i: usize, eye: vec3) -> bool {
+    let g = t.thing[i]
+    let r = tall(g.mesh) * g.a.w * 0.7 + 0.3
+    let p = g.a.xyz + vec3(0.0, r - 0.3, 0.0)
+    let to = dir3(eye - p)
+    for j in 0usize..t.thing_n.to_usize() { let o = t.thing[j]
+        if o.mesh < 38 || !o.seen { continue }
+        let far = tall(o.mesh) * o.a.w * 0.8 + 0.6
+        let q = o.a.xyz + vec3(0.0, far * 0.6, 0.0) - p
+        let along = dot3(q, to)
+        let off = q - to * along
+        if along > 0.0 - far && dot3(off, off) < (far + r) * (far + r) { return true } }
+    let step = dir2(vec2(to.x, to.z)) * 0.8
+    for k in 0..6 { if open(vec2(g.a.x, g.a.z) + step * k.to_f32()) < 0.3 { return true } }
+    hides(y, eye, p, r)
+}
+/// The same for all solid champions of mesh `m`.
+pub fn hidden(t: Troupe, y: Yard, m: i32, eye: vec3) -> bool {
+    for i in 0usize..t.thing_n.to_usize() { if t.thing[i].mesh == m && t.thing[i].seen && !t.thing[i].ghost && covered(t, y, i, eye) { return true } }
+    false
 }
 pub fn put_thing(mut d: Deck, at: i32, a: vec4, b: vec4, c: vec4, e: vec4) { d.put4(at, a)
     d.put4(at + 4, b)

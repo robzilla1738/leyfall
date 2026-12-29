@@ -95,7 +95,7 @@ impl Deck {
     pub fn tap(mut self, slot: i32, id: i32) { self.say(9u32)
         self.sayi(slot)
         self.sayi(id) }
-    /// Draws mesh `mesh` once for each of `count` instances that start at `first` in buffer `buf`.
+    /// Draws mesh `mesh`, or the pieces of it that `parts_of` names, once for each of `count` instances that start at `first` in buffer `buf`.
     pub fn draw(mut self, pipe: i32, mesh: i32, buf: i32, first: i32, count: i32) { if count > 0 { self.say(10u32)
         self.sayi(pipe)
         self.sayi(mesh)
@@ -214,6 +214,29 @@ pub const M_CLOTH: i32 = 24     // woven cloth, soft folds
 pub const M_GOLD: i32 = 25      // old gold, warm deep reflections
 pub const M_RUNE: i32 = 26      // a carved sign filled with light (glow), colour as painted
 pub const MATERIALS: i32 = 27
+
+// ---------------------------------------------------------------- pieces of a model
+/// A plain mesh number draws the whole model at its finest. Creatures (below 56), props and whatever plants throw a shadow have more of
+/// themselves on the same corners: a middle level that looks the same from as far as a match is seen (creatures only), one for the far side
+/// of the land, and one for shadows and silhouettes that has only the shape. The levels are cut into what is solid and what one can see
+/// through. The disc has a far level too.
+pub const FINE: i32 = 0
+pub const MIDDLE: i32 = 1
+pub const FAR: i32 = 2
+/// Pieces `first` to `last` of a model, counted from 0.
+pub fn parts_of(mesh: i32, first: i32, last: i32) -> i32 { mesh + (first + 1) * 256 + (last - first) * 65536 }
+pub fn level_whole(mesh: i32, level: i32) -> i32 { parts_of(mesh, level * 2, level * 2 + 1) }
+pub fn level_solid(mesh: i32, level: i32) -> i32 { parts_of(mesh, level * 2, level * 2) }
+pub fn level_clear(mesh: i32, level: i32) -> i32 { parts_of(mesh, level * 2 + 1, level * 2 + 1) }
+pub fn level_shape(mesh: i32) -> i32 { parts_of(mesh, 6, 7) }
+/// The silhouette without what is light itself.
+pub fn level_caster(mesh: i32) -> i32 { parts_of(mesh, 6, 6) }
+/// The ground has a piece for each strip of land, row by row from north to south, `TILES_X` in a row from west to east.
+pub const TILES_X: i32 = 20
+pub const TILES_Z: i32 = 10
+pub const TILE_X: f32 = 8.0
+pub const TILE_Z: f32 = 16.0
+pub fn tile_of(x: f32, z: f32) -> i32 { clamp((z / TILE_Z + 5.0).trunc_i32(), 0, TILES_Z - 1) * TILES_X + clamp((x / TILE_X + 10.0).trunc_i32(), 0, TILES_X - 1) }
 
 // ---------------------------------------------------------------- meshes
 /// 0-9 the ten champions, then two more shapes for each (sentries, trees, husks): `mesh_extra(champ, 0 or 1)`.

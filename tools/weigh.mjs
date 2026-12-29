@@ -21,8 +21,7 @@ const list = s => String(s).split(',').flatMap(p => { const [a, b] = p.split('-'
 const wire = fs.readFileSync('packages/wire/src/lib.slime', 'utf8'), consts = p => Object.fromEntries([...wire.matchAll(new RegExp(`pub const (${p}\\w+): i32 = (\\d+)`, 'g'))].map(m => [+m[2], m[1].slice(p.length).toLowerCase()]))
 const PIPE = consts('P_')
 const KINDS = [[0, 9, 'champions'], [10, 29, 'their things'], [30, 37, 'minions'], [38, 43, 'beasts'], [46, 51, 'Spires'], [52, 52, 'their things'], [53, 63, 'effects'], [64, 64, 'ground'], [65, 65, 'water'], [66, 69, 'effects'], [70, 109, 'stones and trunks'], [110, 149, 'plants']]
-const COARSE = +(wire.match(/pub const COARSE: i32 = (\d+)/)?.[1] ?? 1e9)
-const kind = (pipe, mesh) => mesh < 0 ? (['pane'].includes(PIPE[pipe]) ? 'glass' : ['mark', 'spark', 'strip', 'fxmesh'].includes(PIPE[pipe]) ? 'effects' : 'whole picture') : PIPE[pipe] === 'foot' || PIPE[pipe] === 'mark' ? 'marks and rings' : KINDS.find(([a, b]) => mesh % COARSE >= a && mesh % COARSE <= b)?.[2] ?? '?'
+const kind = (pipe, mesh) => mesh < 0 ? (['pane'].includes(PIPE[pipe]) ? 'glass' : ['mark', 'spark', 'strip', 'fxmesh'].includes(PIPE[pipe]) ? 'effects' : 'whole picture') : PIPE[pipe] === 'foot' || PIPE[pipe] === 'mark' ? 'marks and rings' : KINDS.find(([a, b]) => mesh >= a && mesh <= b)?.[2] ?? '?'
 const part = pipe => ({figure_shade: 'shadow', flora_shade: 'shadow', prop_shade: 'shadow', ghost: 'clear', hollow: 'clear', behind: 'behind', edge: 'edge', who: 'mask'})[PIPE[pipe]] ?? 'scene'
 
 /// Put into the page before the game: remembers how large each model is and what the last picture asked for.
@@ -30,11 +29,14 @@ const listen = () => { let api
   Object.defineProperty(globalThis, 'leyfall', {get: () => api, set(v) { api = v; let gpu
     Object.defineProperty(v, 'gpu', {get: () => gpu, set(g) { gpu = g; g.size = {}; g.asked = []
       const {mesh, play} = g
-      g.mesh = (id, c, i) => { g.size[id] = [i.length / 3, c.length / 8]; mesh(id, c, i) }
+      g.mesh = (id, c, i, cuts = [i.length]) => { g.size[id] = {cuts, corners: c.length / 8, all: i.length / 3, index: i, seen: {}}; mesh(id, c, i, cuts) }
+      // triangles and corners of a model, or of the pieces of it a draw names
+      const of = word => { const s = g.size[word & 255], piece = word >> 8 & 255; if (!s) return
+        return s.seen[word] ??= (([from, to]) => [(to - from) / 3, new Set(s.index.subarray(from, to)).size])(piece ? [s.cuts[piece], s.cuts[piece + (word >> 16) + 1]] : [0, s.cuts[0]]) }
       g.play = (pool, tape, count, other, dry) => { const t = tape.slice(0, count), long = {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2}; let pass = 0; g.asked = []
         for (let i = 0; i < count;) { const op = t[i++], n = k => t[i + k] | 0
           if (op === 6) pass = n(0)
-          if (op === 10) { const s = g.size[n(1)]; if (s) g.asked.push([n(0), n(1), n(4), s[0] * n(4), s[1] * n(4), pass]) }
+          if (op === 10) { const s = of(n(1)); if (s?.[0]) g.asked.push([n(0), n(1) & 255, n(4), s[0] * n(4), s[1] * n(4), pass, n(1) >> 8]) }
           if (op === 11) g.asked.push([n(0), -1, n(4), n(1) / 3 * n(4), n(1) * n(4), pass])
           if (op === 12) g.asked.push([n(0), -1, 1, n(3) / 3, n(3), pass])
           i += long[op] }
@@ -91,7 +93,7 @@ async function weigh() { const all = {}, name = o.shots ?? o.save
     try { await visit(g, word, async place => {
       if (o.shots) { await g.shot(`${DIR}/${o.shots}/${place}`) } else await g.frames(1, 0, true)
       const rows = await asked(g), w = all[place] = weight(rows); tell(place, w)
-      if (o.each) for (const [pipe, mesh, n, tri] of rows.slice().sort((a, b) => b[3] - a[3]).slice(0, +o.each > 1 ? +o.each : 24)) console.log(`      ${PIPE[pipe]} ${mesh}: ${n} x ${Math.round(tri / n)} = ${k(tri)}k`) }) }
+      if (o.each) for (const [pipe, mesh, n, tri, , , piece] of rows.slice().sort((a, b) => b[3] - a[3]).slice(0, +o.each > 1 ? +o.each : 24)) console.log(`      ${PIPE[pipe]} ${mesh}${piece ? ' piece ' + ((piece & 255) - 1) : ''}: ${n} x ${Math.round(tri / n)} = ${k(tri)}k`) }) }
     finally { await g.close() } }
   if (name) { fs.mkdirSync(DIR, {recursive: true}); const f = `${DIR}/${name}.json`, old = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f)) : {}; fs.writeFileSync(f, JSON.stringify({...old, ...all}, null, 1)) } }
 
@@ -114,11 +116,11 @@ async function versus(a, b) { const A = JSON.parse(fs.readFileSync(`${DIR}/${a}.
 async function page() { const {chromium} = (await import('node:module')).createRequire(import.meta.url)('playwright')
   const g = await open({width: W, height: H, file: o.file, before: listen})
   await g.run(3); await g.shot()
-  const r = await g.page.evaluate(() => ({times: leyfall.times, sizes: leyfall.gpu.size, held, play: leyfall.x.memory.buffer.byteLength}))
+  const r = await g.page.evaluate(() => ({times: leyfall.times, sizes: Object.values(leyfall.gpu.size).map(s => [s.cuts[0] / 3, s.all, s.corners]), held, play: leyfall.x.memory.buffer.byteLength}))
   await g.close()
   const mb = n => (n / 1048576).toFixed(1), models = Object.entries(r.times).filter(([id]) => +id < 1000), work = Object.values(r.times).reduce((a, b) => a + b, 0)
   console.log(`forge: ${(work / 1000).toFixed(1)} s of work, ${(models.reduce((a, [, t]) => a + t, 0) / 1000).toFixed(1)} s of it models; longest ` + Object.entries(r.times).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, t]) => `${id}: ${(t / 1000).toFixed(1)}`).join(', '))
-  console.log(`models: ${k(Object.values(r.sizes).reduce((a, s) => a + s[0], 0))}k triangles, ${k(Object.values(r.sizes).reduce((a, s) => a + s[1], 0))}k corners`)
+  console.log(`models: ${k(sum(r.sizes, s => s[0]))}k triangles, ${k(sum(r.sizes, s => s[1]))}k with all their levels, ${k(sum(r.sizes, s => s[2]))}k corners`)
   console.log(`memory: game ${mb(r.play)} MB; on the graphics card ${mb(r.held.textures)} MB pictures, ${mb(r.held.targets)} MB samples, ${mb(r.held.buffers)} MB models and lists`)
   const br = await chromium.launch({args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']}), p = await (await br.newContext({viewport: {width: 640, height: 360}})).newPage(), began = Date.now()
   await p.goto('file://' + path.resolve(o.file)); await p.waitForFunction(() => leyfall.x && leyfall.x.at_page(leyfall.state) !== 0, null, {timeout: 100000, polling: 50})
