@@ -1,4 +1,4 @@
-//! Does Veyra do what the bible says? Nothing is checked yet.
+//! Does Veyra do what the bible says?
 use kit.*
 use field.*
 use sim.*
@@ -12,4 +12,141 @@ use sim.growth.*
 use sim.shop.*
 use crate.bench.{ALL, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet, step_on, wait, well_placed}
 
-pub fn trial(mut w: World, mut t: Tally) {}
+const ME: i32 = 3
+pub fn trial(mut w: World, mut t: Tally) {
+    quiet(mut w)
+    let foe = 7
+    let far = vec2(-22.0, 22.0)
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, foe, vec2(1.6, 0.0))
+    put(mut w, 8, far)
+    for i in [ME, foe, 8] { grown(mut w, i, 9) }
+    // Eyespot: the same attack from in front and from behind
+    let front = one_attack(mut w, foe, -1.0)
+    let back = one_attack(mut w, foe, 1.0)
+    expect(mut t, close_to(back / front, 1.25, 0.02) , "her attacks deal a quarter more from behind ({front} and {back})")
+    expect(mut t, w.units[ME].own[0] >= 1.0, "her eyespots wake behind a foe")
+    // and an ability
+    let blade_front = one_blade(mut w, foe, -1.0)
+    let blade_back = one_blade(mut w, foe, 1.0)
+    expect(mut t, close_to(blade_back / blade_front, 1.25, 0.02), "so do her abilities ({blade_front} and {blade_back})")
+    // Duskblades: three in a fan, one foe is met once, all of them are marked
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, foe, vec2(4.0, 0.0))
+    put(mut w, 8, turned(vec2(1.0, 0.0), 0.24) * 4.0)
+    ready(mut w)
+    bid(mut w, ME, O_CAST, Q, -1, vec2(4.0, 0.0))
+    wait(mut w, 0.6)
+    expect(mut t, w.units[foe].state[S_MARK] > 3.0 && w.units[8].state[S_MARK] > 3.0, "Duskblades mark everyone they cut")
+    // Flit: through a marked one, and most of the wait is given back
+    ready(mut w)
+    put(mut w, ME, vec2(1.8, 0.0))
+    let before = w.units[foe].hp
+    bid(mut w, ME, O_CAST, E, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.5)
+    let short = w.seats[ME].cool[E]
+    expect(mut t, w.units[ME].pos.x > 5.4 && w.units[foe].hp < before - 40.0, "Flit goes through a foe and hurts it")
+    expect(mut t, w.units[foe].state[S_MARK] <= 0.0, "Flit uses up the mark")
+    ready(mut w)
+    put(mut w, ME, vec2(1.8, 0.0))
+    bid(mut w, ME, O_CAST, E, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.5)
+    let long = w.seats[ME].cool[E]
+    expect(mut t, short < long * 0.36 && short > 0.0, "a marked foe gives most of the wait back ({short} and {long} s)")
+    // Moult: unseen and quick, the husk stands and bursts by itself
+    ready(mut w)
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, foe, vec2(1.6, 0.0))
+    put(mut w, 8, far)
+    wait(mut w, 0.3)
+    // dazed, or it would strike the husk itself
+    give(mut w, foe, S_STUN, 3.0, 1.0, ME)
+    let whole = w.units[foe].hp
+    bid(mut w, ME, O_CAST, W, -1, vec2(0.0, 0.0))
+    wait(mut w, 0.3)
+    expect(mut t, w.units[ME].state[S_UNSEEN] > 0.0 && !w.units[ME].seen[1] && w.units[ME].state[S_HASTE] > 0.0, "Moult hides her and lends her speed")
+    expect(mut t, children(w, ME, CHILD_HUSK).n == 1 && w.units[foe].hp >= whole - 0.1, "her husk stands where she was")
+    bid(mut w, ME, O_MOVE, 0, -1, vec2(-6.0, 0.0))
+    wait(mut w, 1.4)
+    expect(mut t, children(w, ME, CHILD_HUSK).n == 1 && w.units[ME].state[S_UNSEEN] <= 0.0, "she is seen again before it bursts")
+    wait(mut w, 0.6)
+    expect(mut t, children(w, ME, CHILD_HUSK).n == 0 && w.units[foe].hp < whole - 60.0, "after two seconds the husk bursts")
+    // or as soon as somebody strikes it
+    ready(mut w)
+    put(mut w, ME, vec2(0.0, 0.0))
+    bid(mut w, ME, O_CAST, W, -1, vec2(0.0, 0.0))
+    wait(mut w, 0.2)
+    let again = w.units[foe].hp
+    let husks = children(w, ME, CHILD_HUSK)
+    harm(mut w, foe, husks.id[0], 10.0, H_BODY, -1, 0)
+    wait(mut w, 0.15)
+    expect(mut t, w.units[foe].hp < again - 60.0, "struck, it bursts at once")
+    // Eclipse: five cuts, nobody can hurt her meanwhile, and she ends at its back
+    ready(mut w)
+    halt_all(mut w)
+    put(mut w, ME, vec2(-2.5, 0.0))
+    put(mut w, foe, vec2(1.0, 0.0))
+    wait(mut w, 0.5)
+    w.units[foe].hp = w.units[foe].hp_max
+    let mut cuts = 0
+    let mut hurt = 0.0
+    let mut at_its_back = false
+    bid(mut w, ME, O_CAST, R, foe, vec2(1.0, 0.0))
+    for k in 0..40 { step_on(mut w)
+        for e in 0..w.event_n { if w.events[e].kind == E_HIT && w.events[e].a == R && w.events[e].who == ME { cuts += 1
+            at_its_back = behind(w, ME, foe) } }
+        if k == 12 { hurt = harm(mut w, foe, ME, 50.0, H_TRUE, ASIDE, 0) } }
+    expect(mut t, cuts == 5, "Eclipse strikes five times ({cuts})")
+    expect(mut t, hurt == 0.0, "nothing can hurt her during Eclipse")
+    expect(mut t, at_its_back, "the last cut comes from behind")
+    let healthy = eclipse_on(mut w, foe, 1.0)
+    let wounded = eclipse_on(mut w, foe, 0.6)
+    expect(mut t, wounded > healthy * 1.12, "Eclipse cuts the wounded deeper ({healthy} and {wounded})")
+}
+/// Everything ready, nothing marked or primed.
+fn ready(mut w: World) { for s in 0..4 { w.seats[ME].cool[s] = 0.0 }
+    w.units[ME].mana = w.units[ME].mana_max
+    for i in [7, 8] { w.units[i].prime = -1
+        w.units[i].surge_rest = 9.0 } }
+/// What one attack takes when the foe looks along +x and she stands on that side (`x` 1 is in front of it... of its back when -1).
+fn one_attack(mut w: World, foe: i32, x: f32) -> f32 {
+    halt_all(mut w)
+    ready(mut w)
+    stand_so(mut w, foe, x, 1.6)
+    let was = w.units[foe].hp
+    bid(mut w, ME, O_HIT, 0, foe, vec2(0.0, 0.0))
+    let mut n = 0
+    while w.units[foe].hp >= was - 1.0 && n < 60 { step_on(mut w)
+        face(mut w, foe, vec2(1.0, 0.0))
+        n += 1 }
+    let took = was - w.units[foe].hp
+    halt_all(mut w)
+    took }
+fn one_blade(mut w: World, foe: i32, x: f32) -> f32 {
+    ready(mut w)
+    stand_so(mut w, foe, x, 2.5)
+    let was = w.units[foe].hp
+    let at = w.units[foe].pos
+    bid(mut w, ME, O_CAST, Q, -1, at)
+    for _k in 0..20 { step_on(mut w)
+        face(mut w, foe, vec2(1.0, 0.0)) }
+    was - w.units[foe].hp }
+/// The foe looks along +x; she stands `far` in front of it when `x` is -1, at its back when 1.
+fn stand_so(mut w: World, foe: i32, x: f32, far: f32) {
+    put(mut w, foe, vec2(0.0, 0.0))
+    put(mut w, ME, vec2(0.0 - x * far, 0.0))
+    face(mut w, foe, vec2(1.0, 0.0))
+    w.units[foe].hp = w.units[foe].hp_max
+    for _k in 0..8 { step_on(mut w)
+        face(mut w, foe, vec2(1.0, 0.0)) } }
+fn eclipse_on(mut w: World, foe: i32, share: f32) -> f32 {
+    ready(mut w)
+    halt_all(mut w)
+    put(mut w, ME, vec2(-2.5, 0.0))
+    put(mut w, foe, vec2(1.0, 0.0))
+    wait(mut w, 0.4)
+    w.units[foe].hp = w.units[foe].hp_max * share
+    let was = w.units[foe].hp
+    bid(mut w, ME, O_CAST, R, foe, vec2(1.0, 0.0))
+    wait(mut w, 1.3)
+    was - w.units[foe].hp }
