@@ -56,7 +56,7 @@ const look = ([w, h, ten]) => {
   const x = leyfall.x, s = leyfall.state, view = document.getElementById('view'), c = document.createElement('canvas'); c.width = w; c.height = h
   const pen = c.getContext('2d', {willReadFrequently: true})
   const take = n => { x.bare(s, n); leyfall.frame(0, w, h, 1); if (leyfall.error) throw Error(leyfall.error); pen.drawImage(view, 0, 0); return pen.getImageData(0, 0, w, h).data }
-  const whole = take(0), url = view.toDataURL('image/png'), full = take(4), bare = take(5), empty = take(7); x.bare(s, 0)
+  const whole = take(0), url = view.toDataURL('image/png'), full = take(4), body = view.toDataURL('image/png'), bare = take(5), empty = take(7); x.bare(s, 0)
   const lum = d => { const l = new Float32Array(w * h); for (let i = 0, k = 0; i < l.length; i++, k += 4) l[i] = (0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2]) / 255; return l }
   const F = lum(full), B = lum(bare), own = new Int8Array(w * h).fill(-1)
   const far = (a, b, k) => Math.abs(a[k] - b[k]) + Math.abs(a[k + 1] - b[k + 1]) + Math.abs(a[k + 2] - b[k + 2])
@@ -85,7 +85,7 @@ const look = ([w, h, ten]) => {
     out.push({i: u.i, pixels: at.length, kept, edge: n ? Math.min(ef / Math.max(eb, 1), 1.5) : 1, burnt: burnt / at.length}) }
   let cover = 0, white = 0, n = 0
   for (let y = Math.floor(h * 0.08); y < h * 0.8; y++) for (let q = 0; q < w; q++) { const k = (y * w + q) * 4; n++; if (far(full, bare, k) > 90) cover++; if (Math.min(full[k], full[k + 1], full[k + 2]) > 215) white++ }
-  return {url, out, cover: cover / n, white: white / n}
+  return {url, body, out, cover: cover / n, white: white / n}
 }
 async function measure(name) {
   const book = JSON.parse(fs.readFileSync(BOOK)), want = o.moments === undefined ? book.map((_, i) => i) : list(o.moments), dir = `shots/clarity/${name}`
@@ -99,6 +99,7 @@ async function measure(name) {
       await g.shot()                                   // the lens moves only while pictures are drawn
       const ten = near(await truth(g), W, H), r = await g.page.evaluate(look, [W, H, ten])
       fs.writeFileSync(`${dir}/${String(i).padStart(2, '0')}.png`, Buffer.from(r.url.slice(22), 'base64'))
+      fs.writeFileSync(`${dir}/${String(i).padStart(2, '0')}-body.png`, Buffer.from(r.body.slice(22), 'base64'))
       done.push({moment: i, ...m, cover: r.cover, white: r.white, ten: ten.map(u => ({...u, ...(r.out.find(x => x.i === u.i) ?? {pixels: 0})}))}) }
     await g.close() } }))
   done.sort((a, b) => a.moment - b.moment)
@@ -123,10 +124,17 @@ async function versus(a, b) { table(a, load(a)); table(b, load(b))
       c.width = im[0].width * 2 + 8; c.height = im[0].height; x.drawImage(im[0], 0, 0); x.drawImage(im[1], im[0].width + 8, 0); return c.toDataURL('image/jpeg', 0.9) }, [f(a), f(b)])
     fs.writeFileSync(`shots/clarity/vs/${String(m.moment).padStart(2, '0')}.jpg`, Buffer.from(url.slice(23), 'base64')) }
   await br.close(); console.log('shots/clarity/vs/*.jpg: left ' + a + ', right ' + b) }
-/// The same pictures under names that say nothing, and the form to fill in.
-function quiz(name) { const dir = `shots/clarity/${name}/quiz`; fs.mkdirSync(dir, {recursive: true})
-  for (const m of load(name)) fs.copyFileSync(`shots/clarity/${name}/${String(m.moment).padStart(2, '0')}.png`, `${dir}/${String(m.moment).padStart(2, '0')}.png`)
-  console.log(`${dir}/*.png. Answer as {"00": [{"who": "Kessa", "side": "friend" or "foe", "x": 640, "y": 300, "hp": 0.6}, ...], ...} with the middle of each body in pixels of a ${W}x${H} picture and health from 0 to 1.`) }
+/// Two tests for people who do not know the fights. With all the time in the world everybody reads the names on the bars, so neither shows them:
+/// bodies   nothing of the interface      glance   everything, as blurred as what one catches beside the point one looks at
+async function quiz(name) { const dir = `shots/clarity/${name}/quiz`, two = n => String(n).padStart(2, '0')
+  const {chromium} = (await import('node:module')).createRequire(import.meta.url)('playwright'), br = await chromium.launch(), p = await br.newPage()
+  for (const k of ['bodies', 'glance']) fs.mkdirSync(`${dir}/${k}`, {recursive: true})
+  for (const m of load(name)) { const n = two(m.moment); fs.copyFileSync(`shots/clarity/${name}/${n}-body.png`, `${dir}/bodies/${n}.png`)
+    const url = await p.evaluate(async s => { const i = new Image(); i.src = s; await i.decode(); const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = i.width; c.height = i.height
+      x.filter = `blur(${i.width / 480}px)`; x.drawImage(i, 0, 0); return c.toDataURL('image/png') }, 'data:image/png;base64,' + fs.readFileSync(`shots/clarity/${name}/${n}.png`, 'base64'))
+    fs.writeFileSync(`${dir}/glance/${n}.png`, Buffer.from(url.slice(22), 'base64')) }
+  await br.close()
+  console.log(`${dir}/{bodies,glance}/*.png. Answer as {"00": [{"who": "Kessa", "side": "friend", "foe" or "unknown", "x": 640, "y": 300, "hp": 0.6}, ...], ...} with the middle of each body in pixels of a ${W}x${H} picture and health from 0 to 1.`) }
 /// ANSWERS.json as `quiz` prints it. A champion counts as found when an answer lies within half its height and a bit.
 function mark(name, file) { const said = JSON.parse(fs.readFileSync(file)); let n = 0, found = 0, who = 0, side = 0, hp = [], extra = 0
   for (const m of load(name)) { const a = (said[String(m.moment).padStart(2, '0')] ?? []).map(x => ({...x}))
@@ -134,12 +142,12 @@ function mark(name, file) { const said = JSON.parse(fs.readFileSync(file)); let 
       const cx = (u.foot[0] + u.head[0]) / 2, cy = (u.foot[1] + u.head[1]) / 2, reach = Math.max(u.foot[1] - u.head[1], 40) * 0.5 + 24
       const hits = a.filter(x => !x.used && Math.hypot(x.x - cx, x.y - cy) < reach).sort((p, q) => (q.who === NAMES[u.who]) - (p.who === NAMES[u.who]) || Math.hypot(p.x - cx, p.y - cy) - Math.hypot(q.x - cx, q.y - cy))
       if (!hits.length) continue
-      const x = hits[0]; x.used = true; found++; if (x.who === NAMES[u.who]) who++; if ((x.side === 'friend') === (u.side === 0)) side++; if (typeof x.hp === 'number') hp.push(Math.abs(x.hp - u.hp)) }
+      const x = hits[0]; x.used = true; found++; if (x.who === NAMES[u.who]) who++; if (x.side === (u.side === 0 ? 'friend' : 'foe')) side++; if (typeof x.hp === 'number') hp.push(Math.abs(x.hp - u.hp)) }
     extra += a.filter(x => !x.used).length }
   console.log(`${name}: ${n} champions. found ${pct(found / n)}, named rightly ${pct(who / n)}, side right ${pct(side / n)}, health off by ${pct(mean(hp))} on average, ${extra} seen that were not there`) }
 
 if (words[0] === 'find') await find()
 else if (words[0] === 'vs') await versus(words[1], words[2])
-else if (words[0] === 'quiz') quiz(words[1])
+else if (words[0] === 'quiz') await quiz(words[1])
 else if (words[0] === 'mark') mark(words[1], words[2])
 else await measure(words[0] ?? 'now')
