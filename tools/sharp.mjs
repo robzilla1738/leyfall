@@ -1,6 +1,6 @@
 // Tries the watch over speed (web/sharp.mjs) on made-up machines and shows how sharp each draws over a minute. Under a second.
 //   node tools/sharp.mjs
-import {sharpness} from '../web/sharp.mjs'
+import {sharpness, pulse} from '../web/sharp.mjs'
 const dice = (s => () => (s = Math.imul(s ^ s >>> 15, 2246822519) + 0x9e3779b9 | 0, (s >>> 0) / 2 ** 32))(5)
 // A screen of `hz` and a card that needs `cost(q)` ms for a picture of sharpness q. A picture waits for the next beat of the screen:
 // `strict` for its own (two buffers), otherwise only the queue does (three), so that 20 ms at 60 Hz come out as 17, 17, 17, 33.
@@ -45,4 +45,14 @@ show('60 steady, 12 s of 60 ms pictures', {hz:60, cost:() => 8, bad:t => t > 5 &
 show('60 steady, 7 s in which fewer pixels help, two minutes', {hz:60, seconds:120, cost:(q, t) => t > 5 && t < 12 ? 40 * q * q : 8}, full(8))
 show('drawn without a card: 400 ms by the share of pixels', {hz:60, cost:q => 20 + 380 * q * q}, at(.64, 6))
 show('30 minutes at 3 + 22 ms', {hz:60, seconds:1800, cost:q => 3 + 22 * q * q}, at([.86, .74], 16))
+// The pace of a phone: beats that come `shake` ms early or late, ten seconds, once with a hitch in the middle.
+for (const [hz, rests, want, shake = .6] of [[60, false, 60], [60, false, 60, 3], [90, false, 45], [120, false, 60], [120, false, 60, 1.5], [144, false, 48], [165, false, 55], [30, false, 30], [48, false, 48], [60, true, 30], [90, true, 30], [120, true, 30]]) {
+  const due = pulse(), gaps = []
+  let was
+  for (let i = 0; i < hz * 10; i++) { const now = i * 1000 / hz + (dice() - .5) * shake + (i > hz * 5 ? 180 : 0)
+    if (due(now, rests)) { if (was !== undefined && i > 20) gaps.push(now - was); was = now } }
+  const uneven = gaps.filter(g => Math.abs(g - 1000 / want) > 2 * shake).length, ok = uneven <= 2
+  if (!ok) failed++
+  console.log(ok ? 'ok  ' : 'FAIL', `a phone of ${hz} Hz${rests ? ' at rest in a menu' : ''} gets ${want} a second, evenly`.padEnd(58), `${uneven} uneven`)
+}
 process.exit(failed ? 1 : 0)

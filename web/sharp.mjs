@@ -1,3 +1,16 @@
+// Which beats of a phone's screen get a picture: at most 60 a second, and half as many while it `rests`. Always every beat, every second, every
+// third and so on, because an even pace looks calmer than a quicker one that stumbles. So a screen of 90 beats gets 45 pictures.
+export function pulse() {
+  let last = 0, drawn = -Infinity, five = []
+  return (now, rests) => {
+    five.push(now - last); last = now
+    if (five.length > 24) five.shift()
+    const beat = Math.max(1, [...five].sort((a, b) => a - b)[five.length >> 1]), every = Math.max(1, Math.ceil((rests ? 33.3 : 16.7) / beat - .25))
+    if (now - drawn < (every - .5) * beat) return false
+    drawn = now
+    return true
+  }
+}
 // The watch over speed. From nothing but the times between pictures it says how sharp the next one is to be drawn, 1 is every pixel.
 // It draws fewer pixels only where that brings pictures quicker. Where it does not, the screen or the processor sets the pace, and
 // all pixels come back. `node tools/sharp.mjs` tries it on made-up machines.

@@ -31,6 +31,7 @@ pub struct Air {
     pub wind: vec2, pub gust: f32, pub full: f32, pub back: f32, pub stage: f32, pub side: f32,
     pub lamp_at: [vec4; 24], pub lamp_ink: [vec3; 24], pub lamp_n: i32,
     pub shade_size: f32, pub shade_reach: f32,
+    pub coarse: f32,                            // how many pixels of the screen one pixel of the effects covers
 }
 pub fn air_new() -> Air {
     Air { lens: Lens { focus: vec3(0.0), yaw: 0.0, pitch: 0.96, away: 36.0, fov: 0.44 },
@@ -41,7 +42,7 @@ pub fn air_new() -> Air {
         mist: vec3(0.115, 0.125, 0.185), mist_much: 1.0,
         exposure: 1.0, colourful: 1.0, vignette: 0.35, viewer: 0.0, hurt: 0.0, leyfall: 0.0, flash: 0.0, grey: 0.0,
         wind: vec2(0.8, 0.6), gust: 0.08, full: 0.0, back: 0.0, stage: 0.0, side: 0.0,
-        lamp_at: [vec4(0.0); 24], lamp_ink: [vec3(0.0); 24], lamp_n: 0, shade_size: 2048.0, shade_reach: 24.0 }
+        lamp_at: [vec4(0.0); 24], lamp_ink: [vec3(0.0); 24], lamp_n: 0, shade_size: 2048.0, shade_reach: 24.0, coarse: 1.0 }
 }
 impl Air {
     pub fn lamp(mut self, at: vec3, reach: f32, ink: vec3) { if self.lamp_n < 24 { self.lamp_at[self.lamp_n.to_usize()] = vec4(at.x, at.y, at.z, reach)
@@ -131,8 +132,9 @@ impl Air {
         d.put4(at + 44, on(self.front, 140.0))
         d.put4(at + 48, vec4(self.w, self.h, 1.0 / self.w, 1.0 / self.h))
         d.put4(at + 52, on(self.key, 1.0 / self.shade_size))
-        d.put4(at + 56, on(self.key_ink, 0.0012))
-        d.put4(at + 60, on(self.dawn, 0.0))
+        // larger texels need to stand farther off, or surfaces shade themselves in stripes
+        d.put4(at + 56, on(self.key_ink, 2.4576 / self.shade_size))
+        d.put4(at + 60, on(self.dawn, self.coarse))
         d.put4(at + 64, on(self.dawn_ink, 0.0))
         d.put4(at + 68, on(self.moon, 0.0))
         d.put4(at + 72, on(self.moon_ink, 0.0))

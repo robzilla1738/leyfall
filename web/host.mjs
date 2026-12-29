@@ -5,7 +5,15 @@ const query = new URLSearchParams(location.search)
 const harness = bundle.harness = query.has('harness')
 function fail(error) { console.error(error); word.textContent = String(error?.message ?? error); word.hidden = false; api.error = String(error?.stack ?? error) }
 const api = globalThis.leyfall = {ready:false, error:null}
-const bytes = id => Uint8Array.from(atob(document.getElementById(id).textContent), c => c.charCodeAt(0))
+// A phone or a tablet gets the light picture: `light` in packages/view, see docs/LIGHT.md. ?light=0 and ?light=1 decide it by hand.
+const light = bundle.light = query.has('light') ? query.get('light') !== '0' : harness ? query.has('touch') : matchMedia('(pointer:coarse)').matches
+function bytes(id) {
+  const text = document.getElementById(id).textContent
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text)
+  const s = atob(text), out = new Uint8Array(s.length)
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i)
+  return out
+}
 
 function memory(x) {
   const alloc = n => x.__slime_bump_alloc(n, 16)
@@ -24,8 +32,9 @@ function memory(x) {
 const smith = `onmessage = async ({data:{module, jobs}}) => {
   const {exports:x} = await WebAssembly.instantiate(module)
   const slice = (n, T) => { const at = x.__slime_bump_alloc(n * 4, 16), ref = x.__slime_bump_alloc(8, 8); new Uint32Array(x.memory.buffer, ref, 2).set([at, n]); return {at, ref, n, get data() { return new T(x.memory.buffer, at, n) }} }
-  // room for the largest model, and for the largest picture: the signs, 2048 by 1664
-  const corners = slice(8 * 430000, Uint32Array), indices = slice(2400000, Uint32Array), told = slice(256, Int32Array)
+  // room for the largest model; whoever paints also gets room for the largest picture: the signs, 2048 by 1664
+  const corners = slice(8 * 130000, Uint32Array), indices = slice(800000, Uint32Array), told = slice(256, Int32Array)
+  let sheet
   const next = () => postMessage({next:true})
   onmessage = ({data:id}) => {
     try {
@@ -39,8 +48,9 @@ const smith = `onmessage = async ({data:{module, jobs}}) => {
         const c = corners.data.slice(0, n * 8), i = indices.data.slice(0, m)
         postMessage({id, corners:c, indices:i, cuts:[whole, ...told.data.slice(5, 6 + pieces)], took:performance.now() - began}, [c.buffer, i.buffer])
       } else {
-        x.picture(id - 1000, corners.ref, told.ref)
-        const t = told.data.slice(0, 5), p = corners.data.slice(0, t[1] * t[2] * [1, 2, 1, 1, 4, .25, 1, 1, 1][t[0]])
+        sheet ??= slice(2048 * 1664, Uint32Array)
+        x.picture(id - 1000, sheet.ref, told.ref)
+        const t = told.data.slice(0, 5), p = sheet.data.slice(0, t[1] * t[2] * [1, 2, 1, 1, 4, .25, 1, 1, 1][t[0]])
         postMessage({id, told:t, pixels:p, took:performance.now() - began}, [p.buffer])
       }
     } catch (e) { postMessage({id, error:String(e?.message ?? e)}) }
@@ -48,8 +58,29 @@ const smith = `onmessage = async ({data:{module, jobs}}) => {
   }
   next()
 }`
+// What the forge has made stays with a phone until the next visit, because making it takes a phone long. It belongs to one build of the forge.
+// A page may have no such place, or one that never answers: then everything is made anew, as if it were the first visit.
+async function past() {
+  if (!light || harness && !query.has('keep')) return null
+  const soon = (r, ms = 3000) => new Promise((yes, no) => { r.onsuccess = () => yes(r.result); r.onerror = r.onblocked = () => no(r.error); setTimeout(no, ms, 'late') })
+  try {
+    const open = indexedDB.open('leyfall', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('made')
+    const db = await soon(open), box = how => db.transaction('made', how).objectStore('made')
+    db.onversionchange = () => db.close()
+    const there = new Set(await soon(box('readonly').getAllKeys())), name = id => bundle.forge + '/' + id
+    let full = false
+    for (const old of there) if (!String(old).startsWith(bundle.forge)) box('readwrite').delete(old)
+    return {
+      has:id => there.has(name(id)),
+      get:id => soon(box('readonly').get(name(id)), 20000).catch(() => null),
+      put(id, made) { if (full) return; try { const t = box('readwrite'); t.put(made, name(id)).onerror = e => { e.preventDefault(); full = true } } catch { full = true } },
+    }
+  } catch { return null }
+}
+let forged
 async function forge(gpu, share) {
-  const module = await WebAssembly.compile(bytes('forge'))
+  const module = forged ??= await WebAssembly.compile(bytes('forge'))
   const {exports:x} = await WebAssembly.instantiate(module)
   const list = memory(x).slice(512, Int32Array), count = x.jobs(list.ref)
   const only = query.get('only')?.split(',').map(Number)
@@ -59,8 +90,22 @@ async function forge(gpu, share) {
   const total = jobs.length, times = api.times = {}
   const url = URL.createObjectURL(new Blob([smith], {type:'text/javascript'}))
   let done = 0
-  await new Promise((resolve, reject) => {
-    const crew = Math.max(1, Math.min(total, harness ? +(query.get('crew') ?? 2) : Math.min(8, (navigator.hardwareConcurrency || 4) - 1)))
+  const kept = await past()
+  function take(d) {
+    if (d.corners) gpu.mesh(d.id, d.corners, d.indices, d.cuts)
+    else {
+      const [format, w, h, levels, traits] = d.told, id = d.id - 1000
+      gpu.texture(id, format, w, h, levels, traits)
+      gpu.pixels(id, 0, 0, w, h, new Uint8Array(d.pixels.buffer))
+      if (levels !== 1) gpu.mips(id)
+    }
+    share(++done / total)
+  }
+  if (kept) for (const j of [...jobs].reverse().filter(kept.has)) { const d = await kept.get(j); if (d?.id !== j) break; take(d); jobs.splice(jobs.indexOf(j), 1) }
+  if (jobs.length) await new Promise((resolve, reject) => {
+    // Each of the crew holds up to 60 MB, and a phone closes pages that grow too large.
+    const cores = (navigator.hardwareConcurrency || 4) - 1, most = light ? (navigator.deviceMemory ?? 3) < 3 ? 2 : (navigator.deviceMemory ?? 3) < 6 ? 3 : 4 : 8
+    const crew = Math.max(1, Math.min(total, harness ? +(query.get('crew') ?? 2) : Math.min(most, cores)))
     for (let i = 0; i < crew; i++) {
       const w = new Worker(url)
       w.onerror = e => reject(Error(e.message))
@@ -68,14 +113,8 @@ async function forge(gpu, share) {
         if (d.next) { const j = jobs.pop(); if (j === undefined) w.terminate(); else w.postMessage(j); return }
         if (d.error) return reject(Error(d.error))
         times[d.id] = Math.round(d.took)
-        if (d.corners) gpu.mesh(d.id, d.corners, d.indices, d.cuts)
-        else {
-          const [format, w, h, levels, traits] = d.told, id = d.id - 1000
-          gpu.texture(id, format, w, h, levels, traits)
-          gpu.pixels(id, 0, 0, w, h, new Uint8Array(d.pixels.buffer))
-          if (levels !== 1) gpu.mips(id)
-        }
-        share(++done / total)
+        take(d)
+        kept?.put(d.id, d)
         if (done === total) resolve()
       }
       w.postMessage({module, jobs:0})
@@ -224,14 +263,21 @@ function pacer(name) {
 }
 let pace
 
+// The light picture draws the world with fewer points than the screen has and the glass with all of them. A phone has about three to a point of
+// the page, and nobody sees that many in grass; letters need them. This says how many the world gets, for a point of the page, at full sharpness.
+const grains = () => Math.min(1.75, Math.sqrt(2e6 / (hold.w * hold.h)))
+let quality = 1
+
 let stopped = false
 async function launch() {
   // While nothing is drawn yet, the times between pictures show how quick the screen is.
   const sharp = sharpness()
+  const due = light ? pulse() : () => true
   let last = 0, opening = !harness
-  function idle(now) { if (!opening) return; if (last) sharp(now - last, 1, true); last = now; requestAnimationFrame(idle) }
+  function idle(now) { if (!opening) return; if (due(now, false)) { if (last) sharp(now - last, 1, true); last = now } requestAnimationFrame(idle) }
   idle(0)
-  const gpu = device(view, bundle), name = card(gpu.gl)
+  let gpu = device(view, bundle)
+  const name = card(gpu.gl)
   pace = pacer(plainName(name))
   if (byHand(name) && !harness) {
     word.textContent = 'This browser draws without your graphics card, so Leyfall will be very slow.\nTurn on hardware acceleration in its settings and open the page again.\n\nClick to go on all the same.'
@@ -265,7 +311,7 @@ async function launch() {
     return -1
   }
   function ask(what, a) {
-    if (what === 1) document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().then(() => hold.touch && screen.orientation?.lock?.('landscape')).catch(() => {})
+    if (what === 1) try { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.then(() => hold.touch && screen.orientation?.lock?.('landscape')).catch(() => {}) } catch {}
     else if (what === 2 || what === 3) net.join(a, what === 3)
     else if (what === 4) net.leave()
     else if (what === 5) copy(net.link(a))
@@ -278,7 +324,7 @@ async function launch() {
     const k = keys.data
     k.fill(0, 0, 16)
     k[0] = dt; k[1] = w; k[2] = h; k[3] = scale; k[4] = hand.at.x; k[5] = hand.at.y; k[6] = hand.at.buttons; k[7] = hand.at.inside
-    k[12] = hold.touch ? 1 : 0
+    k[12] = hold.touch ? 1 : 0; k[13] = light ? 1 : 0; k[14] = light ? Math.min(1, grains() * quality / scale) : 0
     // from 900 on: the edges a notch or a bar takes, in pixels, and five fingers: down, x, y
     hold.edges.forEach((v, i) => { k[900 + i] = v * scale })
     hand.fingers.forEach((f, i) => k.set([f.id < 0 ? 0 : 1, f.x, f.y], 904 + i * 3))
@@ -301,18 +347,23 @@ async function launch() {
     ready = 1; api.ready = true; return
   }
   gpu.early = true
-  forge(gpu, v => { ready = v }).then(() => { gpu.early = false }, fail)
-  let quality = 1, grain = 0
+  forge(gpu, v => { ready = v }).then(() => { gpu.early = false }, e => { if (!gpu.lost()) fail(e) })
+  let grain = 0, touched = 0
   opening = false; last = performance.now()
   function loop(now) {
     if (stopped) return
+    // In the menus a phone draws half as often once nobody has touched it for a while: that keeps it cool.
+    if (hand.events.length || hand.fingers.some(f => f.id >= 0)) touched = now
+    const rests = light && now - touched > 2500 && x.at_page(state) !== MATCH
+    if (!due(now, rests)) { requestAnimationFrame(loop); return }
     const gone = now - last, dt = Math.min(.1, Math.max(0, gone / 1000))
     last = now
     try {
-      const real = devicePixelRatio || 1, fine = Math.min(real, 2)
-      quality = sharp(gone, fine < 2 ? .64 : .5, ready < 1 || document.hidden)
+      const real = devicePixelRatio || 1, most = Math.min(real, light ? 3 : 2)
+      quality = sharp(gone, light ? .56 : most < 2 ? .64 : .5, ready < 1 || rests || document.hidden)
       hold.look()
-      const dpr = fine * quality, was = grain
+      // In the light picture only the world loses points; where even that is not enough the glass gets two to a point of the page.
+      const dpr = light ? quality < .7 ? Math.min(most, 2) : most : most * quality, was = grain
       // A pointer that rests stays where it is on the screen, however many pixels of the picture lie on one of the screen.
       grain = dpr / real
       if (was && grain !== was) hand.fit(grain / was)
@@ -322,7 +373,34 @@ async function launch() {
     } catch (e) { fail(e) }
   }
   requestAnimationFrame(loop)
-  document.addEventListener('visibilitychange', () => audio?.hush(document.hidden || stopped))
+  // Fingers that were down when the page went away are never lifted.
+  const seen = () => { if (document.hidden) dispatchEvent(new Event('blur')); audio?.hush(document.hidden || stopped); if (lost) mourn() }
+  document.addEventListener('visibilitychange', seen)
+  addEventListener('pageshow', seen)
+  // Phones take the graphics card away from pages out of sight. The match is not in there, so everything drawn is made again and it goes on.
+  // Where the card is not given back, only a reload helps, and the page says so.
+  let wait, lost = false
+  function mourn() {
+    clearTimeout(wait)
+    if (!document.hidden) wait = setTimeout(() => offer('The graphics card stopped and did not come back.\n\n' + (hold.touch ? 'Tap' : 'Click') + ' to open the page again.', () => location.reload()), 5000)
+  }
+  view.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = stopped = true; audio?.hush(true); say('The graphics card stopped for a moment.'); mourn() })
+  view.addEventListener('webglcontextrestored', async () => {
+    clearTimeout(wait); lost = false
+    if (ready < 1) return location.reload()
+    try {
+      say('Drawing everything again.')
+      gpu = api.gpu = device(view, bundle)
+      await forge(gpu, v => say(`Drawing everything again: ${Math.round(v * 100)}%`))
+      if (gpu.lost()) return
+      x.renew(state)
+      word.hidden = true; ready = 1
+      stopped = false; audio?.hush(document.hidden)
+      last = performance.now(); requestAnimationFrame(loop)
+    } catch (e) { if (!gpu.lost()) fail(e) }
+  })
 }
-view.addEventListener('webglcontextlost', e => { e.preventDefault(); stopped = true; api.audio?.hush(true); fail('The graphics card stopped. Reload the page to go on.') })
+const MATCH = 5            // front.AT_MATCH
+const say = text => { word.textContent = text; word.hidden = false; word.className = 'over' }
+function offer(text, then) { say(text); word.addEventListener('pointerup', then, {once:true}) }
 launch().catch(fail)

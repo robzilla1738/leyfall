@@ -1,5 +1,6 @@
 // What does a picture cost? No graphics card is at hand to ask, so this counts what is sent to one: triangles, draws, layers of the
-// whole picture, by kind of thing and by pass.
+// whole picture, by kind of thing and by pass, and the bytes that go to and from memory for whole pictures. A phone draws in tiles: what a pass
+// begins with is fetched and what it leaves is written out, unless the page says that nobody needs it. What models read from paint is not counted.
 //   node tools/weigh.mjs [PLACE ...] [file=dist/index.html] [size=1280x720] [shots=NAME] [each=1] [save=NAME]
 //     title:0-4     the five places behind the title         choose:0-9    a champion to be chosen
 //     faces         both sides face to face                  results       after the match
@@ -10,6 +11,7 @@
 //     glide         behind the title, every second of the way: the heaviest picture of each of the five places
 //     war:0-11      the heaviest picture between 6 s before one of those moments and 4 s after it; warfar the same with the lens farthest out
 //     page          seconds until the title, seconds of work in the forge, and memory
+//   phone=1 as a phone draws it: 844x390 points, or the size given in pixels at `dpr` to a point; light=0 with the picture of the desktop
 //   file=   another build to weigh      shots=NAME saves shots/weigh/NAME/PLACE.png        each=1 lists the models that cost most
 //   node tools/weigh.mjs vs A B       two measurements side by side (shots/weigh/A.json), and for each place the two pictures and what differs, eight times as strong
 import fs from 'node:fs'
@@ -18,6 +20,8 @@ import {open} from './harness.mjs'
 process.chdir(path.join(import.meta.dirname, '..'))
 const o = {file: 'dist/index.html', size: '1280x720'}, words = []
 for (const a of process.argv.slice(2)) { const [k, v] = a.split('='); if (v === undefined) words.push(a); else o[k] = v }
+const held = o.phone && {touch: 1, light: o.light ?? 1}, dpr = +(o.dpr ?? (held ? 3 : 1))
+if (held && !process.argv.some(a => a.startsWith('size='))) o.size = `${844 * dpr}x${390 * dpr}`
 const [W, H] = o.size.split('x').map(Number), DIR = 'shots/weigh'
 const list = s => String(s).split(',').flatMap(p => { const [a, b] = p.split('-').map(Number); return b === undefined ? [a] : Array.from({length: b - a + 1}, (_, i) => a + i) })
 const wire = fs.readFileSync('packages/wire/src/lib.slime', 'utf8'), consts = p => Object.fromEntries([...wire.matchAll(new RegExp(`pub const (${p}\\w+): i32 = (\\d+)`, 'g'))].map(m => [+m[2], m[1].slice(p.length).toLowerCase()]))
@@ -35,7 +39,29 @@ const listen = () => { let api
       // triangles and corners of a model, or of the pieces of it a draw names
       const of = word => { const s = g.size[word & 255], piece = word >> 8 & 255; if (!s) return
         return s.seen[word] ??= (([from, to]) => [(to - from) / 3, new Set(s.index.subarray(from, to)).size])(piece ? [s.cuts[piece], s.cuts[piece + (word >> 16) + 1]] : [0, s.cuts[0]]) }
-      g.play = (pool, tape, count, other, dry) => { const t = tape.slice(0, count), long = {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2}; let pass = 0; g.asked = []
+      // How much memory a picture moves, see above. `held`: textures and targets as the tape made them.
+      const BYTES = [4, 8, 4, 4, 16, 1, 4, 4, 4], pics = {}, stands = {}, slots = {}, FULL = globalThis.FULL
+      g.flow = {}
+      const count_flow = t => { const f = g.flow = {passes: 0, wrote: 0, read: 0, samples: 0}, of = id => pics[id]?.bytes ?? 0; let now
+        const end = () => { if (!now || now.done) return; now.done = true; const s = now.s; if (!s) { f.wrote += now.canvas; return }
+          for (const c of s.colors) f.wrote += of(c) * (s.samples > 1 ? s.samples : 1); if (s.depth >= 0 && !now.spent) f.wrote += of(s.depth) * (s.samples > 1 ? s.samples : 1); if (s.samples > 1) f.samples += (s.colors.reduce((n, c) => n + of(c), 0) + of(s.depth)) * s.samples }
+        for (let i = 0; i < t.length;) { const op = t[i++], n = k => t[i + k] | 0
+          if (op === 2) pics[n(0)] = {bytes: BYTES[n(1)] * n(2) * n(3)}
+          if (op === 5) stands[n(0)] = {colors: [n(3), n(4)].filter(c => c >= 0), depth: n(5), samples: n(6)}
+          if (op === 15) stands[n(0)] = {...stands[n(1)], colors: [n(2)], second: true}
+          if (op === 14) f.canvas = globalThis.canvasBytes = n(0) * n(1) * 4
+          if (op === 9) slots[n(0)] = n(1)
+          if (op === 6) { end(); f.passes++; const s = stands[n(0)], many = s?.samples > 1 ? s.samples : 1; now = {s, canvas: globalThis.canvasBytes}
+            if (s && !(n(1) & 5)) for (const c of s.colors) f.read += of(c) * many
+            if (s && s.depth >= 0 && !(n(1) & 2)) f.read += of(s.depth) * many }
+          if (op === 16 && now) now.spent = true
+          if (op === 7) { const s = stands[n(0)]; if (s?.samples > 1) { const all = (n(1) & 1 ? s.colors.reduce((m, c) => m + of(c), 0) : 0) + (n(1) & 2 ? of(s.depth) : 0); f.wrote += all
+              if (globalThis.SPARES) { now.done = true; if (stands[12]?.second && n(0) === 2) { f.wrote += of(s.depth) * s.samples; f.samples += of(s.depth) * s.samples } } else { end(); f.read += all * s.samples } } }
+          if (op === 4) { f.wrote += of(n(0)) / 3; f.read += of(n(0)) * 4 / 3 }
+          if (op === 11 && FULL[n(0)]) for (const [slot, id] of Object.entries(FULL[n(0)])) f.read += of(id < 0 ? slots[slot] : id)
+          i += {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 16:1, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2}[op] }
+        end(); if (pics[20]) f.read += pics[20].bytes }
+      g.play = (pool, tape, count, other, dry) => { count_flow(tape.slice(0, count)); const t = tape.slice(0, count), long = {1:3, 2:6, 3:6, 4:1, 5:7, 6:6, 7:2, 8:3, 9:2, 10:5, 11:5, 12:4, 13:4, 14:2, 15:3, 16:1, 20:5, 21:8, 22:2, 23:1, 24:3, 25:2}; let pass = 0; g.asked = []
         for (let i = 0; i < count;) { const op = t[i++], n = k => t[i + k] | 0
           if (op === 6) pass = n(0)
           if (op === 10) { const s = of(n(1)); if (s?.[0]) g.asked.push([n(0), n(1) & 255, n(4), s[0] * n(4), s[1] * n(4), pass, n(1) >> 8]) }
@@ -52,13 +78,22 @@ const listen = () => { let api
   const sizes = new WeakMap()
   wrap('bufferData', (gl, t, d) => { const b = gl.getParameter(t === 34963 ? gl.ELEMENT_ARRAY_BUFFER_BINDING : t === 35345 ? gl.UNIFORM_BUFFER_BINDING : gl.ARRAY_BUFFER_BINDING), n = typeof d === 'number' ? d : d.byteLength; held.buffers += n - (sizes.get(b) ?? 0); sizes.set(b, n) })
 }
+// What the draws over a whole picture read: binding and texture, -1 for whichever is tapped there.
+const pipes = JSON.parse(fs.readFileSync('shaders/pipes.json')).pipes, reads = {meet: [5, 6], finish: [5, 6, 7], glow_down: [5], glow_up: [5], sift: [5], skim: [5, 7], join: [5, 6, 7, 8]}
+const FULL = Object.fromEntries(pipes.map((p, i) => [i, reads[p.name] && Object.fromEntries(reads[p.name].map(s => [s, p.taps?.[s] ?? -1]))]).filter(e => e[1]))
+const before = `globalThis.FULL = ${JSON.stringify(FULL)}; globalThis.SPARES = ${fs.readFileSync(o.file, 'utf8').includes('gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER')}; (${listen})()`
+async function start() { const g = await open({width: W, height: H, scale: dpr, file: o.file, before, query: held ? `touch=1&light=${held.light}` : ''})
+  if (held) await g.page.evaluate(([w, h]) => { leyfall.hold.look = () => {}; Object.assign(leyfall.hold, {w, h, lies: false}) }, [W / dpr, H / dpr])
+  return g }
 const asked = g => g.page.evaluate(() => leyfall.gpu.asked)
+const flow = async (g, w) => { const f = await g.page.evaluate(() => leyfall.gpu.flow); return {...w, flow: f} }
 const sum = (a, f) => a.reduce((n, x) => n + f(x), 0), k = n => (n / 1000).toFixed(n < 9950 ? 1 : 0)
 function weight(rows) { const by = {}
   for (const [pipe, mesh, times, tri, corners, pass] of rows) { const n = kind(pipe, mesh), p = pass === 12 || pass === 14 ? 'effects' : part(pipe); (by[n] ??= {})[p] = (by[n][p] ?? 0) + tri }
   return {triangles: sum(rows, r => r[3]), corners: sum(rows, r => r[4]), draws: rows.length, full: rows.filter(r => r[1] < 0 && ['sky', 'finish', 'smooth', 'meet'].includes(PIPE[r[0]])).length, by} }
+const mega = n => (n / 1e6).toFixed(1)
 const PARTS = ['shadow', 'scene', 'behind', 'clear', 'mask', 'edge', 'effects']
-function tell(name, w) { console.log(`${name}: ${k(w.triangles)}k triangles, ${w.draws} draws, ${k(w.corners)}k corners`)
+function tell(name, w) { console.log(`${name}: ${k(w.triangles)}k triangles, ${w.draws} draws, ${k(w.corners)}k corners` + (w.flow ? `, ${w.flow.passes} passes, ${mega(w.flow.wrote)} MB written (${mega(w.flow.samples)} of them samples), ${mega(w.flow.read)} MB read` : ''))
   for (const [n, p] of Object.entries(w.by).map(([n, p]) => [n, p, sum(Object.values(p), x => x)]).sort((a, b) => b[2] - a[2])) { const all = sum(Object.values(p), x => x); if (all >= 500) console.log(`   ${n.padEnd(18)}${k(all).padStart(6)}k   ` + PARTS.filter(q => p[q]).map(q => `${q} ${k(p[q])}`).join(', ')) } }
 
 const CAMPS = [[-33, 8], [-31.5, -10.5], [-19.5, 1], [-8, 33], [10.5, 31.5], [-1, 19.5], [33, -8], [31.5, 10.5], [19.5, -1], [8, -33], [-10.5, -31.5], [1, -19.5], [25.5, 19.5], [-25.5, -19.5]]
@@ -98,10 +133,10 @@ async function visit(g, word, see) { const [where, rest] = word.split(':')
 async function spot(g, id) { const x = await g.call('spot_at', id, 0), y = await g.call('spot_at', id, 1); if (x < 0) throw Error('There is nothing under ' + id); await g.click(x, y, 0) }
 
 async function weigh() { const all = {}, name = o.shots ?? o.save
-  for (const word of words) { const g = await open({width: W, height: H, file: o.file, before: listen})
+  for (const word of words) { const g = await start()
     try { await visit(g, word, async place => {
       if (o.shots) { await g.shot(`${DIR}/${o.shots}/${place}`) } else await g.frames(1, 0, true)
-      const rows = await asked(g), w = all[place] = weight(rows); tell(place, w)
+      const rows = await asked(g), w = all[place] = await flow(g, weight(rows)); tell(place, w)
       if (o.each) for (const [pipe, mesh, n, tri, , , piece] of rows.slice().sort((a, b) => b[3] - a[3]).slice(0, +o.each > 1 ? +o.each : 24)) console.log(`      ${PIPE[pipe]} ${mesh}${piece ? ' piece ' + ((piece & 255) - 1) : ''}: ${n} x ${Math.round(tri / n)} = ${k(tri)}k`) }) }
     finally { await g.close() } }
   if (name) { fs.mkdirSync(DIR, {recursive: true}); const f = `${DIR}/${name}.json`, old = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f)) : {}; fs.writeFileSync(f, JSON.stringify({...old, ...all}, null, 1)) } }
@@ -123,7 +158,7 @@ async function versus(a, b) { const A = JSON.parse(fs.readFileSync(`${DIR}/${a}.
 
 /// As a player opens it, without the tools' brake on time: until the title, the work of the forge, what is held.
 async function page() { const {chromium} = (await import('node:module')).createRequire(import.meta.url)('playwright')
-  const g = await open({width: W, height: H, file: o.file, before: listen})
+  const g = await start()
   await g.run(3); await g.shot()
   const r = await g.page.evaluate(() => ({times: leyfall.times, sizes: Object.values(leyfall.gpu.size).map(s => [s.cuts[0] / 3, s.all, s.corners]), held, play: leyfall.x.memory.buffer.byteLength}))
   await g.close()

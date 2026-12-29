@@ -22,6 +22,12 @@ pub use camera.*
 
 const GLOWS: i32 = 6
 const LEYFALL: f32 = 840.0
+/// The light picture: side of the shadow map, samples of the scene, how many pixels of the scene there are for one of the effects (each way), and
+/// steps of the glow, the first a quarter as large as the scene.
+const LIGHT_SHADE: i32 = 1024
+const LIGHT_SAMPLES: i32 = 4
+const LIGHT_LOW: i32 = 2
+const LIGHT_GLOWS: i32 = 4
 /// How much of the light of the land is taken away while everybody fights, and at the height of a great blow.
 const STEP_BACK: f32 = 0.26
 const PEAK: f32 = 0.42
@@ -45,6 +51,9 @@ pub struct Stage {
     pub post: Post,         // from where it is then measured how far things are, see land
     pub level: [i32; 56], pub level_from: vec3, pub busy: bool,    // at which level each kind of creature is drawn, for which `post`, and whether anybody walks near it
     pub bare: i32,          // for tools/clarity.mjs: 1 leaves the effects out of the picture, 2 the champions; 3 both
+    pub light: bool,        // the light picture, for phones: see docs/LIGHT.md
+    pub share: f32,         // in it, how many pixels of the world there are for one of the screen, each way
+    pub tw: i32, pub th: i32,    // the size of the world's picture
 }
 /// Fills a stage that starts out as zeros.
 pub fn open_stage(mut s: Stage) {
@@ -62,8 +71,10 @@ fn tables(mut s: Stage, mut d: Deck, w: i32, h: i32) {
         d.pixels(X_WHITE, 0, 0, 1, 1, at)
         d.texture(X_BLOOM_FIELD, F_RGBA8, LAND, LAND, 1, T_LINEAR)
         d.texture(X_BONES, F_RGBA32F, 120, 192, 1, 0)
-        d.texture(X_SHADE, F_DEPTH24, 2048, 2048, 1, T_LINEAR + T_COMPARE)
-        d.target(S_SHADE, 2048, 2048, -1, -1, X_SHADE, 1)
+        let side = if s.light { LIGHT_SHADE } else { 2048 }
+        s.air.shade_size = side.to_f32()
+        d.texture(X_SHADE, F_DEPTH24, side, side, 1, T_LINEAR + T_COMPARE)
+        d.target(S_SHADE, side, side, -1, -1, X_SHADE, 1)
         d.tap(2, X_BLOOM_FIELD)
         d.tap(3, X_BONES)
         d.tap(4, X_SHADE)
@@ -71,15 +82,22 @@ fn tables(mut s: Stage, mut d: Deck, w: i32, h: i32) {
         open_yard(mut s.yard)
         faces(mut s, mut d)
     }
-    if s.w != w || s.h != h { d.canvas(w, h)
-        easel(mut s, mut d, w, h) }
+    let share = if s.light && s.share > 0.0 { s.share } else { 1.0 }
+    let tw = max((w.to_f32() * share + 0.5).trunc_i32(), 2)
+    let th = max((h.to_f32() * share + 0.5).trunc_i32(), 2)
+    if s.w != w || s.h != h || s.tw != tw || s.th != th { d.canvas(w, h)
+        easel(mut s, mut d, w, h, tw, th) }
 }
-/// Makes everything that has the size of the picture.
-fn easel(mut s: Stage, mut d: Deck, w: i32, h: i32) {
+/// Makes everything that has the size of the picture. `w` by `h` is the screen, `tw` by `th` the picture of the world on it.
+fn easel(mut s: Stage, mut d: Deck, w: i32, h: i32, tw: i32, th: i32) {
     s.w = w
     s.h = h
+    s.tw = tw
+    s.th = th
     s.air.w = w.to_f32()
     s.air.h = h.to_f32()
+    if s.light { light_easel(mut s, mut d, tw, th)
+        return }
     d.texture(X_COLOR, F_RGBA16F, w, h, 1, T_LINEAR)
     d.texture(X_DEPTH, F_DEPTH24, w, h, 1, 0)
     d.target(S_SCENE, w, h, X_COLOR, -1, X_DEPTH, 4)
@@ -89,6 +107,24 @@ fn easel(mut s: Stage, mut d: Deck, w: i32, h: i32) {
     d.target(S_WHO, w, h, X_WHO, -1, X_DEPTH, 1)
     d.target(S_MEET, w, h, X_COLOR, -1, X_DEPTH, 1)
     for i in 0..GLOWS { let k = 1 << (i + 1).to_u32()
+        d.texture(X_GLOW0 + i, F_R11G11B10F, max(w / k, 1), max(h / k, 1), 1, T_LINEAR)
+        d.target(S_GLOW0 + i, max(w / k, 1), max(h / k, 1), X_GLOW0 + i, -1, -1, 1) }
+}
+/// The same for the light picture. Its samples never leave the tiles a phone draws in; effects have a quarter of the pixels and a depth of their own.
+fn light_easel(mut s: Stage, mut d: Deck, w: i32, h: i32) {
+    d.texture(X_COLOR, F_R11G11B10F, w, h, 1, T_LINEAR)
+    d.texture(X_DEPTH, F_DEPTH24, w, h, 1, 0)
+    d.target(S_SCENE, w, h, X_COLOR, -1, X_DEPTH, LIGHT_SAMPLES)
+    let a = max(w / LIGHT_LOW, 1)
+    let b = max(h / LIGHT_LOW, 1)
+    // a little softer than that, because the picture is stretched afterwards
+    s.air.coarse = 1.3 * s.h.to_f32() / b.to_f32()
+    d.texture(X_LOW, F_DEPTH24, a, b, 1, 0)
+    d.texture(X_MAGIC, F_RGBA16F, a, b, 1, T_LINEAR)
+    d.target(S_MAGIC, a, b, X_MAGIC, -1, X_LOW, LIGHT_SAMPLES)
+    d.texture(X_WHO, F_RGBA8, a, b, 6, T_LINEAR)
+    d.target(S_WHO, a, b, X_WHO, -1, X_LOW, 1)
+    for i in 0..LIGHT_GLOWS { let k = 4 << i.to_u32()
         d.texture(X_GLOW0 + i, F_R11G11B10F, max(w / k, 1), max(h / k, 1), 1, T_LINEAR)
         d.target(S_GLOW0 + i, max(w / k, 1), max(h / k, 1), X_GLOW0 + i, -1, -1, 1) }
 }
@@ -210,7 +246,7 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     put_thing(mut d, at + still * 16, vec4(0.0, 0.0, 0.0, 1.0), vec4(0.0, 1.0, -1.0, 0.0), vec4(1.0), vec4(0.0, 0.0, 0.0, 1.0))
     d.buffer(B_FIGURES, at, (still + 1) * 16)
     // in a match everything keeps its level, however the lens moves
-    reap(mut s.yard, mut d, Outlook { view: s.air.view, shade: s.air.shade, reach: s.air.shade_reach, key: s.air.key, post: s.post, middle: if s.nobody { OFF } else { NEVER }, far: if s.nobody { FAR_OFF } else { NEVER }, wide: s.w.to_f32() / s.h.to_f32() }, w.land)
+    reap(mut s.yard, mut d, Outlook { view: s.air.view, shade: s.air.shade, reach: s.air.shade_reach, key: s.air.key, post: s.post, middle: if s.nobody { if s.light { OFF * 0.5 } else { OFF } } else if s.light { 0.0 } else { NEVER }, far: if s.nobody { if s.light { FAR_OFF * 0.6 } else { FAR_OFF } } else { NEVER }, wide: s.w.to_f32() / s.h.to_f32() }, w.land)
     levels(mut s)
     let level = s.level
     fx.wyrm.follow(mut s.fx, s.troupe)
@@ -248,10 +284,11 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
         d.draw(P_FLORA, level_whole(m, MIDDLE), B_FLORA, s.yard.flora_at[i * 4usize + 1usize], s.yard.flora_n[i * 4usize + 1usize]) }
     d.bare(P_SKY, 3, -1, 0, 1)
     d.draw(P_WATER, MESH_WATER, B_FIGURES, still, 1)
-    if s.bare & 1 != 0 { d.draw(P_FOOT, level_whole(MESH_DISC, MIDDLE), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n) }
+    // in the light picture the rings under feet need the pixels of the scene, or their edges look like stairs
+    if s.light || s.bare & 1 != 0 { d.draw(P_FOOT, level_whole(MESH_DISC, MIDDLE), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n) }
     ghosts(s.troupe, first, level, mut d)
     d.resolve(S_SCENE, true, true)
-    if s.bare & 1 == 0 { magic(s, level, mut d) }
+    if s.light { light_magic(s, level, mut d) } else if s.bare & 1 == 0 { magic(s, level, mut d) }
     finish(mut s, mut d, S_SCREEN, vec4(0.0, 0.0, 1.0, 1.0), 1.0)
 }
 /// Effects get a picture of their own. Then it meets the scene, and the rings under feet lie on top:
@@ -272,6 +309,24 @@ fn magic(s: Stage, level: [i32; 56], mut d: Deck) {
     d.bare(P_MEET, 3, -1, 0, 1)
     d.tap(7, X_PIGMENT)
     d.draw(P_FOOT, level_whole(MESH_DISC, MIDDLE), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)
+}
+/// The same with a quarter of the pixels; `light_finish` lays it over the scene.
+fn light_magic(s: Stage, level: [i32; 56], mut d: Deck) {
+    let none = vec4(0.0)
+    let shown = s.bare & 1 == 0
+    d.pass(S_MAGIC, 3, none)
+    if shown { d.bare(P_SIFT, 3, -1, 0, 1)
+        marks(s.fx, mut d)
+        motes(s.fx, mut d)
+        // the rings are in the scene already, sharp; where effects cover them they show through
+        d.draw(P_OVER, level_whole(MESH_DISC, MIDDLE), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n) }
+    d.resolve(S_MAGIC, true, false)
+    d.pass(S_WHO, 3, none)
+    if shown { d.bare(P_SIFT, 3, -1, 0, 1)
+        for i in 0..s.troupe.roll_n { let m = s.troupe.roll[i.to_usize()]
+        d.draw(P_WHO, level_whole(m, level[m.to_usize()]), B_FIGURES, s.troupe.roll_first + i, 1) } }
+    d.spent(S_WHO)
+    d.mips(X_WHO)
 }
 /// What one can see through, what fades and what falls apart: first only its depth, so nobody sees his own back through his chest.
 fn ghosts(t: Troupe, first: usize, level: [i32; 56], mut d: Deck) {
@@ -370,6 +425,10 @@ fn pose_alone(mut s: Stage, mut d: Deck, who: Sitter) {
     d.draw(P_HOLLOW, who.mesh, B_FIGURES, 0, 1)
     d.draw(P_GHOST, who.mesh, B_FIGURES, 0, 1)
     d.resolve(S_SCENE, true, true)
+    if s.light { d.pass(S_MAGIC, 3, vec4(0.0))
+        d.resolve(S_MAGIC, true, false)
+        d.pass(S_WHO, 1, vec4(0.0))
+        d.mips(X_WHO) }
 }
 /// Paints the heads of the ten champions into X_FACES, four to a row, FACE pixels each, champion 0 at the top left (v = 0, like every picture).
 /// Done once by itself before the first picture.
@@ -377,7 +436,7 @@ pub fn faces(mut s: Stage, mut d: Deck) {
     d.texture(X_FACES, F_RGBA8, FACE * 4, FACE * 4, 0, T_LINEAR)
     d.target(S_FACES, FACE * 4, FACE * 4, X_FACES, -1, -1, 1)
     d.pass(S_FACES, 1, vec4(0.0, 0.0, 0.0, 1.0))
-    easel(mut s, mut d, FACE, FACE)
+    easel(mut s, mut d, FACE, FACE, FACE, FACE)
     let keep = s.air.lens
     let edge = s.air.vignette
     s.air.vignette = 1.0
@@ -435,6 +494,8 @@ pub fn curtain(mut s: Stage, mut d: Deck, width: i32, height: i32) {
 }
 /// Glow, tone and colour: from the scene to the screen, or to a part of target `to` (offset and size, 0..1).
 fn finish(mut s: Stage, mut d: Deck, to: i32, part: vec4, blur: f32) {
+    if s.light { light_finish(s, mut d, to, part)
+        return }
     let none = vec4(0.0)
     // level 0 is the picture itself at half size; what glows is picked out on the way to level 1
     for i in 0..GLOWS { let k = (1 << i.to_u32()).to_f32()
@@ -455,4 +516,27 @@ fn finish(mut s: Stage, mut d: Deck, to: i32, part: vec4, blur: f32) {
     d.pass(to, 0, none)
     d.bare(P_FINISH, 3, -1, 0, 1)
     d.tap(7, X_PIGMENT)
+}
+/// The same for the light picture: effects, champions, glow and tone meet in one last pass that has all the pixels of the screen.
+fn light_finish(s: Stage, mut d: Deck, to: i32, part: vec4) {
+    let none = vec4(0.0)
+    let w = s.tw.to_f32()
+    let h = s.th.to_f32()
+    knobs(mut d, vec4(1.0 / w, 1.0 / h, 1.15, 0.0), none, none, none)
+    d.pass(S_GLOW0, 4, none)
+    d.bare(P_SKIM, 3, -1, 0, 1)
+    for i in 1..LIGHT_GLOWS { let k = (1 << i.to_u32()).to_f32()
+        knobs(mut d, vec4(k / w, k / h, 0.0, 0.0), none, none, none)
+        d.tap(5, X_GLOW0 + i - 1)
+        d.pass(S_GLOW0 + i, 4, none)
+        d.bare(P_GLOW_DOWN, 3, -1, 0, 1) }
+    for j in 0..LIGHT_GLOWS - 1 { let i = LIGHT_GLOWS - 1 - j
+        let k = (4 << i.to_u32()).to_f32()
+        knobs(mut d, vec4(k / w, k / h, 0.72, 0.0), none, none, none)
+        d.tap(5, X_GLOW0 + i)
+        d.pass(S_GLOW0 + i - 1, 0, none)
+        d.bare(P_GLOW_UP, 3, -1, 0, 1) }
+    knobs(mut d, part, vec4((s.th / LIGHT_LOW).to_f32() / 720.0, 0.0, 0.0, 0.0), none, none)
+    d.pass(to, if to == S_SCREEN { 4 } else { 0 }, none)
+    d.bare(P_JOIN, 3, -1, 0, 1)
 }
