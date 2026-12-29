@@ -20,11 +20,13 @@ const HAND: f32 = 0.62         // where the hand is with the arm in
 const BACK: f32 = 24.0         // how fast it comes back with nothing in it
 const SPIT: f32 = 4.5          // how far he spits
 const BREATH: f32 = 0.17       // and how long he draws breath for it
+pub const SLICK: f32 = 1.0      // seconds a foe he spat out cannot be held or moved again
 const GULP: f32 = 0.6          // and how far somebody is drawn in within a tick, at most
 const SMALL: f32 = 0.62        // how much of somebody is left inside him
 const BIG: f32 = 1.42
 const SPLASH: f32 = 2.2
-pub const DROPLET: f32 = 0.030  // share of his health that one gives back
+pub const DROPLET: f32 = 0.030  // share of his health that one gives back at most
+pub const TORN: f32 = 0.6       // and share of the blow that tore it off
 const SHED: f32 = 1.1          // seconds between two droplets
 const MOST: i32 = 5
 const DROP: f32 = 9.0          // seconds a droplet lasts: it lies, hops after him, and tires
@@ -45,11 +47,11 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.base = per(rank, 75.0, 45.0)
             a.by_magic = 0.50
             a }
-        1 => { let mut a = ability_new(aim(AIM_ANY, 1.9, 0.0), 60.0, per(rank, 12.5, -1.0), 0.24)
+        1 => { let mut a = ability_new(aim(AIM_ANY, 1.9, 0.0), 60.0, per(rank, 14.5, -1.1), 0.24)
             a.aim.holds = true
-            a.base = per(rank, 85.0, 45.0)
-            a.by_magic = 0.55
-            a.a = 1.4       // seconds inside
+            a.base = per(rank, 100.0, 55.0)
+            a.by_magic = 0.60
+            a.a = 1.1       // seconds inside
             a.b = SPIT
             a }
         2 => { let mut a = ability_new(aim(AIM_DASH, 7.0, 2.1), 60.0, per(rank, 12.7, -1.1), 0.30)
@@ -57,7 +59,7 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.aim.holds = true
             a.base = per(rank, 75.0, 45.0)
             a.by_magic = 0.50
-            a.a = 0.75      // tossed
+            a.a = 0.6       // tossed
             a.b = 0.04      // share of his health that comes down with him
             a }
         _ => { let mut a = ability_new(aim(AIM_SELF, 0.0, 3.4), 100.0, per(rank, 120.0, -15.0), 0.35)
@@ -145,14 +147,17 @@ fn swallow(mut w: World, me: i32, c: Cast) {
     if !friend { harm(mut w, me, g, c.harm, H_MAGIC, W, 0) }
     // the great beasts are too much for him
     if !goes || !live(w, g) { return }
-    w.units[me].own[4] = c.a.a
     w.units[me].own[5] = 0.0
     w.units[me].own[6] = 0.0
     w.units[me].tag[0] = g + 1
     break_off(mut w, g)
     w.units[g].dash_t = 0.0
+    w.units[g].state[S_STUN] = 0.0
     if friend { give(mut w, g, S_SAFE, c.a.a + 0.1, 1.0, me) } else { give(mut w, g, S_STUN, c.a.a, 1.0, me) }
-    arm(mut w, me, W, c.a.a - BREATH)
+    // whoever is hard to hold is out again sooner
+    let long = if friend { c.a.a } else { w.units[g].state[S_STUN] }
+    w.units[me].own[4] = long
+    arm(mut w, me, W, long - BREATH)
 }
 /// Somebody inside goes where he goes.
 fn digest(mut w: World, me: i32) {
@@ -186,7 +191,8 @@ fn digest(mut w: World, me: i32) {
     if left > 0.0 { return }
     let_out(mut w, me)
     lengthen(mut w, me, 0.8)
-    dash(mut w, g, to, SPIT, 11.0, D_FORCED + D_LEAP + D_OVER)
+    let t = dash(mut w, g, to, SPIT, 11.0, D_FORCED + D_LEAP + D_OVER)
+    if w.units[g].team != w.units[me].team { give(mut w, g, S_STEADY, t + SLICK, 1.0, me) }
     tell(mut w, me, 3, p, to)
 }
 fn let_out(mut w: World, me: i32) {
@@ -203,6 +209,10 @@ fn let_out(mut w: World, me: i32) {
 pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {
     if !is_champ(w, by) || w.units[me].own[11] > 0.0 || w.units[me].own[10] > 0.0 || w.units[me].hp <= 0.0 { return }
     if children(w, me, CHILD_SLIMELING).n + children(w, me, CHILD_PUDDLE).n >= MOST { return }
+    let most = DROPLET * w.units[me].hp_max
+    let worth = min(most, amount * TORN)
+    // a scratch tears nothing off
+    if worth < most * 0.25 { return }
     w.units[me].own[11] = SHED
     let p = w.units[me].pos
     let dir = turned(dir2(p - w.units[by].pos), w.dice.span(-1.3, 1.3))
@@ -213,6 +223,7 @@ pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {
     // no pillar of light for a droplet: `child` has just told of its coming
     if w.events[max(w.event_n - 1, 0)].kind == E_SPAWN { w.event_n -= 1 }
     w.units[d].sight = 2.0
+    w.units[d].own[4] = worth
     let q = w.units[d].pos
     let f = bearing(p - q)
     w.units[d].face = f
@@ -225,7 +236,7 @@ fn follow(mut w: World, me: i32, d: i32) {
     let q = w.units[d].pos
     let far = dist(p, q)
     if age > 0.4 && far < w.units[me].radius + 0.75 { dismiss(mut w, d)
-        let x = DROPLET * w.units[me].hp_max
+        let x = w.units[d].own[4]
         mend(mut w, me, x, me)
         tell(mut w, me, 0, q, dir2(p - q))
         return }
@@ -260,7 +271,9 @@ pub fn fall(mut w: World, me: i32) -> bool {
     w.units[me].dash_t = 0.0
     stand(mut w, me, PUDDLE)
     show(mut w, me, A_IDLE, 0.0)
-    let p = w.units[me].pos
+    // struck down in the middle of a leap he melts on open ground, not in the rock below
+    let p = open_spot(w, w.units[me].pos, w.units[me].radius)
+    w.units[me].pos = p
     tell(mut w, me, 1, p, vec2(0.0, 0.0))
     true
 }

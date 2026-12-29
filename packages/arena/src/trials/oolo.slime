@@ -49,14 +49,35 @@ pub fn trial(mut w: World, mut t: Tally) {
     expect(mut t, w.units[0].pos.y > 3.5 && w.units[0].state[S_STUN] <= 0.0 && w.units[ME].own[4] <= 0.0, "pressed again he spits toward the pointer ({w.units[0].pos.y:.2})")
     halt_all(mut w)
     // without a second press they come out by themselves
+    grown(mut w, 0, 9)
     put(mut w, 9, HERE)
     put(mut w, 0, vec2(2.0, 0.0))
-    wait(mut w, 0.3)
+    wait(mut w, 1.0)
     bid(mut w, 9, O_CAST, W, 0, vec2(2.0, 0.0))
-    wait(mut w, 1.5)
+    wait(mut w, 1.2)
     let still = w.units[0].state[S_STUN] > 0.0
-    wait(mut w, 0.8)
-    expect(mut t, still && w.units[0].state[S_STUN] <= 0.0 && w.units[0].pos.x > 3.4 && close_to(w.units[0].grow, 1.0, 0.05), "after 1.4 seconds they come out by themselves, whole again")
+    wait(mut w, 0.6)
+    expect(mut t, still && w.units[0].state[S_STUN] <= 0.0 && w.units[0].pos.x > 3.4 && close_to(w.units[0].grow, 1.0, 0.05), "after 1.1 seconds they come out by themselves, whole again")
+    // slippery: he cannot hold the same one again at once
+    halt_all(mut w)
+    let at = w.units[0].pos
+    let k = w.units[0].hp
+    put(mut w, 9, at - vec2(1.6, 0.0))
+    bid(mut w, 9, O_CAST, E, -1, at)
+    let mut up = false
+    for _ in 0..24 { step_on(mut w)
+        up = up || w.units[0].state[S_TOSS] > 0.0 }
+    expect(mut t, !up && w.units[0].hp < k - 50.0, "whom he spat out is struck by the bounce but not tossed ({up}, {k - w.units[0].hp:.0})")
+    halt_all(mut w)
+    // whoever is gone before he closes his mouth is not swallowed
+    grown(mut w, 0, 9)
+    put(mut w, 9, HERE)
+    put(mut w, 0, vec2(2.0, 0.0))
+    wait(mut w, 1.0)
+    bid(mut w, 9, O_CAST, W, 0, vec2(2.0, 0.0))
+    put(mut w, 0, vec2(7.0, 0.0))
+    wait(mut w, 0.6)
+    expect(mut t, w.units[0].state[S_STUN] <= 0.0 && w.units[0].pos.x > 6.5 && w.seats[ME].cool[W] <= 0.0, "a blink gets away from Swallow, and it is not spent")
     halt_all(mut w)
     // Swallow a friend: nothing can hurt it
     put(mut w, 0, vec2(20.0, 20.0))
@@ -104,10 +125,14 @@ pub fn trial(mut w: World, mut t: Tally) {
     wait(mut w, 7.0)
     expect(mut t, close_to(w.units[ME].hp_max, most, 1.0) && w.units[ME].grow < 1.05, "after eight seconds he is himself again")
     // Soft Body: struck he sheds a droplet, and it comes back to him
+    grown(mut w, 0, 9)
     put(mut w, 0, vec2(5.0, 0.0))
     put(mut w, other, vec2(20.0, 15.0))
     for d in children(w, 9, CHILD_SLIMELING).id { if d > 0 { dismiss(mut w, d) } }
     w.units[ME].hp = w.units[ME].hp_max * 0.5
+    let _ = harm(mut w, 0, 9, 10.0, H_TRUE, ASIDE, 0)
+    wait(mut w, 0.1)
+    expect(mut t, children(w, 9, CHILD_SLIMELING).n == 0, "a scratch tears no droplet off")
     bid(mut w, 0, O_HIT, 0, 9, HERE)
     let mut n = 0
     while children(w, 9, CHILD_SLIMELING).n == 0 && n < 60 { step_on(mut w)
