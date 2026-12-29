@@ -32,6 +32,35 @@ Orders wait in the desk until a step takes them, however many pictures lie betwe
 
 **When the rules change**, change `packages/hud/src/facts.slime` and nothing else: how a slot is aimed, what it costs, ranks by level, experience, prices, what a champion should buy. It guesses all that from `docs/BIBLE.md`; wherever the rules have a function of their own, call that one. Ability words come from `lore.ability_text`, and from `ability_line` while that is empty.
 
+## Over a fight
+
+In half a second one has to see: where am I, who is with me and who against me, which champion is which, who is about to fall. Everything over the world serves that, and what does not steps back.
+
+**When it steps back.** `desk.fighting()` is true while champions within 15 of the player have hurt each other in the last 2.5 seconds; `desk.clash` follows it softly from 0 to 1, and `desk.fought[seat]` is how long ago that champion last dealt or took a blow. Both come out of the events (`notice.slime`), nobody has to report anything. Whatever new thing comes over the world asks `clash` first.
+
+**Whose bar is whose** (`heads.slime`). A champion has a plate: head, health, mana, level, 172 by 50; the player's own is 212 by 58 (`PLATE`, `OWN_PLATE`).
+
+| | the player | a friend | a foe |
+|---|---|---|---|
+| head | round, white and gold | round, in the colour of the side | cut, red (`FOE`), whichever side that is |
+| health | green, with a golden point below | colour of the side | colour of the side in a red case |
+| under a quarter (`LOW`) | red | throbs | red, beating, light around it |
+| one blow of mine is enough | | | gold |
+
+- **Never on each other** (`room.slime`). Every picture the glass clears a `Room` and takes the places that are fixed: panels, bars of great beasts. Then plates look for theirs in this order: the player, who never moves aside, foes, friends. `room.aside(r, was, held, lean)` gives the nearest free place; it changes to another one only for a clear gain (`stay`), so nothing flickers when two walk past each other. A `Slide` carries the plate there; one that has to pass another goes under it. A plate more than about 24 away has a tail to its head. Faces are *spare*: covered only if there is no other way.
+- **Above the bar** at most three signs, the gravest first and larger (`state_at` for the order, `matters` for which): what holds or guards somebody, never mere profit. Everything else is under the pointer. At the right end the magic it carries, glowing if the player has a different one ready.
+- **The name** only when it is quiet (4 s without a blow) or under the pointer. The head says it faster.
+- **Small bars**: threads. None at full health, none for one's own minions during a fight, none under or over a plate; golden ones, where one blow is enough, go below the plate instead.
+- **At the edge of the picture**, a champion who fights just outside of it: head, health, a point the way it is (`outside`).
+
+**Numbers** (`numbers.slime`): `count(mut desk, NUM_..., sort, target, at, amount)`. Only what the player does and suffers. What falls on one victim in quick order (0.95 s) is one number that grows. A crit or a blow of 13% of all health stands apart, larger. Mine to the right of the victim, what I suffer red to my left, and through the same `Room`: never on a bar, on a face only if there is no other way. None for minions during a fight.
+
+**Words**: `desk.word(WORD_SURGE, magic, mine)`. For the one who set a Surge off (`surge_name`, in its colour) and the one it hit (`surge_felt`, red). Two at most, above the hand and above the row of what one is under, whose height `states_row` in `plan.slime` gives. Everybody else sees the sign burst at the bar of whoever it hit. A takedown is `WORD_FALL` while a foe is still near.
+
+**The announcer** waits while the player fights, 7 seconds at most (`PATIENCE`). Then what is about people is dropped, because the news has it, and the rest becomes a slip above the news. **Hints** do not begin in a fight; one that a fight cuts short in its first five seconds comes again later.
+
+**The red edge** when nearly dead is a rim. Never let it reach a champion.
+
 ## Drawing with `Pen`
 
 Units: the screen is about 1000 high and at least 1240 wide, whatever its size (`pen.w`, `pen.h`). `pen.px` is one pixel. Nothing is kept: draw everything every picture, back to front. `pen.fade` makes all that follows fainter; put it back to 1.
@@ -39,7 +68,7 @@ Units: the screen is about 1000 high and at least 1240 wide, whatever its size (
 - **Sheets**: `plate(r, enamel())` with the fields of `Enamel` changed at will: corners, two colours, the gold line, how that line fades (`FADE_*`), a second line, light from within. `pit()` is a hollow. `fill`, `frame`, `shadow` below, `shine` around, `glow` a pool of light, `gloom` a pool of dusk (put it behind words that stand on the world).
 - **Corners**: `corners(a, b, c, d)` of `C_SHARP C_ROUND C_CUT C_SCOOP C_STEP C_SOFT C_NICK C_SLIDE`. `magic_corners(m)` is how each magic frames its own.
 - **Light and gold**: `vessel` a crystal that fills (health, mana, any bar), `hoop` part of a ring, `sweep` a wait, `gem`, `wire` a tapering curve, `rule` a straight line, `contest` the land bar, `chart` the map, `verge` the edge of the screen.
-- **Pictures**: `sign(r, SG_..., ink)` free, `sign_in` cut to a shape, `token` whichever of the two the sign needs, `face(r, champion, ...)`.
+- **Pictures**: `sign(r, SG_..., ink)` free, `sign_in` cut to a shape, `token` whichever of the two the sign needs, `face(r, champion, ...)`, `face_near(r, champion, part, ...)` for the head alone.
 - **Colours** are in `tones.slime`: `GOLD GOLD_LIGHT GOLD_DEEP CREAM QUIET FAINT COIN GOOD BAD`, `side_ink(team)`, `magic_ink(m)`, `magic_light`, `magic_deep`; `thin`, `deepen`, `mingle`, `tint(0xrrggbb, a)`.
 
 **Words.** Three hands, all drawn here: `carved` and `gilded` for titles, `plain` to read, `strong` for names and numbers. `.middle() .right() .edged() .lit(colour)`. `text(x, base, look, s)`, `text_in(rect, look, s)`, `fit` makes a look small enough, `prose(x, top, width, look, s)` breaks lines and returns the height; numbers and words such as *Surge*, *Bloom* or *heal* take their colour by themselves (`learn` in `draw.slime`). Put names of things through `text`, not `prose`, or "The Long Dusk" turns blue.
@@ -66,7 +95,7 @@ hud.settings(mut desk, mut pen, mut deck, r)     the whole page of settings, 560
 
 ## Painting a sign
 
-Numbers are in `packages/pane/src/signs.slime` (sixteen across, twelve down, 128 pixels; 190 and 191 are free, more need another row: `SIGN_ROWS`). The arm that paints it is in `packages/forge/src/signs/`: `marks` (magics, surges, types, spells, stats, pings, states), `relics`, `sigils`, `kessa`, `mossgar`, `others`. The sheet of paper is 100 by 100, y upward.
+Numbers are in `packages/pane/src/signs.slime` (sixteen across, thirteen down, 128 pixels; 194 to 207 are free, more need another row: `SIGN_ROWS`, and room for it in the workers, `corners` in `web/host.mjs`). The arm that paints it is in `packages/forge/src/signs/`: `marks` (magics, surges, types, spells, stats, pings, states), `relics`, `sigils`, `kessa`, `mossgar`, `others`. The sheet of paper is 100 by 100, y upward.
 
 ```
 3 => { ground_of(mut e, 3, 50.0, 50.0)                 // a painted ground; leave it out for a sign that stands alone
@@ -95,10 +124,12 @@ Letters: `carved_face.slime` and `plain_face.slime` in pane, one arm for each ch
 ```
 node tools/shoot.mjs 1280x720 run:0.4 call:moment,SEAT,CHAMPION,MOOD run:0.6 shot:a
    mood   0 a fight  1 nearly dead  2 fallen  3 sigils to choose  4 points to spend  5 at the spring  6 going home  7 E armed  8 stunned
-call:uproar,N   0 blows and a Surge  1 a takedown  2 three at once  3 a tower  4 the Wyrm  5 the Leyfall  6 a level  7 pings  8 news  9 what killed me  10 victory  11 defeat  100+n a line of the announcer
+          20+n   n champions on one spot, with every sort of state on them (22, 24, 26, 30)
+call:uproar,N   0 blows and a Surge  1 a takedown  2 three at once  3 a tower  4 the Wyrm  5 the Leyfall  6 a level  7 pings  8 news  9 what killed me  10 victory  11 defeat  12 two who fight just outside the picture  100+n a line of the announcer
 call:hint,N     one of the hints          call:thaw   lets time run on
 call:gallery,N  0 letters  1 small print  2 shapes  3 large letters  4-7 signs  8 pieces  9 portraits
 key:p hold:tab key:esc hold:g at:510,642
+node tools/bars.mjs seeds=3 until=300     plays matches without drawing and tells whether bars touched and how calmly they moved
 node tools/hands.mjs                      presses keys and buttons without a browser and checks the orders, two seconds
 ```
 

@@ -9,7 +9,7 @@ use crate.notice.*
 
 // ---------------------------------------------------------------- news
 pub fn feed(mut d: Desk, w: World, mut pen: Pen, seat: i32) {
-    let mut y = 74.0
+    let mut y = 74.0 + SLIP_HIGH * d.slip
     for i in 0usize..7usize { if d.news[i].kind == 0 { continue }
         d.news[i].age += pen.dt
         let n = d.news[i]
@@ -58,34 +58,97 @@ pub fn bust(mut pen: Pen, w: World, i: i32, x: f32, y: f32, size: f32, fallen: b
 
 // ---------------------------------------------------------------- the announcer
 const LONG: f32 = 3.4
+const PATIENCE: f32 = 7.0       // seconds a line waits for a fight to end
+fn big_line(w: World, b: Banner, seat: i32) -> String {
+    match b.kind {
+        0 => say_big(b.a).to_string(),
+        1 => { let who = champ_name(w.seats[b.b.to_usize()].champ)
+            "{who} has fallen" }
+        2 => multi_name(b.b).to_string(),
+        3 => { let who = champ_name(w.seats[b.a.to_usize()].champ)
+            let what = streak_name(b.b)
+            "{who} {what}" }
+        4 => "A Spire has fallen".to_string(),
+        5 => { let who = side_name(b.team)
+            let what = camp_name(b.a)
+            if b.a == 4 { "{who} has slain the Wyrm" } else { "{who} has felled {what}" } }
+        6 => if b.a == 4 { "The Wyrm has risen".to_string() } else { "Hollowhorn walks".to_string() },
+        7 => if b.team == seat / 5 { "Victory".to_string() } else { "Defeat".to_string() },
+        _ => "First to fall".to_string(),
+    }
+}
+fn small_line(w: World, b: Banner, seat: i32) -> String {
+    match b.kind {
+        0 => say_small(b.a).to_string(),
+        2 => { let who = champ_name(w.seats[b.a.to_usize()].champ)
+            if b.a == seat { "Nobody stands in your way".to_string() } else { "Taken down by {who}" } }
+        3 => { let many = b.b
+            "{many} taken without falling" }
+        4 => if b.team == seat / 5 { "It was one of yours".to_string() } else { "The way lies open".to_string() },
+        5 => if b.a == 4 { let gift = gift_text(b.b)
+            let m = magic_name(b.b)
+            "Gift of {m}: {gift}" } else { "The Hollow Crown: strong minions and wide Bloom for 120 s".to_string() },
+        6 => if b.a == 4 { let m = magic_name(b.b)
+            "It carries {m}. Its gift stays with those who slay it" } else { "Whoever fells it wears the Hollow Crown".to_string() },
+        8 => { let who = champ_name(w.seats[b.a.to_usize()].champ)
+            let what = champ_name(w.seats[b.b.to_usize()].champ)
+            "{who} has taken down {what}" }
+        _ => "".to_string(),
+    }
+}
+fn banner_ink(b: Banner) -> vec4 { if b.kind == 0 { tint(0xc8a4ffu32, 1.0) } else if b.kind == BIG_TOWER { side_ink(1 - b.team) } else if b.kind == BIG_WAKE && b.a == 4 || b.kind == BIG_BEAST && b.a == 4 { magic_ink(b.b) } else if b.team == 0 || b.team == 1 { side_ink(b.team) } else { GOLD_LIGHT } }
+fn of_people(b: Banner) -> bool { b.kind == BIG_TAKEDOWN || b.kind == BIG_MULTI || b.kind == BIG_STREAK || b.kind == BIG_FIRST_FALL }
 pub fn banner(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    d.slip = near(d.slip, 0.0, pen.dt * 3.0)
     // one at a time, the oldest first
     let mut at = -1
     let mut most = -1.0
+    let mut waiting = 0
     for i in 0..6 { let b = d.banners[i.to_usize()]
-        if b.live && (b.age > most) { most = b.age
+        if !b.live { continue }
+        // below zero a word still waits for its moment
+        if b.age < 0.0 { d.banners[i.to_usize()].age = min(b.age + pen.dt, 0.0)
+            continue }
+        waiting += 1
+        if b.age + b.waits * 0.001 > most { most = b.age + b.waits * 0.001
             at = i } }
     if at < 0 { return }
-    let mut waiting = 0
-    for i in 0usize..6usize { if d.banners[i].live { waiting += 1 } }
+    let i = at.to_usize()
+    let last = d.banners[i].kind == BIG_END
+    // nothing is said across a fight
+    if d.fighting() && !last && !d.banners[i].small {
+        if d.banners[i].age > 0.0 && d.clash >= 1.0 { if d.banners[i].age > 1.8 { d.banners[i].live = false
+                return }
+            d.banners[i].age = 0.0 }
+        if d.banners[i].age == 0.0 { for j in 0usize..6usize { d.banners[j].waits += pen.dt }
+            if d.banners[i].waits < PATIENCE { return }
+            // the news has told of the fallen long ago
+            if of_people(d.banners[i]) && d.banners[i].b < 3 { d.banners[i].live = false
+                return }
+            d.banners[i].small = true } }
     let hurry = if waiting > 2 { 1.8 } else if waiting > 1 { 1.3 } else { 1.0 }
-    d.banners[at.to_usize()].age += pen.dt * hurry
-    let b = d.banners[at.to_usize()]
-    let last = b.kind == BIG_END
-    let long = if last { 9.0 } else if b.kind == 0 { LONG + 1.4 } else { LONG }
-    if b.age > long { d.banners[at.to_usize()].live = false
+    d.banners[i].age += pen.dt * hurry
+    let b = d.banners[i]
+    let long = if last { 9.0 } else if b.small { 5.0 } else if b.kind == 0 { LONG + 1.4 } else { LONG }
+    if b.age > long { d.banners[i].live = false
         return }
     if d.page != PAGE_NONE || d.scores { return }
+    let ink = banner_ink(b)
+    let head = big_line(w, b, seat)
+    let foot = small_line(w, b, seat)
+    if b.small { let up = ease_out(sat(b.age / 0.35)) * ramp(long, long - 0.4, b.age)
+        d.slip = up
+        slip(mut pen, head, foot, ink, up)
+        return }
     let t = b.age
     let enter = ease_out(sat(t / 0.45))
     let leave = ramp(long, long - 0.55, t)
     let grand = b.kind == 0 || b.kind == BIG_BEAST || b.kind == BIG_TOWER || b.kind == BIG_WAKE
     let size = if last { 128.0 } else if grand { 50.0 } else { 42.0 }
-    let ink = if b.kind == 0 { tint(0xc8a4ffu32, 1.0) } else if b.kind == BIG_TOWER { side_ink(1 - b.team) } else if b.kind == BIG_WAKE && b.a == 4 || b.kind == BIG_BEAST && b.a == 4 { magic_ink(b.b) } else if b.team == 0 || b.team == 1 { side_ink(b.team) } else { GOLD_LIGHT }
     let x = pen.w * 0.5
-    let faces = b.kind == BIG_TAKEDOWN || b.kind == BIG_MULTI || b.kind == BIG_STREAK || b.kind == BIG_FIRST_FALL
+    let faces = of_people(b)
     let y = if last { pen.h * 0.42 } else { p.calm + if faces { 62.0 } else { 14.0 } - 12.0 * (1.0 - leave) }
-    pen.fade = enter * leave
+    pen.fade = enter * leave * if last { 1.0 } else { 1.0 - d.clash }
     // dusk gathers behind the words
     if !last { pen.gloom(x, y - if faces { 40.0 } else { 6.0 }, 1300.0, if faces { 330.0 } else { 220.0 }, 0.62) }
     if last { // the side that won rises behind its word
@@ -108,44 +171,13 @@ pub fn banner(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     l.air = 2.0 + 5.0 * enter + 1.6 * t / long
     l.edge = vec4(0.05, 0.02, 0.10, 0.9)
     l.halo = thin(ink, 0.65)
-    let mut half = 0.0
-    // one line for each kind of thing worth saying
-    match b.kind {
-        0 => { half = say(mut pen, l, x, y, say_big(b.a))
-            under(mut pen, x, y, say_small(b.a)) }
-        1 => { let who = champ_name(w.seats[b.b.to_usize()].champ)
-            half = say(mut pen, l, x, y, "{who} has fallen") }
-        2 => { let who = champ_name(w.seats[b.a.to_usize()].champ)
-            half = say(mut pen, l, x, y, multi_name(b.b))
-            if b.a == seat { under(mut pen, x, y, "Nobody stands in your way") } else { under(mut pen, x, y, "Taken down by {who}") } }
-        3 => { let who = champ_name(w.seats[b.a.to_usize()].champ)
-            let what = streak_name(b.b)
-            let many = b.b
-            half = say(mut pen, l, x, y, "{who} {what}")
-            under(mut pen, x, y, "{many} taken without falling") }
-        4 => { let own = b.team == seat / 5
-            half = say(mut pen, l, x, y, "A Spire has fallen")
-            under(mut pen, x, y, if own { "It was one of yours" } else { "The way lies open" }) }
-        5 => { let who = side_name(b.team)
-            let what = camp_name(b.a)
-            half = say(mut pen, l, x, y, if b.a == 4 { "{who} has slain the Wyrm" } else { "{who} has felled {what}" })
-            if b.a == 4 { let gift = gift_text(b.b)
-                let m = magic_name(b.b)
-                under(mut pen, x, y, "Gift of {m}: {gift}") } else { under(mut pen, x, y, "The Hollow Crown: strong minions and wide Bloom for 120 s") } }
-        6 => { let m = magic_name(b.b)
-            half = say(mut pen, l, x, y, if b.a == 4 { "The Wyrm has risen" } else { "Hollowhorn walks" })
-            if b.a == 4 { under(mut pen, x, y, "It carries {m}. Its gift stays with those who slay it") } else { under(mut pen, x, y, "Whoever fells it wears the Hollow Crown") } }
-        7 => { if b.team != seat / 5 { // silver, not gold, for those who lost
-                l.head = vec4(0.90, 0.92, 1.0, 1.0)
-                l.foot = vec4(0.46, 0.47, 0.66, 1.0) }
-            half = say(mut pen, l, x, y, if b.team == seat / 5 { "Victory" } else { "Defeat" })
-            let who = side_name(b.team)
-            pen.text(x, y + 58.0, plain(30.0, CREAM).middle().edged(), "The land belongs to {who}") }
-        _ => { let who = champ_name(w.seats[b.a.to_usize()].champ)
-            half = say(mut pen, l, x, y, "First to fall")
-            let what = champ_name(w.seats[b.b.to_usize()].champ)
-            under(mut pen, x, y, "{who} has taken down {what}") }
-    }
+    if last && b.team != seat / 5 { // silver, not gold, for those who lost
+        l.head = vec4(0.90, 0.92, 1.0, 1.0)
+        l.foot = vec4(0.46, 0.47, 0.66, 1.0) }
+    pen.text(x, y, l, head)
+    let half = pen.wide(l, head) * 0.5
+    if last { let who = side_name(b.team)
+        pen.text(x, y + 58.0, plain(30.0, CREAM).middle().edged(), "The land belongs to {who}") } else { pen.text(x, y + 31.0, plain(21.0, CREAM).middle().edged(), foot) }
     // wire runs out of the words to both sides
     let ly = y - size * 0.35
     for k in 0..2 { let s = if k == 0 { 1.0 } else { -1.0 }
@@ -156,9 +188,51 @@ pub fn banner(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
         pen.gem(a, ly, 13.0, 18.0, 1.0, mingle(ink, WHITE, 0.4), deepen(ink, 0.4), GOLD_LIGHT, thin(ink, 0.6)) }
     pen.fade = 1.0
 }
-fn say(mut pen: Pen, l: Look, x: f32, y: f32, words: str) -> f32 { pen.text(x, y, l, words)
-    pen.wide(l, words) * 0.5 }
-fn under(mut pen: Pen, x: f32, y: f32, words: str) { pen.text(x, y + 31.0, plain(21.0, CREAM).middle().edged(), words) }
+/// What could not wait any longer, at the right edge above the news.
+fn slip(mut pen: Pen, head: str, foot: str, ink: vec4, up: f32) {
+    let r = rect(pen.w - 340.0 + 60.0 * (1.0 - up), 72.0, 326.0, SLIP_HIGH - 8.0)
+    pen.fade = up
+    pen.note(r, ink)
+    pen.gem(r.x + 20.0, r.mid_y(), 14.0, 19.0, 1.0, mingle(ink, WHITE, 0.4), deepen(ink, 0.4), GOLD_LIGHT, thin(ink, 0.6))
+    let a = pen.fit(carved(18.0, GOLD_LIGHT), head, r.w - 52.0)
+    let b = pen.fit(plain(14.5, CREAM), foot, r.w - 52.0)
+    pen.text(r.x + 38.0, r.y + if foot.len() > 0usize { 23.0 } else { 32.0 }, a, head)
+    pen.text(r.x + 38.0, r.y + 42.0, b, foot)
+    pen.fade = 1.0
+}
+
+// ---------------------------------------------------------------- words of a fight
+/// Two lines at most, over the hand and under the fight: a reward framed in its own colour, a warning in red.
+pub fn words(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
+    let base = states_row(w, seat, p) - 58.0
+    let push = ease_out(sat(d.words[0].age / 0.18))
+    for n in 0usize..2usize { if d.words[n].kind == 0 { continue }
+        d.words[n].age += pen.dt
+        let q = d.words[n]
+        let long = if q.kind == WORD_SURGE { 1.5 } else { 2.4 }
+        if q.age > long { d.words[n].kind = 0
+            continue }
+        let x = p.mid
+        let y = base - 38.0 * n.to_f32() * push
+        let size = 25.0 * (1.0 + 0.5 * (1.0 - ease_out(sat(q.age / 0.16))))
+        let what = match q.kind { WORD_SURGE => if q.mine { surge_name(q.a) } else { surge_felt(q.a).to_string() }, WORD_FALL => { let v = champ_name(w.seats[q.a.to_usize()].champ)
+                "{v} has fallen" }, _ => multi_name(q.a).to_string() }
+        let ink = if !q.mine { BAD } else if q.kind == WORD_SURGE { magic_ink(q.a) } else { GOLD_LIGHT }
+        let mut l = gilded(size).middle().edged()
+        l.head = WHITE
+        l.foot = mingle(ink, WHITE, 0.35)
+        let half = pen.wide(l, what) * 0.5
+        pen.fade = ramp(long, long - 0.35, q.age) * if n == 1usize { 0.8 } else { 1.0 }
+        let r = around(x - 10.0, y - 9.0, half * 2.0 + 62.0, 36.0)
+        pen.shadow(r, 10.0, all_corners(C_CUT), 12.0, vec4(0.01, 0.005, 0.03, 0.5))
+        pen.fill(r, 10.0, all_corners(C_CUT), if q.mine { thin(ENAMEL_HIGH, 0.80) } else { tint(0x4a0c1cu32, 0.80) }, if q.mine { thin(ENAMEL_PIT, 0.86) } else { tint(0x1c0612u32, 0.86) })
+        pen.frame(r, 10.0, all_corners(C_CUT), ink, 1.6)
+        if q.mine && q.age < 0.5 { pen.shine(r, 10.0, all_corners(C_CUT), 26.0, thin(ink, 0.8 * (1.0 - q.age * 2.0))) }
+        pen.text(x + 6.0, y, l, what)
+        let sx = x - half - 14.0
+        if q.kind == WORD_SURGE { pen.sign(around(sx, y - 9.0, 30.0, 30.0), SG_MAGIC + q.a, WHITE) } else if q.kind == WORD_FALL { bust(mut pen, w, q.a, sx - 4.0, y - 9.0, 27.0, true) } else { pen.sign(around(sx, y - 9.0, 30.0, 30.0), SG_CLASH, WHITE) } }
+    pen.fade = 1.0
+}
 
 // ---------------------------------------------------------------- hurt and fallen
 pub fn edge(d: Desk, w: World, mut pen: Pen, seat: i32) {
@@ -171,7 +245,8 @@ pub fn edge(d: Desk, w: World, mut pen: Pen, seat: i32) {
     let beat = 0.5 + 0.5 * sine(pen.time * 5.2)
     let low = ramp(0.34, 0.10, share)
     let fresh = ramp(0.7, 0.0, u.struck) * ramp(0.75, 0.3, share)
-    if low > 0.0 || fresh > 0.0 { pen.verge(vec4(0.62, 0.03, 0.10, 0.85), 0.45 * low * (0.65 + 0.35 * beat) + 0.25 * fresh, 0.12) }
+    // a rim and no more: seeing never matters as much as now
+    if low > 0.0 || fresh > 0.0 { pen.verge(vec4(0.80, 0.03, 0.12, 0.90), 0.45 * low * (0.65 + 0.35 * beat) + 0.35 * fresh, 0.0 - 0.06) }
 }
 /// Fallen: how long, who did it, and what hurt.
 pub fn fallen(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {

@@ -1,0 +1,89 @@
+//! Numbers beside those who are struck.
+//! One victim has one number: what falls on it in quick order adds up. A crit or a great blow has one of its own for a moment.
+use kit.*
+use sim.*
+use pane.*
+use view.{Stage}
+use crate.desk.*
+use crate.heads.*
+use crate.room.*
+
+pub const NUM_DEALT: i32 = 1       // what I do
+pub const NUM_BLOW: i32 = 2        // the same, at one great stroke
+pub const NUM_TAKEN: i32 = 3       // what is done to me
+pub const NUM_HEAVY: i32 = 4
+pub const NUM_HEAL: i32 = 5
+pub const NUM_GOLD: i32 = 6
+pub const NUM_BLOCK: i32 = 7
+/// `sort` of harm: the kinds of the rules (H_*), and this on top for a crit.
+pub const CRIT: i32 = 4
+
+pub fn count(mut d: Desk, kind: i32, sort: i32, target: i32, at: vec2, amount: f32) {
+    let patience = match kind { NUM_BLOW | NUM_HEAVY => 0.35, NUM_BLOCK => 0.8, _ => 0.95 }
+    let mut k = 0usize
+    let mut oldest = -1.0
+    for i in 0usize..32usize { let t = d.tallies[i]
+        if t.kind == kind && t.target == target && t.since < patience { d.tallies[i].amount += amount
+            d.tallies[i].since = 0.0
+            d.tallies[i].sort = sort
+            d.tallies[i].at = at
+            return }
+        let age = if t.kind == 0 { 1000.0 } else { t.since }
+        if age > oldest { oldest = age
+            k = i } }
+    d.tallies[k] = Tally { kind: kind, target: target, at: at, amount: amount, sort: sort, age: 0.0, since: 0.0, place: slide() }
+}
+fn harm_ink(sort: i32) -> vec4 { match sort % CRIT { 0 => tint(0xffb066u32, 1.0), 1 => tint(0xc6a4ffu32, 1.0), _ => WHITE } }
+pub fn numbers(mut d: Desk, w: World, st: Stage, mut pen: Pen, k: f32) {
+    let dt = pen.dt
+    for i in 0usize..32usize { if d.tallies[i].kind == 0 { continue }
+        d.tallies[i].age += dt
+        d.tallies[i].since += dt
+        let t = d.tallies[i]
+        let long = match t.kind { NUM_BLOW | NUM_HEAVY => 1.05, NUM_GOLD => 1.1, _ => 1.25 }
+        if t.since > long { d.tallies[i].kind = 0
+            continue }
+        // beside its victim, and where it fell once that is gone
+        let mut u = w.units[t.target.to_usize()]
+        let there = u.kind != K_NONE && u.act != A_DEATH && dist(u.pos, t.at) < 9.0
+        if there { d.tallies[i].at = u.pos } else { u.pos = t.at
+            u.old = t.at
+            u.lift = 0.0
+            u.old_lift = 0.0 }
+        let b = body_of(st, pen, u, if there { k } else { 1.0 })
+        if !b.on || b.x < -60.0 || b.x > pen.w + 60.0 || b.foot < -40.0 || b.top > pen.h + 40.0 { continue }
+        let high = b.foot - b.top
+        let fresh = 1.0 - ease_out(sat(t.since / 0.14))
+        let punch = 1.0 + if t.age < 0.2 { 0.45 } else { 0.22 } * fresh
+        let great = t.kind == NUM_BLOW || t.kind == NUM_HEAVY
+        let size = match t.kind { NUM_BLOW => 33.0 + min(t.amount * 0.012, 9.0), NUM_HEAVY => 30.0 + min(t.amount * 0.010, 9.0), NUM_HEAL => 19.0 + min(t.amount * 0.012, 6.0), NUM_GOLD => 18.0, NUM_BLOCK => 17.0, _ => 21.0 + min(t.amount * 0.010, 8.0) }
+        let sum = whole(t.amount)
+        let words = match t.kind { NUM_BLOCK => "Blocked".to_string(), NUM_HEAL | NUM_GOLD => "+{sum}", _ => sum }
+        let crit = t.kind == NUM_BLOW && t.sort >= CRIT
+        let mut l = strong(size, match t.kind { NUM_DEALT => harm_ink(t.sort), NUM_BLOW => if crit { tint(0xff7038u32, 1.0) } else { harm_ink(t.sort) }, NUM_TAKEN | NUM_HEAVY => BAD, NUM_HEAL => VITAL, NUM_GOLD => COIN, _ => tint(0xdfe6ffu32, 1.0) }).middle().edged()
+        if t.kind == NUM_DEALT { l.head = mingle(l.foot, WHITE, 0.45) }
+        if t.kind == NUM_BLOW { l.head = tint(0xfff6d0u32, 1.0)
+            l = l.lit(thin(l.foot, 0.6)) }
+        if t.kind == NUM_HEAVY { l.head = tint(0xffd8d0u32, 1.0)
+            l = l.lit(vec4(0.75, 0.0, 0.08, 0.6)) }
+        let sign = if crit { size * 0.9 } else if t.kind == NUM_GOLD { 24.0 } else { 0.0 }
+        let wide = pen.wide(l, words) + 10.0 + sign
+        // what I do stands at a victim's right, what I suffer at my left
+        let side = match t.kind { NUM_DEALT | NUM_BLOW => 1.0, NUM_GOLD => 0.0, NUM_BLOCK => 0.0, _ => -1.0 }
+        let y = match t.kind { NUM_DEALT => 0.62, NUM_BLOW => 0.24, NUM_TAKEN => 0.66, NUM_HEAVY => 0.28, NUM_HEAL => 1.0, NUM_GOLD => -0.10, _ => 1.12 }
+        let mut want = around(b.x + side * (b.wide * 0.5 + wide * 0.5 + 2.0), b.top + high * y, wide, size * 0.86)
+        want.x = clamp(want.x, 6.0, pen.w - wide - 6.0)
+        let champ = t.target < 10
+        if champ { let step = d.room.aside(want, t.place.goal, t.place.on, side)
+            d.tallies[i].place.go(step, 45.0, dt) } else if !d.room.free(want) { continue }
+        let p = d.tallies[i].place.at
+        let r = want.shift(p.x, p.y)
+        if champ { d.room.take(r) }
+        let gone = ramp(long - 0.30, long, t.since)
+        pen.fade = 1.0 - gone
+        let cy = r.mid_y() - 12.0 * gone
+        l.size = size * punch
+        if sign > 0.0 { pen.sign(around(r.x + sign * 0.5 + 2.0, cy, sign * punch, sign * punch), if crit { SG_STAT + ST_CRIT } else { SG_GOLD }, WHITE) }
+        pen.text(r.mid_x() + sign * 0.5, cy + l.size * CAP_HALF, l, words) }
+    pen.fade = 1.0
+}
