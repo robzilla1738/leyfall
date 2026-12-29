@@ -68,8 +68,8 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
             spray(mut x, at + UP * 0.1, vec3(0.0 - d.x, 0.5, 0.0 - d.y), EARTH, 5, 5.0, 0.32, 0.4)
             ghostfire(mut x, mid, 5, 2.0, 0.36) }
         1 => { let foot = in_front(at, d, 0.7)
-            crack(mut x, foot, FROST, 1.3, 1.1)
-            shock(mut x, foot, FROST, 1.6, 0.24)
+            crack(mut x, foot, FROST, 0.9, 0.7)
+            shock(mut x, at, FROST, 1.7, 0.24)
             burst(mut x, foot + UP * 0.2, EARTH, 5, 4.0, 0.3)
             shake(mut x, at, 0.03) }
         2 => { dust(mut x, in_front(at, d, 0.5), 3, 3.0, 0.5) }
@@ -202,11 +202,19 @@ pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
         let t = sat(u.act_t / 0.28)
         warn_lane(mut x, at, f, 4.6, 0.7, u.team, t) }
     if u.act == A_R && u.lift > 0.1 { trail(mut x, unit_key(i, 2), at + UP * 0.8, SHADE, 0.7, 0.30) }
-    if guards { let c = hue(SHADE)
-        let p = in_front(at, f, 0.35)
-        x.conjure(Form { at: p, face: turn(UP, u.face), wide: 1.30, wide_to: 1.30, high: head(u) * 0.95, high_to: head(u) * 0.95, life: 0.0, ink: (if caught { h.ink * 1.2 } else { c.two * 0.8 }), core: h.core * 0.7, cover: 0.08, mesh: MESH_BALL, pattern: G_PLATES, seed: 0.21, ..form() })
-        // how far the answer will reach
-        x.lay(Print { at: at, radius: 2.6, life: 0.0, ink: h.ink * 0.8, core: h.core * 0.5, much: if caught { 0.9 } else { 0.4 }, drawing: D_BORDER, layer: 2, ..print() }) }
+    if guards { kingsguard(mut x, u, at, caught) }
+}
+/// Blades of light stand round him while he is behind his own, tallest before him. They burn once one of them has caught something.
+fn kingsguard(mut x: Fx, u: Unit, at: vec3, caught: bool) {
+    let h = hue(FROST)
+    let up = ease_out(sat(u.act_t / 0.12)) * sat((u.act_len - 0.27 - u.act_t) / 0.06)
+    for k in 0..9 { let a = u.face + k.to_f32() * 0.698
+        let front = 0.5 + 0.5 * cosine(k.to_f32() * 0.698)
+        let o = from_heading(a)
+        let high = (0.85 + 0.75 * front) * up
+        x.conjure(Form { at: in_front(at, o, 1.25), face: qmul(turn(UP, a), turn(vec3(1.0, 0.0, 0.0), 0.16)), wide: 0.34, wide_to: 0.34, high: high, high_to: high, life: 0.0, ink: h.ink * (if caught { 1.5 } else { 0.8 }), core: h.core * (if caught { 1.1 } else { 0.6 }), cover: 0.35, mesh: MESH_SHARD, pattern: G_VEIL, seed: 0.13 * k.to_f32(), ..form() }) }
+    // how far the answer will reach
+    x.lay(Print { at: at, radius: 2.6, life: 0.0, ink: h.ink * 0.8, core: h.core * 0.5, much: if caught { 0.9 } else { 0.4 }, drawing: D_BORDER, layer: 2, ..print() })
 }
 /// The point of the sword over the stones: a thin scratch of light, and sparks.
 fn dragged(mut x: Fx, i: i32, u: Unit, at: vec3, f: vec2) {
