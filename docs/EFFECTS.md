@@ -129,7 +129,8 @@ So an effect cannot cover a champion, and need not try to avoid it. What it can 
   what it hits. When something is no danger any more set `x.foe = false`, as `surge` does.
 - Lamps of minions and friends below a reach of 5 are left out in a crowd.
 - Circles speak a language. **Red, filling, hard outer line**: it will hurt you. **Its own colour with a hard red line**: a foe owns it. **Thin and broken, hardly any fill**: a friend's.
-  Decoration comes last, under everything, and wears away fast. Look at every effect from both sides (`foe=1`): they are two pictures. The number `much` of a warning or a `D_BORDER` decides: from 0.6 up the shader draws the foe's line, below it the friend's.
+  **A slim cream line with a soft dark rim**: the player's own aim while he holds an ability (`aim_lane`, `aim_disc`, `aim_fan`, `aim_reach`), in nobody's colour, so that it stands out on either side's land. Nothing else looks like it.
+  Decoration comes last, under everything, and wears away fast. Look at every effect from both sides (`foe=1`): they are two pictures. The number `much` of a warning or a `D_BORDER` decides: from 0.6 up the shader draws the foe's line, below it the friend's; a `wear` of 2 makes it the player's own aim.
 
 - The danger is red, the magic keeps its own colour: Tock's clock is dark bronze in a red circle, with a red stone for every hour that has passed.
 - What lies under everybody's feet for long is **darker than anybody who stands on it**: a dark pool (`D_SHADOW`, half as wide again as the place), shapes engraved in it at a third of their strength, and only the edge and the hand bright.

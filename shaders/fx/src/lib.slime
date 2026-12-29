@@ -491,6 +491,9 @@ fn stuff(sheet: texture2d<f32>, soft: sampler, magic: f32, q: vec2, r: f32, t: f
     let s = shards(q * 0.85 + vec2(seed * 9.0))
     vec2(ramp(0.12, 0.02, s.x) * 0.9 + s.y * 0.10, 0.6 + 0.3 * s.y)
 }
+/// The line of the player's own aim, whose outer edge is where `d` is 0: x a slim light line, y the soft dark on both sides of it.
+fn own_line(d: f32, px: f32) -> vec2 { let far = abs(d + 0.13)
+    vec2(sat(0.5 - (far - max(0.032, px * 0.75)) / px), ramp(0.13, 0.03, far)) }
 /// Drawings: 0 disc, 1 lane, 2 fan (warnings), 3 shock ring, 4 magic circle, 5 cracks, 6 pool, 7 stain, 8 briar, 9 star map,
 /// 10 fissure (a lane), 11 border, 12 sheen, 13 gust, 14 rime, 15 blast, 16 shadow, 17 dart (a lane).
 @gpu(fragment)
@@ -528,8 +531,12 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
             end = long }
         if d > px { discard() }
         let on = inside(d, px)
+        // the player's own aim (`fx.x` 2)
+        if wear > 1.5 { let m = own_line(d, px)
+            c = ink * (m.x + 0.05) * on
+            cover = max(m.x, max(m.y * 0.70, 0.16)) * on }
         // a friend's (`much` below 0.6) is a thin broken line and next to no filling
-        if v.tint.w < 0.6 { let along = if kind > 0.5 && kind < 1.5 { q.x + q.y } else { atan2(q.x, q.y) * far }
+        else if v.tint.w < 0.6 { let along = if kind > 0.5 && kind < 1.5 { q.x + q.y } else { atan2(q.x, q.y) * far }
             let m = line(d + 0.045, 0.026, px) * ramp(0.16, 0.22, abs(fract(along * 1.1 + t * 0.15) - 0.5))
             let wash = 0.05 + 0.08 * inside(way - end * grow, px * 1.5)
             c = (ink * (m + wash) + core * (m * 0.35)) * on
@@ -755,6 +762,8 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
         c = core * (deep * heart * cool * cool * 0.7) + ink * ((deep * 0.8 + side * 0.6 + glow * 0.22) * cool)
         cover = sat(deep * 0.95 + side * 0.8 + glow * 0.25) * ramp(1.0, 0.7, wear) }
     else if kind < 11.5 {
+        // how far the player's own aim reaches
+        let own = own_line(r - far, px)
         // where a lasting place ends. A foe's: one hard line on a dark bed. Any other (`much` below 0.6): thin, broken, wandering
         let foe = step(0.6, v.tint.w)
         let a = atan2(q.x, q.y) / 6.2831853
@@ -762,7 +771,9 @@ pub fn sigil(v: Print, @binding(0, 0) @uniform f: Frame, @binding(0, 11) sheet: 
         let m = line(r - far + 0.05, 0.024 + 0.022 * foe, px) * gap * (1.0 - wear)
         let bed = foe * ramp(0.55, 0.06, far - r) * inside(r - far, px) * 0.34 * (1.0 - wear)
         c = ink * (m + bed * 0.35) + core * (m * 0.30 * foe)
-        cover = m * 0.8 + bed }
+        cover = m * 0.8 + bed
+        if wear > 1.5 { c = ink * own.x
+            cover = max(own.x, own.y * 0.70) } }
     else if kind < 12.5 {
         let a = atan2(q.x, q.y) / 6.2831853
         let h = weave(sheet, soft, vec2(a * 5.0 + seed, r / far * 0.10 - t * 0.05))

@@ -66,7 +66,7 @@ Start from `ability_new(aim(shape, range, width), mana, rest, wind)` and set wha
 | `AIM_SPOT` | how far away it can be set | radius |
 | `AIM_FAN` | length | half the angle in radians |
 | `AIM_FOE` `AIM_FRIEND` `AIM_ANY` | how far away the unit can be | |
-| `AIM_DASH` | how far one goes | half width of the way |
+| `AIM_DASH` | how far one goes | half width of the way, or the radius of its strike: see `blow` |
 
 - `a.base`, `a.by_attack`, `a.by_magic`: harm or healing. `per(rank, first, up)` grows with the rank.
 - `a.wind`: seconds from the press until it goes off. `a.walk = true` casts without stopping.
@@ -74,6 +74,7 @@ Start from `ability_new(aim(shape, range, width), mana, rest, wind)` and set wha
 - `a.a` to `a.d`: further numbers with a comment each. Tooltips read them, so put slows and seconds here and not in `cast`.
 - `a.aim.speed` and `a.aim.delay`: bolt speed, and seconds until a place is struck.
 - `a.aim.heal`, `holds`, `moves`: tell a bot what it is good for. `moves` also forbids it while rooted. An `AIM_ANY` can be aimed at oneself only if it `heal`s. `a.aim.harm = false` for an ability that hurts nobody.
+- `a.aim.whole` and `a.aim.blow`, for the marks of a dash: `whole` when it always goes all of `range` (`dash`) and does not stop at the pointer (`dash_to`); `blow` says where it strikes: `BLOW_WAY` along the way, `BLOW_END` where it comes down, `BLOW_FOOT` where it sets off.
 
 The magic follows from `magic.slime`; you never set it. Harm with the slot of an ability primes and sets off Surges by itself.
 

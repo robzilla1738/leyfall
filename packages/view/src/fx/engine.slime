@@ -156,6 +156,9 @@ pub struct Zap {
 pub fn zap() -> Zap {
     Zap { a: vec3(0.0), b: vec3(0.0), bow: vec3(0.0), age: 0.0, life: 0.2, hold: 0.3, reach: 0.0, wide: 0.12, wild: 0.0, limbs: 0, seed: 0u32, ink: vec3(1.0), cover: 0.0, style: R_BOLT, red: false, live: true }
 }
+const NOBODY: i32 = -1             // the key of a wake that is fed no more
+const LEAP: f32 = 2.0
+const SWIFTEST: f32 = 45.0         // units a second
 /// The wake of something that moves. Fed every picture under its key; it dies away when it is not.
 struct Trail {
     p: [vec3; 30], when: [f32; 30], far: [f32; 30], n: i32,
@@ -364,8 +367,11 @@ impl Fx {
     /// Feeds the wake of something that moves. `key` must stay the same from picture to picture. `secs` is how long a point of it lasts.
     pub fn wake(mut self, key: i32, at: vec3, wide: f32, secs: f32, ink: vec3, cover: f32, style: i32, lies_flat: bool) {
         let mut k = -1
-        for i in 0..TRAILS { if self.trails[i.to_usize()].live && self.trails[i.to_usize()].key == key { k = i
-            break } }
+        for i in 0..TRAILS { let t = i.to_usize()
+            if !self.trails[t].live || self.trails[t].key != key { continue }
+            // further than anything moves in one picture: it is somewhere else now, and its wake begins anew
+            if self.trails[t].n > 0 && apart(self.trails[t].p[(self.trails[t].n - 1).to_usize()], at) > LEAP + SWIFTEST * self.dt { self.trails[t].key = NOBODY } else { k = i }
+            break }
         if k < 0 { for i in 0..TRAILS { if !self.trails[i.to_usize()].live { k = i
             break } }
             if k < 0 { return }
@@ -398,6 +404,8 @@ impl Fx {
         self.trails[t].far[j] = if n > 0 { self.trails[t].far[j - 1usize] + apart(self.trails[t].p[j - 1usize], at) } else { self.dice.unit() * 9.0 }
         self.trails[t].n = min(n + 1, 30)
     }
+    /// The wakes under `n` keys from `key` on belong to nobody any more: they die away where they are, and whoever has the keys next begins his own.
+    pub fn part_with(mut self, key: i32, n: i32) { for i in 0usize..80usize { if self.trails[i].key >= key && self.trails[i].key < key + n { self.trails[i].key = NOBODY } } }
     /// Forgets the delay and the unit to follow.
     pub fn at_once(mut self) { self.wait = 0.0
         self.on = -1 }
