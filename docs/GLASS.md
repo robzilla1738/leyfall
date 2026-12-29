@@ -55,7 +55,7 @@ In half a second one has to see: where am I, who is with me and who against me, 
 
 **Numbers** (`numbers.slime`): `count(mut desk, NUM_..., sort, target, at, amount)`. Only what the player does and suffers. What falls on one victim in quick order (0.95 s) is one number that grows. A crit or a blow of 13% of all health stands apart, larger. Mine to the right of the victim, what I suffer red to my left, and through the same `Room`: never on a bar, on a face only if there is no other way. None for minions during a fight.
 
-**Words**: `desk.word(WORD_SURGE, magic, mine)`. For the one who set a Surge off (`surge_name`, in its colour) and the one it hit (`surge_felt`, red). Two at most, above the hand. Everybody else sees the sign burst at the bar of whoever it hit. A takedown is `WORD_FALL` while a foe is still near.
+**Words**: `desk.word(WORD_SURGE, magic, mine)`. For the one who set a Surge off (`surge_name`, in its colour) and the one it hit (`surge_felt`, red). Two at most, above the hand and above the row of what one is under, whose height `states_row` in `plan.slime` gives. Everybody else sees the sign burst at the bar of whoever it hit. A takedown is `WORD_FALL` while a foe is still near.
 
 **The announcer** waits while the player fights, 7 seconds at most (`PATIENCE`). Then what is about people is dropped, because the news has it, and the rest becomes a slip above the news. **Hints** do not begin in a fight; one that a fight cuts short in its first five seconds comes again later.
 
