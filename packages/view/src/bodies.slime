@@ -6,6 +6,7 @@ use wire.*
 use field.*
 use sim.*
 use cast.{pose as move_body, skeleton, rows, at_rest, between, cue, tall, Cue, Pose}
+use cast.spires.{CRYSTAL_BURSTS, WELL_BURST}
 use crate.frame.*
 
 /// How long one act takes to melt into the next.
@@ -119,8 +120,9 @@ pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f3
         let b = t.body[i]
         if b.show <= 0.0 || b.gone >= 1.0 { t.body[i].posed = false
             continue }
-        let reach = tall(mesh) * b.size * 1.25 + 1.0
-        if !air.sees(b.at + vec3(0.0, reach * 0.4, 0.0), reach) || t.row >= ROWS { t.body[i].posed = false
+        // Spires cost most, so they are left out sooner
+        let reach = if u.kind == K_TOWER { 4.6 } else { tall(mesh) * b.size * 1.25 + 1.0 }
+        if !air.sees(b.at + vec3(0.0, if u.kind == K_TOWER { 2.9 } else { reach * 0.4 }, 0.0), reach) || t.row >= ROWS { t.body[i].posed = false
             continue }
         let mut c = cue_of(b, u, air.time, i.to_i32())
         // the match begins with every stone waking
@@ -254,7 +256,9 @@ fn live(mut b: Body, u: Unit, w: World, team: i32, dt: f32, k: f32, me: bool) {
     // magic gathers while it casts, runs low when it is hurt
     let hp = sat(u.hp / max(u.hp_max, 1.0))
     let calm = (if u.act == A_R { 0.55 } else if u.act >= A_Q && u.act <= A_E { 0.35 } else if u.act == A_RETURN { 0.40 } else { 0.0 }) + (if u.wind > 0.0 && (u.kind == K_TOWER || u.kind == K_BEAST) { 0.8 } else { 0.0 }) - 0.30 * ramp(0.45, 0.10, hp)
-    b.power = blend(b.power, calm, chase(5.0, dt))
+    // stones show their hurt by going dark, and go out once their crystal is gone
+    let stone_calm = if u.act != A_DEATH { calm - 0.14 * b.lost } else if u.act_t < (if u.kind == K_WELL { WELL_BURST } else { CRYSTAL_BURSTS }) { 0.4 } else { -1.1 }
+    b.power = blend(b.power, if u.kind == K_TOWER || u.kind == K_WELL { stone_calm } else { calm }, chase(5.0, dt))
     if u.kind == K_TOWER || u.kind == K_WELL { b.heat = near(b.heat, wrath(u).to_f32(), dt * 5.0)
         b.lost = near(b.lost, max(lost_of(u), b.lost), dt / 0.55) }
     // which magic lies on it
