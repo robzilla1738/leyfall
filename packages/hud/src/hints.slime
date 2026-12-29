@@ -48,13 +48,13 @@ fn cell(p: vec2) -> usize { let x = clamp((p.x / 120.0 + 0.5) * 96.0, 0.0, 95.0)
     (y * 96 + x).to_usize() }
 pub fn hints(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     if d.page == PAGE_MENU { return }
-    if d.hint < 0 { d.hint_gap -= pen.dt
+    if d.hint < 0 { d.hint_gap = if w.seats[seat.to_usize()].back_in > 0.0 { 1.5 } else { d.hint_gap - pen.dt }
         if d.hint_gap <= 0.0 && !d.fighting() { look_for(mut d, w, seat) }
         return }
     d.hint_t += pen.dt
     let long = 9.0
-    // one that a fight cuts short comes again
-    if d.clash >= 1.0 { if d.hint_t < 5.0 { d.unsay() } else { d.hint = -1
+    // one that a fight or a fall cuts short comes again
+    if d.clash >= 1.0 || w.seats[seat.to_usize()].back_in > 0.0 { if d.hint_t < 5.0 { d.unsay() } else { d.hint = -1
             d.hint_gap = 3.0 }
         return }
     let up = ease_out(sat(d.hint_t / 0.4)) * ramp(long, long - 0.5, d.hint_t) * (1.0 - d.clash)
