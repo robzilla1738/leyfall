@@ -15,10 +15,11 @@ const JAW: i32 = 5
 const CHAIN: i32 = 6
 const TAIL: i32 = 7      // three: the middle tail
 // pairs, left first
-const SIDE: i32 = 10     // four: the tails left and right
-const MORE: i32 = 18     // three pairs of one: the six of Ninefold
-const EAR: i32 = 24
-const FLARE: i32 = 26    // the fire on the ears
+const SIDE: i32 = 10     // three: the tails left and right
+const MORE: i32 = 16     // three pairs of one: the six of Ninefold
+const EAR: i32 = 22
+const FLARE: i32 = 24    // the fire on the ears
+const EYE: i32 = 26
 const THIGH: i32 = 28
 const SHIN: i32 = 30
 const HOCK: i32 = 32     // the ankle, high off the ground; the paw hangs on it
@@ -41,11 +42,12 @@ pub fn rig() -> Rig { let mut r = rig_new()
     r.joint(HEAD, 0.0, 1.475, 0.76)
     r.joint(NECK, 0.140, 1.20, 0.64)
     r.string(PELVIS, plume(0.0, 1.0, 0.0), 3)
-    r.strings(PELVIS, plume(LEAN, 0.96, 0.0), 4)
+    r.strings(PELVIS, plume(LEAN, 0.96, 0.0), 3)
     for i in 0..3 { let q = plume(SIX[i.to_usize()].x, 1.0, 0.0)
         r.pair(PELVIS, max(q[0usize].x, 0.01), q[0usize].y, q[0usize].z) }
     r.pair(HEAD, 0.130, 1.645, 0.555)
     r.pair(EAR, 0.300, 2.150, 0.475)
+    r.pair(HEAD, 0.106, 1.588, 0.800)
     r.pair(PELVIS, 0.14, 1.03, -0.40)
     r.pair(THIGH, 0.20, 0.71, -0.16)
     r.pair(SHIN, 0.205, 0.39, -0.62)
@@ -117,7 +119,7 @@ pub fn body(mut s: Shape) {
     // ---- the tails
     tail(mut s, plume(0.0, 1.0, 0.0), TAIL, 3, 1, 10, 11, 23, 5u32)
     let half = s.mark()
-    tail(mut s, plume(LEAN, 0.96, 0.0), SIDE, 4, 2, 10, 11, 21, 9u32)
+    tail(mut s, plume(LEAN, 0.96, 0.0), SIDE, 3, 2, 10, 11, 21, 9u32)
     for i in 0..3 { let q = SIX[i.to_usize()]
         tail(mut s, plume(q.x, q.y, q.z), MORE + i * 2, 1, 2, 8, 7, 10, 13u32 + i.to_u32()) }
     s.mirror(half, SIDE)
@@ -145,7 +147,7 @@ fn head(mut s: Shape, coal: Glaze, ash: Glaze) {
     h.fire(mut s, 2500)
     let half = s.mark()
     // the eyes: two slanted coals
-    ball(mut s, vec3(0.0), vec3(0.050, 0.024, 0.026), glaze(0xffd257u32, M_FLAME, HEAD).lit(1.0), 10, 7)
+    ball(mut s, vec3(0.0), vec3(0.050, 0.024, 0.026), glaze(0xffd257u32, M_FLAME, EYE).lit(1.0), 10, 7)
     s.place(half, vec3(0.106, 1.588, 0.800), euler(0.0, 0.66, 0.46), 1.0)
     // cheeks of ash fur, swept back to points
     for i in 0..5 { let u = i.to_f32() / 4.0
@@ -244,8 +246,9 @@ const LOPE: Gait = Gait { long: 2.05, stay: 0.44, high: 0.20, bob: 0.030, crouch
 const BOLT: Gait = Gait { long: 2.75, stay: 0.24, high: 0.34, bob: 0.020, crouch: 0.10, lean: 0.05, twist: 0.0, swing: 0.0, narrow: -0.09, under: 0.05 }
 
 /// What a fox has beside the strings of a beast. In `Beast.more`: x arches the back, y lays the ears back, z lets the tails sink, w swings them.
+/// `nest` lays the head on her own flank, `lids` closes the eyes.
 @copy
-struct Brand { spin: f32, curl: f32, dead: f32, flare: f32 }
+struct Brand { spin: f32, curl: f32, dead: f32, flare: f32, nest: f32, lids: f32 }
 
 fn stand(c: Cue) -> Beast { let mut a = beast()
     let quiet = 1.0 - sat(c.pace)
@@ -414,7 +417,7 @@ fn pouncing(base: Beast, t: f32) -> Beast {
     land.soles[0usize] = vec3(0.7, 0.0, 0.0)
     land.soles[1usize] = vec3(0.7, 0.0, 0.0)
     land.more = vec4(0.50, 0.9, -0.55, 0.0)
-    land.open = 0.42
+    land.open = 0.22
     let mut a = base.toward(coiled(base), ease_out(t / 0.045)).toward(leap, ramp(0.045, 0.105, t)).toward(tuck, ramp(0.12, 0.21, t)).toward(dive, ramp(0.22, 0.32, t)).toward(land, ramp(0.325, 0.375, t))
     a = a.toward(coiled(base), 0.45 * ramp(0.46, 0.60, t)).toward(base, ramp(0.60, 1.0, t))
     a.body.y += 0.62 * sine(sat((t - 0.05) / 0.30) * PI)
@@ -474,8 +477,8 @@ fn kindling(base: Beast, c: Cue) -> Beast { let w = beats(c.t, HIT, 0.30)
     high.feet[3usize] = vec3(-0.05, 0.80, 0.02)
     high.soles[2usize] = vec3(1.2, 0.0, 0.0)
     high.soles[3usize] = vec3(1.3, 0.0, 0.0)
-    high.more = vec4(-0.35, 0.8, -0.95, 0.0)
-    high.open = 0.40
+    high.more = vec4(-0.35, 0.8, -1.30, 0.0)
+    high.open = 0.10
     let mut a = base.play(low, high, w)
     let shake = w.y * sine(c.time * 47.0)
     a.head.z += 0.05 * shake
@@ -499,17 +502,17 @@ fn dazed(base: Beast, c: Cue) -> Beast { let s = sine(c.time * 3.7)
     base.toward(a, ramp(0.0, 0.15, c.since)) }
 /// Curled up on the ground, nose to her flank.
 fn curled(base: Beast) -> Beast { let mut a = base
-    a.body = vec3(0.04, -0.83, 0.0)
-    a.body_turn = vec3(0.05, 0.0, 0.30)
-    a.neck = vec3(0.72, 0.85, 0.0)
-    a.head = vec3(0.10, 0.95, 0.30)
+    a.body = vec3(-0.06, -0.87, 0.0)
+    a.body_turn = vec3(0.0, 0.0, 0.92)
     a.jaw = 0.0
-    a.feet[0usize] = vec3(0.18, 0.0, 0.36)
-    a.feet[1usize] = vec3(0.02, 0.0, 0.42)
-    a.feet[2usize] = vec3(0.12, 0.0, 0.10)
-    a.feet[3usize] = vec3(0.08, 0.0, 0.02)
-    a.soles[0usize] = vec3(-1.1, 0.5, 0.0)
-    a.soles[1usize] = vec3(-1.1, 0.5, 0.0)
+    a.feet[0usize] = vec3(0.32, 0.10, 0.42)
+    a.feet[1usize] = vec3(0.58, 0.02, 0.50)
+    a.feet[2usize] = vec3(0.34, 0.06, -0.06)
+    a.feet[3usize] = vec3(0.62, 0.0, -0.16)
+    a.soles[0usize] = vec3(-1.1, 0.9, 0.0)
+    a.soles[1usize] = vec3(-1.1, 0.9, 0.0)
+    a.soles[2usize] = vec3(0.2, 0.9, 0.8)
+    a.soles[3usize] = vec3(0.2, 0.9, 0.8)
     a.more = vec4(0.25, 1.0, 0.9, 0.0)
     a.open = -0.35
     a }
@@ -573,7 +576,7 @@ fn ease_over_flat(t: f32) -> f32 { 0.6 * t + 0.4 * ease(t) }
 pub fn pose(c: Cue, mut p: Pose) { let r = rig()
     let base = stand(c)
     let mut a = base
-    let mut m = Brand { spin: 0.0, curl: 0.0, dead: 0.0, flare: 1.0 + 0.55 * c.charge[1] }
+    let mut m = Brand { spin: 0.0, curl: 0.0, dead: 0.0, flare: 1.0 + 0.55 * c.charge[1], nest: 0.0, lids: blinking(c) }
     let double = c.charge[3] > 0.5
     match c.act {
         0 => { // left alone for long she sits down; a double does all it can to be looked at
@@ -589,17 +592,23 @@ pub fn pose(c: Cue, mut p: Pose) { let r = rig()
         5 => { a = feinting(base, c.t) }
         6 => { a = kindling(base, c)
             m.flare += 0.9 * pulse(c.t, 0.42) }
-        7 => { a = dazed(base, c) }
+        7 => { a = dazed(base, c)
+            m.lids = 0.5 + 0.3 * sine(c.time * 6.0) }
         8 => { a = dying(base, c.t)
             m.dead = c.t
-            m.curl = 0.75 * ramp(0.52, 0.82, c.t)
+            m.nest = ramp(0.52, 0.80, c.t)
+            m.curl = 0.80 * m.nest
+            m.lids = max(0.55 * pulse(c.t, 0.24) * flag(c.t < 0.45), ramp(0.74, 0.90, c.t))
             m.flare = 1.0 - ramp(0.60, 0.74, c.t) }
-        9 => { a = base.toward(seated(base, c), ease(c.since / 0.6)) }
+        9 => { a = base.toward(seated(base, c), ease(c.since / 0.6))
+            m.lids = max(m.lids, 0.75 * ramp(1.0, 2.0, c.since)) }
         10 => { a = playing(base, c, mut m) }
         11 => { // out of a heap of embers: first the fire, then the fox
             let k = ease_over(sat((c.t - 0.25) / 0.70))
             a = curled(base).toward(base, k)
-            m.curl = 0.75 * (1.0 - ease(sat((c.t - 0.20) / 0.5)))
+            m.nest = 1.0 - ramp(0.20, 0.65, c.t)
+            m.curl = 0.80 * m.nest
+            m.lids = 1.0 - ramp(0.15, 0.30, c.t)
             m.flare = ramp(0.05, 0.35, c.t) + 1.2 * pulse(c.t, 0.35) }
         12 => { a = base.toward(coiled(base), pulse(c.t, 0.30))
             m.flare += 0.8 * pulse(c.t, 0.4) }
@@ -619,6 +628,12 @@ fn settle(r: Rig, c: Cue, a: Beast, m: Brand, mut p: Pose) {
     p.bend(PELVIS, -0.40 * a.more.x, -0.75 * m.curl, 0.0)
     p.tilt(NECK, a.neck - vec3(0.18 * a.more.x, 0.0, 0.0))
     p.tilt(HEAD, a.head)
+    if m.nest > 0.0 {
+        let neck = qmix(r.stand(p, NECK).turn, euler(1.30, 0.95, 0.0), m.nest)
+        let head = qmix(r.stand(p, HEAD).turn, euler(0.10, 2.55, 0.30), m.nest)
+        r.face(mut p, NECK, neck)
+        r.face(mut p, HEAD, head) }
+    for i in 0..2 { p.swell(EYE + i, vec3(1.0, max(1.0 - 1.25 * m.lids - 0.30 * sat(a.jaw), 0.02), 1.0 - 0.6 * sat(m.lids))) }
     p.bend(JAW, a.jaw * 0.62, 0.0, 0.0)
     hind(r, a, mut p)
     fore(r, a, mut p)
@@ -670,27 +685,26 @@ fn fire(r: Rig, c: Cue, a: Beast, m: Brand, mut p: Pose) {
     let born = if c.act == A_SPAWN { [ramp(0.0, 0.30, c.t), ramp(0.15, 0.45, c.t), ramp(0.30, 0.60, c.t)] } else { [1.0; 3] }
     let mut big = [0.0; 3]
     for i in 0usize..3usize { let k = sat(held - i.to_f32())
-        big[i] = max(max(0.15 + 0.85 * k, nine) * (1.0 - out[i]) * born[i], 0.001) }
+        big[i] = max(max(0.15 + 0.85 * k, 1.12 * nine) * (1.0 - out[i]) * born[i], 0.001) }
     let even = LEAN * 0.5 * (big[1usize] - big[2usize]) * (1.0 - nine)
     let lift = 0.0 - a.more.z
     let gust = 0.05 * sine(c.time * 2.3 + c.seed)
     for i in 0..3 { let first = if i == 0 { TAIL } else { SIDE + i - 1 }
-        let n = if i == 0 { 3 } else { 4 }
         let step = if i == 0 { 1 } else { 2 }
         let x = if i == 0 { 0.0 } else if i == 1 { 1.0 } else { -1.0 }
         let t = c.time + i.to_f32() * 1.7
         p.swell(first, vec3(big[i.to_usize()]))
         p.bend(first, lift + gust, 0.0, even - x * (a.open + 0.10 * nine) - 0.55 * a.more.w)
-        r.trail(mut p, c, first, n, step, 1.05)
-        r.wave(mut p, t, first, n, step, 0.13, 0.11, 0.62, 0.75)
-        p.curl(first + step, n - 1, step, 0.0, 0.0, -0.75 * a.more.w)
+        r.trail(mut p, c, first, 3, step, 1.05)
+        r.wave(mut p, t, first, 3, step, 0.13, 0.11, 0.62, 0.75)
+        p.curl(first + step, 2, step, 0.0, 0.0, -0.75 * a.more.w)
         // fire is never still: the upper half licks and shrinks, faster than a tail could
-        for j in 1..n { let k = j.to_f32()
+        for j in 1..3 { let k = j.to_f32()
             p.bend(first + j * step, 0.05 * k * sine(t * 9.1 + k), 0.0, 0.05 * k * sine(t * 7.3 + k * 1.3))
             p.swell(first + j * step, vec3(1.0 + 0.035 * sine(t * 11.0 + k * 2.1), 1.0 + 0.055 * sine(t * 8.3 - k * 1.7), 1.0 + 0.035 * sine(t * 12.1 + k))) } }
     for i in 0..6 { let x = if i % 2 == 0 { 1.0 } else { -1.0 }
         let t = c.time + i.to_f32() * 0.9
-        p.swell(MORE + i, vec3(max(nine * (1.0 - out[2usize]) * (1.0 + 0.05 * sine(t * 8.0)), 0.001)))
+        p.swell(MORE + i, vec3(max(nine * 1.12 * (1.0 - out[2usize]) * (1.0 + 0.05 * sine(t * 8.0)), 0.001)))
         p.bend(MORE + i, lift * 0.85 + gust, 0.0, 0.0 - x * a.open * (0.5 + 0.3 * (i / 2).to_f32()) - 0.55 * a.more.w)
         r.trail(mut p, c, MORE + i, 1, 1, 0.75)
         r.wave(mut p, t, MORE + i, 1, 1, 0.06, 0.05, 0.62, 0.3) }
