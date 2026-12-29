@@ -35,6 +35,8 @@ fn shed(mut x: Fx, at: vec3, go: vec3, life: f32) {
     let ink = leaf_ink(x.dice.unit())
     let s = Speck { at: at, go: go, drag: 1.7, fall: 2.2, curl: 2.6, life: life * x.dice.span(0.8, 1.2), hold: 0.7, size: x.dice.span(0.15, 0.27), grow: 0.12, turn: x.dice.span(0.0, TAU), spin: x.dice.span(-3.0, 3.0), ink: ink, tail: ink * 0.6, core: ink * 1.5, cover: 1.0, shape: SPR_LEAF, floor: 2, ..speck() }
     x.fling(s) }
+fn wax(mut x: Fx, foot: vec3, high: f32) {
+    x.conjure(Form { at: foot, wide: 0.115, wide_to: 0.115, high: high, high_to: high, life: 0.0, ink: hex(0xf0d6a4u32), core: candle_ink() * 0.4, cover: 0.98, mesh: MESH_TUBE, pattern: G_STONE, seed: 0.4, ..form() }) }
 fn flame(mut x: Fx, at: vec3, size: f32) { show(mut x, at, SPR_FLAME, size, 0.0, candle_ink(), candle_core(), 0.25) }
 
 // ---------------------------------------------------------------- all the time
@@ -73,7 +75,7 @@ fn claws(mut x: Fx, u: Unit, at: vec3, t: f32, far: f32, high: f32) {
     let lean = if u.act_n % 2 == 0 { PI - 0.10 } else { 0.10 }
     let face = qmul(turn(UP, u.face), turn(vec3(0.0, 0.0, 1.0), lean))
     for k in 0..3 { let size = far - 0.15 * far * k.to_f32()
-        x.conjure(Form { at: at + UP * (high + 0.30 * k.to_f32()), face: face, wide: size, wide_to: size, high: size * 0.34, high_to: size * 0.34, life: 0.0, wear: sat(0.30 + t * 0.75 - 0.05 * k.to_f32()), ink: hex(0xd87a34u32) * 0.8, core: hex(0xffd6a0u32) * 1.1, cover: 0.30, mesh: MESH_CRESCENT, pattern: G_BLADE, seed: 0.2 + 0.3 * k.to_f32(), ..form() }) }
+        x.conjure(Form { at: at + UP * (high + 0.30 * k.to_f32()), face: face, wide: size, wide_to: size, high: size * 0.34, high_to: size * 0.34, life: 0.0, wear: sat(0.42 + t * 0.62 - 0.05 * k.to_f32()), ink: hex(0xd87a34u32) * 0.8, core: hex(0xffd6a0u32) * 1.1, cover: 0.30, mesh: MESH_CRESCENT, pattern: G_BLADE, seed: 0.2 + 0.3 * k.to_f32(), ..form() }) }
 }
 
 // ---------------------------------------------------------------- blows
@@ -140,9 +142,9 @@ fn gives_way(mut x: Fx, at: vec3, r: f32) {
     for k in 0..9 { let a = k.to_f32() * 0.698 + x.dice.span(-0.14, 0.14)
         let o = vec2(sine(a), cosine(a))
         x.wait = 0.015 * k.to_f32()
-        let high = x.dice.span(2.0, 3.0)
+        let high = x.dice.span(2.4, 3.6)
         let foot = over(flat(at) + o * (r * x.dice.span(0.72, 0.94)), -0.15)
-        let it = Form { at: foot, face: turn(UP, heading(o * -1.0) + x.dice.span(-0.5, 0.5)), wide: high, wide_to: high, high: high, high_to: high, life: x.dice.span(0.9, 1.3), rise: 0.11, hold: 0.62, ink: hex(0x5a4436u32), core: hex(0xff6a1eu32) * 0.8, cover: 0.97, mesh: MESH_FANG, pattern: G_BARK, seed: x.dice.unit(), ..form() }
+        let it = Form { at: foot, face: turn(UP, heading(o * -1.0) + x.dice.span(-0.5, 0.5)), wide: high * 1.3, wide_to: high * 1.3, high: high, high_to: high, life: x.dice.span(0.9, 1.3), rise: 0.11, hold: 0.62, ink: hex(0x5a4436u32), core: hex(0xff6a1eu32) * 0.8, cover: 0.97, mesh: MESH_FANG, pattern: G_BARK, seed: x.dice.unit(), ..form() }
         x.conjure(it) }
     x.wait = 0.0
     for _k in 0..34 { let p = x.somewhere(flat(at), r * 0.95)
@@ -168,7 +170,8 @@ fn hang(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
         let left = sat((z.life - age) / max(z.life - z.fuse, 0.1))
         for k in 0..CANDLES { let p = over(flat(at) + place_of(k, 0.0) * 0.82, 0.0)
             let size = 0.46 * left * (0.9 + 0.1 * sine(x.time * 21.0 + k.to_f32() * 2.0))
-            flame(mut x, p + UP * (0.32 * left), size) }
+            wax(mut x, p, 0.34 * left)
+            flame(mut x, p + UP * (0.62 * left), size) }
         return }
     let from = if z.owner >= 0 && z.owner < 300 { crown_at(w.units[z.owner.to_usize()], x.stood[z.owner.to_usize()]) } else { at + UP * 6.0 }
     let mut lamp = vec3(0.0)
@@ -182,9 +185,8 @@ fn hang(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
         let over_it = over(hub, blend(high, 0.25, drop * drop))
         let start = from + vec3(sine(k.to_f32() * 2.4) * 1.9, 0.3, cosine(k.to_f32() * 2.4) * 0.7)
         let p = blend3(start, over_it, s) + UP * (1.7 * sine(PI * s) * (1.0 - s * 0.5))
-        // a stump of wax under each
-        x.draw_zap(Zap { a: p + UP * 0.05, b: p - UP * 0.75, life: 0.0, wide: 0.15, ink: hex(0xe8c794u32), cover: 1.0, style: R_BRUSH, ..zap() })
-        flame(mut x, p + UP * 0.40, 0.46)
+        wax(mut x, p - UP * 0.35, 0.60)
+        flame(mut x, p + UP * 0.55, 0.42)
         if s < 1.0 || drop > 0.0 { let it = Speck { at: p + UP * 0.1, go: x.any_way() * 0.3, life: 0.26, hold: 0.1, size: 0.13, grow: 0.02, ink: candle_ink(), core: candle_core(), cover: 0.0, shape: SPR_MOTE, ..speck() }
             x.fling(it) }
         lamp = lamp + p
