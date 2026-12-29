@@ -15,7 +15,7 @@ pub const SET_DREAM: i32 = 1       // a match that nobody plays, seen from its m
 pub const SET_STAND: i32 = 2       // one champion, large
 pub const SET_MATCH: i32 = 3       // the player's own
 
-const OLD: f32 = 250.0             // how far on a dream is when one begins to see it
+const OLD: f32 = 200.0             // how far on a dream is when one begins to see it
 const STAY: f32 = 17.0             // seconds at one place
 const MELT: f32 = 0.9              // and how long one place takes to go down in dusk before the next
 /// The clearing where a champion stands to be looked at.
@@ -27,15 +27,18 @@ fn wanted(page: i32, l: Link) -> i32 { if l.playing { return SET_MATCH }
 /// Prepares the land for the page that is open and lets time pass on it. Call it after `follow`, before `view.draw`. Returns how far between two ticks the picture is.
 pub fn dress(mut f: Front, l: Link, mut w: World, mut s: Stage, mut deck: Deck, dt: f32) -> f32 {
     let want = wanted(f.page, l)
-    if want != f.set { let was = f.set
-        f.set = want
+    if want != f.set { f.set = want
         f.debt = 0.0
+        // nobody of the land before is still about
+        for i in 0usize..300usize { s.troupe.body[i].kind = K_NONE }
         s.nobody = want != SET_MATCH
-        if want == SET_DREAM { dream(mut f, mut w, mut s, was) }
+        if want == SET_DREAM { if f.land.clock == 0.0 || f.land.winner >= 0 { dream(mut f) }
+            f.station_t = 0.0
+            f.veil = 1.0 }
         if want == SET_STAND { clear(mut w, mut s, f)
             f.veil = 0.6 } }
     match f.set {
-        SET_DREAM => { dreaming(mut f, mut w, mut s, mut deck, dt) }
+        SET_DREAM => { dreaming(mut f, mut s, mut deck, dt) }
         SET_STAND => { standing(mut f, mut w, mut s, mut deck, dt) }
         _ => { f.veil = near(f.veil, 0.0, dt / 0.4) }
     }
@@ -63,32 +66,29 @@ pub fn gaze(f: Front, mut s: Stage, w: World, seat: i32) {
 }
 fn flag(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
 
-/// A match of bots. One that the player walked out of simply goes on without him.
-fn dream(mut f: Front, mut w: World, mut s: Stage, was: i32) {
-    if was == SET_MATCH && w.winner < 0 && w.clock > 120.0 { for i in 0usize..10usize { w.seats[i].bot = 3 } } else { f.seeds = f.seeds.wrapping_mul(747796405u32).wrapping_add(2891336453u32)
-        let mut set = setup()
-        set.seed = f.seeds
-        set.bots = [3; 10]
-        open_match(mut w, set)
-        f.veil = 1.0 }
-    f.station_t = 0.0
-    see_all(mut w)
+/// A new match of bots.
+fn dream(mut f: Front) {
+    f.seeds = f.seeds.wrapping_mul(747796405u32).wrapping_add(2891336453u32)
+    let mut set = setup()
+    set.seed = f.seeds
+    set.bots = [3; 10]
+    open_match(mut f.land, set)
 }
 fn see_all(mut w: World) { for i in 0usize..300usize { w.units[i].seen = [true; 2] }
     for i in 0usize..9216usize { w.sight[i] = 3 } }
-fn dreaming(mut f: Front, mut w: World, mut s: Stage, mut deck: Deck, dt: f32) {
-    if w.winner >= 0 && w.over_t > 5.0 { dream(mut f, mut w, mut s, SET_NONE) }
-    if w.clock < OLD { for _ in 0..45 { let none: Vec<Order> = Vec.new()
-            step(mut w, none) }
-        see_all(mut w)
+fn dreaming(mut f: Front, mut s: Stage, mut deck: Deck, dt: f32) {
+    if f.land.winner >= 0 && f.land.over_t > 5.0 { dream(mut f) }
+    if f.land.clock < OLD { for _ in 0..40 { let none: Vec<Order> = Vec.new()
+            step(mut f.land, none) }
+        see_all(mut f.land)
         f.debt = 0.0
         f.veil = 1.0
         f.station_t = 0.0 } else { f.debt = min(f.debt + dt, 0.2)
         while f.debt >= DT { f.debt -= DT
             let none: Vec<Order> = Vec.new()
-            step(mut w, none)
-            see_all(mut w)
-            notice(mut s, w, 0, mut deck) }
+            step(mut f.land, none)
+            see_all(mut f.land)
+            notice(mut s, f.land, 0, mut deck) }
         f.station_t += dt
         if f.station_t > STAY { f.station_t = 0.0
             f.station = (f.station + 1) % STATIONS }
@@ -117,8 +117,7 @@ fn clear(mut w: World, mut s: Stage, f: Front) {
     let mut set = setup()
     set.champs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     open_match(mut w, set)
-    for i in 0usize..300usize { w.units[i].kind = K_NONE
-        s.troupe.body[i].kind = K_NONE }
+    for i in 0usize..300usize { w.units[i].kind = K_NONE }
     see_all(mut w)
     call(mut w, mut s, f.pick, 0)
 }

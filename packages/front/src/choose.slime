@@ -11,7 +11,7 @@ use lore.*
 use net.*
 use crate.state.*
 use crate.bits.*
-use crate.words.{who, hard, hard_name, strength, lacks}
+use crate.words.{who, hard, hard_name, strength, lacks, whole}
 use crate.talk.{lines, writing}
 
 const SORTS: i32 = 7
@@ -214,11 +214,8 @@ fn ten(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, small: bool) {
 }
 fn y_at(i: f32, base: f32, bow: f32) -> f32 { let t = (i - 4.5) / 4.5
     base - bow * (1.0 - t * t) }
-/// The chair on the side of `mine` that has champion `v`; -1 for none. There is one of each to a side.
-fn taker(l: Lobby, v: i32, mine: i32) -> i32 { let mut who = -1
-    if mine < 0 { return who }
-    for i in mine / 5 * 5..mine / 5 * 5 + 5 { if i != mine && l.chairs[i.to_usize()].champ == v { who = i } }
-    who }
+/// The chair that keeps champion `v` from chair `mine`; -1 when it is free.
+fn taker(l: Lobby, v: i32, mine: i32) -> i32 { if mine < 0 || l.free(v, mine) { -1 } else { l.holder(v, mine) } }
 
 // ---------------------------------------------------------------- both sides
 fn sides(mut f: Front, mut pen: Pen, mut l: Link, small: bool, alone: bool) {
@@ -245,7 +242,7 @@ fn sides(mut f: Front, mut pen: Pen, mut l: Link, small: bool, alone: bool) {
                 if v >= 0 { types |= 1u32 << type_of(v).to_u32()
                     n += 1 } }
             let hint = lacks(types)
-            pen.tight(x + 2.0, y + 20.0, plain(17.5, if n >= 4 { GOOD } else { HOLD_INK }), hint, w);
+            if n > 1 { pen.tight(x + 2.0, y + 20.0, plain(17.5, if whole(types) { GOOD } else { HOLD_INK }), hint, w); }
             y += 34.0 }
         y += if small { 6.0 } else { 20.0 } }
 }
@@ -312,8 +309,7 @@ fn card(mut f: Front, mut pen: Pen, mut l: Link, small: bool) {
     if pen.button(ID_CARD + 6, rect(r.x + 20.0, y + 50.0, 162.0, 38.0), if c.champ >= 0 { "Another champion" } else { "Its champion" }, B_QUIET, true) { f.aim = i
         f.place = -1
         if c.bot == 0 { l.bot(i, max(fill, 1)) } }
-    if pen.button(ID_CARD + 7, rect(r.x + 190.0, y + 50.0, 162.0, 38.0), "Sit here", B_QUIET, true) { if c.bot > 0 { l.bot(i, 0) }
-        l.sit(i)
+    if pen.button(ID_CARD + 7, rect(r.x + 190.0, y + 50.0, 162.0, 38.0), "Sit here", B_QUIET, true) { l.sit(i)
         f.place = -1 }
     if online && pen.button(ID_CARD + 8, rect(r.x + 20.0, y + 98.0, 332.0, 38.0), if c.bot > 0 { "Open it for a friend" } else { "It is open for a friend" }, B_QUIET, c.bot > 0) { l.bot(i, 0)
         f.place = -1 }

@@ -31,10 +31,10 @@ pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
     let time = clock_text(w.clock)
     let own = w.score[side.to_usize()]
     let other = w.score[(1 - side).to_usize()]
-    pen.text(mid, y + if small { 44.0 } else { 58.0 }, plain(if small { 16.0 } else { 20.0 }, QUIET).middle(), "{time} on the land, {own} to {other} takedowns")
+    pen.text(mid, y + if small { 44.0 } else { 58.0 }, plain(if small { 16.0 } else { 22.0 }, tint(0xd8d0e8u32, 1.0)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), "{time} on the land, {own} to {other} takedowns")
     y += if small { 58.0 } else { 86.0 }
     let wide = min(sw - 60.0, 1500.0)
-    let row = if small { 32.0 } else { clamp((sh - y - 330.0) / 5.0 - 4.0, 44.0, 58.0) }
+    let row = if small { 32.0 } else { clamp((sh - y - 420.0) / 5.0, 44.0, 66.0) }
     let half = (wide - 24.0) * 0.5
     let high = row * 5.0 + 78.0
     for t in 0..2 { let team = if t == 0 { side } else { 1 - side }
@@ -62,12 +62,12 @@ fn team_board(mut pen: Pen, l: Link, w: World, r: Rect, team: i32, row: f32, sea
     let c = side_ink(team)
     pen.panel(r, c)
     pen.sign(around(r.x + 38.0, r.y + 32.0, 36.0, 36.0), SG_DAWN + team, WHITE)
-    pen.text(r.x + 62.0, r.y + 40.0, carved(23.0, mingle(c, WHITE, 0.35)), side_name(team))
+    pen.text(r.x + 62.0, r.y + 40.0, carved(26.0, mingle(c, WHITE, 0.35)), side_name(team))
     // the columns share what the names leave over
     let from = r.x + r.w * 0.40
     let step = (r.right() - 20.0 - from) / COLS.to_f32()
     for i in 0usize..COLS { let n = col_name(i)
-        pen.tight(from + step * (i.to_f32() + 0.5), r.y + 38.0, plain(14.0, QUIET).middle(), n, step - 4.0); }
+        pen.tight(from + step * (i.to_f32() + 0.5), r.y + 40.0, plain(if small { 14.0 } else { 16.0 }, tint(0xb5abc9u32, 1.0)).middle(), n, step - 4.0); }
     for j in 0..5 { let i = team * 5 + j
         let s = w.seats[i.to_usize()]
         let b = rect(r.x + 16.0, r.y + 54.0 + j.to_f32() * row, r.w - 32.0, row - 4.0)
@@ -78,12 +78,12 @@ fn team_board(mut pen: Pen, l: Link, w: World, r: Rect, team: i32, row: f32, sea
         medal(mut pen, b.x + big + 8.0, b.mid_y(), big, s.champ, mingle(c, WHITE, 0.2), side_deep(team), 0.0, 0.0, 0.0)
         let tx = b.x + big * 2.0 + 20.0
         let room = from - tx - 6.0
-        let l1 = strong(if small { 15.5 } else { 18.0 }, if me { GOLD_LIGHT } else { CREAM })
+        let l1 = strong(if small { 15.5 } else { 20.0 }, if me { GOLD_LIGHT } else { CREAM })
         let two = b.h > 34.0
         let level = s.level
         pen.text(tx, if two { b.mid_y() - 1.0 } else { b.mid_y() + 6.0 }, l1, champ_name(s.champ))
-        if two { sitter_name(mut pen, tx, b.mid_y() + 16.0, plain(14.5, QUIET), l.lobby, i, room); }
-        let n = strong(if small { 14.5 } else { 17.0 }, CREAM).middle()
+        if two { sitter_name(mut pen, tx, b.mid_y() + 19.0, plain(16.0, tint(0xb5abc9u32, 1.0)), l.lobby, i, room); }
+        let n = strong(if small { 14.5 } else { 19.0 }, CREAM).middle()
         let y = b.mid_y() + 6.0
         for q in 0usize..COLS { let t = match q { 0usize => { let a = s.kills
                     let d = s.deaths
@@ -116,16 +116,17 @@ fn bests(mut pen: Pen, l: Link, w: World, r: Rect, seat: i32) -> bool {
         let c = rect(r.x + k.to_f32() * (cw + gap), r.y, cw, r.h)
         let ink = side_ink(best.seat / 5)
         pen.note(c, ink)
-        let size = min(c.h * 0.24, 40.0)
+        let big = c.h > 280.0
+        let size = min(c.h * 0.24, 62.0)
         let v = w.seats[best.seat.to_usize()].champ
-        medal(mut pen, c.mid_x(), c.y + size + 14.0, size, v, mingle(ink, WHITE, 0.2), side_deep(best.seat / 5), 0.2, 0.0, 0.0)
-        let y = c.y + size * 2.0 + 38.0
+        medal(mut pen, c.mid_x(), c.y + size + if big { 28.0 } else { 14.0 }, size, v, mingle(ink, WHITE, 0.2), side_deep(best.seat / 5), 0.2, 0.0, 0.0)
+        let y = c.y + size * 2.0 + if big { 66.0 } else { 38.0 }
         let name = champ_name(v)
-        pen.tight(c.mid_x(), y, strong(17.5, if best.seat == seat { GOLD_LIGHT } else { CREAM }).middle(), name, cw - 20.0);
+        pen.tight(c.mid_x(), y, strong(if big { 23.0 } else { 17.5 }, if best.seat == seat { GOLD_LIGHT } else { CREAM }).middle(), name, cw - 20.0);
         let what = deed_name(best.what)
-        if y + 22.0 < c.foot() { pen.tight(c.mid_x(), y + 21.0, plain(15.0, QUIET).middle(), what, cw - 20.0); }
+        if y + 22.0 < c.foot() { pen.tight(c.mid_x(), y + if big { 28.0 } else { 21.0 }, plain(if big { 17.5 } else { 15.0 }, tint(0xc9c0dcu32, 1.0)).middle(), what, cw - 20.0); }
         let much = grouped((best.much + 0.5).trunc_i32())
-        if best.what != 8 && y + 50.0 < c.foot() { pen.text(c.mid_x(), y + 48.0, strong(22.0, GOLD_LIGHT).middle(), much) } }
+        if best.what != 8 && y + 50.0 < c.foot() { pen.text(c.mid_x(), y + if big { 82.0 } else { 48.0 }, if big { gilded(44.0).middle() } else { strong(22.0, GOLD_LIGHT).middle() }, much) } }
     true
 }
 /// Two lines through the match: gold earned, or land held.
@@ -144,10 +145,9 @@ fn chart(mut f: Front, mut pen: Pen, r: Rect) {
     let mut v = 0.0
     while v <= top { let y = g.foot() - g.h * v / top
         pen.rule(g.x, y, g.right(), y, 1.0, thin(FAINT, 0.45), thin(FAINT, 0.15))
-        let t = if gold { let k = (v / 1000.0 + 0.5).trunc_i32()
-            "{k}k" } else { let k = (v * 100.0 + 0.5).trunc_i32()
+        let t = if gold { grouped((v + 0.5).trunc_i32()) } else { let k = (v * 100.0 + 0.5).trunc_i32()
             "{k}%" }
-        pen.text(g.right() + 8.0, y + 5.0, plain(13.5, QUIET), t)
+        pen.text(g.right() + 12.0, y + 5.0, plain(15.0, tint(0xb5abc9u32, 1.0)), t)
         v += step }
     for t in 0..2 { let c = side_ink(t)
         let mut x0 = 0.0
@@ -165,6 +165,7 @@ fn chart(mut f: Front, mut pen: Pen, r: Rect) {
     pen.text(g.x, g.foot() + 18.0, plain(13.5, FAINT), "0:00")
     pen.text(g.right(), g.foot() + 18.0, plain(13.5, FAINT).right(), end)
 }
-fn nice(top: f32) -> f32 { let mut s = 1000.0
-    while top / s > 4.0 { s *= if (s / 1000.0).trunc_i32() % 5 == 0 { 2.0 } else { 5.0 } }
+/// Steps of a scale that ends at `top`, about four of them.
+fn nice(top: f32) -> f32 { let mut s = 250.0
+    for k in [500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0, 50000.0] { if top / s > 4.6 { s = k } }
     s }
