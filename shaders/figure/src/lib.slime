@@ -604,18 +604,20 @@ fn lighten(f: Frame, c: Coat, v: Body, view: vec3, land: vec4, lit: f32, slope: 
 /// 1 Ember, 2 Frost, 3 Storm, 4 Wild, 5 Astral, 6 Shade.
 fn charm(kind: i32, much: f32, sum: vec3, v: Body, n: vec3, edge: f32, lit: f32, a: vec4, time: f32) -> vec3 {
     let light = 0.30 + 0.55 * lit * sat(n.y * 0.6 + 0.5)
+    // it sits at the rim, on the shoulders and at the feet; the middle keeps its own paint, or nobody would know who it is
+    let hem = sat(edge * 1.5 + ramp(0.55, 0.95, n.y) * 0.45 + ramp(0.80, 0.15, v.side.w) * 0.8 + 0.10)
     if kind == 1 { // embers eat into it from the feet up
         let low = ramp(2.4, 0.0, v.side.w)
         let vein = ramp(0.20 + 0.12 * much, 0.02, a.w)
         let beat = 0.65 + 0.35 * sin(time * 5.0 + a.x * 14.0)
-        let heat = (vein * (0.35 + low) + ramp(0.62, 0.90, a.x + low * 0.25) * 0.7 + edge * 0.7) * beat * much
+        let heat = (vein * (0.35 + low) + ramp(0.62, 0.90, a.x + low * 0.25) * 0.7 + edge * 0.7) * beat * much * hem
         return sum * (1.0 - 0.45 * much * ramp(0.4, 0.0, a.w)) + vec3(2.30, 0.52, 0.06) * heat + vec3(0.9, 0.7, 0.2) * (heat * heat * 0.6)
     }
     if kind == 2 { // rime from above, whole and hard when it freezes
         let rime = ramp(0.90 - much * 0.95, 1.18 - much * 0.95, n.y * 0.35 + 0.35 + (a.z - 0.5) * 0.45 + a.x * 0.30 + edge * 0.25)
         let crack = ramp(0.06, 0.0, a.w)
         let ice = mix3(vec3(0.12, 0.36, 0.78), vec3(0.56, 0.82, 1.02), sat(a.x * 0.8 + n.y * 0.4)) * light * 1.3 + vec3(0.40, 0.75, 1.1) * (crack * 0.6 + edge * 0.4)
-        return mix3(sum, ice, rime * (0.55 + 0.22 * much))
+        return mix3(sum, ice, rime * hem * (0.75 + 0.15 * much))
     }
     if kind == 3 { // thin sparks that jump about
         let beat = floor(time * 11.0)
@@ -628,12 +630,12 @@ fn charm(kind: i32, much: f32, sum: vec3, v: Body, n: vec3, edge: f32, lit: f32,
         let grown = ramp(0.76 - much * 0.62, 0.90 - much * 0.62, a.x * 0.55 + a.z * 0.30 + n.y * 0.16)
         let leaf = mix3(vec3(0.045, 0.130, 0.030), vec3(0.300, 0.520, 0.070), sat(a.z * 0.8 + n.y * 0.35)) * (light * 1.7)
         let bud = ramp(0.80, 0.95, a.w) * grown
-        return mix3(sum, leaf, grown * (0.52 + 0.20 * much)) + vec3(0.55, 1.10, 0.20) * (bud * 0.5 * much + edge * 0.22 * much)
+        return mix3(sum, leaf, grown * hem * (0.72 + 0.18 * much)) + vec3(0.55, 1.10, 0.20) * ((bud * 0.5 + edge * 0.22) * much * hem)
     }
     if kind == 5 { // a night sky shows through
         let star = ramp(0.90, 0.985, a.w) * sat(0.4 + 0.9 * sin(time * 3.0 + a.x * 37.0))
         let night = mix3(vec3(0.050, 0.022, 0.160), vec3(0.260, 0.110, 0.560), a.x)
-        return mix3(sum, night, ramp(0.35, 0.85, a.x + (much - 0.5) * 0.6) * much * 0.75) + vec3(0.62, 0.38, 1.40) * (edge * 0.9 * much) + vec3(1.2, 1.1, 1.8) * (star * much)
+        return mix3(sum, night, ramp(0.35, 0.85, a.x + (much - 0.5) * 0.6) * much * hem * 0.85) + vec3(0.62, 0.38, 1.40) * (edge * 0.9 * much) + vec3(1.2, 1.1, 1.8) * (star * much)
     }
     if kind == 7 { // foxfire: whatever burned or shone before is violet flame now
         let top = max(sum.x, max(sum.y, sum.z))
@@ -643,7 +645,7 @@ fn charm(kind: i32, much: f32, sum: vec3, v: Body, n: vec3, edge: f32, lit: f32,
     }
     // Shade: its light is drunk up, a red edge is left
     let smoke = ramp(0.80, 0.25, a.x + 0.22 * sin(time * 1.6 + v.rest.y * 4.0) + (0.5 - much) * 0.35)
-    sum * (1.0 - smoke * 0.80 * much) + vec3(1.25, 0.10, 0.34) * (edge * 0.95 * much) + vec3(0.10, 0.0, 0.045) * much
+    sum * (1.0 - smoke * 0.80 * much * hem) + vec3(1.25, 0.10, 0.34) * (edge * 0.95 * much) + vec3(0.10, 0.0, 0.045) * (much * hem)
 }
 
 /// How the paint is laid on each class: how large, and whether its strokes stand upright.

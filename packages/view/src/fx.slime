@@ -60,6 +60,12 @@ fn rank_of_bolt(x: Fx, w: World, b: Bolt) -> i32 {
 fn rank_of_place(x: Fx, w: World, z: Zone) -> i32 {
     if z.team != x.team && dist(w.units[x.seat.to_usize()].pos, z.pos) < z.radius + z.reach + 2.0 { TO_ME } else { rank_of(x, z.owner, z.team) } }
 
+/// Whose the next thing is, for whatever draws it.
+fn told_by(mut x: Fx, w: World, who: i32) {
+    x.foe = who >= 0 && who < 10 && w.units[who.to_usize()].team != x.team
+    x.mine = who == x.seat
+    x.brew = if form_of(w, who) == 7 { verbs.GOLD } else if who >= 0 && who < 300 { verbs.nature(w, who) } else { -1 } }
+
 // ---------------------------------------------------------------- once a tick
 /// Once per tick of the rules: what happened becomes sparks and rings.
 pub fn feel(mut x: Fx, w: World, seat: i32) {
@@ -89,13 +95,17 @@ fn happened(mut x: Fx, w: World, e: Event) {
     if about >= 0 && dist(flat(x.stood[about.to_usize()]), p) > 3.0 { x.stood[about.to_usize()] = over(p, w.units[about.to_usize()].lift) }
     let first = rank(x, w, e.who, e.target)
     x.speaks(first)
+    told_by(mut x, w, e.who)
+    x.mine = e.who == x.seat || e.target == x.seat
     match e.kind {
         E_HIT => {
             if (e.b & 16) != 0 { return }
             if (e.b & 8) != 0 { common.singed(mut x, w, e) }
             else if hollow(w, e.who) { if e.a < 0 { hollowhorn.hit(mut x, w, e) } }
             else if e.a < 0 || e.who < 0 { common.strike_home(mut x, w, e) }
-            else { champ_hit(mut x, w, e) } }
+            else { champ_hit(mut x, w, e) }
+            x.at_once()
+            if e.target >= 0 && !hollow(w, e.who) { common.heavy(mut x, w, e) } }
         E_HEAL => { common.healed(mut x, w, e) }
         E_CAST => { if e.a >= 4 { common.spell(mut x, w, e) } else { champ_cast(mut x, w, e) } }
         E_FIRE => { let look = e.a
@@ -236,6 +246,7 @@ pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
         // a Spire threatens whom it aims at
         let first = if u.kind == K_TOWER { rank(x, w, i, u.target) } else { rank_of(x, i, u.team) }
         x.speaks(first)
+        told_by(mut x, w, i)
         attend(mut x, w, i, u)
         x.rest() }
     for i in 0..256 { fly_on(mut x, w, i, k)
@@ -261,8 +272,7 @@ fn sway(mut x: Fx, mut air: Air, dt: f32) {
     x.put = x.focus + x.swayed
     air.lens.focus = x.put
     x.shake = max(x.shake - (x.shake * 5.0 + 0.10) * dt, 0.0)
-    x.freeze = max(x.freeze - dt, 0.0)
-    x.hush = max(x.hush - dt * 4.5, 0.0)
+    x.calm_down()
 }
 fn attend(mut x: Fx, w: World, i: i32, u: Unit) {
     let at = x.stood[i.to_usize()]
@@ -304,6 +314,7 @@ fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
         let last = x.flew_at[n]
         if close_by(x, flat(last), 2.0) && (was.team == x.team || in_sight(w, flat(last), x.team)) { let first = rank_of_bolt(x, w, was)
             x.speaks(first)
+            told_by(mut x, w, was.owner)
             bolt_lost(mut x, w, was, last, dir3(vec3(was.dir.x, 0.0, was.dir.y) + vec3(0.0001, 0.0, 0.0))) }
         x.rest() }
     if !b.live { return }
@@ -323,6 +334,7 @@ fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
     if !close_by(x, p, 2.0) || b.team != x.team && !in_sight(w, p, x.team) { return }
     let first = rank_of_bolt(x, w, b)
     x.speaks(first)
+    told_by(mut x, w, b.owner)
     match b.look / 10 {
         0 => { kessa.bolt(mut x, w, b, i, at, go) }
         1 => { mossgar.bolt(mut x, w, b, i, at, go) }
@@ -380,12 +392,14 @@ fn hold(mut x: Fx, w: World, i: i32, k: f32) {
     x.met[n] = age
     if !close_by(x, z.pos, z.radius + z.reach) || z.team != x.team && !in_sight(w, z.pos, x.team) && !in_sight(w, z.pos + z.dir * z.reach, x.team) { return }
     let at = over(z.pos, 0.0)
+    told_by(mut x, w, z.owner)
     if age < z.fuse && z.fuse > 0.1 { let t = age / z.fuse
         // what a foe announces is never quiet
         let first = if z.team != x.team { TO_ME } else { rank_of(x, z.owner, z.team) }
         x.speaks(first)
         // Mossgar's shell bursts wider than the place that says so, and his stones hurt nobody
         let wide = if z.look == 12 { mossgar.LAVA } else { z.radius }
+        x.hollow = z.team != x.team && covered(x, w, i, wide)
         if z.reach > 0.0 { verbs.warn_lane(mut x, at, dir2(z.dir), z.reach, wide, z.team, t) } else if z.look != 16 { verbs.warn_disc(mut x, at, wide, z.team, t) } }
     let first = rank_of_place(x, w, z)
     x.speaks(first)
@@ -394,6 +408,7 @@ fn hold(mut x: Fx, w: World, i: i32, k: f32) {
         let e = Event { kind: E_FIRE, who: z.owner, target: -1, a: z.look, b: 0, amount: z.radius, at: z.pos, dir: z.dir }
         went_off(mut x, w, e, z)
         x.rest()
+        told_by(mut x, w, z.owner)
         x.speaks(first) }
     match z.look / 10 {
         0 => { if age >= z.fuse { kessa.zone(mut x, w, z, at, age) } }
@@ -409,6 +424,13 @@ fn hold(mut x: Fx, w: World, i: i32, k: f32) {
         _ => { if z.look == L_WYRM { wyrm.zone(mut x, w, z, at, age) } else if z.look == L_HOLLOWHORN { hollowhorn.zone(mut x, w, z, at, age) } else if age >= z.fuse { common.school_zone(mut x, z, at, age - z.fuse, z.life - z.fuse, common.own_magic(w, z.look, z.owner, z.team)) } }
     }
 }
+
+/// Does the warning of place `i` lie over that of an earlier one? Then only its rim is drawn, and two circles stay two.
+fn covered(x: Fx, w: World, i: i32, wide: f32) -> bool { let z = w.zones[i.to_usize()]
+    if z.reach > 0.0 { return false }
+    for j in 0..i { let o = w.zones[j.to_usize()]
+        if o.live && o.team != x.team && o.reach <= 0.0 && o.age < o.fuse && dist(o.pos, z.pos) < (o.radius + wide) * 0.75 { return true } }
+    false }
 
 // ---------------------------------------------------------------- for the pointer
 /// While a player holds an ability: where it would go, drawn in their own colour. Call every picture before `draw`.

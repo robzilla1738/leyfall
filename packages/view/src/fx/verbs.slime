@@ -253,7 +253,8 @@ pub fn climb(mut x: Fx, at: vec3, radius: f32, magic: i32, n: i32, high: f32, se
         let paint = magic == WILD_MAGIC || magic == SHADE
         if i % 2 == 0 { let s = Speck { at: vec3(p.x, at.y, p.y), go: UP * (high / life), curl: 1.5, life: life, hold: 0.5, size: 0.16 + radius * 0.06, grow: 0.10, long: if magic == STORM { 0.10 } else { 0.0 }, turn: if magic == EMBER { 0.0 } else { x.dice.span(-0.6, 0.6) }, spin: if magic == EMBER { 0.0 } else { x.dice.span(-2.0, 2.0) }, ink: if magic == SHADE { h.deep * 1.5 } else { h.ink * 1.1 }, core: if magic == SHADE { h.ink } else { h.core }, cover: if paint { 0.9 } else { 0.35 }, shape: shape, ..speck() }
             x.fling(s) }
-        x.fling(Speck { at: vec3(p.x, at.y, p.y), go: UP * (high / life * 1.2), life: life, hold: 0.4, size: 0.09 + radius * 0.03, grow: 0.04, long: 0.12, ink: h.two * 1.3, core: h.core, cover: 0.0, shape: SPR_SPARK, ..speck() }) }
+        let s = Speck { at: vec3(p.x, at.y, p.y), go: UP * (high / life * 1.2), life: life, hold: 0.4, size: 0.09 + radius * 0.03, grow: 0.04, long: 0.12, ink: h.two * 1.3, core: h.core, cover: 0.0, shape: SPR_SPARK, ..speck() }
+        x.fling(s) }
     x.wait = began
 }
 
@@ -274,12 +275,16 @@ pub fn haunt(mut x: Fx, at: vec3, radius: f32, magic: i32, rate: f32) {
 }
 
 // ---------------------------------------------------------------- light
-/// The instant of a blow: rays, a hair-thin cross and a lamp, gone in a tenth of a second. Its white heart lasts for two or three pictures.
+/// A place `far` behind `at` as the eye sees it, and as much higher: what burns there lights a body from the back and never covers it.
+pub fn behind(x: Fx, at: vec3, far: f32) -> vec3 { let l = max(len2(vec2(x.front.x, x.front.z)), 0.01)
+    at + vec3(x.front.x / l * far, far * 0.45, x.front.z / l * far) }
+/// The instant of a blow: rays, a cross and a lamp, gone in a tenth of a second. It bursts just behind `at`, so that a body stands before it.
 /// In a crowd those of minions and friends are half as large, so that the few that matter stand out.
 pub fn flash(mut x: Fx, at: vec3, magic: i32, most: f32) {
     let size = most * (0.45 + 0.55 * x.voice)
     let h = hue(magic)
     let a = x.dice.span(0.0, TAU)
+    let at = behind(x, at, 0.35 + 0.35 * size)
     x.fling(Speck { at: at, life: 0.11, hold: 0.2, size: size * 0.5, grow: size * 1.05, turn: a, ink: h.ink * 1.6, core: h.core, cover: 0.3, shape: SPR_BURST, traits: AFLOAT, ..speck() })
     x.fling(Speck { at: at, life: 0.10, hold: 0.0, size: size * 1.5, grow: size * 0.5, turn: 0.35, ink: h.two * 1.3, core: h.core, cover: 0.0, shape: SPR_GLINT, traits: AFLOAT, ..speck() })
     glow(mut x, at, magic, 2.0 + size * 2.5, 0.16)
@@ -295,7 +300,12 @@ pub fn shake(mut x: Fx, at: vec3, much: f32) { let d = dist(flat(at), flat(x.foc
 // ---------------------------------------------------------------- on the ground
 /// A round brush stroke that runs out to `radius` in `secs`.
 pub fn shock(mut x: Fx, at: vec3, magic: i32, radius: f32, secs: f32) { let h = hue(magic)
-    let m = Print { at: at, radius: radius, life: secs * 1.35, rise: secs, hold: 0.30, grow: 0.12, ink: if magic == SHADE { h.ink * 0.8 } else { h.ink }, core: h.core, drawing: D_SHOCK, seed: x.dice.unit(), ..print() }
+    let m = Print { at: at, radius: radius, life: secs * 1.25, rise: secs, hold: 0.30, grow: 0.12, ink: if magic == SHADE { h.ink * 0.8 } else if magic == STORM { sheath(STORM) } else { h.ink }, core: h.core, drawing: D_SHOCK, seed: x.dice.unit(), ..print() }
+    x.lay(m) }
+/// The light of a blow on the ground: petals with sharp tips that shoot out to `radius` from under everybody and are gone in `secs`. Each magic
+/// has its own: tongues, blades, forks, leaves, a star, a whirl.
+pub fn blast(mut x: Fx, at: vec3, magic: i32, radius: f32, secs: f32) { let h = hue(magic)
+    let m = Print { at: at, radius: radius, life: secs, rise: secs * 0.35, hold: 0.30, grow: 0.25, ink: if magic == STORM { sheath(STORM) } else { h.ink * 1.15 }, core: h.core, drawing: D_BLAST, number: min(magic, 6).to_f32(), seed: x.dice.unit(), ..print() }
     x.lay(m) }
 /// The circle of a magic, with its runes: drawn in the first quarter, whole, then worn away.
 pub fn circle(mut x: Fx, at: vec3, magic: i32, radius: f32, secs: f32) { let h = hue(magic)
@@ -342,10 +352,12 @@ pub fn border(mut x: Fx, at: vec3, radius: f32, team: i32) { let h = hue(if team
     x.lay(m) }
 
 // ---------------------------------------------------------------- warnings
-/// How a warning looks for the one who looks at it: a thin broken line in the colour of the side from friends, red, filling and hard from foes.
+/// How a warning looks for the one who looks at it: a thin broken line in the colour of the side from friends. From foes a hard red line round a
+/// dark bed that fills with the caster's own magic (`x.brew`); just before it lands the line beats twice.
 fn warning(x: Fx, team: i32, grow: f32) -> Print { let mine = team == x.team
     let h = hue(if mine { side_hue(team) } else { DANGER })
-    Print { life: 0.0, grow: sat(grow), ink: h.ink * (if mine { 0.7 } else { 0.95 }), core: h.core * (if mine { 0.45 } else { 1.0 }), much: if mine { 0.55 } else { 1.0 }, layer: 2, ..print() } }
+    let of = if x.brew < 0 { PLAIN } else { x.brew }
+    Print { life: 0.0, grow: sat(grow), wear: if x.hollow { 1.0 } else { 0.0 }, ink: h.ink * (if mine { 0.7 } else { 1.0 }), core: if mine { h.core * 0.45 } else if of == STORM { sheath(STORM) } else if of == PLAIN { h.ink } else { hue(of).ink }, number: of.to_f32(), much: if mine { 0.55 } else { 1.0 }, layer: 2, ..print() } }
 /// A circle that will be struck. `grow` 0..1: the filling reaches the border exactly when it lands.
 pub fn warn_disc(mut x: Fx, at: vec3, radius: f32, team: i32, grow: f32) { let w = warning(x, team, grow)
     x.lay(Print { at: at, radius: radius, drawing: D_DISC, ..w }) }
@@ -354,7 +366,7 @@ pub fn warn_lane(mut x: Fx, at: vec3, dir: vec2, long: f32, wide: f32, team: i32
     x.lay(Print { at: at, dir: dir, long: long, radius: wide, drawing: D_LANE, ..w }) }
 /// A fan from `at` along `dir`, `half` radians to each side.
 pub fn warn_fan(mut x: Fx, at: vec3, dir: vec2, radius: f32, half: f32, team: i32, grow: f32) { let w = warning(x, team, grow)
-    x.lay(Print { at: at, dir: dir, radius: radius, number: half, drawing: D_FAN, ..w }) }
+    x.lay(Print { at: at, dir: dir, radius: radius, number: w.number * 4.0 + half, drawing: D_FAN, ..w }) }
 
 // ---------------------------------------------------------------- shapes
 fn pattern_of(magic: i32) -> i32 { match magic { 0 => G_FIRE, 1 => G_ICE, 2 => G_STORM, 3 => G_BARK, 4 => G_STARS, 5 => G_SHADOW, 7 => G_STONE, _ => G_VEIL } }
@@ -425,11 +437,46 @@ pub fn shell(mut x: Fx, at: vec3, magic: i32, radius: f32, high: f32, pattern: i
     let f = Form { at: at, wide: radius, wide_to: radius, high: high, high_to: high, life: 0.0, wear: sat(0.75 - much), ink: h.ink * (0.5 + 0.5 * much), core: h.core * 0.7, cover: 0.12, mesh: MESH_BALL, pattern: pattern, seed: 0.37, face: turn(UP, x.time * 0.5), ..form() }
     x.conjure(f) }
 
+/// Large pieces of a magic's own stuff, thrown outward: they fly in arcs, tumble, bounce and throw a shadow. Splinters of ice, burning
+/// clods, thorns, crystals, shards of dusk; lightning throws forks over the ground instead. Those that fly toward the eye are small and low.
+pub fn chunks(mut x: Fx, at: vec3, magic: i32, n: i32, speed: f32, size: f32) {
+    let h = hue(magic)
+    let began = x.wait
+    let a0 = x.dice.span(0.0, TAU)
+    for i in 0..n { let a = a0 + (i.to_f32() + x.dice.span(-0.3, 0.3)) / n.to_f32() * TAU
+        let d = vec2(sine(a), cosine(a))
+        let clear = clear_view(x, d)
+        let far = x.dice.span(0.65, 1.15)
+        if magic == STORM { x.wait = began + 0.03 + x.dice.span(0.0, 0.10)
+            let to = flat(at) + d * (speed * 0.33 * far)
+            let secs = x.dice.span(0.16, 0.26)
+            zigzag(mut x, over(flat(at) + d * 0.7, 0.15), over(to, 0.10), STORM, 0.05 + size * 0.07, 1, secs)
+            continue }
+        let go = vec3(d.x, 0.0, d.y) * (speed * far * (0.6 + 0.4 * clear)) + UP * (speed * x.dice.span(0.45, 0.95) * clear)
+        let big = size * x.dice.span(0.6, 1.25) * clear
+        let ink = match magic { 0 => vec3(0.12, 0.06, 0.065), 1 => h.ink, 3 => hex(0x5a6a34u32), 4 => h.ink * 0.75, 5 => h.ink, _ => h.ink * 0.6 }
+        let bent = magic == WILD_MAGIC || magic == SHADE
+        let f = Form { at: at + vec3(d.x, 0.0, d.y) * 0.35, go: go, face: qmul(turn(UP, a), turn(vec3(1.0, 0.0, 0.0), x.dice.span(0.4, 1.4))), roll: vec3(d.y, x.dice.span(-0.4, 0.4), 0.0 - d.x) * x.dice.span(6.0, 13.0), fall: 17.0, drag: 0.5,
+            wide: big * (if bent { 0.75 } else { 0.42 }), wide_to: big * (if bent { 0.70 } else { 0.38 }), high: big * 1.35, high_to: big * 1.2, life: x.dice.span(0.55, 0.85), hold: 0.65,
+            ink: ink, core: if magic == EMBER { h.ink * 2.2 } else { h.core * 0.8 }, cover: 0.97, mesh: if bent { MESH_FANG } else { MESH_SHARD }, pattern: match magic { 0 => G_STONE, 4 => G_ICE, _ => pattern_of(magic) }, seed: x.dice.unit(), ..form() }
+        x.conjure(f)
+        // what burns leaves a tail of fire
+        if magic == EMBER && i % 2 == 0 { x.fling(Speck { at: at, go: go, drag: 0.5, fall: 17.0, life: 0.42, hold: 0.3, size: big * 1.1, grow: big * 0.5, long: 0.05, ink: h.ink * 1.3, core: h.core, cover: 0.3, shape: SPR_COMET, ..speck() }) } }
+    x.wait = began
+}
+/// A lump of rolling fire that swells to `wide`, drifts with `go` and goes out: Ember, or with another magic a burst of its colour.
+pub fn billow(mut x: Fx, at: vec3, go: vec3, magic: i32, wide: f32, secs: f32) { let h = hue(magic)
+    let f = Form { at: at, go: go, drag: 4.0, spin: x.dice.span(-1.5, 1.5), wide: wide * 0.45, wide_to: wide, high: wide * 0.45, high_to: wide, life: secs, hold: 0.02, ink: h.ink, core: h.core, cover: 0.95, mesh: MESH_BALL, pattern: G_BLAST, seed: x.dice.unit(), ..form() }
+    x.conjure(f) }
+
 // ---------------------------------------------------------------- lines
-/// Lightning from `a` to `b`, redrawn many times a second for `secs`: a blue body, a pale thread, limbs.
-pub fn zigzag(mut x: Fx, a: vec3, b: vec3, magic: i32, wide: f32, limbs: i32, secs: f32) { let h = hue(magic)
-    x.draw_zap(Zap { a: a, b: b, life: secs, hold: 0.25, wide: wide * 2.4, wild: 1.0, limbs: limbs, ink: h.two * 1.0, style: R_BOLT, ..zap() })
-    x.draw_zap(Zap { a: a, b: b, life: secs * 0.8, hold: 0.3, wide: wide, wild: 0.8, limbs: 0, ink: h.ink * 1.2, style: R_BOLT, ..zap() }) }
+/// The sheath of lightning: storm burns white-violet, any other magic in its own colour.
+fn sheath(magic: i32) -> vec3 { if magic == STORM { vec3(0.62, 0.42, 1.90) } else { hue(magic).ink * 1.3 } }
+/// Lightning from `a` to `b`, redrawn many times a second for `secs`: a white heart about `wide` across in a coloured sheath, with `limbs` forks.
+pub fn zigzag(mut x: Fx, a: vec3, b: vec3, magic: i32, wide: f32, limbs: i32, secs: f32) { leap(mut x, a, b, vec3(0.0), magic, wide, limbs, secs) }
+/// The same thrown in an arc: `bow` pushes its middle out, up and back so that it passes behind whoever stands between.
+pub fn leap(mut x: Fx, a: vec3, b: vec3, bow: vec3, magic: i32, wide: f32, limbs: i32, secs: f32) {
+    x.draw_zap(Zap { a: a, b: b, bow: bow, life: secs, hold: 0.30, wide: wide * 2.4, wild: 0.9, limbs: limbs, ink: sheath(magic), style: R_BOLT, ..zap() }) }
 /// Lightning out of the sky.
 pub fn strike(mut x: Fx, at: vec3, magic: i32, high: f32, wide: f32, secs: f32) {
     let lean = vec3(x.dice.span(-0.12, 0.12) * high, high, x.dice.span(-0.25, -0.05) * high)
@@ -437,6 +484,9 @@ pub fn strike(mut x: Fx, at: vec3, magic: i32, high: f32, wide: f32, secs: f32) 
 /// One stroke of a brush from `a` to `b`, run in a tenth of a second and then eaten away. `bow` pushes its middle out.
 pub fn streak(mut x: Fx, a: vec3, b: vec3, bow: vec3, magic: i32, wide: f32, secs: f32) { let h = hue(magic)
     x.draw_zap(Zap { a: a, b: b, bow: bow, life: secs, reach: min(0.10, secs * 0.5), hold: 0.25, wide: wide, ink: h.ink * 1.3, cover: 0.45, style: match magic { 0 => R_FIRE, 1 => R_ICE, 4 => R_STARS, 5 => R_SHADOW, _ => R_BRUSH }, ..zap() }) }
+/// A straight clean ray from `a` to `b` that is there at once and thins to nothing over `secs`: its core is a fifth as wide as the whole.
+pub fn beam(mut x: Fx, a: vec3, b: vec3, magic: i32, wide: f32, secs: f32) { let h = hue(magic)
+    x.draw_zap(Zap { a: a, b: b, life: secs, reach: 0.05, hold: 0.30, wide: wide, ink: if magic == STORM { sheath(STORM) } else { h.ink * 1.3 }, cover: 0.45, style: R_BEAM, ..zap() }) }
 /// The wake of something that moves, in the manner of its magic. Call every picture with the same `key` (see `keys`).
 pub fn trail(mut x: Fx, key: i32, at: vec3, magic: i32, wide: f32, secs: f32) { let h = hue(magic)
     let style = match magic { 0 => R_FIRE, 1 => R_ICE, 2 => R_BRUSH, 3 => R_BRUSH, 4 => R_STARS, 5 => R_SHADOW, _ => R_BRUSH }
@@ -454,6 +504,28 @@ pub fn sign(mut x: Fx, at: vec3, shape: i32, magic: i32, size: f32, secs: f32) {
     x.fling(Speck { at: at, go: UP * 0.5, life: secs, hold: 0.55, size: size * 1.7, grow: size, ink: h.ink * 1.2, core: h.core, cover: 0.6, shape: shape, traits: AFLOAT, ..speck() }) }
 
 // ---------------------------------------------------------------- whole phrases
+/// The height of a great blow: an ultimate that lands, a Surge, a third of somebody's health, a fall. `at` is the ground under it, `weight` 0..1.
+/// Light bursts beside and behind the victim for a tenth of a second and the land goes dark, large pieces fly, the ground breaks and remembers;
+/// all clean within half a second. Only the two gravest of a moment get all of it, see `grave` in fx/engine. Returns what it was given, 0 to 1:
+/// whatever else belongs to the moment should keep to that share.
+pub fn peak(mut x: Fx, at: vec3, magic: i32, weight: f32) -> f32 {
+    let share = x.grave(at, weight)
+    if share <= 0.0 { return 0.0 }
+    let h = hue(magic)
+    let r = (1.6 + 1.9 * weight) * (0.55 + 0.45 * share)
+    let ground = over(flat(at), 0.0)
+    blast(mut x, ground, magic, r, 0.26)
+    shock(mut x, ground, magic, r * 1.25, 0.24)
+    let back = behind(x, ground + UP * 0.9, 1.0)
+    let s = Speck { at: back, life: 0.13, hold: 0.25, size: r * 0.55, grow: r * 0.95, turn: x.dice.span(0.0, TAU), ink: if magic == STORM { sheath(STORM) } else { h.ink * 1.5 }, core: h.core, cover: 0.25, shape: SPR_BURST, traits: AFLOAT, ..speck() }
+    x.fling(s)
+    chunks(mut x, ground + UP * 0.7, magic, (share * (4.0 + 7.0 * weight)).trunc_i32(), 5.5 + 3.5 * weight, 0.42 + 0.40 * weight)
+    crack(mut x, ground, magic, r * 0.75, 0.9 + 0.8 * weight)
+    glow(mut x, back, magic, r * 3.0, 0.30)
+    if x.mine { shake(mut x, at, 0.06 + 0.10 * weight)
+        x.freeze = max(x.freeze, 0.05 * weight) }
+    share
+}
 /// A blow lands: flash, pieces thrown on along `dir`, a small ring, a stain. `size` 1 for an ability, 0.5 for an attack.
 pub fn impact(mut x: Fx, at: vec3, dir: vec2, magic: i32, size: f32) {
     flash(mut x, at, magic, size * 0.9)
