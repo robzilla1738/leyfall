@@ -84,10 +84,12 @@ fn cinder_ring(mut x: Fx, who: i32, at: vec3, r: f32) {
         x.fling(s) }
     glow(mut x, at + UP * 0.5, EMBER, 5.0, 0.35)
 }
-/// Teeth: two rows that close on the foe from above and below.
-fn jaws(mut x: Fx, at: vec3, magic: i32) { let h = hue(magic)
+/// Teeth: two rows that close on the foe from above and below and stop where he begins; `wide` is his room (see `clear_of`).
+fn jaws(mut x: Fx, at: vec3, wide: f32) { let h = hue(EMBER)
+    // up and down in the picture, or the ground would hide the lower row
+    let rise = dir3(UP - x.front * dot3(UP, x.front))
     for k in 0..2 { let up = 1.0 - 2.0 * k.to_f32()
-        x.fling(Speck { at: at + UP * (0.85 * up), go: UP * (-5.5 * up), drag: 9.0, life: 0.28, hold: 0.55, size: 0.95, grow: 0.80, turn: if k == 0 { 1.57 } else { -1.57 }, ink: h.ink * 1.7, core: h.core, cover: 0.45, shape: SPR_SLASH, traits: AFLOAT, ..speck() }) }
+        x.fling(Speck { at: at + rise * ((0.6 + 0.60 * wide) * up), go: rise * (-6.0 * up), drag: 9.0, life: 0.28, hold: 0.55, size: 0.85 * wide, grow: 0.70 * wide, turn: if k == 0 { 1.57 } else { -1.57 }, ink: h.ink * 1.7, core: h.core, cover: 0.45, shape: SPR_SLASH, traits: AFLOAT, ..speck() }) }
 }
 pub fn hit(mut x: Fx, w: World, e: Event) {
     let at = part(x, w, e.target, 0.5)
@@ -99,7 +101,7 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
         return }
     struck(mut x, w, e, EMBER)
     let h = hue(EMBER)
-    if e.a == 0 { jaws(mut x, at, EMBER) }
+    if e.a == 0 { jaws(mut x, at, clear_of(w.units[e.target.to_usize()])) }
     // attacks: a bite and a rake in turn, as the body does them
     else if e.a < 0 && e.b & 8 == 0 { if w.units[max(e.who, 0).to_usize()].act_n % 2 == 0 { x.fling(Speck { at: at, life: 0.18, hold: 0.4, size: 0.42, grow: 0.60, turn: 1.57, ink: h.two * 1.4, core: h.core, cover: 0.3, shape: SPR_SLASH, traits: AFLOAT, ..speck() }) }
         else { x.fling(Speck { at: at, life: 0.22, hold: 0.35, size: 0.45, grow: 0.75, turn: 0.5, ink: h.ink * 1.5, core: h.core, cover: 0.3, shape: SPR_CLAW, traits: AFLOAT, ..speck() }) } }
