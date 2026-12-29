@@ -1,4 +1,5 @@
-//! Bars over heads, and the numbers and words that rise from the fight.
+//! Bars over heads. Champions have a plate each: face, health, mana, and what matters about them right now. Plates step apart and never lie on
+//! each other (see room.slime); the small bars of everybody else give way to them.
 use kit.*
 use sim.*
 use pane.*
@@ -8,7 +9,30 @@ use cast.{tall}
 use crate.desk.*
 use crate.facts.*
 use crate.control.*
+use crate.plan.*
+use crate.room.*
 
+/// Under this share of health a bar burns red, and a foe's calls for the eye.
+pub const LOW: f32 = 0.25
+const NAMES_AT: i32 = 5100000       // numbers for things that warm and cool, one for each seat
+
+/// A unit in the picture, in units of the glass: its middle, the top of its head, its feet, how wide it is.
+@copy
+pub struct Body { pub on: bool, pub x: f32, pub top: f32, pub foot: f32, pub wide: f32 }
+impl Body {
+    /// The part one knows it by.
+    pub fn face(self) -> Rect { let high = self.foot - self.top
+        around(self.x, self.top + high * 0.34, self.wide * 0.8, high * 0.66) }
+}
+pub fn body_of(st: Stage, pen: Pen, u: Unit, k: f32) -> Body {
+    let p = u.old + (u.pos - u.old) * k
+    let high = if u.kind == K_WELL { 6.0 } else { tall(mesh_of(u)) * u.grow }
+    let lift = blend(u.old_lift, u.lift, k)
+    let a = st.air.onto(vec3(p.x, lift, p.y))
+    let b = st.air.onto(vec3(p.x, lift + high, p.y))
+    let far = max(a.y - b.y, 1.0) / pen.u
+    Body { on: a.z > 0.0 && b.z > 0.0, x: b.x / pen.u, top: b.y / pen.u, foot: a.y / pen.u, wide: max(far * 0.62, u.radius * 2.5 * far / max(high, 0.4)) }
+}
 /// Where the bar of a unit goes, in units of the glass; z below zero when it cannot be seen.
 fn above(st: Stage, pen: Pen, u: Unit, k: f32, more: f32) -> vec3 {
     let p = u.old + (u.pos - u.old) * k
@@ -21,214 +45,305 @@ fn chip(mut d: Desk, i: i32, id: i32, share: f32, dt: f32) -> f32 {
     let n = i.to_usize()
     if d.trail_id[n] != id { d.trail_id[n] = id
         d.trail[n] = share
-        d.trail_hold[n] = 0.0 }
+        d.trail_hold[n] = 0.0
+        d.dim[n] = 0.0 }
     if share < d.trail[n] - 0.002 { d.trail_hold[n] += dt
         if d.trail_hold[n] > 0.30 { d.trail[n] = max(share, d.trail[n] - dt * max(0.35, (d.trail[n] - share) * 5.0)) } } else { d.trail[n] = share
         d.trail_hold[n] = 0.0 }
     d.trail[n]
 }
-pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32) {
+fn great_beast(u: Unit) -> bool { u.kind == K_BEAST && u.form >= 4 }
+/// Whether champion `i` stands on the field where the player's side sees it.
+fn shown(w: World, i: i32, mine: usize) -> bool { let u = w.units[i.to_usize()]
+    u.kind == K_CHAMP && u.act != A_DEATH && w.seats[i.to_usize()].back_in <= 0.0 && u.seen[mine] && u.hp_max > 0.0 }
+/// The parts of the glass that stand still: no plate goes under them.
+fn furnish(mut d: Desk, w: World, pen: Pen, p: Plan, seat: i32) {
+    d.room.clear(pen.w, pen.h)
+    let mut gifts = false
+    for t in 0usize..2usize { for m in 0usize..6usize { gifts = gifts || w.gifts[t][m] > 0 } }
+    d.room.take(rect(p.top.x, -400.0, p.top.w, 400.0 + p.top.foot()))
+    if gifts { d.room.take(rect(p.top.mid_x() - 150.0, -400.0, 300.0, 506.0)) }
+    d.room.take(rect(pen.w - 270.0, -400.0, 700.0, 446.0))
+    let mut n = 0
+    for i in 0usize..7usize { if d.news[i].kind != 0 { n += 1 } }
+    if n > 0 { d.room.take(rect(pen.w - 176.0, 40.0, 600.0, 36.0 + 55.0 * n.to_f32())) }
+    let mut friends = 0
+    for j in 0..5 { let i = seat / 5 * 5 + j
+        if i != seat && w.seats[i.to_usize()].taken { friends += 1 } }
+    if friends > 0 { d.room.take(rect(-400.0, 118.0, 488.0, 82.0 * friends.to_f32())) }
+    d.room.take(rect(p.face.x - 66.0, p.hand.y - 4.0, p.relics.right() - p.face.x + 70.0, 600.0))
+    d.room.take(rect(p.map.x - 6.0, p.map.y - 6.0, 900.0, 900.0))
+}
+
+pub fn heads(mut d: Desk, w: World, st: Stage, mut pen: Pen, seat: i32, k: f32, p: Plan) {
     let mine = (seat / 5).to_usize()
     let me = w.units[seat.to_usize()]
     let dt = pen.dt
+    furnish(mut d, w, pen, p, seat)
+    for i in 10..UNITS { let u = w.units[i.to_usize()]
+        if great_beast(u) && u.act != A_DEATH && u.seen[mine] { let q = above(st, pen, u, k, 0.45)
+            if q.z > 0.0 { d.room.take(around(q.x, q.y - 8.0, 224.0, 40.0)) } } }
+    // everybody's place first: the player's own bar keeps it, foes come next, friends step aside for both
+    let mut body = [Body { on: false, x: 0.0, top: 0.0, foot: 0.0, wide: 0.0 }; 10]
+    for i in 0..10 { let j = i.to_usize()
+        if !shown(w, i, mine) { continue }
+        let b = body_of(st, pen, w.units[j], k)
+        if !b.on || b.x < -24.0 || b.x > pen.w + 24.0 || b.foot < 0.0 || b.top > pen.h { continue }
+        body[j] = b
+        d.room.spare(b.face()) }
+    for n in 0..10 { let i = nth(seat, n)
+        let j = i.to_usize()
+        if !body[j].on { d.plates[j].on = false
+            continue }
+        let q = above(st, pen, w.units[j], k, 0.36)
+        let size = if i == seat { vec2(196.0, 48.0) } else { vec2(160.0, 42.0) }
+        let r = rect(clamp(q.x - size.x * 0.5, 6.0, pen.w - size.x - 6.0), clamp(q.y - size.y, 6.0, pen.h - size.y - 6.0), size.x, size.y)
+        let was = d.plates[j]
+        let goal = d.room.aside(r, was.goal, was.on, if i < 5 { -1.0 } else { 1.0 })
+        d.plates[j].go(goal, dt)
+        d.plate_at[j] = r.shift(d.plates[j].at.x, d.plates[j].at.y)
+        d.room.take(r.shift(goal.x, goal.y)) }
+    // small bars below everything
     for i in 10..UNITS { let u = w.units[i.to_usize()]
         if u.kind == K_NONE || u.act == A_DEATH || !u.seen[mine] || u.hp_max <= 0.0 { continue }
         let share = sat(u.hp / u.hp_max)
         let was = chip(mut d, i, u.id * 8 + u.kind, share, dt)
-        let p = above(st, pen, u, k, 0.45)
-        if p.z < 0.0 || p.x < -80.0 || p.y < -40.0 || p.x > pen.w + 80.0 || p.y > pen.h + 40.0 { continue }
-        if u.kind == K_MINION { minion_bar(mut pen, me, u, p, share, was, w.units[seat.to_usize()].team, d.under == i) }
-        else if u.kind == K_TOWER || u.kind == K_WELL { great_bar(mut pen, u, p, share, was, if u.kind == K_WELL { 190.0 } else { 128.0 }, d.under == i) }
-        else if u.kind == K_BEAST { beast_bar(mut pen, me, u, p, share, was, d.under == i) }
-        else if u.form == CHILD_HUSK || u.form == CHILD_DOUBLE { } else { child_bar(mut pen, u, p, share, was) } }
-    // champions over everything else, the player's own last
-    for j in 0..10 { let i = (seat + 1 + j) % 10
-        let u = w.units[i.to_usize()]
-        if u.kind != K_CHAMP || u.act == A_DEATH || w.seats[i.to_usize()].back_in > 0.0 || !u.seen[mine] || u.hp_max <= 0.0 { continue }
-        let share = sat(u.hp / u.hp_max)
-        let was = chip(mut d, i, i + 1, share, dt)
-        let p = above(st, pen, u, k, 0.62)
-        if p.z < 0.0 || p.x < -120.0 || p.y < -60.0 || p.x > pen.w + 120.0 || p.y > pen.h + 60.0 { continue }
-        champion_bar(mut d, mut pen, w, u, i, p, share, was, seat) }
-}
-/// Slim and quiet, golden when one blow is enough.
-fn minion_bar(mut pen: Pen, me: Unit, u: Unit, p: vec3, share: f32, was: f32, team: i32, under: bool) {
-    let big = u.form == 3
-    let r = around(p.x, p.y, if big { 62.0 } else { 50.0 }, if big { 7.0 } else { 6.0 })
-    let ready = u.team != team && share < 1.0 && u.hp <= strike(me, u)
-    let mut light = side_ink(u.team)
-    let mut deep = side_deep(u.team)
-    if ready { light = tint(0xfff3b0u32, 1.0)
-        deep = tint(0xf0a030u32, 1.0)
-        pen.shine(r, 3.0, all_corners(C_CUT), 8.0, vec4(1.0, 0.8, 0.35, 0.55)) }
-    if share >= 0.999 && !under { pen.fade = 0.72 }
-    pen.vessel(r, vec2(3.0, 3.0), share, was, 0.0, 0.0, 0.0, light, deep, thin(ENAMEL_PIT, 0.9), 0.0)
+        let q = above(st, pen, u, k, 0.45)
+        if q.z < 0.0 || q.x < -80.0 || q.y < -40.0 || q.x > pen.w + 80.0 || q.y > pen.h + 40.0 { continue }
+        if u.kind == K_CHILD && (u.form == CHILD_HUSK || u.form == CHILD_DOUBLE) { continue }
+        small_bar(mut d, mut pen, me, u, i, q, share, was) }
     pen.fade = 1.0
+    // then the plates, whoever is about to fall over the others, the player's own over all
+    for i in 0..10 { if body[i.to_usize()].on && i != seat { tie(mut pen, w.units[i.to_usize()].team, d.plate_at[i.to_usize()], body[i.to_usize()]) } }
+    for pass in 0..3 { for n in 0..10 { let i = nth(seat, 9 - n)
+        let j = i.to_usize()
+        if !body[j].on { continue }
+        let u = w.units[j]
+        let share = sat(u.hp / u.hp_max)
+        let layer = if i == seat { 2 } else if share < LOW && i / 5 != seat / 5 { 1 } else { 0 }
+        if layer != pass { continue }
+        let was = chip(mut d, i, i + 1, share, dt)
+        plate(d, mut pen, w, u, i, d.plate_at[j], was, seat) } }
+    for i in 0..10 { d.flash_t[i.to_usize()] += dt
+        if i != seat && !body[i.to_usize()].on && shown(w, i, mine) { outside(mut d, mut pen, st, w, i, seat, k) } }
 }
-fn child_bar(mut pen: Pen, u: Unit, p: vec3, share: f32, was: f32) {
-    pen.vessel(around(p.x, p.y, 40.0, 5.0), vec2(2.5, 2.5), share, was, 0.0, 0.0, 0.0, side_ink(u.team), side_deep(u.team), thin(ENAMEL_PIT, 0.9), 0.0) }
-/// Towers and wells: long, with a tick every fifth.
-fn great_bar(mut pen: Pen, u: Unit, p: vec3, share: f32, was: f32, wide: f32, under: bool) {
-    let r = around(p.x, p.y, wide, 12.0)
-    pen.shadow(r, 6.0, all_corners(C_CUT), 9.0, vec4(0.01, 0.005, 0.03, 0.5))
-    pen.vessel(r, vec2(8.0, 8.0), share, was, 0.0, 0.2, 0.0, side_ink(u.team), side_deep(u.team), GOLD, 0.0)
-    pen.gem(r.x - 5.0, p.y, 13.0, 18.0, 0.9, mingle(side_ink(u.team), WHITE, 0.4), side_deep(u.team), GOLD_LIGHT, CLEAR)
-    if under { let l = strong(14.0, CREAM).middle().edged()
-        pen.text(p.x, p.y - 12.0, l, whole(u.hp)) }
+/// The order in which plates find their places: oneself, the other side, one's friends.
+fn nth(seat: i32, n: i32) -> i32 { if n == 0 { return seat }
+    let far = (1 - seat / 5) * 5
+    if n < 6 { return far + n - 1 }
+    let i = seat / 5 * 5 + n - 6
+    if i >= seat { i + 1 } else { i } }
+
+// ---------------------------------------------------------------- everybody but champions
+/// Minions, beasts, Spires: slim, slimmer still while champions fight, and gone under the plate of a champion. Golden when one blow is enough.
+fn small_bar(mut d: Desk, mut pen: Pen, me: Unit, u: Unit, i: i32, q: vec3, share: f32, was: f32) {
+    let under = d.under == i
+    let ready = u.team != me.team && share < 1.0 && u.kind != K_TOWER && u.kind != K_WELL && u.hp <= strike(me, u)
+    let back = if under { 0.0 } else { d.clash }
+    let size = match u.kind {
+        2 => vec2(if u.form == 3 { 62.0 } else { 50.0 } - 8.0 * back, if ready { 6.0 } else { 6.0 - 1.6 * back }),
+        3 => if great_beast(u) { vec2(210.0, 13.0) } else { vec2(if u.form <= 1 { 96.0 } else { 58.0 }, 8.0 - 2.0 * back) },
+        4 => vec2(128.0, 12.0 - 2.0 * back),
+        5 => vec2(190.0, 12.0),
+        _ => vec2(40.0, 5.0 - 1.0 * back),
+    }
+    let mut r = around(q.x, q.y, size.x, size.y)
+    let mut goal = 1.0
+    // an unhurt one has nothing to tell
+    if share >= 0.999 && !under && (u.kind == K_MINION || u.kind == K_CHILD) { goal = 0.0 }
+    for j in 0usize..10usize { if d.plates[j].on && !great_beast(u) && near_plate(d.plate_at[j], r) { if ready { r.y = d.plate_at[j].foot() + 5.0 } else { goal = 0.0 } } }
+    let n = i.to_usize()
+    d.dim[n] = near(d.dim[n], goal, pen.dt * 7.0)
+    if d.dim[n] <= 0.01 { return }
+    pen.fade = d.dim[n] * if ready || great_beast(u) { 1.0 } else { 1.0 - 0.30 * back }
+    let c = side_ink(u.team)
+    match u.kind {
+        4 | 5 => { pen.shadow(r, 6.0, all_corners(C_CUT), 9.0, vec4(0.01, 0.005, 0.03, 0.5))
+            pen.vessel(r, vec2(8.0, 8.0), share, was, 0.0, 0.2, 0.0, c, side_deep(u.team), GOLD, 0.0)
+            pen.gem(r.x - 5.0, q.y, 13.0, 18.0, 0.9, mingle(c, WHITE, 0.4), side_deep(u.team), GOLD_LIGHT, CLEAR)
+            if under { pen.text(q.x, q.y - 12.0, strong(14.0, CREAM).middle().edged(), whole(u.hp)) } }
+        _ => { let beast = u.kind == K_BEAST
+            let light = if ready { tint(0xfff3b0u32, 1.0) } else if beast { tint(0xf2e2b4u32, 1.0) } else { c }
+            let deep = if ready { tint(0xf0a030u32, 1.0) } else if beast { tint(0x9c6a48u32, 1.0) } else { side_deep(u.team) }
+            let great = great_beast(u)
+            if ready { pen.shine(r, 3.0, all_corners(C_CUT), 8.0, vec4(1.0, 0.8, 0.35, 0.55)) }
+            if great { pen.shadow(r, 6.0, all_corners(C_CUT), 9.0, vec4(0.01, 0.005, 0.03, 0.5)) }
+            pen.vessel(r, vec2(r.h * 0.5, r.h * 0.5), share, was, 0.0, if great { 0.1 } else { 0.0 }, 5.0, light, deep, if great { GOLD } else { thin(ENAMEL_PIT, 0.9) }, 0.0)
+            if beast && (great || under) { pen.text(q.x, q.y - 12.0, if great { carved(19.0, GOLD_LIGHT).middle().edged() } else { strong(14.0, CREAM).middle().edged() }, camp_name(u.form)) } }
+    }
 }
-fn beast_bar(mut pen: Pen, me: Unit, u: Unit, p: vec3, share: f32, was: f32, under: bool) {
-    let great = u.form >= 4
-    let wide = if great { 210.0 } else if u.form <= 1 { 96.0 } else { 58.0 }
-    let r = around(p.x, p.y, wide, if great { 13.0 } else { 8.0 })
-    let ready = share < 1.0 && u.hp <= strike(me, u)
-    let light = if ready { tint(0xfff3b0u32, 1.0) } else { tint(0xf2e2b4u32, 1.0) }
-    let deep = if ready { tint(0xf0a030u32, 1.0) } else { tint(0x9c6a48u32, 1.0) }
-    if great { pen.shadow(r, 6.0, all_corners(C_CUT), 9.0, vec4(0.01, 0.005, 0.03, 0.5)) }
-    pen.vessel(r, vec2(r.h * 0.6, r.h * 0.6), share, was, 0.0, if great { 0.1 } else { 0.0 }, 5.0, light, deep, if great { GOLD } else { thin(ENAMEL_PIT, 0.9) }, 0.0)
-    if great || under { pen.text(p.x, p.y - 12.0, if great { carved(19.0, GOLD_LIGHT).middle().edged() } else { strong(14.0, CREAM).middle().edged() }, camp_name(u.form)) }
+fn near_plate(p: Rect, r: Rect) -> bool { r.x < p.right() + 3.0 && p.x < r.right() + 3.0 && r.y < p.foot() + 3.0 && p.y < r.foot() + 3.0 }
+
+// ---------------------------------------------------------------- champions
+/// Where the head is in each portrait, and half its width: a small medallion shows only that.
+fn head_in(v: i32) -> vec3 { match v { 0 => vec3(0.53, 0.60, 0.32), 1 => vec3(0.50, 0.50, 0.40), 2 => vec3(0.53, 0.42, 0.33), 3 => vec3(0.52, 0.42, 0.32), 4 => vec3(0.50, 0.55, 0.42), 5 => vec3(0.50, 0.62, 0.36), 6 => vec3(0.50, 0.46, 0.37), 7 => vec3(0.50, 0.46, 0.40), 8 => vec3(0.50, 0.46, 0.38), _ => vec3(0.48, 0.50, 0.42) } }
+/// A thread from a plate that had to step aside to the head it belongs to.
+fn tie(mut pen: Pen, team: i32, r: Rect, b: Body) {
+    let x = clamp(b.x, r.x + 21.0, r.right() - 8.0)
+    let y = if b.top > r.foot() { r.foot() } else { r.y + 21.0 }
+    let far = len2(vec2(b.x - x, b.top + 6.0 - y))
+    let much = ramp(26.0, 60.0, far)
+    if much <= 0.0 { return }
+    let c = side_ink(team)
+    pen.wire(x, y, x, blend(y, b.top, 0.6), b.x, b.top + 6.0, 3.2, thin(c, 0.85 * much), thin(mingle(c, WHITE, 0.5), 0.85 * much), 0.0, 0.0)
+    pen.gem(b.x, b.top + 6.0, 9.0, 9.0, 1.0, WHITE, c, thin(ENAMEL_PIT, 0.9), CLEAR) }
+
+fn medallion(mut pen: Pen, champ: i32, team: i32, x: f32, y: f32, size: f32, own: bool, friend: bool, alarm: f32) {
+    let r = around(x, y, size, size)
+    let c = side_ink(team)
+    let part = head_in(champ)
+    let behind = magic_deep(main_magic(champ))
+    if friend { // round and calm
+        let look = all_corners(C_ROUND)
+        pen.fill(r, size * 0.5, look, ENAMEL_PIT, ENAMEL_PIT)
+        pen.face_near(r.inset(2.0), champ, part, size * 0.5 - 2.0, look, behind, WHITE, 0.0, 0.04)
+        pen.hoop(x, y, size * 0.5, if own { 3.6 } else { 3.2 }, 0.0, 1.0, if own { WHITE } else { mingle(c, WHITE, 0.25) }, if own { GOLD_LIGHT } else { c }, CLEAR, CLEAR)
+    } else { // cut like a blade, and red
+        let look = all_corners(C_CUT)
+        let red = mingle(tint(0xff3a4cu32, 1.0), WHITE, alarm * 0.7)
+        pen.fill(r.inset(0.0 - 1.0), size * 0.32, look, ENAMEL_PIT, ENAMEL_PIT)
+        pen.face_near(r.inset(1.5), champ, part, size * 0.30, look, behind, WHITE, 0.0, 0.04)
+        pen.frame(r.inset(0.0 - 0.5), size * 0.31, look, red, 3.0) }
 }
-fn champion_bar(mut d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, p: vec3, share: f32, was: f32, seat: i32) {
+fn plate(d: Desk, mut pen: Pen, w: World, u: Unit, i: i32, r: Rect, was: f32, seat: i32) {
     let own = i == seat
     let friend = i / 5 == seat / 5
     let s = w.seats[i.to_usize()]
-    let wide = if own { 132.0 } else { 122.0 }
-    let high = if own { 16.0 } else { 14.0 }
-    let r = rect(p.x - wide * 0.5 + 12.0, p.y - 26.0, wide, high)
+    let me = w.units[seat.to_usize()]
     let team = u.team
-    // health: own is living green, friends and foes wear the colour of their side; foes have a blood-red rim and blunt ends
-    let light = if own { tint(0xb8f27au32, 1.0) } else { side_ink(team) }
-    let deep = if own { tint(0x1f7a48u32, 1.0) } else { side_deep(team) }
+    let under = d.under == i
+    let m = r.h
+    let share = sat(u.hp / max(u.hp_max, 1.0))
+    let low = share < LOW
+    // one blow of the player is enough
+    let ready = !friend && u.hp + u.shield <= strike(me, u) && u.state[S_SAFE.to_usize()] <= 0.0
+    let beat = 0.5 + 0.5 * sine(pen.time * 9.0)
+    let thick = if own { 18.0 } else { 14.0 }
+    let bar = rect(r.x + m - 6.0, r.foot() - 6.0 - thick, r.w - m + 6.0, thick)
+    let light = if ready { tint(0xfff3b0u32, 1.0) } else if low { mingle(tint(0xff6a5au32, 1.0), WHITE, if friend { 0.1 } else { 0.55 * beat }) } else if own { tint(0xb8f27au32, 1.0) } else { side_ink(team) }
+    let deep = if ready { tint(0xf0a030u32, 1.0) } else if low { tint(0xc01832u32, 1.0) } else if own { tint(0x1f7a48u32, 1.0) } else { side_deep(team) }
     let rim = if own { GOLD_LIGHT } else if friend { GOLD } else { tint(0xff4050u32, 1.0) }
-    let ends = if friend { vec2(0.0, high * 0.5) } else { vec2(0.0, 0.0) }
-    pen.shadow(rect(r.x - 24.0, r.y, r.w + 24.0, r.h + 6.0), 4.0, all_corners(C_SOFT), 10.0, vec4(0.01, 0.005, 0.03, 0.55))
+    let ends = if friend { vec2(0.0, thick * 0.5) } else { vec2(0.0, 0.0) }
+    // a foe about to fall burns
+    if ready { pen.shine(rect(r.x, bar.y, r.w, thick + 5.0), 5.0, all_corners(C_CUT), 18.0, thin(tint(0xffc040u32, 1.0), 0.65 + 0.3 * beat)) }
+    else if low && !friend { pen.shine(rect(r.x, bar.y, r.w, thick + 5.0), 5.0, all_corners(C_CUT), 16.0, thin(tint(0xff2840u32, 1.0), 0.55 + 0.35 * beat)) }
+    pen.shadow(rect(r.x + 4.0, bar.y, r.w - 4.0, thick + 6.0), 4.0, all_corners(C_SOFT), 10.0, vec4(0.01, 0.005, 0.03, 0.62))
     // the shield lies on top of the health and never runs out of the bar
     let all = max(u.hp_max, u.hp + u.shield)
-    pen.vessel(r, ends, u.hp / all, was * u.hp_max / all, u.shield / all, 100.0 / all, 10.0, light, deep, rim, if own { 1.0 } else { 0.0 })
-    if u.mana_max > 0.0 { let m = rect(r.x, r.foot() + 1.0, r.w - (if friend { high * 0.5 } else { 0.0 }), 5.0)
-        pen.vessel(m, vec2(0.0, 2.0), sat(u.mana / u.mana_max), 0.0, 0.0, 0.0, 0.0, tint(0x9cccffu32, 1.0), tint(0x3050c8u32, 1.0), thin(ENAMEL_PIT, 1.0), 0.0) }
-    // level in a small cut plate at the left
-    let q = around(r.x - 11.0, r.y + 10.5, 25.0, 27.0)
-    let mut e = enamel()
-    e.radius = if friend { 8.0 } else { 6.0 }
-    e.look = if friend { all_corners(C_CUT) } else { corners(C_SHARP, C_SHARP, C_CUT, C_CUT) }
-    e.head = deepen(thin(side_deep(team), 0.96), 0.55)
-    e.foot = ENAMEL_PIT
-    e.line = rim
-    e.glow = thin(side_ink(team), 0.35)
-    e.deep = 6.0
-    pen.plate(q, e)
+    pen.vessel(bar, ends, u.hp / all, was * u.hp_max / all, u.shield / all, 100.0 / all, 10.0, light, deep, rim, if own { 1.0 } else { 0.0 })
+    if low && !friend { let x = bar.x + bar.w * share
+        pen.fill(rect(x, bar.y + 2.0, bar.right() - x - 2.0, thick - 4.0), 0.0, 0.0, thin(tint(0xff2038u32, 1.0), 0.20 + 0.22 * beat), thin(tint(0xff2038u32, 1.0), 0.10)) }
+    if u.mana_max > 0.0 { let q = rect(bar.x, bar.foot() + 1.0, bar.w - (if friend { thick * 0.5 } else { 0.0 }), 5.0)
+        pen.vessel(q, vec2(0.0, 2.0), sat(u.mana / u.mana_max), 0.0, 0.0, 0.0, 0.0, tint(0x9cccffu32, 1.0), tint(0x3050c8u32, 1.0), thin(ENAMEL_PIT, 1.0), 0.0) }
+    medallion(mut pen, u.form, team, r.x + m * 0.5, r.mid_y(), m, own, friend, if low && !friend { beat } else { 0.0 })
+    // level in a small cut stone at its foot
+    let q = around(r.x + 5.0, r.foot() - 5.0, if own { 23.0 } else { 20.0 }, if own { 18.0 } else { 16.0 })
+    pen.fill(q, 5.0, all_corners(C_CUT), tint(0x2b2449u32, 0.98), ENAMEL_PIT)
+    pen.frame(q, 5.0, all_corners(C_CUT), if own { GOLD_LIGHT } else if friend { GOLD } else { tint(0xff4050u32, 1.0) }, 1.1)
     let level = s.level
-    pen.text_in(q, strong(15.5, CREAM).middle(), "{level}")
-    // who it is
-    if !own { let name = champ_name(u.form)
-        pen.text(r.x + 2.0, r.y - 6.0, strong(14.5, if friend { CREAM } else { tint(0xffd2ccu32, 1.0) }).edged(), name) }
-    // the magic it carries, with a ring that runs out
-    let mut x = r.right() + 19.0
-    if u.prime >= 0 && u.prime_t > 0.0 {
-        let c = magic_ink(u.prime)
-        let y = r.y + 9.0
-        let beat = 0.5 + 0.5 * sine(pen.time * 7.0)
-        pen.glow(x, y, 58.0, 58.0, thin(c, 0.45 + 0.25 * beat))
-        pen.fill(around(x, y, 31.0, 31.0), 15.5, all_corners(C_ROUND), thin(deepen(magic_deep(u.prime), 0.6), 0.92), thin(ENAMEL_PIT, 0.95))
-        pen.hoop(x, y, 17.5, 3.0, 0.0, sat(u.prime_t / 4.0), magic_light(u.prime), c, thin(ENAMEL_PIT, 0.9), CLEAR)
-        pen.sign(around(x, y, 24.0, 24.0), SG_MAGIC + u.prime, WHITE)
-        x += 34.0
-    } else if u.surge_rest > 0.0 && !friend { pen.sign(around(x - 4.0, r.y + 9.0, 15.0, 15.0), SG_LOCK, vec4(1.0, 1.0, 1.0, 0.65)) }
-    // what has befallen it
-    let mut at = r.x + 9.0
-    let y = r.y - if own { 14.0 } else { 34.0 }
-    for n in 0..STATES_SHOWN { let which = state_at(n)
+    pen.text_in(q, strong(if own { 15.0 } else { 13.5 }, CREAM).middle(), "{level}")
+    if own { pen.gem(r.x + m * 0.5 + (r.w - m) * 0.5, r.foot() + 7.0, 12.0, 14.0, 0.9, WHITE, GOLD, GOLD_LIGHT, thin(COIN, 0.6)) }
+
+    // the band above the bar: what holds or guards it, the magic it carries at the right end
+    let top = bar.y - 12.5
+    let mut at = bar.x + 13.0
+    let mut n = 0
+    for k in 0..STATES_SHOWN { let which = state_at(k)
         let left = u.state[which.to_usize()]
-        if left <= 0.0 { continue }
-        let bad = which <= 3 || which == S_TOSS || which == S_BURN || which == S_WEAK || which == S_MARK || which == S_SEEN
-        let size = if which <= 2 || which == S_TOSS { 25.0 } else { 19.0 }
-        pen.fill(around(at, y, size + 3.0, size + 3.0), size * 0.5, all_corners(C_ROUND), thin(ENAMEL_LOW, 0.75), thin(ENAMEL_PIT, 0.8))
-        pen.hoop(at, y, size * 0.5 + 3.0, 2.0, 0.0, sat(left / max(1.5, left)), if bad { HOLD_INK } else { tint(0x8cf0dcu32, 1.0) }, if bad { BAD } else { tint(0x4cb4d0u32, 1.0) }, CLEAR, CLEAR)
-        pen.sign(around(at, y, size, size), SG_STATE + state_sign(which), WHITE)
-        at += size + 8.0 }
-    if u.act == A_RETURN && s.going_home > 0.0 { let l = strong(13.0, CREAM).edged()
-        pen.text(at, y + 5.0, l, "Going home") }
+        if left <= 0.04 || !(under || matters(u, which, own, friend, seat)) || n >= if under { 6 } else { 3 } { continue }
+        let size = if n == 0 && !under { 25.0 } else { 19.0 }
+        let bad = is_bane(which)
+        let c = if bad { BAD } else { tint(0x58d8d0u32, 1.0) }
+        pen.fill(around(at, top, size + 3.0, size + 3.0), size * 0.5 + 1.5, all_corners(C_ROUND), thin(ENAMEL_LOW, 0.88), thin(ENAMEL_PIT, 0.92))
+        pen.hoop(at, top, size * 0.5 + 2.5, 2.4, 0.0, sat(left / max(1.5, left)), mingle(c, WHITE, 0.45), c, CLEAR, CLEAR)
+        pen.sign(around(at, top, size - 1.0, size - 1.0), SG_STATE + state_sign(which), WHITE)
+        at += if n == 0 && !under { 25.0 } else { 23.0 }
+        n += 1 }
+    if u.act == A_RETURN && s.going_home > 0.0 && n == 0 { pen.sign(around(at, top, 23.0, 23.0), SG_HOME, WHITE)
+        pen.hoop(at, top, 14.0, 2.4, 0.0, sat(s.going_home / 6.0), CREAM, GOLD, thin(ENAMEL_PIT, 0.7), CLEAR)
+        at += 26.0
+        n += 1 }
+    let x = bar.right() - 13.0
+    let since = d.flash_t[i.to_usize()]
+    let primed = u.prime >= 0 && u.prime_t > 0.0
+    if primed {
+        let c = magic_ink(u.prime)
+        // it glows for whoever could finish it now
+        let chance = !friend && can_finish(w, seat, u.prime)
+        if chance { pen.glow(x, top, 62.0, 62.0, thin(c, 0.40 + 0.30 * beat)) }
+        let size = if friend { 21.0 } else { 27.0 }
+        pen.fill(around(x, top, size, size), size * 0.5, all_corners(C_ROUND), thin(deepen(magic_deep(u.prime), 0.6), 0.95), thin(ENAMEL_PIT, 0.97))
+        pen.hoop(x, top, size * 0.5 + 1.5, 2.8, 0.0, sat(u.prime_t / 4.0), magic_light(u.prime), c, thin(ENAMEL_PIT, 0.9), CLEAR)
+        pen.sign(around(x, top, size - 5.0, size - 5.0), SG_MAGIC + u.prime, WHITE) }
+    if since < 0.8 { // a Surge has just gone off: its sign, once
+        let f = d.flash[i.to_usize()]
+        let c = magic_ink(f)
+        let go = ease_out(sat(since / 0.35))
+        let size = 46.0 - 18.0 * go
+        pen.fade = ramp(0.8, 0.5, since)
+        pen.glow(x, top, 40.0 + 60.0 * go, 40.0 + 60.0 * go, thin(c, 0.7 * (1.0 - go)))
+        pen.hoop(x, top, 12.0 + 20.0 * go, 3.0 * (1.0 - go) + 0.6, 0.0, 1.0, magic_light(f), c, CLEAR, CLEAR)
+        if !primed { pen.sign(around(x, top, size, size), SG_MAGIC + f, WHITE) }
+        pen.fade = 1.0 }
+    // the name, when it is quiet or asked for
+    if !own { let calm = under || d.clash < 0.05 && d.fought[i.to_usize()] > 4.0 && n == 0
+        let up = pen.warm(NAMES_AT + i, calm, 6.0)
+        if up > 0.02 { pen.fade = up
+            let name = champ_name(u.form)
+            pen.text(bar.x + 7.0, if n > 0 { r.y - 5.0 } else { bar.y - 5.0 }, strong(14.5, if friend { CREAM } else { tint(0xffd2ccu32, 1.0) }).edged(), name)
+            pen.fade = 1.0 } }
 }
-pub const STATES_SHOWN: i32 = 15
-/// States worth a picture, the gravest first.
-pub fn state_at(n: i32) -> i32 { match n { 0 => S_STUN, 1 => S_TOSS, 2 => S_ROOT, 3 => S_SILENCE, 4 => S_SLOW, 5 => S_BURN, 6 => S_WEAK, 7 => S_MARK, 8 => S_SAFE, 9 => S_TOUGH, 10 => S_HASTE, 11 => S_MIGHT, 12 => S_FRENZY, 13 => S_UNSEEN, _ => S_MEND } }
-pub fn state_sign(s: i32) -> i32 {
-    match s { 0 => GS_STUN, 1 => GS_ROOT, 2 => GS_SILENCE, 3 => GS_SLOW, 4 => GS_HASTE, 5 => GS_SHIELD, 6 => GS_UNSEEN, 7 => GS_SEEN, 8 => GS_STUN, 9 => GS_SHIELD, 10 => GS_SHIELD, 11 => GS_BURN, 12 => GS_MIGHT, 13 => GS_MIGHT, 14 => GS_MIGHT, 15 => GS_SHIELD, 16 => GS_HASTE, 17 => GS_MARK, _ => GS_WEAK }
+/// Whether the player has a different magic at hand to set the Surge off with.
+fn can_finish(w: World, seat: i32, prime: i32) -> bool {
+    let v = w.seats[seat.to_usize()].champ
+    for slot in 0..4 { if (slot == 3 || magic_of(v, slot) != prime) && hindrance(w, seat, slot) == 0 { return true } }
+    false
+}
+/// A champion who fights just outside the picture: its face at the edge, its health round it, a point the way it is.
+fn outside(mut d: Desk, mut pen: Pen, st: Stage, w: World, i: i32, seat: i32, k: f32) {
+    let u = w.units[i.to_usize()]
+    let far = dist(u.pos, w.units[seat.to_usize()].pos)
+    let much = ramp(26.0, 20.0, far) * ramp(3.2, 2.4, d.fought[i.to_usize()])
+    if much <= 0.0 || w.seats[seat.to_usize()].back_in > 0.0 { return }
+    let b = body_of(st, pen, u, k)
+    if !b.on { return }
+    let y = (b.top + b.foot) * 0.5
+    let want = around(clamp(b.x, 34.0, pen.w - 34.0), clamp(y, 34.0, pen.h - 34.0), 44.0, 44.0)
+    let step = d.room.aside(want, vec2(0.0, 0.0), false, 0.0)
+    let r = want.shift(step.x, step.y)
+    d.room.take(r)
+    let friend = i / 5 == seat / 5
+    let c = side_ink(u.team)
+    let way = dir2(vec2(b.x - r.mid_x(), y - r.mid_y()))
+    let share = sat(u.hp / max(u.hp_max, 1.0))
+    let ink = if friend { mingle(c, WHITE, 0.3) } else { tint(0xff4050u32, 1.0) }
+    pen.fade = much * 0.94
+    pen.wire(r.mid_x() + way.x * 18.0, r.mid_y() + way.y * 18.0, r.mid_x() + way.x * 26.0, r.mid_y() + way.y * 26.0, r.mid_x() + way.x * 34.0, r.mid_y() + way.y * 34.0, 13.0, ink, ink, 0.0, 1.0)
+    pen.fill(around(r.mid_x(), r.mid_y(), 42.0, 42.0), 21.0, all_corners(C_ROUND), ENAMEL_PIT, ENAMEL_PIT)
+    pen.face_near(around(r.mid_x(), r.mid_y(), 33.0, 33.0), u.form, head_in(u.form), 16.5, all_corners(C_ROUND), magic_deep(main_magic(u.form)), WHITE, 0.0, 0.0)
+    pen.hoop(r.mid_x(), r.mid_y(), 20.5, 4.0, 0.0, share, if share < LOW { tint(0xff9a8au32, 1.0) } else { mingle(c, WHITE, 0.4) }, if share < LOW { BAD } else { c }, thin(ENAMEL_PIT, 0.95), CLEAR)
+    if !friend { pen.hoop(r.mid_x(), r.mid_y(), 22.5, 1.6, 0.0, 1.0, ink, ink, CLEAR, CLEAR) }
+    pen.fade = 1.0
 }
 
-// ---------------------------------------------------------------- what rises
-pub fn rise(mut d: Desk, kind: i32, at: vec2, high: f32, amount: f32, target: i32, mark: i32) {
-    // small harm that comes in quick drops adds up in one number
-    if kind == FL_BODY || kind == FL_MAGIC || kind == FL_HEAL || kind == FL_MINE { for i in 0usize..72usize { let f = d.floats[i]
-        if f.kind == kind && f.target == target && f.age < 0.16 { d.floats[i].amount += amount
-            d.floats[i].at = at
-            return } } }
-    let k = (d.float_n % 72).to_usize()
-    d.float_n += 1
-    d.floats[k] = Float { kind: kind, at: at, high: high, amount: amount, age: 0.0, target: target, lean: hash1(d.float_n, 5u32) * 2.0 - 1.0, mark: mark }
-}
-pub fn floats(mut d: Desk, st: Stage, mut pen: Pen) {
-    let dt = pen.dt
-    for n in 0..72 { let i = ((d.float_n + n) % 72).to_usize()
-        let f = d.floats[i]
-        if f.kind == FL_NONE { continue }
-        d.floats[i].age += dt
-        let long = if f.kind == FL_SURGE { 1.5 } else if f.kind == FL_CRIT || f.kind == FL_GOLD { 1.15 } else { 0.95 }
-        let t = f.age / long
-        if t >= 1.0 { d.floats[i].kind = FL_NONE
-            continue }
-        let q = st.air.onto(vec3(f.at.x, f.high, f.at.y))
-        if q.z < 0.0 { continue }
-        let u = pen.u
-        // thrown up, then it hangs and goes
-        let way = ease_out(sat(t * 1.5))
-        let mut x = q.x / u
-        let mut y = q.y / u
-        let punch = 1.0 + 0.55 * (1.0 - ease_out(sat(f.age / 0.16)))
-        pen.fade = ramp(1.0, 0.68, t) * ramp(0.0, 0.06, f.age + 0.03)
-        match f.kind {
-            1 | 2 | 3 => { // the harm I do
-                x += 40.0 + (30.0 + 16.0 * f.lean) * way
-                y -= (34.0 + 12.0 * f.lean) * way - 30.0 * t * t
-                let size = (19.0 + min(f.amount * 0.035, 15.0)) * punch
-                let c = if f.kind == FL_BODY { tint(0xffb066u32, 1.0) } else if f.kind == FL_MAGIC { tint(0xc6a4ffu32, 1.0) } else { WHITE }
-                let mut l = strong(size, c).middle().edged()
-                l.head = mingle(c, WHITE, 0.45)
-                pen.text(x, y, l, whole(f.amount)) }
-            4 => { x += 62.0 + (30.0 + 12.0 * f.lean) * way
-                y -= (42.0 + 10.0 * f.lean) * way - 24.0 * t * t
-                let size = (30.0 + min(f.amount * 0.03, 14.0)) * punch
-                let mut l = strong(size, tint(0xff7038u32, 1.0)).middle().edged().lit(vec4(1.0, 0.35, 0.10, 0.55))
-                l.head = tint(0xfff0b0u32, 1.0)
-                pen.sign(around(x - size * 1.15, y - size * 0.36, size * 1.0, size * 1.0), SG_STAT + ST_CRIT, WHITE)
-                pen.text(x, y, l, whole(f.amount)) }
-            5 => { x -= 54.0 + f.lean * 10.0
-                y -= 26.0 * way - 8.0
-                let n = whole(f.amount)
-                pen.text(x, y, strong((18.0 + min(f.amount * 0.03, 9.0)) * punch, VITAL).middle().edged(), "+{n}") }
-            6 => { y -= 30.0 + 40.0 * way
-                let n = whole(f.amount)
-                let l = strong(19.0 * punch, COIN).edged()
-                pen.sign(around(x - 16.0, y - 7.0, 22.0, 22.0), SG_GOLD, WHITE)
-                pen.text(x - 2.0, y, l, "+{n}") }
-            7 => { let m = f.mark
-                y -= 34.0 + 34.0 * ease_out(sat(t * 1.2))
-                let size = 34.0 * (1.0 + 0.7 * (1.0 - ease_out(sat(f.age / 0.22))))
-                let mut l = carved(size, magic_light(m)).middle().edged().lit(thin(magic_ink(m), 0.9))
-                l.air = 2.0 + 5.0 * way
-                l.foot = magic_ink(m)
-                let name = surge_name(m)
-                let half = pen.wide(l, name) * 0.5
-                pen.glow(x, y - size * 0.34, half * 2.6, size * 2.6, thin(magic_ink(m), 0.35 * (1.0 - t)))
-                pen.text(x + size * 0.42, y, l, name)
-                pen.sign(around(x - half - size * 0.30, y - size * 0.36, size * 1.15, size * 1.15), SG_MAGIC + m, WHITE) }
-            8 => { // what hurts me falls instead
-                x += f.lean * 26.0 * way - 34.0
-                y += 34.0 * way
-                pen.text(x, y, strong((18.0 + min(f.amount * 0.03, 14.0)) * punch, BAD).middle().edged(), whole(f.amount)) }
-            _ => { y -= 40.0 * way
-                pen.text(x, y, strong(17.0 * punch, tint(0xdfe6ffu32, 1.0)).middle().edged(), "Blocked") }
-        }
+// ---------------------------------------------------------------- what has befallen somebody
+pub const STATES_SHOWN: i32 = 19
+/// States worth a picture, the gravest first.
+pub fn state_at(n: i32) -> i32 { match n { 0 => S_STUN, 1 => S_TOSS, 2 => S_SAFE, 3 => S_PARRY, 4 => S_ROOT, 5 => S_SILENCE, 6 => S_STEADY, 7 => S_WEAK, 8 => S_CRACK, 9 => S_MARK, 10 => S_UNSEEN, 11 => S_SLOW, 12 => S_BURN, 13 => S_TOUGH, 14 => S_HASTE, 15 => S_MIGHT, 16 => S_FRENZY, 17 => S_GHOST, _ => S_MEND } }
+pub fn is_bane(s: i32) -> bool { s <= S_SLOW || s == S_TOSS || s == S_SEEN || s == S_BURN || s == S_MARK || s == S_WEAK || s == S_CRACK }
+/// Whether a state changes what the player should do next. The rest is under the pointer.
+fn matters(u: Unit, s: i32, own: bool, friend: bool, seat: i32) -> bool {
+    let much = u.amount[s.to_usize()]
+    match s {
+        S_STUN | S_TOSS | S_ROOT | S_SILENCE | S_SAFE => true,
+        S_PARRY | S_STEADY => own || !friend,
+        S_WEAK | S_CRACK => (own || !friend) && much >= 0.08,
+        S_SLOW => own && much >= 0.3 || !friend && much >= 0.4,
+        S_MARK => u.source[s.to_usize()] == seat,
+        S_UNSEEN => own,
+        _ => false,
     }
-    pen.fade = 1.0
+}
+pub fn state_sign(s: i32) -> i32 {
+    match s { 0 => GS_STUN, 1 => GS_ROOT, 2 => GS_SILENCE, 3 => GS_SLOW, 4 => GS_HASTE, 5 => GS_SHIELD, 6 => GS_UNSEEN, 7 => GS_SEEN, 8 => GS_STUN, 9 => GS_SHIELD, 10 => GS_SHIELD, 11 => GS_BURN, 12 => GS_MIGHT, 13 => GS_MIGHT, 14 => GS_MIGHT, 15 => GS_SHIELD, 16 => GS_HASTE, 17 => GS_MARK, 18 => GS_WEAK, 19 => GS_PARRY, 20 => GS_STEADY, 21 => GS_GHOST, _ => GS_CRACK }
 }

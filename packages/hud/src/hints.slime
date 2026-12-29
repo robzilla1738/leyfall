@@ -8,21 +8,18 @@ use crate.desk.*
 use crate.facts.*
 use crate.plan.*
 
-/// Looks for a hint worth giving. The most pressing first.
+/// Looks for a hint worth giving. The most pressing first. Never while champions fight: nobody could read it.
 fn look_for(mut d: Desk, w: World, seat: i32) {
     let s = w.seats[seat.to_usize()]
     let u = w.units[seat.to_usize()]
     let mine = u.team
     if s.back_in > 0.0 || w.winner >= 0 { return }
-    // someone near carries my magic
-    for i in 0usize..300usize { let v = w.units[i]
-        if v.kind == K_NONE || v.team == mine || v.act == A_DEATH || v.prime < 0 || v.prime_t < 0.8 || dist(v.pos, u.pos) > 13.0 { continue }
-        if v.prime_by == seat && !d.knows(HINT_PRIME) { d.suggest(HINT_PRIME)
-            return }
-        if d.knows(HINT_PRIME) && !d.knows(HINT_SURGE) { d.suggest(HINT_SURGE)
-            return } }
-    if u.hp < u.hp_max * 0.30 && u.quiet < 3.0 && s.cool[4] <= 0.0 { d.suggest(HINT_BLINK)
-        return }
+    // a foe carried my magic a moment ago
+    if d.lesson { d.lesson = false
+        let which = if d.knows(HINT_PRIME) { HINT_SURGE } else { HINT_PRIME }
+        d.suggest(which) }
+    // fell with the way out unused
+    if s.deaths > 0 && s.cool[4] <= 0.0 && at_spring(w, seat) { d.suggest(HINT_BLINK) }
     if s.offers > 0 { d.suggest(HINT_SIGIL)
         return }
     if s.points > 0 && w.clock > 6.0 { d.suggest(HINT_RANK)
@@ -52,11 +49,15 @@ fn cell(p: vec2) -> usize { let x = clamp((p.x / 120.0 + 0.5) * 96.0, 0.0, 95.0)
 pub fn hints(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     if d.page == PAGE_MENU { return }
     if d.hint < 0 { d.hint_gap -= pen.dt
-        if d.hint_gap <= 0.0 { look_for(mut d, w, seat) }
+        if d.hint_gap <= 0.0 && !d.fighting() { look_for(mut d, w, seat) }
         return }
     d.hint_t += pen.dt
     let long = 9.0
-    let up = ease_out(sat(d.hint_t / 0.4)) * ramp(long, long - 0.5, d.hint_t)
+    // one that a fight cuts short comes again
+    if d.clash >= 1.0 { if d.hint_t < 5.0 { d.unsay() } else { d.hint = -1
+            d.hint_gap = 3.0 }
+        return }
+    let up = ease_out(sat(d.hint_t / 0.4)) * ramp(long, long - 0.5, d.hint_t) * (1.0 - d.clash)
     if d.hint_t > long { d.hint = -1
         d.hint_gap = 3.0
         return }

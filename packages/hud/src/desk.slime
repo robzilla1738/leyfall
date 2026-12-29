@@ -4,6 +4,7 @@ use sim.*
 use pane.*
 use lore.*
 use view.{Hands, hands}
+use crate.room.*
 
 // ---------------------------------------------------------------- numbers of the places that can be pointed at
 pub const ID_BLOCK: i32 = -1       // stops the pointer and does nothing
@@ -42,26 +43,24 @@ pub struct Wishes {
 }
 pub fn wishes() -> Wishes { Wishes { loud: 0.8, under: 0.6, effects: 0.8, cast: CAST_LET_GO, locked: true, edge: true, pan: 0.5, size: 1.0, numbers: true, hints: true, pointer: true, shake: true } }
 
-/// A number or word that rises from a place in the world.
+/// A number beside somebody: what fell on one in quick order is one sum that grows. See numbers.slime.
 @copy
-pub struct Float { pub kind: i32, pub at: vec2, pub high: f32, pub amount: f32, pub age: f32, pub target: i32, pub lean: f32, pub mark: i32 }
-pub const FL_NONE: i32 = 0
-pub const FL_BODY: i32 = 1
-pub const FL_MAGIC: i32 = 2
-pub const FL_TRUE: i32 = 3
-pub const FL_CRIT: i32 = 4
-pub const FL_HEAL: i32 = 5
-pub const FL_GOLD: i32 = 6
-pub const FL_SURGE: i32 = 7        // amount is the magic
-pub const FL_MINE: i32 = 8         // what hurt me
-pub const FL_BLOCK: i32 = 9
+pub struct Tally { pub kind: i32, pub target: i32, pub at: vec2, pub amount: f32, pub sort: i32, pub age: f32, pub since: f32, pub place: Slide }
+pub const TALLIES: i32 = 32
+/// A word of a Surge or a takedown while others still fight: `a` the magic or the fallen, `mine` when it is a reward and not a warning.
+@copy
+pub struct Word { pub kind: i32, pub a: i32, pub mine: bool, pub age: f32 }
+pub const WORD_SURGE: i32 = 1      // a: the magic
+pub const WORD_FALL: i32 = 2       // a: the seat of the fallen
+pub const WORD_MANY: i32 = 3       // a: how many at once
 
 /// A line of the feed.
 @copy
 pub struct News { pub kind: i32, pub who: i32, pub target: i32, pub team: i32, pub mark: i32, pub age: f32 }
-/// A big line of the announcer. `kind` 0 is a line of lore.say_big, others are put together in feed.slime.
+/// A big line of the announcer. `kind` 0 is a line of lore.say_big, others are put together in feed.slime. While champions fight it `waits`,
+/// and if that takes too long it is `small`: a slip above the news instead of a line across the picture.
 @copy
-pub struct Banner { pub kind: i32, pub a: i32, pub b: i32, pub team: i32, pub age: f32, pub live: bool }
+pub struct Banner { pub kind: i32, pub a: i32, pub b: i32, pub team: i32, pub age: f32, pub live: bool, pub waits: f32, pub small: bool }
 @copy
 pub struct Ping { pub kind: i32, pub at: vec2, pub who: i32, pub age: f32, pub live: bool }
 
@@ -89,8 +88,17 @@ pub struct Desk {
     pub trail: [f32; 300], pub trail_id: [i32; 300], pub trail_hold: [f32; 300],
     pub size_goal: f32,
     pub shown_gold: f32, pub flare: [f32; 7], pub was_cool: [f32; 7], pub level_t: f32, pub gain_t: f32,
-    pub floats: [Float; 72], pub float_n: i32,
-    pub news: [News; 7], pub banners: [Banner; 6], pub pings: [Ping; 12], pub ping_n: i32,
+    pub tallies: [Tally; 32],
+    pub words: [Word; 2],                       // the newer one is the first
+    // the fight around the player
+    pub fought: [f32; 10],                      // seconds since each seat last hurt a champion or was hurt by one
+    pub clash_t: f32, pub clash: f32,           // seconds since champions last hurt each other near the player; how far the glass has stepped back for it, 0 to 1
+    pub lesson: bool,                           // a foe has carried the player's magic: worth a hint once it is quiet
+    pub room: Room,                             // what stands where in this picture
+    pub plates: [Slide; 10], pub plate_at: [Rect; 10],      // how far each champion's bar has stepped aside, and where it is
+    pub dim: [f32; 300],                        // how much is left of a small bar that gives way
+    pub flash: [i32; 10], pub flash_t: [f32; 10],           // the magic that has just finished a Surge on a champion
+    pub news: [News; 7], pub banners: [Banner; 6], pub slip: f32, pub pings: [Ping; 12], pub ping_n: i32,
     pub harm: [f32; 12], pub harm_t: f32,       // who hurt me lately: by seat, then minions and towers
     pub fallen: [f32; 12], pub fell_by: i32,    // the same at the moment I fell
     // the shop
@@ -128,7 +136,14 @@ pub fn clear_desk(mut d: Desk) {
     d.shown_gold = 0.0
     d.level_t = 9.0
     d.gain_t = 9.0
-    for i in 0usize..72usize { d.floats[i].kind = FL_NONE }
+    for i in 0usize..32usize { d.tallies[i].kind = 0 }
+    for i in 0usize..2usize { d.words[i].kind = 0 }
+    for i in 0usize..10usize { d.fought[i] = 99.0
+        d.flash_t[i] = 9.0
+        d.plates[i].on = false }
+    d.clash_t = 99.0
+    d.clash = 0.0
+    d.lesson = false
     for i in 0usize..7usize { d.news[i].kind = 0
         d.flare[i] = 9.0
         d.was_cool[i] = 0.0 }
@@ -153,7 +168,7 @@ impl Desk {
     pub fn order_at(mut self, kind: i32, a: i32, target: i32, at: vec2) { if self.queue_n < 48 { self.queue[self.queue_n.to_usize()] = Order { seat: 0, kind: kind, a: a, target: target, at: at }
         self.queue_n += 1 } }
     pub fn announce(mut self, kind: i32, a: i32, b: i32, team: i32) {
-        for i in 0usize..6usize { if !self.banners[i].live { self.banners[i] = Banner { kind: kind, a: a, b: b, team: team, age: 0.0, live: true }
+        for i in 0usize..6usize { if !self.banners[i].live { self.banners[i] = Banner { kind: kind, a: a, b: b, team: team, age: 0.0, live: true, waits: 0.0, small: false }
             return } }
     }
     pub fn tell(mut self, n: News) { for k in 0usize..6usize { self.news[6usize - k] = self.news[5usize - k] }
@@ -166,6 +181,16 @@ impl Desk {
         self.hints = self.hints | (1u32 << i.to_u32())
         self.save = true
     }
+    /// A word in passing for the player alone, under the fight. See feed.words.
+    pub fn word(mut self, kind: i32, a: i32, mine: bool) { self.words[1] = self.words[0]
+        self.words[0] = Word { kind: kind, a: a, mine: mine, age: 0.0 } }
+    /// Takes a hint back that came at the wrong moment: it will be given again.
+    pub fn unsay(mut self) { if self.hint < 0 { return }
+        self.hints = self.hints & (0xffffffffu32 ^ (1u32 << self.hint.to_u32()))
+        self.hint = -1
+        self.hint_gap = 4.0 }
+    /// Whether champions are at each other near the player. Whatever can wait does.
+    pub fn fighting(self) -> bool { self.clash_t < 2.5 }
     pub fn knows(self, i: i32) -> bool { (self.hints >> i.to_u32()) & 1u32 == 1u32 }
 }
 

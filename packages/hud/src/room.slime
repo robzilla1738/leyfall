@@ -1,0 +1,135 @@
+//! Where things that are read may stand. Bars of champions step apart, numbers and words look for a free place, small bars give way.
+use kit.*
+use pane.{Rect, rect, around}
+
+pub const HARDS: i32 = 96
+pub const SOFTS: i32 = 24
+const GAP: f32 = 4.0
+
+/// The places taken in one picture. Nothing may lie on a hard one; on a soft one (a face, a body) only where it cannot be helped.
+pub struct Room { pub hard: [Rect; 96], pub n: i32, pub soft: [Rect; 24], pub soft_n: i32, pub w: f32, pub h: f32 }
+impl Room {
+    pub fn clear(mut self, w: f32, h: f32) { self.n = 0
+        self.soft_n = 0
+        self.w = w
+        self.h = h }
+    pub fn take(mut self, r: Rect) { if self.n < HARDS { self.hard[self.n.to_usize()] = r
+        self.n += 1 } }
+    pub fn spare(mut self, r: Rect) { if self.soft_n < SOFTS { self.soft[self.soft_n.to_usize()] = r
+        self.soft_n += 1 } }
+    pub fn free(self, r: Rect) -> bool {
+        for i in 0..self.n { if meets(self.hard[i.to_usize()], r) { return false } }
+        true }
+    /// How much of `r` lies on faces, in square units.
+    fn over(self, r: Rect) -> f32 { let mut a = 0.0
+        for i in 0..self.soft_n { let s = self.soft[i.to_usize()]
+            a += max(min(s.right(), r.right()) - max(s.x, r.x), 0.0) * max(min(s.foot(), r.foot()) - max(s.y, r.y), 0.0) }
+        a }
+    /// How far `r` has to step to stand free. `was` is the last answer, if it was `held` there: it changes sides only for a clear gain, so nothing
+    /// ever flickers between two places. `lean` says which side is the better one when both are alike: -1 left, 1 right.
+    pub fn aside(self, r: Rect, was: vec2, held: bool, lean: f32) -> vec2 {
+        // the edges of whatever is near are the only places worth trying
+        let mut xs = [0.0; 64]
+        let mut ys = [0.0; 64]
+        let mut nx = 1usize
+        let mut ny = 1usize
+        let near_by = rect(r.x - 330.0, r.y - 260.0, r.w + 660.0, r.h + 520.0)
+        for i in 0..self.n { let o = self.hard[i.to_usize()]
+            if !meets(o, near_by) || nx > 61usize { continue }
+            xs[nx] = o.x - r.right() - GAP
+            xs[nx + 1usize] = o.right() - r.x + GAP
+            nx += 2usize
+            ys[ny] = o.y - r.foot() - GAP
+            ys[ny + 1usize] = o.foot() - r.y + GAP
+            ny += 2usize }
+        let mut best = if held { was } else { vec2(0.0, 0.0) }
+        let mut least = 1.0e9
+        for i in 0usize..nx { let x = xs[i]
+            if abs(x) > 330.0 || r.x + x < 3.0 && x != 0.0 || r.right() + x > self.w - 3.0 && x != 0.0 { continue }
+            for j in 0usize..ny { let y = ys[j]
+                if abs(y) > 260.0 || r.y + y < 3.0 && y != 0.0 || r.foot() + y > self.h - 3.0 && y != 0.0 { continue }
+                let mut cost = toll(x, y, lean) + if held { stay(len2(vec2(x, y) - was)) } else { 0.0 }
+                if cost >= least { continue }
+                let there = r.shift(x, y)
+                cost += self.over(there) * 0.011
+                if cost >= least || !self.free(there) { continue }
+                least = cost
+                best = vec2(x, y) } }
+        best
+    }
+}
+fn meets(a: Rect, b: Rect) -> bool { a.x < b.right() && b.x < a.right() && a.y < b.foot() && b.y < a.foot() }
+/// Rather up than down, where a bar would lie on its own body, and rather a little to the side than far up.
+fn toll(x: f32, y: f32, lean: f32) -> f32 { let a = abs(x) * if x * lean > 0.0 { 0.50 } else { 0.56 }
+    let b = if y < 0.0 { 0.0 - y } else { y * 1.9 }
+    sqrt(a * a + b * b) }
+
+/// What it costs to be somewhere else than a moment ago.
+fn stay(far: f32) -> f32 { min(far, 60.0) * 0.9 }
+
+/// A thing that follows its place softly: no jump, no swing past it.
+@copy
+pub struct Slide { pub on: bool, pub goal: vec2, pub at: vec2, pub speed: vec2 }
+impl Slide {
+    pub fn go(mut self, goal: vec2, dt: f32) {
+        self.goal = goal
+        if !self.on { self.on = true
+            self.at = goal
+            self.speed = vec2(0.0, 0.0)
+            return }
+        let k = 12.0
+        let e = exp(0.0 - k * dt)
+        let a = self.at - goal
+        let b = self.speed + a * k
+        self.at = goal + (a + b * dt) * e
+        self.speed = (self.speed - b * (k * dt)) * e
+    }
+}
+
+/// Ten bars over ten places on one spot or walking about; only for the tests below.
+struct Crowd { room: Room, bar: [Slide; 10] }
+fn picture(mut c: Crowd, at: [vec2; 10], n: usize, dt: f32) {
+    c.room.clear(1828.0, 1028.0)
+    for i in 0usize..n { c.room.spare(around(at[i].x, at[i].y + 34.0, 60.0, 60.0)) }
+    for i in 0usize..n { let r = around(at[i].x, at[i].y, 160.0, 42.0)
+        let b = c.bar[i]
+        let goal = c.room.aside(r, b.goal, b.on, if i < 5usize { -1.0 } else { 1.0 })
+        c.bar[i].go(goal, dt)
+        c.room.take(r.shift(goal.x, goal.y)) }
+}
+fn overlaps(c: Crowd) -> i32 { let mut n = 0
+    for i in 0..c.room.n { for j in i + 1..c.room.n { if meets(c.room.hard[i.to_usize()], c.room.hard[j.to_usize()]) { n += 1 } } }
+    n }
+test "ten champions on one spot have ten bars that do not touch" {
+    let mut c = Crowd { room: Room { hard: [rect(0.0, 0.0, 0.0, 0.0); 96], n: 0, soft: [rect(0.0, 0.0, 0.0, 0.0); 24], soft_n: 0, w: 0.0, h: 0.0 }, bar: [Slide { on: false, goal: vec2(0.0, 0.0), at: vec2(0.0, 0.0), speed: vec2(0.0, 0.0) }; 10] }
+    let mut at = [vec2(900.0, 450.0); 10]
+    for i in 0usize..10usize { at[i] = at[i] + vec2(hash1(i.to_i32(), 1u32) * 30.0, hash1(i.to_i32(), 2u32) * 20.0) }
+    picture(mut c, at, 10usize, 0.016)
+    assert overlaps(c) == 0
+    // the first keeps its place, and none is far away
+    assert len2(c.bar[0].at) < 0.01
+    for i in 0usize..10usize { assert abs(c.bar[i].at.y) < 180.0 && abs(c.bar[i].at.x) < 330.0 }
+    // and when nobody moves nothing moves
+    let was = c.bar
+    for _ in 0..60 { picture(mut c, at, 10usize, 0.016) }
+    for i in 0usize..10usize { assert dist(was[i].at, c.bar[i].at) < 0.01 }
+}
+test "bars of people who mill about part calmly" {
+    let mut c = Crowd { room: Room { hard: [rect(0.0, 0.0, 0.0, 0.0); 96], n: 0, soft: [rect(0.0, 0.0, 0.0, 0.0); 24], soft_n: 0, w: 0.0, h: 0.0 }, bar: [Slide { on: false, goal: vec2(0.0, 0.0), at: vec2(0.0, 0.0), speed: vec2(0.0, 0.0) }; 10] }
+    let mut turns = 0
+    let mut fastest = 0.0
+    let mut away = 0.0
+    for t in 0..1800 { let s = t.to_f32() / 60.0
+        let mut at = [vec2(900.0, 450.0); 10]
+        for i in 1usize..10usize { let k = i.to_f32()
+            at[i] = vec2(900.0 + 210.0 * sine(s * (0.31 + 0.05 * k) + k * 2.1), 450.0 + 110.0 * sine(s * (0.27 + 0.04 * k) + k * 1.3)) }
+        let was = c.bar
+        picture(mut c, at, 10usize, 1.0 / 60.0)
+        assert overlaps(c) == 0
+        if t > 0 { for i in 0usize..10usize { if dist(was[i].goal, c.bar[i].goal) > 30.0 { turns += 1 }
+            away += len2(c.bar[i].at) / 18000.0
+            fastest = max(fastest, dist(was[i].at, c.bar[i].at) * 60.0) } } }
+    // half a minute of ten people walking through each other: how often a bar changes its side, and how fast it goes there at most
+    println("changes {turns}, away {away}, fastest {fastest} units a second")
+    assert turns < 130
+}

@@ -178,7 +178,32 @@ pub fn uproar(mut w: World, me: i32, n: i32) {
             say(mut w, E_SAY, -1, -1, line, 0, 0.0) }
     }
 }
-/// Other states of the player on top of `middle_of_match`: 1 hurt badly, 2 fallen, 3 sigils to choose, 4 points to spend at the start, 5 at the spring.
+/// `n` champions on one spot, a foe after each friend, with every sort of state on them; the others are far away.
+fn crowd(mut w: World, me: i32, n: i32) {
+    let o = w.units[me.to_usize()].pos
+    let states = [S_STUN, S_PARRY, S_ROOT, S_STEADY, S_SILENCE, S_CRACK, S_SAFE, S_WEAK, S_TOSS]
+    let mut done = 1
+    for i in 0..10 { if i == me { continue }
+        // friends and foes in turn: 5, 1, 6, 2, ... for seat 0
+        let turn = i - 1
+        let other = turn % 2 == 0
+        let j = if other { (1 - me / 5) * 5 + turn / 2 } else { me / 5 * 5 + (me % 5 + 1 + turn / 2) % 5 }
+        let k = j.to_usize()
+        w.seats[k].back_in = 0.0
+        w.units[k].act = A_IDLE
+        w.units[k].hp = w.units[k].hp_max * [0.12, 0.8, 0.45, 0.2, 0.9, 0.6, 0.3, 1.0, 0.07][turn.to_usize()]
+        if done >= n { place(mut w, j, vec2(-50.0, 50.0) * if j < 5 { 1.0 } else { -1.0 }, 0.0)
+            continue }
+        done += 1
+        place(mut w, j, o + from_heading(turn.to_f32() * 2.4) * (0.5 + 0.17 * turn.to_f32()), turn.to_f32() * 0.7)
+        w.units[k].state[states[turn.to_usize()].to_usize()] = 1.2
+        w.units[k].amount[states[turn.to_usize()].to_usize()] = 0.3
+        if turn % 3 == 0 { w.units[k].state[S_SLOW.to_usize()] = 1.4
+            w.units[k].amount[S_SLOW.to_usize()] = 0.5 }
+        w.units[k].prime = if turn % 2 == 0 { turn % 6 } else { -1 }
+        w.units[k].prime_t = 2.5 }
+}
+/// Other states of the player on top of `middle_of_match`: 1 hurt badly, 2 fallen, 3 sigils to choose, 4 points to spend at the start, 5 at the spring, 6 going home, 7 E armed, 8 stunned, 20 + n with n champions on one spot.
 pub fn mood_of(mut w: World, me: i32, n: i32) {
     let k = me.to_usize()
     match n {
@@ -209,6 +234,6 @@ pub fn mood_of(mut w: World, me: i32, n: i32) {
         8 => { w.units[k].state[S_STUN.to_usize()] = 1.3
             w.units[k].state[S_WEAK.to_usize()] = 2.6
             w.units[k].amount[S_WEAK.to_usize()] = 0.10 }
-        _ => {}
+        _ => if n > 20 && n <= 30 { crowd(mut w, me, n - 20) },
     }
 }
