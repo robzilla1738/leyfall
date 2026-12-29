@@ -8,7 +8,7 @@ use sim.*
 use view.*
 use pane.*
 use hud.*
-use net.{Link, WIRE_NONE}
+use net.{Link, WIRE_NONE, PHASE_OVER}
 pub mod gallery
 pub mod trial
 
@@ -105,7 +105,13 @@ fn match_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
             hear_of(mut g.desk, g.world, g.seat) } }
     g.link.over(g.world.winner)
     mail(mut g.link, mut g.deck)
-    let k = g.link.between
+    // a room makes no more ticks once a match is won; everyone sees the end by their own clock
+    let parting = ticks == 0 && g.world.winner >= 0 && g.link.lobby.phase == PHASE_OVER
+    if parting { g.debt += dt
+        while g.debt >= DT { step(mut g.world, Vec.new())
+            notice(mut g.stage, g.world, g.seat, mut g.deck)
+            g.debt -= DT } }
+    let k = if parting { g.debt / DT } else { g.link.between }
     look(mut g.stage, g.world, g.seat, g.desk.hands, dt, k)
     g.stage.hover = g.desk.under + 1
     let me = g.world.units[g.seat.to_usize()]
