@@ -1,23 +1,326 @@
-//! Murmur, the Sky Whale. Not made yet: Thimble underneath.
+//! Murmur, the Sky Whale. Support, Frost with Wild: water for friends, water against foes.
+//! Looks: 120 attack (a ring of its song), 121 a krill on its way to a friend, 122 Spout (zone, struck after its fuse), 123 Green Rain (zone, moves with
+//! who it follows, beats every half second), 124 where it dives in and 125 where it comes up (zones), 126 Mother of Mist (a lane; she sets off when its
+//! fuse has burnt, see `nose`).
+//! For the animation, own 0-3: the krill round it, 0 none .. 1 all eight; 1 while it is under the ground; 1 while its mother is on her way; none.
+//! Told (E_KIT): 0 a krill has come, 1 one has left for a friend, 2 one has reached him, 3 a drop of the rain has healed, 4 she takes a foe along,
+//! 5 she mends a friend.
 use kit.*
 use crate.types.*
+use crate.magic.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.bloom.*
 use crate.verbs.*
-use crate.kits.thimble.{base as old_base, ability as old_ability, able as old_able, tally as old_tally, stretch as old_stretch, cast as old_cast, again as old_again, tick as old_tick, swing as old_swing, landed as old_landed, bolt as old_bolt, zone as old_zone, hit as old_hit, hurt as old_hurt, takedown as old_takedown, fall as old_fall, urge as old_urge}
 
-pub fn base() -> Base { old_base() }
-pub fn ability(slot: i32, rank: i32) -> Ability { old_ability(slot, rank) }
-pub fn able(w: World, me: i32, slot: i32, mut a: Ability) { old_able(w, me, slot, mut a) }
-pub fn tally(w: World, me: i32, mut n: Numbers) { old_tally(w, me, mut n) }
-pub fn stretch(w: World, me: i32, foe: i32) -> f32 { old_stretch(w, me, foe) }
-pub fn cast(mut w: World, me: i32, c: Cast) { old_cast(mut w, me, c) }
-pub fn again(mut w: World, me: i32, c: Cast) { old_again(mut w, me, c) }
-pub fn tick(mut w: World, me: i32) { old_tick(mut w, me) }
-pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) { old_swing(mut w, me, foe, mut b) }
-pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) { old_landed(mut w, me, foe, b) }
-pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) { old_bolt(mut w, me, k, foe) }
-pub fn zone(mut w: World, me: i32, k: i32, n: i32) { old_zone(mut w, me, k, n) }
-pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) { old_hit(mut w, me, foe, amount, slot) }
-pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) { old_hurt(mut w, me, by, amount, slot) }
-pub fn takedown(mut w: World, me: i32, foe: i32) { old_takedown(mut w, me, foe) }
-pub fn fall(mut w: World, me: i32) -> bool { old_fall(mut w, me) }
-pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge { old_urge(w, me, slot, foe) }
+pub const KRILL: f32 = 8.0     // how many swim along
+pub const EVERY: f32 = 3.0     // seconds from one to the next, half on its own Bloom
+pub const NEAR: f32 = 8.0      // how far one swims to a friend
+const PAUSE: f32 = 0.5         // seconds until the same friend gets another
+const GUARD: f32 = 3.0         // how long one of them shields
+const HEART_OF: f32 = 0.95     // of Spout: whoever is this close to its middle is thrown up
+const DROP: f32 = 0.5          // from one beat of the rain to the next
+const UNDER: f32 = 0.5         // seconds it is under the ground, near or far
+const WARD_R: f32 = 3.4        // how far the shield of Breach reaches
+const LANE: f32 = 16.0
+const PASS: f32 = 2.2          // seconds she takes for it
+const LONG: f32 = 5.5          // how far behind her nose she still touches
+const ALONG: f32 = 1.25        // seconds she takes a foe along
+// the rest of `own`: 4 how many krill, 5 seconds the next has gathered, 6-10 seconds until each friend may get another, 11 seconds its mother is there
+pub fn base() -> Base { Base { hp: 600.0, hp_up: 90.0, mana: 430.0, mana_up: 45.0, attack: 49.0, attack_up: 2.7, armor: 28.0, armor_up: 4.0, ward: 30.0, ward_up: 1.3, rate: 0.61, rate_up: 0.016,
+    regen: 1.0, regen_up: 0.11, mana_regen: 2.6, mana_regen_up: 0.18, reach: 5.2, speed: 3.8, radius: 0.62 } }
+pub fn ability(slot: i32, rank: i32) -> Ability {
+    match slot {
+        0 => { let mut a = ability_new(aim(AIM_SPOT, 7.5, 1.9), 60.0, per(rank, 9.0, -0.5), 0.20)
+            a.show = 0.60
+            a.aim.delay = 0.60
+            a.aim.holds = true
+            a.base = per(rank, 68.0, 37.0)
+            a.by_magic = 0.50
+            a.a = 0.35                      // how much it slows
+            a.b = 1.5                       // for so long
+            a.c = 0.75                      // seconds in the air, in the middle
+            a }
+        1 => { let mut a = ability_new(aim(AIM_FRIEND, 7.0, 0.0), per(rank, 65.0, 5.0), per(rank, 13.0, -0.8), 0.15)
+            a.show = 0.65
+            a.aim.heal = true
+            a.aim.harm = false
+            a.walk = true
+            a.base = per(rank, 9.0, 4.0)    // each half second
+            a.by_magic = 0.06
+            a.a = 4.0                       // seconds
+            a.b = 0.25                      // how much it slows
+            a.c = 2.5                       // how wide it rains
+            a }
+        2 => { let mut a = ability_new(aim(AIM_DASH, 6.5, 2.0), 65.0, per(rank, 17.0, -1.2), 0.12)
+            a.show = 1.20
+            a.aim.moves = true
+            a.aim.blow = BLOW_END
+            a.base = per(rank, 60.0, 34.0)
+            a.by_magic = 0.45
+            a.a = 2.0                       // how far it throws foes aside
+            a.b = per(rank, 45.0, 28.0)     // the shield
+            a.c = 0.30                      // and this share of its magic
+            a.d = 2.5                       // for so long
+            a }
+        _ => { let mut a = ability_new(aim(AIM_LINE, LANE, 2.2), 100.0, per(rank, 125.0, -15.0), 0.30)
+            a.show = 1.30
+            a.aim.delay = 0.80
+            a.aim.holds = true
+            a.aim.heal = true
+            a.base = per(rank, 140.0, 90.0)
+            a.by_magic = 0.55
+            a.a = per(rank, 110.0, 70.0)    // what she mends
+            a.b = 0.50                      // and this share of its magic
+            a.c = 0.30                      // how much faster friends are
+            a.d = 2.5                       // for so long
+            a }
+    }
+}
+pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
+pub fn tally(w: World, me: i32, mut n: Numbers) {}
+pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
+
+/// How far down the lane her nose is, `since` seconds after she set off.
+pub fn nose(since: f32) -> f32 { since * (LANE / PASS) }
+/// What one krill takes of a blow.
+pub fn krill_guard(level: i32, magic: f32) -> f32 { 10.0 + 3.5 * level.to_f32() + 0.08 * magic }
+
+pub fn cast(mut w: World, me: i32, c: Cast) {
+    let p = w.units[me].pos
+    match c.slot {
+        0 => { let k = lay(mut w, me, Q, 122, c.at, c.a.aim.width, c.a.aim.delay, c.a.aim.delay + 0.5, c.harm)
+            w.zones[k].a = c.a.a
+            w.zones[k].b = c.a.b }
+        1 => { let q = w.units[c.to].pos
+            let k = lay(mut w, me, W, 123, q, c.a.c, 0.0, c.a.a + 0.1, 0.0)
+            w.zones[k].follow = c.to
+            w.zones[k].beat = DROP
+            w.zones[k].a = c.harm
+            w.zones[k].b = c.a.b }
+        2 => { let far = clamp(dist(p, c.at), 0.6, c.a.aim.range)
+            lay(mut w, me, E, 124, p, 1.6, 0.0, 0.6, 0.0)
+            let t = dash_to(mut w, me, c.at, c.a.aim.range, far / UNDER, D_OVER)
+            give(mut w, me, S_SAFE, t, 1.0, me)
+            // not quite where it wanted to when there is rock
+            let to = p + w.units[me].dash_v * t
+            let k = lay(mut w, me, E, 125, to, c.a.aim.width, t, t + 0.6, c.harm)
+            w.zones[k].a = c.a.a
+            w.zones[k].b = c.a.b + c.a.c * w.units[me].magic }
+        _ => { let k = lay_lane(mut w, me, R, 126, p, c.dir, LANE, c.a.aim.width, c.a.aim.delay, c.a.aim.delay + PASS + 0.05, 0.0)
+            w.zones[k].beat = DT
+            w.zones[k].a = c.harm
+            w.zones[k].b = c.a.a + c.a.b * w.units[me].magic
+            w.units[me].own[11] = c.a.aim.delay + PASS }
+    }
+}
+pub fn again(mut w: World, me: i32, c: Cast) {}
+
+pub fn tick(mut w: World, me: i32) {
+    if w.units[me].own[4] < KRILL { w.units[me].own[5] += DT * (if own_ground(w, me) { 2.0 } else { 1.0 })
+        if w.units[me].own[5] >= EVERY { w.units[me].own[5] = 0.0
+            stir(mut w, me, 1.0) } }
+    for i in 6..11 { w.units[me].own[i] = max(w.units[me].own[i] - DT, 0.0) }
+    tend(mut w, me)
+    w.units[me].own[11] = max(w.units[me].own[11] - DT, 0.0)
+    w.units[me].own[0] = w.units[me].own[4] / KRILL
+    w.units[me].own[1] = flag(has(w, me, S_SAFE) && w.units[me].dash_t > 0.0)
+    w.units[me].own[2] = flag(w.units[me].own[11] > 0.0)
+}
+/// More krill gather.
+fn stir(mut w: World, me: i32, n: f32) {
+    if w.units[me].own[4] >= KRILL { return }
+    w.units[me].own[4] = min(w.units[me].own[4] + n, KRILL)
+    let p = w.units[me].pos
+    tell(mut w, me, 0, p, vec2(0.0, 0.0))
+}
+/// Has a champion, what he made, a Spire or a great beast struck `i` just now?
+fn struck_now(w: World, i: i32) -> bool { let by = w.units[i].killer
+    w.units[i].struck < DT * 1.5 && by >= 0 && (seat_of(w, by) >= 0 || w.units[by].kind == K_TOWER || epic(w, by)) }
+/// To whoever near is hurt one krill swims over.
+fn tend(mut w: World, me: i32) {
+    if w.units[me].own[4] < 1.0 { return }
+    let p = w.units[me].pos
+    let x = krill_guard(w.seats[me].level, w.units[me].magic)
+    let f = pals(w, me, p, NEAR)
+    for q in 0..f.n { let j = f.id[q]
+        if w.units[me].own[4] < 1.0 || w.units[me].own[6 + j % 5] > 0.0 || !struck_now(w, j) { continue }
+        w.units[me].own[4] -= 1.0
+        w.units[me].own[6 + j % 5] = PAUSE
+        let d = w.units[j].pos - p
+        tell(mut w, me, 1, p, d)
+        if j == me { shield(mut w, me, me, x, GUARD)
+            tell(mut w, me, 2, p, vec2(0.0, 0.0))
+            continue }
+        let k = shoot_at(mut w, me, ASIDE, 121, j, 15.0, 0.0)
+        w.bolts[k].friends = true
+        w.bolts[k].a = x }
+}
+pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {}
+pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) {}
+pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
+    if foe < 0 || w.bolts[k].look != 121 { return }
+    let b = w.bolts[k]
+    shield(mut w, me, foe, b.a, GUARD)
+    tell(mut w, me, 2, b.pos, b.dir)
+}
+/// `n` is 0 when the zone goes off, 1, 2 ... for each beat after it, -1 when it is over.
+pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
+    if n < 0 { return }
+    let z = w.zones[k]
+    if z.look == 122 && n == 0 { let f = foes_in(w, k)
+        let up = ability(Q, 1).c
+        give_all(mut w, me, f, S_SLOW, z.b, z.a)
+        for q in 0..f.n { let j = f.id[q]
+            if dist(w.units[j].pos, z.pos) < HEART_OF + w.units[j].radius { toss(mut w, me, j, up, 1.7) } } }
+    if z.look == 123 { let f = foes_in(w, k)
+        give_all(mut w, me, f, S_SLOW, DROP + 0.2, z.b)
+        let g = pals_in(w, k)
+        for q in 0..g.n { let j = g.id[q]
+            if n > 0 && heal(mut w, me, j, z.a) > 1.0 { let at = w.units[j].pos
+                tell(mut w, me, 3, at, vec2(0.0, 0.0)) } }
+        burst(mut w, me, z.pos, z.radius + 0.2, 0.11) }
+    if z.look == 125 && n == 0 { let f = foes_in(w, k)
+        for q in 0..f.n { let d = dir2(w.units[f.id[q]].pos - z.pos + z.dir * 0.02)
+            push(mut w, f.id[q], d, z.a) }
+        let a = ability(E, 1)
+        let g = pals(w, me, z.pos, WARD_R)
+        for q in 0..g.n { shield(mut w, me, g.id[q], z.b, a.d) }
+        // it is not quite back yet, so nobody finds it, not even here
+        if has(w, me, S_SAFE) { shield(mut w, me, me, z.b, a.d) }
+        // some swim up with it
+        stir(mut w, me, 2.0) }
+    if z.look == 126 { sweep(mut w, me, k) }
+}
+/// Mother of Mist, one tick: whoever she has reached and not yet touched is taken along or mended.
+fn sweep(mut w: World, me: i32, k: i32) {
+    let z = w.zones[k]
+    let front = nose(z.age - z.fuse)
+    let v = LANE / PASS
+    let f = foes_in(w, k)
+    for q in 0..f.n { let j = f.id[q]
+        let s = dot2(w.units[j].pos - z.pos, z.dir)
+        if marked(z.hit, j) || s > front + 0.3 || s < front - LONG || has(w, j, S_SAFE) { continue }
+        mark(mut w.zones[k].hit, j)
+        harm(mut w, me, j, z.a, H_MAGIC, R, 0)
+        if !movable(w, j) { continue }
+        let at = w.units[j].pos
+        carry(mut w, j, z.dir * v, min(ALONG, max(LANE - s, 0.0) / v))
+        tell(mut w, me, 4, at, z.dir) }
+    let a = ability(R, 1)
+    let g = pals_in(w, k)
+    for q in 0..g.n { let j = g.id[q]
+        let s = dot2(w.units[j].pos - z.pos, z.dir)
+        if marked(z.hit, j) || s > front + 0.3 || s < front - LONG { continue }
+        mark(mut w.zones[k].hit, j)
+        heal(mut w, me, j, z.b)
+        give(mut w, j, S_HASTE, a.d, a.c, me)
+        let at = w.units[j].pos
+        tell(mut w, me, 5, at, z.dir) }
+}
+pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) {}
+pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {}
+pub fn takedown(mut w: World, me: i32, foe: i32) {}
+pub fn fall(mut w: World, me: i32) -> bool { false }
+
+// ---------------------------------------------------------------- advice to bots
+fn health(w: World, i: i32) -> f32 { w.units[i].hp / max(w.units[i].hp_max, 1.0) }
+fn foes_by(w: World, me: i32, at: vec2, r: f32) -> Found { seen_near(w, w.units[me].team, at, r) }
+/// Where somebody will be in `t` seconds if he goes on as he does; a held one stays.
+fn then(w: World, i: i32, t: f32) -> vec2 { let u = w.units[i]
+    let v = (u.pos - u.old) * 30.0
+    if held(w, i) || len2(v) > 12.0 { u.pos } else { u.pos + v * (t * 0.8) } }
+/// Whoever is being hit by somebody who matters, the weakest first.
+fn in_need(w: World, me: i32, r: f32, below: f32) -> i32 {
+    let p = w.units[me].pos
+    let f = pals(w, me, p, r)
+    let mut best = -1
+    let mut low = below
+    for q in 0..f.n { let j = f.id[q]
+        let h = health(w, j) + if j == me { 0.06 } else { 0.0 }
+        if w.units[j].struck < 0.8 && h < low && (foes_by(w, me, w.units[j].pos, 7.5).n > 0 || h < 0.4) { low = h
+            best = j } }
+    best
+}
+/// The jet comes up where foes will be: two at once, one who cannot get away, or one with a friend of ours at his throat.
+fn best_jet(w: World, me: i32) -> Urge {
+    let p = w.units[me].pos
+    let rich = w.units[me].mana > w.units[me].mana_max * 0.5
+    let f = foes_by(w, me, p, 9.0)
+    let mut best = vec2(0.0, 0.0)
+    let mut most = if rich { 1.25 } else { 1.55 }
+    for i in 0..f.n { let j = f.id[i]
+        let at = then(w, j, 0.8)
+        if dist(at, p) > 7.6 { continue }
+        let mut v = 0.8
+        if held(w, j) || has(w, j, S_ROOT) { v += 0.8 } else if has(w, j, S_SLOW) { v += 0.4 }
+        // who strikes stands still for it
+        if w.units[j].wind > 0.0 || w.units[j].job >= 0 { v += 0.3 }
+        if health(w, j) < 0.5 { v += 0.25 }
+        if pals(w, me, at, 5.0).n > 1 { v += 0.25 }
+        for k in 0..f.n { if k != i && dist(then(w, f.id[k], 0.8), at) < 2.1 { v += 0.7 } }
+        if v > most { most = v
+            best = at } }
+    if most > 1.56 || rich && most > 1.26 { return now_at(best, -1) }
+    if rich { as_usual() } else { not_now() }
+}
+/// The cloud goes to whoever is worst off in the fight.
+fn best_rain(w: World, me: i32) -> Urge {
+    let j = in_need(w, me, 7.0, 0.80)
+    if j < 0 { return not_now() }
+    now_at(w.units[j].pos, j)
+}
+/// Under the ground to a friend in trouble, between him and whoever is after him; away from there when it is hunted itself; or into two foes at once
+/// when friends are there to make use of it.
+fn way_under(w: World, me: i32) -> Urge {
+    let p = w.units[me].pos
+    let j = in_need(w, me, 9.0, 0.55)
+    if j >= 0 && j != me && health(w, me) > 0.3 { let q = w.units[j].pos
+        let g = foes_by(w, me, q, 3.2)
+        if g.n > 0 { let at = then(w, g.id[0], 0.6)
+            let mid = q + (at - q) * 0.7
+            if dist(p, mid) < 6.5 { return now_at(mid, -1) } } }
+    if health(w, me) < 0.42 && w.units[me].struck < 0.8 { let g = foes_by(w, me, p, 4.5)
+        if g.n > 0 { let from = w.units[g.id[0]].pos
+            let home = dir2(seat_home(w, me) - p)
+            let d = dir2(dir2(p - from) + home * 0.8)
+            return now_at(p + d * 6.5, -1) } }
+    if health(w, me) > 0.55 { let f = foes_by(w, me, p, 8.0)
+        for i in 0..f.n { let a = then(w, f.id[i], 0.6)
+            for k in i + 1..f.n { let b = then(w, f.id[k], 0.6)
+                let mid = (a + b) * 0.5
+                if dist(a, b) < 3.6 && dist(p, mid) < 6.5 && dist(p, mid) > 2.0 && pals(w, me, mid, 6.5).n > 2 { return now_at(mid, -1) } } } }
+    not_now()
+}
+/// Where its own spring lies, roughly: behind the friends of its side. Units of stone know it best.
+fn seat_home(w: World, me: i32) -> vec2 { w.units[well_unit(w.units[me].team)].pos }
+/// Her way is worth it with two foes on it, or one foe and a friend who would not live without her.
+fn best_way(w: World, me: i32) -> Urge {
+    let p = w.units[me].pos
+    let f = foes_by(w, me, p, 13.0)
+    let g = pals(w, me, p, 14.0)
+    let mut best = vec2(0.0, 0.0)
+    let mut most = 1.95
+    for i in 0..f.n { let d = dir2(then(w, f.id[i], 1.3) - p)
+        let mut v = 0.0
+        for k in 0..f.n { let q = then(w, f.id[k], 1.3) - p
+            let s = dot2(q, d)
+            if s < 0.0 || s > 14.0 || abs(cross2(d, q)) > 2.1 { continue }
+            v += 0.85 + 0.35 * flag(health(w, f.id[k]) < 0.5) + 0.25 * flag(s < 7.0) }
+        if v <= 0.0 { continue }
+        for k in 0..g.n { let j = g.id[k]
+            let q = w.units[j].pos - p
+            let s = dot2(q, d)
+            if s < -0.5 || s > 15.0 || abs(cross2(d, q)) > 2.3 { continue }
+            v += (1.0 - health(w, j)) * 0.7
+            if health(w, j) < 0.35 && w.units[j].struck < 1.0 { v += 0.7 } }
+        if v > most { most = v
+            best = d } }
+    if most < 1.96 { return not_now() }
+    now_at(p + best * 10.0, -1)
+}
+/// When bots should use this ability; `foe` is the champion they fight, or -1. See `Urge`.
+pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
+    match slot { 0 => best_jet(w, me), 1 => best_rain(w, me), 2 => way_under(w, me), _ => best_way(w, me) }
+}

@@ -1,7 +1,192 @@
-//! Murmur. Nothing to try yet.
+//! Does Murmur do what the bible says?
 use kit.*
+use field.*
 use sim.*
-use crate.bench.*
+use sim.body.*
+use sim.ground.*
+use sim.state.*
+use sim.fight.*
+use sim.walk.*
+use sim.verbs.*
+use sim.growth.*
+use sim.shop.*
+use crate.bench.{LATE, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet_with, step_on, wait, well_placed}
 
-pub fn trial(mut w: World, mut t: Tally) uses { Console } { quiet(mut w)
-    wait(mut w, 0.1) }
+const ME: i32 = 2
+const NEAR: i32 = 3        // a friend
+const HURT: i32 = 4        // another
+const FOE: i32 = 5
+const OTHER: i32 = 6
+const HERE: vec2 = vec2(0.0, 0.0)
+const FAR: vec2 = vec2(20.0, 20.0)
+
+/// Keeps the others from joining in.
+fn still(mut w: World) { for i in [NEAR, HURT, FOE, OTHER] { give(mut w, i, S_STUN, 60.0, 1.0, i) } }
+fn away(mut w: World) { halt_all(mut w)
+    // no wave gets in the way
+    for i in 0..UNITS { if w.units[i].kind == K_MINION { dismiss(mut w, i) } }
+    for i in [NEAR, HURT, FOE, OTHER] { put(mut w, i, FAR)
+        w.units[i].hp = w.units[i].hp_max
+        lose(mut w, i, S_SHIELD) }
+    w.units[ME].hp = w.units[ME].hp_max
+    put(mut w, ME, HERE) }
+/// The land all round is nobody's, or its own.
+fn paint(mut w: World, much: f32) { for c in 0..LAND * LAND { w.land[c] = much } }
+
+/// A place and a direction with nothing in the way for `far`.
+fn open_way(w: World, mut d: Dice, far: f32) -> [vec2; 2] { loop { let p = anywhere(w, mut d, 2.4)
+    let dir = from_heading(d.span(0.0, TAU))
+    let mut free_way = true
+    for k in 1..18 { if room_at(w, p + dir * (far * k.to_f32() / 17.0)) < 1.6 { free_way = false } }
+    if free_way { return [p, dir] } } }
+
+pub fn trial(mut w: World, mut t: Tally) uses { Console } {
+    quiet_with(mut w, LATE)
+    for i in [ME, NEAR, HURT, FOE, OTHER] { grown(mut w, i, 9) }
+    away(mut w)
+    still(mut w)
+    // Krill: one every three seconds, twice as fast on its own land, never more than eight
+    w.units[ME].own[4] = 0.0
+    w.units[ME].own[5] = 0.0
+    let mut slow = 0
+    while w.units[ME].own[4] < 2.0 && slow < 400 { paint(mut w, 0.0)
+        step_on(mut w)
+        slow += 1 }
+    let mut quick = 0
+    while w.units[ME].own[4] < 4.0 && quick < 400 { paint(mut w, 1.0)
+        step_on(mut w)
+        quick += 1 }
+    expect(mut t, slow > 175 && slow < 190 && quick > 85 && quick < 97, "krill gather every three seconds, twice as fast on its own Bloom ({slow} and {quick} ticks for two)")
+    wait(mut w, 24.0)
+    expect(mut t, w.units[ME].own[4] == 8.0 && w.units[ME].own[0] == 1.0, "and eight are enough ({w.units[ME].own[4]})")
+    // one swims to whoever is hurt near by, not to who is far off, nor for a minion's poke
+    put(mut w, NEAR, vec2(5.0, 0.0))
+    put(mut w, HURT, vec2(12.0, 0.0))
+    put(mut w, FOE, vec2(9.0, 3.0))
+    harm(mut w, FOE, NEAR, 50.0, H_TRUE, -1, 0)
+    harm(mut w, FOE, HURT, 50.0, H_TRUE, -1, 0)
+    wait(mut w, 0.7)
+    let one = w.units[NEAR].shield
+    expect(mut t, w.units[ME].own[4] == 7.0 && one > 35.0 && one < 70.0 && w.units[HURT].shield <= 0.0, "one krill shields a friend who is hurt near by ({one})")
+    for _ in 0..30 { harm(mut w, FOE, NEAR, 2.0, H_TRUE, -1, 0)
+        step_on(mut w) }
+    let left = w.units[ME].own[4]
+    expect(mut t, left >= 4.0 && left <= 6.0, "in a second of blows no more than two or three go ({left})")
+    wait(mut w, 3.3)
+    expect(mut t, w.units[NEAR].shield <= 0.0, "their shield lasts three seconds")
+    harm(mut w, FOE, ME, 40.0, H_TRUE, -1, 0)
+    wait(mut w, 0.1)
+    expect(mut t, w.units[ME].shield > 35.0, "it has one for itself too")
+    // Spout: a warning, then harm and slow for all in it, and up into the air in the middle
+    away(mut w)
+    put(mut w, FOE, vec2(6.0, 0.0))
+    put(mut w, OTHER, vec2(7.6, 0.6))
+    let a = w.units[FOE].hp
+    let b = w.units[OTHER].hp
+    bid(mut w, ME, O_CAST, Q, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.6)
+    expect(mut t, w.units[FOE].hp >= a, "Spout warns before it strikes")
+    wait(mut w, 0.3)
+    expect(mut t, w.units[FOE].hp < a - 60.0 && w.units[OTHER].hp < b - 60.0, "then it hurts all who stand in it")
+    expect(mut t, has(w, FOE, S_TOSS) && !has(w, OTHER, S_TOSS) && has(w, OTHER, S_SLOW), "throws up who stands in the middle and slows the rest")
+    wait(mut w, 1.5)
+    // Green Rain: follows a friend, heals, slows foes, and the land blossoms
+    away(mut w)
+    still(mut w)
+    paint(mut w, 0.0)
+    put(mut w, NEAR, vec2(6.0, 0.0))
+    put(mut w, HURT, vec2(6.5, -1.5))
+    put(mut w, FOE, vec2(7.6, 0.8))
+    for i in [NEAR, HURT] { w.units[i].hp = w.units[i].hp_max * 0.4 }
+    let c = w.units[NEAR].hp
+    let d = w.units[HURT].hp
+    let e = w.units[FOE].hp
+    bid(mut w, ME, O_CAST, W, NEAR, vec2(6.0, 0.0))
+    wait(mut w, 1.3)
+    let slowed = much(w, FOE, S_SLOW)
+    put(mut w, NEAR, vec2(4.0, 6.0))
+    wait(mut w, 3.6)
+    let got = w.units[NEAR].hp - c
+    let less = w.units[HURT].hp - d
+    expect(mut t, got > 110.0 && got < 260.0 && less > 45.0 && less < got - 40.0, "Green Rain heals who it follows for four seconds, others while they are under it ({got}, {less})")
+    expect(mut t, slowed > 0.2 && w.units[FOE].hp >= e, "it slows foes and hurts nobody ({slowed}, {e - w.units[FOE].hp})")
+    expect(mut t, favour(w, vec2(6.0, 0.0), 0) > 0.25 && favour(w, vec2(4.0, 6.0), 0) > 0.25, "and the land blossoms where it goes ({favour(w, vec2(4.0, 6.0), 0)})")
+    // Breach: nobody can touch it, foes are thrown aside, friends get a shield, two krill come along
+    away(mut w)
+    still(mut w)
+    put(mut w, NEAR, vec2(4.5, 1.8))
+    put(mut w, FOE, vec2(6.6, 0.0))
+    w.units[ME].own[4] = 3.0
+    w.units[ME].own[5] = 0.0
+    let g = w.units[FOE].hp
+    bid(mut w, ME, O_CAST, E, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.37)
+    let dodged = harm(mut w, FOE, ME, 100.0, H_TRUE, -1, 0)
+    expect(mut t, dodged <= 0.0 && w.units[ME].own[1] > 0.0, "under the ground nobody can hurt it")
+    wait(mut w, 0.7)
+    expect(mut t, w.units[ME].pos.x > 5.6 && w.units[FOE].pos.x > 8.0 && w.units[FOE].hp < g - 60.0, "Breach comes up further on and throws a foe aside ({w.units[FOE].pos.x})")
+    expect(mut t, w.units[NEAR].shield > 90.0 && w.units[ME].shield > 90.0 && w.units[ME].own[4] >= 5.0, "friends around it are shielded and two krill come up with it ({w.units[NEAR].shield}, {w.units[ME].shield}, {w.units[ME].own[4]})")
+    // and never in rock, wherever it dives
+    let mut dice = dice(77u32)
+    let mut bad = 0
+    for i in 0..60 { let to = if i % 3 == 0 { before_wall(w, mut dice, 3.0) } else { [anywhere(w, mut dice, 0.7), from_heading(dice.span(0.0, TAU))] }
+        halt_all(mut w)
+        put(mut w, ME, to[0])
+        w.units[ME].mana = 400.0
+        bid(mut w, ME, O_CAST, E, -1, to[0] + to[1] * 6.5)
+        wait(mut w, 0.9)
+        if !well_placed(w, ME) || dist(w.units[ME].pos, to[0]) > 8.6 { bad += 1 } }
+    expect(mut t, bad == 0, "it always comes up on open ground ({bad} of 60 not)")
+    // Mother of Mist: a warning, then she passes, takes foes along and mends friends
+    away(mut w)
+    still(mut w)
+    let way = open_way(w, mut dice, 18.0)
+    let on = way[1]
+    let beside = vec2(on.y, 0.0 - on.x)
+    let met = way[0] + on * 6.8
+    put(mut w, ME, way[0])
+    put(mut w, NEAR, way[0] + on * 4.0 + beside)
+    put(mut w, FOE, met)
+    put(mut w, OTHER, way[0] + on * 6.0 + beside * 3.6)
+    w.units[NEAR].hp = w.units[NEAR].hp_max * 0.3
+    w.units[ME].hp = w.units[ME].hp_max * 0.5
+    let h = w.units[NEAR].hp
+    let m = w.units[FOE].hp
+    let o = w.units[OTHER].hp
+    w.seats[ME].cool[3] = 0.0
+    w.units[ME].mana = 400.0
+    bid(mut w, ME, O_CAST, R, -1, way[0] + on * 9.0)
+    wait(mut w, 1.0)
+    expect(mut t, w.units[FOE].hp >= m && dist(w.units[FOE].pos, met) < 0.3 && w.units[ME].own[2] > 0.0, "she is seen coming ({m - w.units[FOE].hp})")
+    wait(mut w, 2.5)
+    let taken = dot2(w.units[FOE].pos - met, on)
+    expect(mut t, w.units[FOE].hp < m - 120.0 && taken > 7.5 && taken < 10.5, "she takes a foe along ({taken})")
+    expect(mut t, w.units[NEAR].hp > h + 150.0 && has(w, NEAR, S_HASTE) && w.units[ME].hp > w.units[ME].hp_max * 0.55, "mends and hurries every friend she passes ({w.units[NEAR].hp - h})")
+    expect(mut t, w.units[OTHER].hp >= o && dot2(w.units[OTHER].pos - way[0], beside) > 3.0, "whoever stands beside her way is left alone")
+    expect(mut t, w.units[ME].own[2] <= 0.0, "and is gone again")
+    // she takes nobody into the rock, and whoever stands firm stays
+    let mut stuck = 0
+    let mut struck = 0
+    for _ in 0..24 { let to = before_wall(w, mut dice, 5.0)
+        away(mut w)
+        w.seats[ME].cool[3] = 0.0
+        w.units[ME].mana = 400.0
+        put(mut w, ME, to[0])
+        put(mut w, FOE, to[0] + to[1] * 3.0)
+        still(mut w)
+        bid(mut w, ME, O_CAST, R, -1, to[0] + to[1] * 9.0)
+        for _ in 0..105 { step_on(mut w)
+            if !well_placed(w, FOE) { stuck += 1 } }
+        if dist(w.units[FOE].pos, to[0]) > 3.8 { struck += 1 } }
+    expect(mut t, stuck == 0 && struck > 20, "she carries nobody into the rock ({stuck}, {struck} of 24 taken along)")
+    away(mut w)
+    w.seats[ME].cool[3] = 0.0
+    w.units[ME].mana = 400.0
+    put(mut w, ME, way[0])
+    put(mut w, FOE, met)
+    still(mut w)
+    give(mut w, FOE, S_STEADY, 6.0, 1.0, FOE)
+    bid(mut w, ME, O_CAST, R, -1, way[0] + on * 9.0)
+    wait(mut w, 3.0)
+    expect(mut t, w.units[FOE].hp < w.units[FOE].hp_max && dist(w.units[FOE].pos, met) < 0.4, "whoever stands firm is hurt but not moved")
+}
