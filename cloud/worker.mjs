@@ -1,4 +1,4 @@
-// Leyfall on Cloudflare: the page is a file next to this program, and every room is a Durable Object. The rules of a room are the ones
+// Slimefall on Cloudflare: the page is a file next to this program, and every room is a Durable Object. The rules of a room are the ones
 // of the relay (packages/net, written in Slime): here they run as WebAssembly, and this file is only the sockets around them.
 // Beside the rooms stands one Hall (hall.mjs): accounts, who is online, and matches for whoever has nobody to play with.
 //   tools/build.sh && tools/live.sh && npx wrangler deploy
