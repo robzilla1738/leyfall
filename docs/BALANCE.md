@@ -57,7 +57,7 @@ Murmur      49% ±  5.8    -0.2   1.8  2.9  8.2   13.1    537   1282    851    4
 
 ### The two later lands
 
-The same champions, not the same worth: one road and stones close by favour those who strike many at once, long ways favour whoever is quick. `sim/src/footing.slime` evens that out: per land and champion, a share for the harm dealt and one for the harm taken, a few percent for most, ten at the most. The Veilwood has none. It is judged on seeds from 8000, which nobody tuned on.
+The same champions are not worth the same there; probably one road favours those who strike many at once, but that was not measured. `sim/src/footing.slime` evens that out: per land and champion, a share for the harm dealt and one for the harm taken, a few percent for most, ten at the most. The Veilwood has none. It is judged on seeds from 8000, which nobody tuned on.
 
 The Cinder Crown: `node tools/league.mjs 300 from=8000 land=1 why=1`
 
@@ -99,7 +99,7 @@ Murmur      50% ±  6.5    -0.6   1.2  3.9 12.5   13.5    678   1520   1286    5
 300 matches in 883 s: Dawn wins 49% ± 5.6, 0 without an end, 13:53 on average (8 to 33 min)
 ```
 
-- With ± 6 to 7 on each of 26 numbers, two or three outside 44 to 56 are what chance gives. Ysmere in the Pale Reach (62 and 61 on two sets of draws) is not chance: she is the first to take down a little.
+- Six of these 26 numbers lie outside 44 to 56, and chance alone would put about two there. So a little is left: Ysmere in the Pale Reach first of all (62, and 61 after 4% was taken from her), then Thimble and Veyra in the Cinder Crown and Tock in the Pale Reach, who are low, and Kessa and Tock in the Cinder Crown, who are high. Measure again before touching them.
 - **The Pale Reach is quicker and more decided**: the side ahead in gold at ten minutes wins 83 of 100, in the Cinder Crown 65. Its towers bear 0.80 of what they bear elsewhere; at 0.66 a match took 13:18.
 - Before the footing, on seeds from 5000: Veyra 32 and Tock 62 in the Pale Reach, Oolo 41 and Ysmere 62 in the Cinder Crown.
 - Up to then the towers a land does not have stood in its very middle, unseen and with health. Bots feared them and minions went back for them. A trial now looks for that.
