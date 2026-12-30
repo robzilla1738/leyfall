@@ -99,10 +99,12 @@ fn petal(mut s: Shape, l: Leaf, at: vec3, q: vec4, nu: i32, rows: [f32], over: [
             // the last row is a line of light all round
             let rim = j >= nv - 2
             for i in 0..nu + 1 { let a = (2.0 * i.to_f32() / nu.to_f32() - 1.0) * 0.94
-                let e = 0.012
                 let p = place_on(l, a, v)
-                let du = place_on(l, a + e, v) - place_on(l, a - e, v)
-                let dv = place_on(l, a, min(v + e, 1.0)) - place_on(l, a, max(v - e, 0.01))
+                // it looks where the faces round the corner look, not where the curve would
+                let e = 1.88 / nu.to_f32()
+                let w = max(v, 0.03)
+                let du = place_on(l, min(a + e, 0.94), w) - place_on(l, max(a - e, -0.94), w)
+                let dv = place_on(l, a, rows[min(j + 1, nv - 1).to_usize()]) - place_on(l, a, rows[max(j - 1, 0).to_usize()])
                 let n = dir3(cross3(du, dv)) * out
                 let c = carried(bone, chain, step, p.y / l.long)
                 let shade = 0.60 + 0.40 * ramp(0.05, 0.45, v)

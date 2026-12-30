@@ -9,8 +9,8 @@ use crate.fx.verbs.*
 use crate.fx.common.*
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
-const CREAM: vec3 = vec3(1.05, 0.92, 0.80)
-const ROSE: vec3 = vec3(1.00, 0.36, 0.55)
+const CREAM: vec3 = vec3(1.02, 0.74, 0.70)
+const ROSE: vec3 = vec3(0.95, 0.27, 0.50)
 const PLUM: vec3 = vec3(0.16, 0.035, 0.18)
 const EDGE: vec3 = vec3(1.90, 0.42, 1.00)      // the glowing side of a scythe
 const POLLEN: vec3 = vec3(1.60, 1.05, 0.30)
@@ -25,8 +25,8 @@ const RISEN: f32 = 0.28         // how long it is announced
 fn petals(mut x: Fx, at: vec3, go: vec3, n: i32, speed: f32, size: f32) {
     for i in 0..n { let o = x.any_way()
         let pale = i % 3
-        let s = Speck { at: at + o * 0.25, go: go + vec3(o.x, abs(o.y) * 0.8 + 0.1, o.z) * (speed * x.dice.span(0.5, 1.2)), drag: 2.6, fall: 2.4, curl: 5.0, life: x.dice.span(0.8, 1.7), hold: 0.6, size: size * x.dice.span(0.7, 1.2), grow: size * 0.6,
-            turn: x.dice.span(0.0, TAU), spin: x.dice.span(-5.0, 5.0), ink: if pale == 0 { CREAM } else if pale == 1 { ROSE } else { PLUM * 2.0 }, core: if pale == 2 { EDGE * 0.7 } else { CREAM * 1.2 }, cover: 0.96, shape: SPR_PETAL, floor: 2, ..speck() }
+        let s = Speck { at: at + o * 0.25, go: go + vec3(o.x, abs(o.y) * 0.8 + 0.1, o.z) * (speed * x.dice.span(0.5, 1.2)), drag: 2.6, fall: 2.4, curl: 5.0, life: x.dice.span(0.8, 1.7), hold: 0.6, size: size * x.dice.span(1.0, 1.7), grow: size * 0.5,
+            turn: x.dice.span(0.0, TAU), spin: x.dice.span(-5.0, 5.0), ink: if pale == 0 { CREAM } else if pale == 1 { ROSE } else { PLUM * 2.4 }, core: if pale == 0 { vec3(1.2, 1.0, 0.86) } else if pale == 1 { CREAM } else { ROSE }, cover: 0.96, shape: SPR_PETAL, floor: 2, ..speck() }
         x.fling(s) }
 }
 /// Gold dust that hangs and drifts along `go`.
@@ -155,9 +155,10 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
             let d = if e.who >= 0 && e.who < 10 { from_heading(w.units[e.who.to_usize()].face) } else { vec2(0.0, 1.0) }
             let h = hue(SHADE)
             for k in 0..2 { let o = 1.0 - 2.0 * k.to_f32()
-                let from = turned(d, 1.57 * o)
-                for j in 0..2 { let s = Form { at: at + UP * (1.0 + 0.25 * o) + from * 0.30, face: qmul(turn(UP, heading(vec2(from.x, from.z))), turn(vec3(0.0, 0.0, 1.0), 0.35 * o)), wide: 1.9 - 0.3 * j.to_f32(), wide_to: 1.35 - 0.2 * j.to_f32(), high: 1.35 - 0.6 * j.to_f32(), high_to: 1.1 - 0.5 * j.to_f32(), life: 0.26,
-                    ink: if j == 0 { PLUM * 2.4 + h.ink * 0.3 } else { EDGE }, core: if j == 0 { h.ink } else { vec3(3.2, 2.0, 2.5) }, cover: if j == 0 { 0.9 } else { 0.2 }, mesh: MESH_CRESCENT, pattern: G_BLADE, seed: x.dice.unit(), ..form() }
+                // they lie on each other like the halves of a pair of shears
+                let lean = turn(vec3(0.0, 0.0, 1.0), if k == 0 { 0.80 } else { PI - 0.80 })
+                for j in 0..2 { let s = Form { at: at + UP * 1.05 - turned(d, 0.0) * 1.1 + turned(d, 1.57 * o) * 0.55, go: turned(d, -1.57 * o) * 5.0, drag: 5.0, face: qmul(turn(UP, heading(d)), lean), wide: 2.7 - 0.35 * j.to_f32(), wide_to: 2.4 - 0.3 * j.to_f32(), high: 2.3 - 0.9 * j.to_f32(), high_to: 2.2 - 0.9 * j.to_f32(), life: 0.30, hold: 0.4,
+                    ink: if j == 0 { PLUM * 2.4 + h.ink * 0.25 } else { EDGE }, core: if j == 0 { h.ink } else { vec3(3.2, 2.0, 2.5) }, cover: if j == 0 { 0.92 } else { 0.2 }, mesh: MESH_CRESCENT, pattern: G_BLADE, seed: x.dice.unit(), ..form() }
                     x.conjure(s) } }
             let _ = peak(mut x, at, SHADE, 0.7)
             petals(mut x, at + UP * 1.0, UP * 1.5, 16, 5.5, 0.24)
@@ -220,7 +221,7 @@ pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
     let flying = u.dash_t > 0.0
     if flying { let quick = u.act == A_E
         for k in 0..2 { let o = 1.0 - 2.0 * k.to_f32()
-            x.wake(unit_key(i, k), mid + side * (0.55 * o) - on * 0.5, if quick { 0.26 } else { 0.34 }, 0.36, if k == 0 { ROSE * 1.2 } else { CREAM }, 0.55, R_BRUSH, false) }
+            x.wake(unit_key(i, k), mid + side * (0.55 * o) - on * 0.5, if quick { 0.26 } else { 0.34 }, 0.32, if k == 0 { ROSE } else { vec3(0.52, 0.13, 0.42) }, 0.75, R_BRUSH, false) }
         for _k in 0..x.many(34.0) { petals(mut x, mid - on * 0.4, on * 1.0, 1, 1.2, 0.18) } }
     // the first strike out of the flower is still in her
     let fresh = u.own[1usize]
@@ -248,8 +249,10 @@ fn wound(mut x: Fx, w: World, k: i32, left: f32) {
     let size = (0.34 + 0.30 * v.radius) * min(left * 2.0, 1.0)
     let beat = 0.75 + 0.25 * sine(x.time * 12.5)
     let h = hue(SHADE)
-    show(mut x, at, SPR_SLASH, size, 0.75, h.ink * 1.5 * beat, h.core, 0.55)
-    show(mut x, at - UP * 0.05, SPR_SLASH, size * 0.92, -2.35, h.ink * 1.5 * beat, h.core, 0.55)
+    for n in 0..2 { let o = 1.0 - 2.0 * n.to_f32()
+        let along = vec3(0.7 * o, 0.72, 0.0) * size
+        let mid = at + UP * (0.06 * o)
+        x.draw_zap(Zap { a: mid - along, b: mid + along, bow: vec3(0.12, 0.1 * o, 0.0) * size, life: 0.0, wide: 0.13, ink: h.ink * 1.4 * beat, cover: 0.6, style: R_BRUSH, ..zap() }) }
     for _k in 0..x.many(11.0) { let o = x.any_way()
         let s = Speck { at: at + o * (0.3 * v.radius) - UP * 0.1, go: vec3(o.x, 0.6, o.z) * 0.9, fall: 9.0, life: 0.65, hold: 0.7, size: x.dice.span(0.06, 0.11), grow: 0.05, long: 0.03, ink: vec3(0.62, 0.02, 0.13), core: h.ink, cover: 0.95, shape: SPR_DROP, floor: 2, ..speck() }
         x.fling(s) }
