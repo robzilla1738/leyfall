@@ -25,6 +25,53 @@ fn pack(mail: Vec<u8>, mut out: [u32]) -> i32 { let mut n = 0usize
 
 @export("tab_open")
 pub fn tab_open(mut t: Tab, code: i32, seed: u32, pace: f64, now: f64) { open_room(mut t.room, code, seed, 1, pace, now) }
+/// A match the Hall made, right after `tab_open`: see `room.make` and `room.admit`. A name is as many letters as `name` is long.
+@export("tab_make")
+pub fn tab_make(mut t: Tab, land: i32, fill: i32, now: f64) { make(mut t.room, land, fill, now) }
+@export("tab_admit")
+pub fn tab_admit(mut t: Tab, seat: i32, key: u32, key_too: u32, named: i32, name: [u32], now: f64) -> i32 { admit(mut t.room, seat, [key, key_too], letters(name), named == 1, now) }
+@export("tab_name")
+pub fn tab_name(mut t: Tab, who: i32, name: [u32]) { rename(mut t.room, who, letters(name)) }
+fn letters(w: [u32]) -> Name { let mut n = no_name()
+    for c in w { if n.n < LETTERS && drawable(c) { n.c[n.n.to_usize()] = c
+        n.n += 1 } }
+    n }
+/// How the match ended, for the book of the Hall: 0 words while there is nothing to say yet. `now` below 0 asks for what is known already, of a match that
+/// nobody ended. Words: who won + 1 (0 when they do not agree), how many said something, ticks, match, whether it was made, then the ten champions, the ten
+/// bots, sixty numbers (see Tally), how many people, and for each: key, key, seat, tick they came, tick they went + 1, bits (1 went last, 2 said goodbye).
+@export("tab_book")
+pub fn tab_book(t: Tab, now: f64, mut out: [u32]) -> i32 {
+    let early = now < 0.0f64
+    if if early { t.room.lobby.phase != PHASE_PLAY } else { !settled(t.room, now) } { return 0 }
+    let (truth, votes) = if early { (no_tally(), 0) } else { agreed(t.room) }
+    out[0usize] = (truth.winner + 1).to_u32()
+    out[1usize] = votes.to_u32()
+    out[2usize] = t.room.ticks.to_u32()
+    out[3usize] = t.room.lobby.match_id
+    out[4usize] = if t.room.lobby.made { 1u32 } else { 0u32 }
+    let mut n = 5usize
+    for c in t.room.lobby.setup.champs { out[n] = c.to_u32()
+        n += 1usize }
+    for c in t.room.lobby.setup.bots { out[n] = c.to_u32()
+        n += 1usize }
+    for s in truth.seats { for v in s { out[n] = v.to_u32()
+        n += 1usize } }
+    out[n] = t.room.crew_n.to_u32()
+    n += 1usize
+    for i in 0..t.room.crew_n { let c = t.room.crew[i.to_usize()]
+        out[n] = c.key[0usize]
+        out[n + 1usize] = c.key[1usize]
+        out[n + 2usize] = c.seat.to_u32()
+        out[n + 3usize] = c.came.to_u32()
+        out[n + 4usize] = (c.away + 1).to_u32()
+        out[n + 5usize] = if c.last { 1u32 } else { 0u32 } | if c.gone { 2u32 } else { 0u32 }
+        n += 6usize }
+    n.to_i32() }
+/// 0 choosing, 1 playing, 2 over; and how many bots could still give their place to somebody, times 4.
+@export("tab_phase")
+pub fn tab_phase(t: Tab) -> i32 { let mut bots = 0
+    for c in t.room.lobby.chairs { if c.owner < 0 { bots += 1 } }
+    t.room.lobby.phase + bots * 4 }
 @export("tab_enter")
 pub fn tab_enter(mut t: Tab, key: u32, key_too: u32, older: u32, older_too: u32, now: f64) -> i32 { enter(mut t.room, [key, key_too], [older, older_too], now) }
 @export("tab_cut")
@@ -38,7 +85,7 @@ pub fn tab_hear(mut t: Tab, who: i32, words: [u32], now: f64, mut out: [u32]) ->
     pack(mail, mut out) }
 /// How patient the room is when nobody is connected: 2 as long as it keeps a place for somebody, 1 while a match runs, 0 when all have left on purpose.
 @export("tab_waits")
-pub fn tab_waits(t: Tab) -> i32 { if t.room.waits() { 2 } else if t.room.lobby.phase == PHASE_PLAY { 1 } else { 0 } }
+pub fn tab_waits(t: Tab) -> i32 { if t.room.lobby.made && t.room.lobby.phase != PHASE_PLAY { 0 } else if t.room.waits() { 2 } else if t.room.lobby.phase == PHASE_PLAY { 1 } else { 0 } }
 @export("tab_turn")
 pub fn tab_turn(mut t: Tab, now: f64, mut out: [u32]) -> i32 {
     let mut mail: Vec<u8> = Vec.new()
