@@ -50,6 +50,7 @@ Clerk's prices are on [its page](https://clerk.com/pricing); look there before y
 | --- | --- |
 | No "Sign in" on the title at all | the page does not come from the Worker, or `CLERK_KEY` is empty or misspelt. `https://YOUR-ADDRESS/hall` must answer with the key |
 | "The window did not come. Is the net there? Try again." | the browser could not fetch Clerk's script: an ad blocker, or at a new domain the certificates are not ready |
+| "We couldn't verify your browser" when making an account | Clerk's guard against robots could not load its script from `cdn.protect.clerk.com`: most often an ad blocker |
 | Signed in at Clerk, still a guest in the game | the Hall does not accept the token. Most often the page is open at an address that is not the domain of the instance |
 | "The hall is closed for a moment" | the Hall does not answer. The page tries again by itself. If it stays so until midnight UTC, the free plan's day is used up, see [costs](#what-it-costs) |
 
@@ -187,7 +188,7 @@ These are sums from price lists and from how often people click, not from a bill
 
 ## Tests
 
-Clerk itself cannot be reached from the machine this was made on. A stand-in takes its place (`tools/clerkstand.mjs`): a small server on this computer with a key pair of its own, which answers `/.well-known/jwks.json` and gives the page a script that behaves like Clerk's. It works because a publishable key is nothing but the name of a host; only for `localhost` and `127.0.0.1` is plain http allowed.
+Most tests need neither Clerk nor the net. A stand-in takes its place (`tools/clerkstand.mjs`): a small server on this computer with a key pair of its own, which answers `/.well-known/jwks.json` and gives the page a script that behaves like Clerk's. It works because a publishable key is nothing but the name of a host; only for `localhost` and `127.0.0.1` is plain http allowed.
 
 ```sh
 export WRANGLER=path/to/node_modules/.bin/wrangler        # Cloudflare's runtime on this computer: npm install wrangler
@@ -198,5 +199,13 @@ node tools/halltabs.mjs                  # five minutes: real pages sign in, fin
 node tools/menutest.mjs                  # clicks through the pages of the Hall too, with a made-up Hall (tools/fakehall.mjs)
 $SLIME test packages/net --backend jit --no-record
 ```
+
+The same with the real Clerk:
+
+```sh
+REAL=pk_test_… node tools/halltabs.mjs                         # behind a proxy also NODE_USE_ENV_PROXY=1
+```
+
+It signs in as `ada+clerk_test@example.com` and `bo+clerk_test@example.com`, two people who exist in the development instance for this alone. Clerk [keeps such addresses for tests](https://clerk.com/docs/guides/development/testing/test-emails-and-phones): no letter is sent, the code is 424242. New accounts cannot be made by a program, Clerk's guard against robots stops them ("We couldn't verify your browser"), so that a new person can sign up, and that Google and Discord work, has to be tried by hand, once, at the live address. With a real key the Hall keeps to real time, whatever `PACE` says.
 
 To try it by hand: `npx wrangler dev`, then `http://localhost:8787`. Signing in there uses the real development instance.

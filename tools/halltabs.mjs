@@ -112,7 +112,7 @@ try {
   await one.click(ID.ID_SEEK + 1, 'the Cinder Crown')
   await one.click(ID.ID_SEEK + 5, 'the large button')
   await one.until(async () => await one.hall(T.seeks) === 1, 'the first one looks')
-  await one.until(async () => await one.hall(T.alone) === 1, 'after thirty seconds alone the page says so', 20)
+  await one.until(async () => await one.hall(T.alone) === 1, 'after thirty seconds alone the page says so', process.env.REAL ? 45 : 20)      // with a real Clerk the Hall keeps to real time
   await two.click(ID.ID_TITLE + 5, 'Find a match')
   await two.click(ID.ID_SEEK + 5, 'the large button')
   for (const p of [one, two]) await p.until(async () => await p.at() === AT.AT_FOUND, 'the faces of both sides')
