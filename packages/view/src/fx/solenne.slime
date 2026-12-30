@@ -27,20 +27,16 @@ fn between_them(w: World, e: Event) -> vec2 { if e.who < 0 || e.target < 0 { ret
     if len2(d) > 0.05 { dir2(d) } else { vec2(0.0, 1.0) } }
 fn gold() -> vec3 { hue(ASTRAL).two * 1.5 }
 
-/// An arc over the ground round `hub`, from the angle `a` on by `by`, as strokes that run one after the other for `secs`.
-fn orbit(mut x: Fx, hub: vec2, r: f32, up: f32, a: f32, by: f32, magic: i32, wide: f32, secs: f32, life: f32) {
+/// A stroke swept round `hub`, `r` from it, from the angle `a` on by `by`: a crescent for every hundred and fifty degrees, the next one begins where the last one ends.
+fn orbit(mut x: Fx, hub: vec2, r: f32, up: f32, a: f32, by: f32, magic: i32, life: f32, lean: f32) {
     let began = x.wait
-    let n = max(ceil_i(abs(by) / 0.85), 1)
-    let step = by / n.to_f32()
+    let n = max(ceil_i(abs(by) / 2.7 - 0.2), 1)
     let h = hue(magic)
-    for k in 0..n { let b = a + step * k.to_f32()
-        let p = over(hub + vec2(sine(b), cosine(b)) * r, up)
-        let q = over(hub + vec2(sine(b + step), cosine(b + step)) * r, up)
-        let m = b + step * 0.5
-        let bow = up3(vec2(sine(m), cosine(m)) * (r * (1.0 - cosine(step * 0.5)) * 2.0), 0.0)
-        x.wait = began + secs * k.to_f32() / n.to_f32()
-        x.draw_zap(Zap { a: p, b: q, bow: bow, life: life, reach: secs / n.to_f32(), hold: 0.25, wide: wide, ink: h.ink * 1.5, cover: 0.45, style: R_BRUSH, ..zap() })
-        x.draw_zap(Zap { a: p, b: q, bow: bow, life: life * 0.8, reach: secs / n.to_f32(), hold: 0.25, wide: wide * 0.36, ink: h.two * 2.0, cover: 0.1, style: R_BRUSH, ..zap() }) }
+    let over_it = turn(vec3(0.0, 0.0, 1.0), if by < 0.0 { PI } else { 0.0 })
+    for k in 0..n { let mid = a + by * (k.to_f32() + 0.5) / n.to_f32()
+        x.wait = began + life * 0.30 * k.to_f32()
+        let seed = x.dice.unit()
+        x.conjure(Form { at: over(hub, up), face: qmul(turn(UP, mid), qmul(turn(vec3(1.0, 0.0, 0.0), lean), over_it)), wide: r * 0.94, wide_to: r * 1.12, high: r * 0.5, high_to: r * 0.5, life: life, ink: h.ink * 1.3, core: hue(ASTRAL).core * 1.2, cover: 0.35, mesh: MESH_CRESCENT, pattern: G_BLADE, seed: seed, ..form() }) }
     x.wait = began }
 fn swung(d: vec2, a: f32) -> vec2 { let c = cosine(a)
     let s = sine(a)
@@ -75,7 +71,7 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
     let star = star_at(x, w, e.who)
     match e.a {
         0 => { // slung out by the right: half a turn round her, and off it goes
-            orbit(mut x, u.pos, 1.15, 1.25, heading(d) + 2.2, -3.9, ASTRAL, 0.42, 0.12, 0.30)
+            orbit(mut x, u.pos, 1.55, 1.35, heading(d) + 3.4, -4.4, ASTRAL, 0.30, 0.12)
             flash(mut x, star, EMBER, 0.8)
             let s = vec2(0.0 - d.y, d.x)
             spray(mut x, star, up3(d * 0.5 - s, 0.1), ASTRAL, 5, 7.0, 0.34, 0.3) }
@@ -92,34 +88,49 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
             for k in 0..3 { let r = [1.3, 2.1, 3.0][k.to_usize()]
                 x.wait = 0.05 * k.to_f32()
                 x.lay(Print { at: at, radius: r, life: 0.55, rise: 0.16, grow: 0.3, hold: 0.35, much: 0.4, ink: gold(), core: hue(ASTRAL).core * 1.6, drawing: D_BORDER, ..print() }) }
-            x.wait = 0.03
-            for k in 0..7 { let a = heading(d) + (k.to_f32() + 0.5) / 7.0 * TAU
-                let way = vec2(sine(a), cosine(a))
-                let b = rear(x, way)
-                let high = if b > 0.2 { 3.6 } else if b > -0.35 { 2.2 } else { 0.9 }
-                let foot = over(u.pos + way * 1.7, 0.1)
-                beam(mut x, foot, foot + up3(way * (high * 0.32), high), ASTRAL, 0.55, 0.34) }
+            x.wait = 0.0
+            pillar(mut x, at, ASTRAL, 1.9, 6.5, 0.55)
+            // two of the rings leave their light behind as they fall open
+            orbit(mut x, u.pos, 2.2, 1.9, heading(d) - 1.0, 5.2, ASTRAL, 0.42, 0.22)
+            x.wait = 0.06
+            orbit(mut x, u.pos, 1.6, 2.2, heading(d) + 2.0, -5.2, EMBER, 0.40, -0.30)
+            x.wait = 0.0
+            stars_round(mut x, star, 2.6, 12, 0.7)
             burst(mut x, star, ASTRAL, 8, 8.0, 0.42)
             circle(mut x, at, ASTRAL, 2.4, 1.1)
             glow(mut x, star, EMBER, 8.0, 0.5)
             shake(mut x, at, 0.10) }
     }
 }
-/// Solar Wind: three fronts of fire run out through the fan one behind the other, tongues between them, stars torn along.
+/// Solar Wind: three waves of fire roll out through the fan one behind the other and widen with it, the middle one violet; painted flames ride on them, stars are torn along.
 fn wind(mut x: Fx, p: vec2, d: vec2, star: vec3) {
     let a = ability(1, 1).aim
-    let at = over(p, 0.0)
     let h = hue(EMBER)
+    let v = hue(ASTRAL)
     flash(mut x, star + up3(d, 0.0) * 0.6, EMBER, 1.2)
-    tongues(mut x, at, d, a.width * 0.92, 5, a.range, 0.34, EMBER, 0.42)
-    for k in 0..3 { let r = a.range * [0.42, 0.72, 0.97][k.to_usize()]
-        x.wait = 0.035 + 0.055 * k.to_f32()
-        orbit(mut x, p, r, 0.35 + 0.15 * k.to_f32(), heading(d) - a.width, a.width * 2.0, if k == 1 { ASTRAL } else { EMBER }, 0.62 - 0.08 * k.to_f32(), 0.03, 0.26) }
-    x.wait = 0.03
-    for k in 0..4 { let q = p + swung(d, (k.to_f32() - 1.5) * 0.24) * (a.range * x.dice.span(0.35, 0.6))
-        billow(mut x, over(q, 0.5), up3(d, 0.12) * 7.0, EMBER, 0.62, 0.5) }
-    spray(mut x, star, up3(d, -0.22), EMBER, 9, 15.0, 0.44, 0.34)
-    spray(mut x, star, up3(d, -0.15), ASTRAL, 7, 13.0, 0.36, 0.36)
+    for row in 0..3 { let seed = x.dice.unit()
+        let violet = row == 1
+        let from = a.range * [0.20, 0.14, 0.10][row.to_usize()]
+        let far = a.range * [0.74, 0.58, 0.34][row.to_usize()]
+        let life = [0.40, 0.42, 0.40][row.to_usize()]
+        let c = if violet { v } else { h }
+        x.wait = 0.06 * row.to_f32()
+        x.conjure(Form { at: over(p + d * from, 0.0), go: up3(d, 0.0) * (far * 1.55 / life), drag: 1.8 / life, face: turn(UP, heading(d)), wide: 0.55, wide_to: (from + far) * 0.52, high: 0.9, high_to: 1.55 - 0.3 * row.to_f32(),
+            life: life, rise: 0.05, hold: 0.45, ink: c.ink * 1.3, core: if violet { v.core } else { h.core }, cover: 0.55, mesh: MESH_SURF, pattern: G_FIRE, seed: seed, ..form() })
+        for k in 0..5 { let u = (k.to_f32() + x.dice.span(0.2, 0.8)) / 5.0 * 2.0 - 1.0
+            let way = swung(d, u * a.width * 0.88)
+            let size = x.dice.span(0.75, 1.15) * (0.75 + 0.18 * (2 - row).to_f32())
+            let q = Speck { at: over(p + way * (from + 0.3), 0.35), go: up3(way, 0.10) * (far * 1.65 / life), drag: 1.8 / life, life: life * x.dice.span(0.9, 1.3), hold: 0.35, size: size * 0.6, grow: size, turn: x.dice.span(-0.25, 0.25),
+                ink: c.ink * 1.35, tail: c.ink * 0.4, core: if violet { v.core } else { h.core }, cover: 0.55, shape: if k % 2 == 0 { SPR_FLAMES } else { SPR_FLAME }, traits: LICKS, ..speck() }
+            x.fling(q) } }
+    x.wait = 0.04
+    for k in 0..3 { let q = p + swung(d, (k.to_f32() - 1.0) * 0.30) * (a.range * x.dice.span(0.30, 0.50))
+        billow(mut x, over(q, 0.45), up3(d, 0.12) * 7.0, EMBER, 0.55, 0.45) }
+    spray(mut x, star, up3(d, -0.22), EMBER, 4, 14.0, 0.40, 0.34)
+    for k in 0..12 { let way = swung(d, x.dice.span(-0.95, 0.95) * a.width)
+        let q = Speck { at: over(p + way * x.dice.span(0.5, 1.6), x.dice.span(0.4, 1.5)), go: up3(way, 0.06) * x.dice.span(9.0, 15.0), drag: 3.2, life: x.dice.span(0.40, 0.75), hold: 0.4, size: x.dice.span(0.16, 0.30), grow: 0.04, turn: x.dice.span(0.0, TAU), spin: 5.0,
+            ink: if k % 2 == 0 { v.two * 1.8 } else { v.ink * 1.8 }, core: v.core, cover: 0.1, shape: if k % 3 == 0 { SPR_EMBER } else { SPR_STAR }, ..speck() }
+        x.fling(q) }
     for k in 0..3 { x.wait = 0.05 + 0.05 * k.to_f32()
         stain(mut x, over(p + d * (a.range * [0.28, 0.55, 0.82][k.to_usize()]), 0.0), EMBER, a.range * [0.13, 0.22, 0.31][k.to_usize()], 1.3) }
     x.wait = 0.0
@@ -153,9 +164,9 @@ pub fn kit(mut x: Fx, w: World, e: Event) {
             let from = heading(e.dir)
             let way = if len2(u.dash_v) > 0.1 { dir2(u.dash_v) } else { from_heading(u.face) }
             let s = if cross2(e.dir, way) < 0.0 { 1.0 } else { -1.0 }
-            orbit(mut x, e.at, r, 1.0, from - 0.7 * s, 3.6 * s, ASTRAL, 0.60, 0.20, 0.36)
+            orbit(mut x, e.at, r * 1.15, 1.0, from - 0.9 * s, 4.6 * s, ASTRAL, 0.40, 0.0)
             x.wait = 0.05
-            orbit(mut x, e.at, r * 1.28, 0.55, from - 0.3 * s, 2.7 * s, EMBER, 0.34, 0.20, 0.30)
+            orbit(mut x, e.at, r * 0.82, 0.5, from - 0.5 * s, 2.7 * s, EMBER, 0.34, 0.0)
             x.wait = 0.0
             x.lay(Print { at: over(e.at, 0.0), radius: r, life: 0.55, rise: 0.10, grow: 0.5, hold: 0.4, much: 0.4, ink: gold(), core: hue(ASTRAL).core * 1.5, drawing: D_BORDER, ..print() })
             sheen(mut x, over(e.at, 0.0), ASTRAL, r * 1.2, 0.45)
@@ -187,6 +198,7 @@ fn ray(mut x: Fx, w: World, e: Event, star: vec3) {
     let seed = x.dice.unit()
     x.lay(Print { at: over(p + d * 0.9, 0.0), dir: d, long: long - 0.9, radius: 0.45, life: 0.42, rise: 0.04, hold: 0.2, ink: h.two * 0.9, core: h.core * 1.5, drawing: D_FISSURE, seed: seed, layer: 0, ..print() })
     flash(mut x, star, EMBER, 0.55 + 0.35 * full)
+    flash(mut x, end, ASTRAL, 0.6 + 0.3 * full)
     spray(mut x, end, up3(d, 0.35), ASTRAL, 3, 6.0, 0.30, 0.5)
     for k in 0..4 { let q = over(p + d * (long * (0.3 + 0.2 * k.to_f32())), 0.95)
         burst(mut x, q, if k % 2 == 0 { ASTRAL } else { EMBER }, 1, 2.6, 0.24) }
@@ -229,12 +241,7 @@ fn flare(mut x: Fx, at: vec3, r: f32, full: f32) {
     flash(mut x, mid, EMBER, 1.6 + full)
     blast(mut x, at, EMBER, r, 0.26)
     tongues(mut x, at, vec2(0.0, 1.0), PI, 11, r, 0.40, EMBER, 0.50)
-    // rays to the edge
-    let turn0 = x.dice.span(0.0, TAU)
-    for k in 0..6 { let a = turn0 + k.to_f32() / 6.0 * TAU
-        let d = vec2(sine(a), cosine(a))
-        x.wait = 0.02
-        beam(mut x, mid, over(flat(at) + d * (r * 0.96), 0.15), ASTRAL, 0.60 + 0.35 * full, 0.22) }
+    crown(mut x, at, EMBER, r, 1.9, 0.42)
     x.wait = 0.04
     shock(mut x, at, ASTRAL, r * 1.02, 0.34)
     x.wait = 0.0
@@ -310,6 +317,11 @@ pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
     }
 }
 pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    // for a moment there is a sun over the place
+    if z.look == 105 && age >= z.fuse { let t = sat((age - z.fuse) / 0.17)
+        let grown = 0.7 + (0.8 + 0.7 * z.a) * ease_out(t)
+        let yaw = x.time * 3.0
+        x.stand(Prop { mesh: SUN, at: at + UP * HIGHER, size: grown, yaw: yaw, gone: ramp(0.30, 1.0, t), clear: 1.0, team: -1 }) }
     if age >= z.fuse { return }
     let near = sat(age / max(z.fuse, 0.05))
     match z.look {
@@ -353,12 +365,12 @@ pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
     if open { let since = (1.0 - u.own[1usize]) * 6.0
         let ground = over(flat(at), 0.0)
         // the paths of her planets on the ground, dark and thin: everybody stands on them
-        x.lay(Print { at: ground, radius: 2.3, life: 0.0, wear: 0.35 + 0.4 * (1.0 - sat(since * 3.0)), much: 0.5, ink: h.deep * 1.4 + h.two * 0.10, core: h.two * 0.8, drawing: D_CHART, seed: 0.3, layer: 0, ..print() })
+        x.lay(Print { at: ground, radius: 2.5, life: 0.0, grow: ease_out(sat(since * 2.5)), wear: 0.12, much: 0.6, ink: h.two * 0.45, core: h.two * 0.9, drawing: D_CHART, seed: 0.3, layer: 0, ..print() })
         haunt(mut x, ground, 1.9, ASTRAL, 5.0) }
     if u.dash_t > 0.0 && u.tag[1usize] > 0 { let flung = u.tag[1usize] > 1
-        x.wake(unit_key(i, 0), star, if flung { 0.62 } else { 0.42 }, 0.34, f.ink * 1.4, 0.40, R_FIRE, false)
+        x.wake(unit_key(i, 0), star, if flung { 0.52 } else { 0.36 }, 0.30, f.ink * 1.4, 0.40, R_FIRE, false)
         for k in 0..2 { let tip = beside(x, w, i, vec3(HAND.x * (1.0 - 2.0 * k.to_f32()), HAND.y, HAND.z))
-            x.wake(unit_key(i, k + 1), tip, if flung { 0.20 } else { 0.13 }, 0.42, if flung { h.two * 1.7 } else { h.ink * 1.7 }, 0.25, R_BRUSH, false) }
+            x.wake(unit_key(i, k + 1), tip, if flung { 0.12 } else { 0.09 }, 0.34, h.ink * 1.8, 0.25, R_BRUSH, false) }
         for _k in 0..x.many(30.0) { let o = x.any_way()
             let q = Speck { at: star + o * 0.5, go: o * 0.8, drag: 2.0, life: x.dice.span(0.4, 0.7), hold: 0.4, size: 0.16, grow: 0.03, turn: x.dice.span(0.0, TAU), spin: 3.0, ink: h.two * 1.7, core: h.core, cover: 0.1, shape: SPR_STAR, ..speck() }
             x.fling(q) } }

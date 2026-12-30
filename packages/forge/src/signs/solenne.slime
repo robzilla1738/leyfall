@@ -1,7 +1,187 @@
-//! Solenne, the Caged Star: the five signs of the abilities (0-3 Q W E R, 4 the passive), and the head as small as a coin. Not painted yet.
+//! Solenne, the Caged Star: gold fire on violet night, and every line of hers is part of a circle.
+use kit.*
+use pane.quill.*
 use crate.easel.*
-use crate.signs.kessa.{ability as old_ability}
-use crate.signs.heads.{head as old_head}
+use crate.signs.motifs.*
+use crate.signs.things.*
 
-pub fn ability(mut e: Easel, slot: i32) { old_ability(mut e, slot) }
-pub fn head(mut e: Easel) { old_head(mut e, 0) }
+const NIGHT: u32 = 0x0a0616u32
+fn brass() -> Paint { paint(0xffe596u32, 0xe29a2cu32, 0x743818u32) }
+fn porcelain() -> Paint { paint(0xffffffu32, 0xf6eef6u32, 0xb09cccu32) }
+fn hot() -> Paint { paint(0xffffffu32, 0xffe88cu32, 0xffa434u32) }
+
+/// A ring of hers from the angle `a` to `b` in degrees, leaning by `tilt`: a dark edge, gold, and a line of light on it.
+fn ring(mut e: Easel, x: f32, y: f32, rx: f32, ry: f32, tilt: f32, a: f32, b: f32, wide: f32) {
+    let trace = |mut q: Quill, w: f32| { let n = 26
+        let c = cosine(tilt * PI / 180.0)
+        let s = sine(tilt * PI / 180.0)
+        q.stem = w * 0.5
+        q.hair = w * 0.5
+        q.begin()
+        for i in 0..n + 1 { let t = (a + (b - a) * i.to_f32() / n.to_f32()) * PI / 180.0
+            let u = cosine(t) * rx
+            let v = sine(t) * ry
+            // nearer to the eye it is broader
+            q.point(x + u * c - v * s, y + u * s + v * c, 1.0 - 0.28 * sine(t) * (1.0 - ry / rx)) }
+        q.done(ROUND, ROUND) }
+    trace(mut e.q, wide)
+    e.outline_on(NIGHT, 1.8, 0.85)
+    e.lay(brass())
+    trace(mut e.q, wide * 0.18)
+    e.lay(flat(0xfff6d0u32).thinner(0.75)) }
+/// The burning star: tongues all round, a white heart.
+fn burning(mut e: Easel, x: f32, y: f32, size: f32, turn: f32) {
+    let r = size * 0.5
+    for k in 0..9 { let a = turn + 360.0 * k.to_f32() / 9.0
+        let t = a * PI / 180.0
+        let far = r * (if k % 2 == 0 { 0.70 } else { 0.62 })
+        lick(mut e.q, x + cosine(t) * far, y + sine(t) * far, size * (if k % 2 == 0 { 0.52 } else { 0.42 }), a - 90.0) }
+    e.glow_on(0xff7a20u32, 0.8)
+    e.lay(paint(0xffc452u32, 0xff6c22u32, 0xc02c30u32).puffed(0.2))
+    e.q.blot(x, y, r * 0.66, r * 0.66)
+    e.glow_on(0xffb040u32, 0.7)
+    e.lay(hot().puffed(0.6))
+    e.q.blot(x - r * 0.10, y + r * 0.12, r * 0.34, r * 0.32)
+    e.lay(flat(0xffffffu32).thinner(0.9)) }
+
+pub fn ability(mut e: Easel, slot: i32) {
+    match slot {
+        // Comet: out by the right, home on the left; its tail is the way it came
+        0 => { ground_of(mut e, 4, 66.0, 70.0)
+            e.sparks(40.0, 40.0, 46.0, 9, 5.0, 0xe8d8ffu32)
+            // the way home, only traced
+            for k in 0..6 { let t = (112.0 + 21.0 * k.to_f32()) * PI / 180.0
+                let u = cosine(t) * 47.0
+                let v = sine(t) * 25.0
+                e.q.blot(47.0 + u * 0.72 - v * 0.69, 47.0 + u * 0.69 + v * 0.72, 3.4 - 0.25 * k.to_f32(), 3.4 - 0.25 * k.to_f32()) }
+            e.glow_on(0xffd070u32, 0.6)
+            e.lay(flat(0xffe6a0u32).thinner(0.85))
+            // the tail, three coats
+            for c in 0..3 { let w = [34.0, 21.0, 9.0][c.to_usize()]
+                e.q.stem = w * 0.5
+                e.q.hair = w * 0.5
+                e.q.begin()
+                for i in 0..23 { let k = i.to_f32() / 22.0
+                    let t = (-168.0 + 186.0 * k) * PI / 180.0
+                    let u = cosine(t) * 47.0
+                    let v = sine(t) * 25.0
+                    e.q.point(47.0 + u * 0.72 - v * 0.69, 47.0 + u * 0.69 + v * 0.72, 0.05 + 0.95 * k * k) }
+                e.q.done(POINT, ROUND)
+                if c == 0 { e.glow_on(0x9a63ffu32, 0.8)
+                    e.lay(paint(0xc8a0ffu32, 0x7c46e0u32, 0x3a1c8cu32).puffed(0.2)) } else if c == 1 { e.lay(paint(0xffb050u32, 0xff6a24u32, 0xc03038u32).puffed(0.2)) } else { e.lay(hot().puffed(0.1)) } }
+            burning(mut e, 74.0, 76.0, 44.0, 12.0)
+            e.mote(74.0, 76.0, 24.0, 0xffffffu32, 0.8) }
+        // Solar Wind: the star in the corner, three fronts of fire running out from it
+        1 => { ground_of(mut e, 0, 24.0, 24.0)
+            for k in 0..3 { let r = [44.0, 68.0, 92.0][k.to_usize()]
+                // each front is a row of tongues bent one way
+                for j in 0..4 + k { let n = (4 + k).to_f32()
+                    let a = 6.0 + 78.0 * (j.to_f32() + 0.5) / n
+                    let t = a * PI / 180.0
+                    lick(mut e.q, 8.0 + cosine(t) * r, 8.0 + sine(t) * r, 25.0 + 3.0 * k.to_f32(), a - 90.0 - 16.0) }
+                e.glow_on(0xff6a20u32, 0.5)
+                e.lay(if k == 1 { paint(0xf0c8ffu32, 0xa468f4u32, 0x5a2cb0u32).puffed(0.2) } else { paint(0xffe07cu32, 0xff8a2cu32, 0xc83a28u32).puffed(0.2) })
+                e.pen(5.0 + 1.5 * k.to_f32())
+                e.q.arc(8.0, 8.0, r - 9.0, r - 9.0, 2.0, 88.0, 1.0)
+                e.q.done(POINT, POINT)
+                e.lay(flat(if k == 1 { 0xf6e4ffu32 } else { 0xfff2b0u32 }).thinner(0.95)) }
+            burning(mut e, 14.0, 14.0, 56.0, 4.0)
+            e.mote(14.0, 14.0, 30.0, 0xffffffu32, 0.9) }
+        // Slingshot: round a heavy body and off
+        2 => { ground_of(mut e, 4, 44.0, 48.0)
+            e.sparks(56.0, 40.0, 44.0, 8, 5.0, 0xe8d8ffu32)
+            e.q.blot(42.0, 50.0, 20.0, 20.0)
+            e.stand_lit(paint(0xb8d4ffu32, 0x4668d8u32, 0x171c62u32).puffed(1.0), 0x5a7cffu32, 0.5)
+            e.hold()
+            e.pen(3.5)
+            e.q.go(20.0, 46.0, 0.6)
+            e.q.bend(32.0, 40.0, 52.0, 42.0, 64.0, 52.0, 0.8)
+            e.q.done(ROUND, ROUND)
+            e.q.go(22.0, 58.0, 0.5)
+            e.q.bend(34.0, 54.0, 50.0, 58.0, 62.0, 64.0, 0.6)
+            e.q.done(ROUND, ROUND)
+            e.lay_on(flat(0xd8e6ffu32).thinner(0.40))
+            e.free()
+            e.q.wipe()
+            for c in 0..3 { e.pen([21.0, 13.0, 5.5][c.to_usize()])
+                e.q.go(98.0, 8.0, 0.02)
+                e.q.bend(66.0, 2.0, 22.0, 6.0, 12.0, 36.0, 0.55)
+                e.q.bend(4.0, 62.0, 22.0, 86.0, 46.0, 84.0, 0.85)
+                e.q.bend(62.0, 83.0, 70.0, 78.0, 78.0, 72.0, 1.0)
+                e.q.done(POINT, if c == 0 { SQUARE } else { ROUND })
+                if c == 0 { e.glow_on(0xb07cffu32, 0.8)
+                    e.lay(paint(0xc8a0ffu32, 0x7c46e0u32, 0x3a1c8cu32).puffed(0.2)) } else if c == 1 { e.lay(paint(0xffd880u32, 0xffa034u32, 0xd05028u32).puffed(0.2)) } else { e.lay(flat(0xfff8dcu32)) } }
+            barb(mut e.q, 82.0, 68.0, 34.0, -128.0 + 0.0)
+            e.stand_lit(hot(), 0xffb040u32, 0.7) }
+        // Open the Cage: three rings lie wide open round a star that is far too large for them
+        3 => { ground_of(mut e, 4, 50.0, 52.0)
+            rays(mut e.q, 50.0, 54.0, 128.0, 9.0, 16, 14.0, 4.6)
+            e.glow_on(0xffa030u32, 0.7)
+            e.lay(paint(0xffe49cu32, 0xff9a3cu32, 0xb0408cu32).thinner(0.85))
+            ring(mut e, 50.0, 50.0, 47.0, 17.0, -8.0, 0.0, 180.0, 7.0)
+            ring(mut e, 50.0, 51.0, 33.0, 11.0, 7.0, 0.0, 180.0, 5.0)
+            burning(mut e, 50.0, 54.0, 54.0, 90.0)
+            ring(mut e, 50.0, 51.0, 33.0, 11.0, 7.0, 180.0, 360.0, 6.0)
+            ring(mut e, 50.0, 50.0, 47.0, 17.0, -8.0, 180.0, 360.0, 9.0)
+            for k in 0..2 { let x = [15.0, 80.0][k.to_usize()]
+                let y = [43.0, 34.5][k.to_usize()]
+                e.q.blot(x, y, 6.4, 6.4)
+                e.outline_on(NIGHT, 1.8, 0.85)
+                e.lay(if k == 0 { paint(0xe4f0ffu32, 0x5c8af0u32, 0x1e2c80u32).puffed(1.0) } else { paint(0xffe0c0u32, 0xe0644cu32, 0x701c3au32).puffed(1.0) }) }
+            e.mote(50.0, 55.0, 30.0, 0xffffffu32, 0.8) }
+        // Perihelion: the instrument, all three rings at speed round the small star
+        _ => { ground_of(mut e, 4, 50.0, 50.0)
+            // the light of their turning
+            e.pen(5.0)
+            for k in 0..3 { let a = 20.0 + 120.0 * k.to_f32()
+                e.q.arc(50.0, 50.0, 47.0, 47.0, a, a + 82.0, 1.0)
+                e.q.done(POINT, ROUND) }
+            e.glow_on(0xffb850u32, 0.6)
+            e.lay(flat(0xffdf98u32).thinner(0.75))
+            ring(mut e, 50.0, 50.0, 38.0, 14.0, 58.0, 0.0, 180.0, 6.0)
+            ring(mut e, 50.0, 50.0, 38.0, 13.0, -28.0, 0.0, 180.0, 6.0)
+            burning(mut e, 50.0, 50.0, 36.0, 90.0)
+            ring(mut e, 50.0, 50.0, 38.0, 13.0, -28.0, 180.0, 360.0, 7.5)
+            ring(mut e, 50.0, 50.0, 38.0, 14.0, 58.0, 180.0, 360.0, 7.5)
+            ring(mut e, 50.0, 50.0, 39.0, 38.5, 0.0, 0.0, 360.0, 6.5)
+            e.mote(50.0, 50.0, 18.0, 0xffffffu32, 0.8) }
+    }
+    e.close_in(0.6)
+}
+/// Paint with a line around it that is still there when the whole head is as small as a coin.
+fn bold(mut e: Easel, p: Paint) { e.outline_on(NIGHT, 2.6, 0.96)
+    e.lay(p) }
+/// Half a white mask with closed eyes under long gold rays, and where it is broken off the star burns. On black night: nobody else stands there.
+pub fn head(mut e: Easel) {
+    e.ground(0x4a2a86u32, 0x0a0420u32, 34.0, 30.0)
+    for k in 0..7 { let a = (90.0 + 26.0 * (k.to_f32() - 3.0)) * PI / 180.0
+        let c = cosine(a)
+        let s = sine(a)
+        let l = if k % 2 == 1 { 52.0 } else { 45.0 }
+        e.q.patch([51.0 + c * 22.0 - s * 6.5, 52.0 + s * 22.0 + c * 6.5, 51.0 + c * l, 52.0 + s * l, 51.0 + c * 22.0 + s * 6.5, 52.0 + s * 22.0 - c * 6.5]) }
+    bold(mut e, paint(0xfff6c0u32, 0xffc234u32, 0xb0641cu32))
+    // the star behind the break
+    burning(mut e, 36.0, 24.0, 52.0, 20.0)
+    // the mask
+    e.q.go(50.0, 84.0, 1.0)
+    e.q.bend(72.0, 84.0, 84.0, 68.0, 82.0, 48.0, 1.0)
+    e.q.bend(80.0, 30.0, 72.0, 14.0, 64.0, 5.0, 1.0)
+    e.q.to(56.0, 20.0, 1.0)
+    e.q.to(48.0, 19.0, 1.0)
+    e.q.to(42.0, 32.0, 1.0)
+    e.q.to(33.0, 33.0, 1.0)
+    e.q.to(19.0, 47.0, 1.0)
+    e.q.bend(16.0, 68.0, 28.0, 84.0, 50.0, 84.0, 1.0)
+    e.q.filled()
+    bold(mut e, porcelain())
+    e.pen(6.5)
+    for k in 0..2 { let x = 35.0 + 31.0 * k.to_f32()
+        e.q.arc(x, 56.0, 9.5, 8.0, 200.0, 340.0, 1.0)
+        e.q.done(ROUND, ROUND) }
+    e.lay(flat(0x1e1240u32))
+    // the tear
+    e.pen(6.0)
+    e.q.go(67.0, 46.0, 0.6)
+    e.q.to(66.0, 26.0, 1.15)
+    e.q.done(ROUND, ROUND)
+    e.lay(paint(0xffe890u32, 0xf0a828u32, 0xb06818u32)) }
