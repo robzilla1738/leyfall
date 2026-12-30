@@ -139,7 +139,7 @@ fn abilities(mut f: Front, mut pen: Pen, x: f32, y: f32, small: bool) {
         let look = if round { all_corners(C_ROUND) } else { magic_corners(m) }
         let radius = if round { size * 0.5 } else { size * 0.24 }
         if k > 0.02 { pen.shine(r, radius, look, 18.0, thin(magic_ink(m), 0.45 * k)) }
-        pen.sign_in(r, SG_ABILITY + v * 5 + slot, radius, look, WHITE, 0.0, 0.10 * k)
+        pen.sign_in(r, ability_sign(v, slot), radius, look, WHITE, 0.0, 0.10 * k)
         pen.frame(r, radius, look, mingle(mingle(magic_ink(m), GOLD, 0.45), GOLD_LIGHT, k), 1.8)
         if slot < 4 && !pen.touch { pen.key_cap(r.mid_x(), r.foot() + 2.0, if small { 19.0 } else { 22.0 }, keys[slot.to_usize()]) }
         pen.spot(id, r) }
@@ -155,7 +155,7 @@ fn ability_slip(mut f: Front, mut pen: Pen, x: f32) {
         let more = if slot == 4 { "Always at work".to_string() } else { "{magic}" }
         let a = ability(v, min(slot, 3), 1)
         let n = a.base + a.by_attack * base(v).attack
-        slip(mut f, mut pen, x, id, SG_ABILITY + v * 5 + slot, ability_name(v, slot), more, ability_text(v, slot, a, n), "", magic_ink(m)) }
+        slip(mut f, mut pen, x, id, ability_sign(v, slot), ability_name(v, slot), more, ability_text(v, slot, a, n), "", magic_ink(m)) }
     let touch = f.touch
     for i in 0..4 { let id = ID_SPELL + i
         slip(mut f, mut pen, x, id, SG_SPELL + i, spell_name(i), if touch { "Above your thumb, once in a while" } else { "On F, once in a while" }, spell_text(i), "", GOLD) }
@@ -178,40 +178,49 @@ fn spells(mut f: Front, mut pen: Pen, mut l: Link, x: f32, y: f32, small: bool) 
             l.spell(s, i) } }
 }
 
-// ---------------------------------------------------------------- the ten
-/// From one portrait to the next: the last one keeps clear of the button.
-fn between(sw: f32, small: bool) -> f32 { if small { min((sw * 0.5 - 310.0) / 4.5, 74.0) } else { min((sw * 0.5 - 466.0) / 4.5, 108.0) } }
+// ---------------------------------------------------------------- all champions
+/// They stand on two tiers, six behind and seven before them. From one portrait to the next: the last one keeps clear of the button.
+const BEHIND: i32 = 6
+fn between(sw: f32, small: bool) -> f32 { if small { min((sw * 0.5 - 310.0) / 3.0, 92.0) } else { min((sw * 0.5 - 466.0) / 3.0, 118.0) } }
+/// The middle of each tier and the way between two on it, how far the tier behind is above, and how much both bow.
+struct Tiers { mid: f32, base: f32, gap: f32, r: f32, up: f32, bow: f32 }
+fn tiers(sw: f32, sh: f32, touch: bool, small: bool) -> Tiers {
+    // for fingers they take all that is left of the button, and are larger
+    let gap = if touch && !small { min((sw - 580.0) / 6.0, 132.0) } else { between(sw, small) }
+    Tiers { mid: if touch && !small { 122.0 + gap * 3.0 } else { sw * 0.5 }, base: sh - if small { 54.0 } else { 80.0 }, gap: gap, r: min(if small { 24.0 } else { 37.0 }, gap * 0.36), up: if small { 60.0 } else { 104.0 }, bow: if small { 8.0 } else { 18.0 } }
+}
+/// Where champion `i` stands; between two of them for a broken number.
+fn spot_of(t: Tiers, tier: i32, k: f32) -> vec2 { let half = if tier == 0 { 2.5 } else { 3.0 }
+    let u = (k - half) / 3.0
+    vec2(t.mid + (k - half) * t.gap, t.base - (if tier == 0 { t.up } else { 0.0 }) - t.bow * (1.0 - u * u)) }
 fn ten(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, small: bool) {
     let sw = pen.w
     let sh = pen.h
-    // for fingers they take all that is left of the button, and are larger
-    let gap = if pen.touch && !small { min((sw - 580.0) / 9.0, 112.0) } else { between(sw, small) }
-    let r = min(if small { 29.0 } else { 42.0 }, gap * 0.41)
-    let mid = if pen.touch && !small { 122.0 + gap * 4.5 } else { sw * 0.5 }
-    let base = sh - if small { 60.0 } else { 104.0 }
-    let bow = if small { 10.0 } else { 26.0 }
+    let t = tiers(sw, sh, pen.touch, small)
     let chair = chair_of(f, l)
     let settled = chair >= 0 && f.aim < 0 && l.lobby.chairs[chair.to_usize()].ready
-    // the line of light they stand on
-    for i in 0..9 { let a = i.to_f32()
-        let x = mid + (a - 4.5) * gap
-        pen.wire(x, y_at(a, base, bow), x + gap * 0.5, y_at(a + 0.5, base, bow), x + gap, y_at(a + 1.0, base, bow), 9.0, thin(tint(0x8a6cf0u32, 1.0), 0.16), thin(tint(0x8a6cf0u32, 1.0), 0.16), 0.0, 0.0)
-        pen.wire(x, y_at(a, base, bow), x + gap * 0.5, y_at(a + 0.5, base, bow), x + gap, y_at(a + 1.0, base, bow), 2.0, thin(GOLD_LIGHT, 0.75), thin(GOLD_LIGHT, 0.75), 0.0, 0.0) }
-    for i in 0..10 { let id = ID_CHOOSE + i
-        let x = mid + (i.to_f32() - 4.5) * gap
+    // the lines of light they stand on
+    for tier in 0..2 { for i in 0..(if tier == 0 { BEHIND - 1 } else { CHAMPS - BEHIND - 1 }) { let a = spot_of(t, tier, i.to_f32())
+        let b = spot_of(t, tier, i.to_f32() + 0.5)
+        let c = spot_of(t, tier, i.to_f32() + 1.0)
+        pen.wire(a.x, a.y, b.x, b.y, c.x, c.y, 9.0, thin(tint(0x8a6cf0u32, 1.0), 0.16), thin(tint(0x8a6cf0u32, 1.0), 0.16), 0.0, 0.0)
+        pen.wire(a.x, a.y, b.x, b.y, c.x, c.y, 2.0, thin(GOLD_LIGHT, 0.75), thin(GOLD_LIGHT, 0.75), 0.0, 0.0) } }
+    for i in 0..CHAMPS { let id = ID_CHOOSE + i
+        let at = if i < BEHIND { spot_of(t, 0, i.to_f32()) } else { spot_of(t, 1, (i - BEHIND).to_f32()) }
+        let x = at.x
         let k = pen.heat(id, false)
         let on = pen.warm(id + 100000, f.pick == i, 16.0)
         let taken = taker(l.lobby, i, chair)
         let shown = f.sort < 0 || f.sort == sort_of(i)
         let far = pen.warm(id + 200000, !shown, 14.0)
-        let y = y_at(i.to_f32(), base, bow) - 8.0 * k - 12.0 * on
-        let size = r * (1.0 + 0.10 * k + 0.16 * on - 0.22 * far)
+        let y = at.y - 8.0 * k - 12.0 * on
+        let size = t.r * (1.0 + 0.10 * k + 0.16 * on - 0.22 * far)
         pen.fade = 1.0 - 0.55 * far
         let ring = if taken >= 0 { side_ink(taken / 5) } else { mingle(GOLD, GOLD_LIGHT, max(k, on)) }
         medal(mut pen, x, y, size, i, ring, deepen(ring, 0.45), k, on, if taken >= 0 { 0.92 } else { 0.0 })
-        if taken >= 0 { let t = rect(x - 34.0, y + size - 13.0, 68.0, 20.0)
-            pen.fill(t, 6.0, all_corners(C_CUT), ENAMEL_LOW, ENAMEL_PIT)
-            pen.frame(t, 6.0, all_corners(C_CUT), thin(side_ink(taken / 5), 0.8), 1.0)
+        if taken >= 0 { let q = rect(x - 34.0, y + size - 13.0, 68.0, 20.0)
+            pen.fill(q, 6.0, all_corners(C_CUT), ENAMEL_LOW, ENAMEL_PIT)
+            pen.frame(q, 6.0, all_corners(C_CUT), thin(side_ink(taken / 5), 0.8), 1.0)
             pen.text(x, y + size + 1.5, strong(13.0, side_ink(taken / 5)).middle(), "Taken") }
         if taken < 0 { let much = max(k, on)
             pen.text(x, y + size + if small { 17.0 } else { 23.0 }, strong(if small { 13.5 } else { 16.5 }, mingle(tint(0xb5abc9u32, 1.0), GOLD_LIGHT, much)).middle(), champ_name(i)) }
@@ -221,9 +230,9 @@ fn ten(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, small: bool) {
     if small { return }
     // what kind one looks for
     let w = 118.0
-    let y = base - 126.0
-    let from = mid - w * SORTS.to_f32() * 0.5
-    pen.gloom(mid, y + 16.0, w * SORTS.to_f32() * 1.7, 150.0, 0.85)
+    let y = t.base - t.up - 108.0
+    let from = t.mid - w * SORTS.to_f32() * 0.5
+    pen.gloom(t.mid, y + 16.0, w * SORTS.to_f32() * 1.7, 150.0, 0.85)
     for i in 0..SORTS { let id = ID_SORT + i
         let k = pen.heat(id, false)
         let on = pen.warm(id + 100000, f.sort == i, 14.0)
@@ -238,8 +247,6 @@ fn ten(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, small: bool) {
         pen.spot(id, if f.touch { rect(c.x, c.y - 14.0, c.w, 56.0) } else { c })
         if pen.clicked == id { f.sort = if f.sort == i { -1 } else { i } } }
 }
-fn y_at(i: f32, base: f32, bow: f32) -> f32 { let t = (i - 4.5) / 4.5
-    base - bow * (1.0 - t * t) }
 /// The chair that keeps champion `v` from chair `mine`; -1 when it is free.
 pub fn taker(l: Lobby, v: i32, mine: i32) -> i32 { if mine < 0 || l.free(v, mine) { -1 } else { l.holder(v, mine) } }
 

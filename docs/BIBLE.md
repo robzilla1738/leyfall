@@ -241,6 +241,36 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 - *E Big Bounce*: slings himself up to 7 and tosses those he lands on.
 - *R Royal Jelly*: grows huge for 8 s: more health, attacks splash, the ground turns to his Bloom.
 
+### 10 · Solenne, the Caged Star · Marksman · Astral / Ember
+**Look.** A small burning star held in three golden rings, one inside the other, like the instrument astronomers kept on their towers; engraved, a little tarnished, each turning about its own axis and never at rest. Before the star hangs a half mask of white porcelain with closed eyes and one gold tear track, crowned with a fan of long thin rays. Below, where a gown would be, a long tapering pendulum of dark blue glass with a needle of gold at its tip, wrapped in ribbons of night cloth that carry real stars. Two curved golden blades float beside her like the hands of a sundial. No arms, no legs, no body: a lady made of an instrument and light.
+**Moves.** Serene and exact. The pendulum swings, everything else follows its beat. The faster she shoots, the faster the rings spin, until they are a cage of light. She tips forward to fly and trails her ribbons.
+**Kit.** Orbits, weight, and timing.
+- *Perihelion (passive)*: each attack in a row turns the rings faster, up to 6 turns (attack speed). At full turn her attacks burn. On her own Bloom the rings do not slow down.
+- *Q Comet*: a comet leaves her, swings round the chosen place on a long curve and comes home on the other side: an ellipse up to 8.5 long. It strikes on the way out and again on the way back; whoever stands at the far end, where it turns, is hit hardest and slowed. The middle of the curve is safe.
+- *W Solar Wind* (Ember): a fan of fire that pushes back all before her, burns, and sows her Bloom over the ground it crosses.
+- *E Slingshot*: falls 3.8 through the air. Passing close to any body, friend, foe, creature or tower, she is swung round its weight and flies 2.8 further, with two turns of the rings.
+- *R Open the Cage*: for 6 s the rings fly open and the star comes out: longer reach, and every attack is a beam through all in its way. The star swells with each hit; when the cage closes it flares by as much as it swelled.
+
+### 11 · Vanda, the Orchid Blade · Assassin · Shade / Wild
+**Look.** A mantis that is an orchid. Tall and narrow, standing on four thin stalk legs in a skirt of great petals: cream at the root, rose, then almost black violet at the edge, veined and a little translucent. The upper body rises straight from it, the arms folded away: two enormous scythes, dark as plum glass with an edge that glows, which look like closed petals until they open. A small three-cornered head with two huge moonstone eyes, feathered feelers, and the lip of the orchid as a collar with a drop of nectar that shines. A long thread of roots trails behind.
+**Moves.** Sways as if there were wind. Then she is somewhere else. Between two strikes she is perfectly still, head tilted. Cleans a blade with her mouth when she wins.
+**Kit.** Patience: she plants herself, and the garden does the hunting.
+- *Still Life (passive)*: standing still for 2 s out of a fight (1 s on her own Bloom) she folds into a flower that cannot be seen from more than 3.5 away. Whoever she strikes first from there is cut deeper, and she leaves it running.
+- *Q Twin Scythes*: two sweeping cuts, one after the other, that she can walk through; whoever both blades meet bleeds.
+- *W Lure* (Wild): throws a seed up to 6.5 away that opens at once into a sweet blossom for 2.5 s. Runelings of the other side leave their road to it, champions close by lean towards it and walk away from it slowly; when it shuts, it holds whoever is in its middle.
+- *E Spring*: leaps up to 5.2, over walls. Coming down on her own Bloom or beside her blossom gives back half of the wait.
+- *R Carry Off*: seizes one champion within 2.6, springs with it up to 6 away in the direction shown, walls or not, and shuts both scythes: the more it has lost, the deeper. It heals her.
+
+### 12 · Murmur, the Sky Whale · Support · Frost / Wild
+**Look.** A young whale that swims through the air, long as a cart, its belly pale and pleated and lit softly from inside, its back a deep sea blue with constellations of light spots. On the back grows a garden: moss, small wind-bent pines, a few glowing anemones and barnacles of ice, and a tiny lantern somebody left there. Broad side fins like wings, a great fluke, small wise eyes with gold lids. A cloud of glowing krill travels around it.
+**Moves.** Slow, weightless, tender. Fins stroke the air, the tail rolls, it never stands quite still. It sings: rings of light leave it. Dives into the ground as if the land were water, and the land ripples.
+**Kit.** Water for friends, water against foes.
+- *Krill (passive)*: up to 8 krill gather, one every 3 s, twice as fast on its own Bloom. When a friend near is hurt, one swims over and takes part of the blow as a shield.
+- *Q Spout*: after 0.6 s a jet of icy water bursts from the ground up to 7.5 away: harms and slows, and tosses those in the middle.
+- *W Green Rain* (Wild): a small cloud follows a friend for 4 s; its rain heals friends under it, slows foes, and makes the land blossom.
+- *E Breach*: dives and comes up again as far as 6.5 away, throwing foes aside; friends around it get a shield.
+- *R Mother of Mist*: its mother comes. A whale as large as a hall, all mist and starlight, passes slowly along a lane 16 long: she carries foes with her and mends every friend she passes over.
+
 ---
 
 ## 6. Others on the field

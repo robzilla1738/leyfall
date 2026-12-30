@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 process.chdir(path.join(import.meta.dirname, '..'))
-const NAMES = ['Kessa', 'Mossgar', 'Ysmere', 'Veyra', 'Kindle', 'Thimble', 'Azhur', 'Tock', 'Halvard', 'Oolo']
+const NAMES = ['Kessa', 'Mossgar', 'Ysmere', 'Veyra', 'Kindle', 'Thimble', 'Azhur', 'Tock', 'Halvard', 'Oolo', 'Solenne', 'Vanda', 'Murmur'], N = NAMES.length
 const o = {matches: 96, from: 1, jobs: 3, skill: 3, arena: 'build/native/arena'}
 for (const a of process.argv.slice(2)) { const [k, v] = a.split('='); if (v === undefined) o.matches = +k; else o[k] = isNaN(v) ? v : +v }
 const file = n => `build/league/${n}.jsonl`
@@ -38,13 +38,13 @@ const mean = a => a.reduce((x, y) => x + y, 0) / Math.max(a.length, 1)
 function spread(list) { const by = new Map(); for (const [seed, v] of list) by.set(seed, [...(by.get(seed) ?? []), v])
   const d = [...by.values()].map(mean), m = mean(d); return [m, 1.96 * Math.sqrt(d.reduce((s, x) => s + (x - m) ** 2, 0) / Math.max(d.length - 1, 1) / Math.max(d.length, 1))] }
 /// What a champion is worth when everybody else is equal: a logistic fit over who stood on which side. In points of winning chance.
-function worth(ms) { const b = Array(11).fill(0)
-  for (let n = 0; n < 60; n++) { const g = Array(11).fill(0), H = Array.from({length: 11}, () => Array(11).fill(0))
+function worth(ms) { const b = Array(N + 1).fill(0)
+  for (let n = 0; n < 60; n++) { const g = Array(N + 1).fill(0), H = Array.from({length: N + 1}, () => Array(N + 1).fill(0))
     for (const m of ms) { if (m.winner < 0) continue
-      const x = Array(11).fill(0); m.ten.forEach((t, i) => x[t[0]] += i < 5 ? 1 : -1); x[10] = 1
+      const x = Array(N + 1).fill(0); m.ten.forEach((t, i) => x[t[0]] += i < 5 ? 1 : -1); x[N] = 1
       const p = 1 / (1 + Math.exp(-x.reduce((s, v, i) => s + v * b[i], 0))), y = m.winner === 0 ? 1 : 0
-      for (let i = 0; i < 11; i++) { g[i] += (y - p) * x[i]; for (let j = 0; j < 11; j++) H[i][j] += p * (1 - p) * x[i] * x[j] } }
-    for (let i = 0; i < 11; i++) { g[i] -= 0.5 * b[i]; H[i][i] += 0.5 }
+      for (let i = 0; i < N + 1; i++) { g[i] += (y - p) * x[i]; for (let j = 0; j < N + 1; j++) H[i][j] += p * (1 - p) * x[i] * x[j] } }
+    for (let i = 0; i < N + 1; i++) { g[i] -= 0.5 * b[i]; H[i][i] += 0.5 }
     const step = solve(H, g); step.forEach((v, i) => b[i] += v); if (Math.max(...step.map(Math.abs)) < 1e-6) break }
   return b.map(v => (1 / (1 + Math.exp(-v)) - 0.5) * 100) }
 function solve(A, y) { const n = y.length, M = A.map((r, i) => [...r, y[i]])
@@ -57,7 +57,7 @@ const pad = (s, n) => String(s).padStart(n), one = x => x.toFixed(1)
 const w = worth(all), before = o.vs ? new Map(read(o.vs).map(m => [m.seed + '/' + m.swapped, m])) : null
 const pairs = before ? all.filter(m => before.has(m.seed + '/' + m.swapped)) : []
 console.log(`champion    wins          worth   k / d / a          lv   dealt  taken healed   gold  surges   top mid low wild${before ? `   against ${o.vs} (${pairs.length} matches)` : ''}`)
-for (let c = 0; c < 10; c++) { const [m, e] = spread(of(all, c, won)), a = f => mean(of(all, c, f).map(x => x[1])), min = k => a((t, m) => t[k] / m.secs * 60)
+for (let c = 0; c < N; c++) { const [m, e] = spread(of(all, c, won)), a = f => mean(of(all, c, f).map(x => x[1])), min = k => a((t, m) => t[k] / m.secs * 60)
   const at = p => { const l = of(all.filter(m => m.ten.some(t => t[0] === c && t[1] === p)), c, won); return l.length ? pad(Math.round(mean(l.map(x => x[1]))), 4) : '   -' }
   let more = ''
   if (before) { const [d, de] = spread(pairs.flatMap(m => { const b = before.get(m.seed + '/' + m.swapped); return of([m], c, won).map(([s, v]) => [s, v - of([b], c, won)[0][1]]) })); more = `   ${d >= 0 ? '+' : ''}${one(d)} ± ${one(de)}` }
@@ -66,7 +66,7 @@ const ended = all.filter(m => m.winner >= 0), [dawn, de] = spread(ended.map(m =>
 console.log(`\n${all.length} matches in ${((Date.now() - t0) / 1000).toFixed(0)} s: Dawn wins ${Math.round(dawn)}% ± ${one(de)}, ${all.length - ended.length} without an end, ${Math.floor(mean(all.map(m => m.secs)) / 60)}:${pad(Math.round(mean(all.map(m => m.secs)) % 60), 2).replace(' ', '0')} on average (${Math.round(Math.min(...all.map(m => m.secs)) / 60)} to ${Math.round(Math.max(...all.map(m => m.secs)) / 60)} min)`)
 if (o.why) why(all.filter(m => m.ten[0].length > 12))
 /// What each champion does with its match. The places in a row are those of `row` in packages/arena/src/main.slime and `words` in why.slime.
-function why(ms) { const table = (head, line) => { console.log('\n' + head); for (let c = 0; c < 10; c++) console.log(NAMES[c].padEnd(9) + line(c)) }
+function why(ms) { const table = (head, line) => { console.log('\n' + head); for (let c = 0; c < N; c++) console.log(NAMES[c].padEnd(9) + line(c)) }
   const a = (c, f, l = ms) => mean(of(l, c, f).map(x => x[1])), r = (x, n, d = 0) => pad(isFinite(x) ? x.toFixed(d) : '-', n), sum = (c, k) => a(c, t => t[k])
   const secs = ms.map(m => m.secs).sort((x, y) => x - y), third = q => secs[Math.floor(secs.length * q)] ?? 0
   const short = ms.filter(m => m.secs < third(1 / 3)), long = ms.filter(m => m.secs >= third(2 / 3)), win = (c, l) => { const [m, e] = spread(of(l, c, won)); return `${r(m, 4)}% ±${r(e, 3)}` }

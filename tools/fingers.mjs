@@ -13,7 +13,7 @@ const keys = slice(1024, Float32Array), kept = slice(16, Uint32Array), post = sl
 x.boot(game, kept.at, 0, 7)
 const consts = file => Object.fromEntries([...fs.readFileSync(file, 'utf8').matchAll(/pub const (\w+): i32 = (-?\d+)/g)].map(m => [m[1], +m[2]]))
 const ID = {...consts('packages/hud/src/desk.slime'), ...consts('packages/hud/src/plan.slime')}, O = consts('packages/sim/src/types.slime')
-const NAMES = ['Kessa', 'Mossgar', 'Ysmere', 'Veyra', 'Kindle', 'Thimble', 'Azhur', 'Tock', 'Halvard', 'Oolo']
+const NAMES = ['Kessa', 'Mossgar', 'Ysmere', 'Veyra', 'Kindle', 'Thimble', 'Azhur', 'Tock', 'Halvard', 'Oolo', 'Solenne', 'Vanda', 'Murmur']
 
 // ---------------------------------------------------------------- the phone: 844 by 390 points, held so that a notch lies at the left
 const [W, H, S, EDGES] = [844, 390, 2, [47, 0, 47, 21]]
@@ -278,7 +278,7 @@ const parts = {
     const FAR = [[6, 5, 1.8, 4], [5, 2, 3, 4], [6, 5, 4, 6], [3, 1.6, 3, 3], [3, 1.8, 1.5, 2], [5, 5, 4, 5], [6, 5, 4, 6], [4.5, 5, 4, 4], [2.4, 1.6, 3.5, 5], [6, 1.7, 5, 2.5]]
     // nobody is hurt by these: a parry, a cloak, a shield for a friend, a fall that only heals or turns blows
     const mild = {Mossgar:[1], Veyra:[1], Thimble:[1], Halvard:[1], Oolo:[3]}
-    for (let c = 0; c < 10; c++) {
+    for (let c = 0; c < NAMES.length; c++) {
       const line = [], name = NAMES[c]
       for (let slot = 0; slot < 4; slot++) for (const way of ['tap', 'drawn']) {
         begin(c); away([1, 5]); put(0, 0, 2); put(1, -2.5, 3.5)

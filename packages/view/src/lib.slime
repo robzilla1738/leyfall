@@ -49,7 +49,7 @@ pub struct Stage {
     pub calm: bool,         // the player wants no shaking
     pub nobody: bool,       // no one plays here: no rings under feet, no pain, nothing to be heard
     pub post: Post,         // from where it is then measured how far things are, see land
-    pub level: [i32; 56], pub level_from: vec3, pub busy: bool,    // at which level each kind of creature is drawn, for which `post`, and whether anybody walks near it
+    pub level: [i32; 74], pub level_from: vec3, pub busy: bool,    // at which level each kind of creature is drawn, for which `post`, and whether anybody walks near it
     pub bare: i32,          // for tools/clarity.mjs: 1 leaves the effects out of the picture, 2 the champions; 3 both
     pub light: bool,        // the light picture, for phones: see docs/LIGHT.md
     pub share: f32,         // in it, how many pixels of the world there are for one of the screen, each way
@@ -267,12 +267,12 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     if !s.nobody { score(mut s.ear, w, seat, dt, mut d) }
     load(mut s.fx, mut d)
     if s.bare & 1 != 0 { s.air.lamp_n = 0 }
-    let first = if s.bare & 2 != 0 { 10usize } else { 0usize }
+    let first = if s.bare & 2 != 0 { 1 } else { 0 }
     s.air.send(mut d)
     walkers(s.troupe, s.air.lens.focus, mut d)
     // shadows
     d.pass(S_SHADE, 2, vec4(0.0))
-    for m in 0usize..56usize { let i = level_caster(m.to_i32())
+    for m in 0usize..KINDS.to_usize() { let i = level_caster(mesh_of_kind(m.to_i32()))
         d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.solid[m].lit, s.troupe.solid[m].lit_n)
         d.draw(P_FIGURE_SHADE, i, B_FIGURES, s.troupe.ghost[m].lit, s.troupe.ghost[m].lit_n) }
     for i in 0usize..40usize { d.draw(P_PROP_SHADE, level_caster(mesh_prop(i.to_i32())), B_PROPS, s.yard.prop_at[i * 4usize + 3usize], s.yard.prop_n[i * 4usize + 3usize]) }
@@ -285,9 +285,13 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
         for l in 0..3 { let k = i * 4usize + l.to_usize()
             d.draw(P_PROP, level_whole(m, l), B_PROPS, s.yard.prop_at[k], s.yard.prop_n[k]) } }
     ground(s.air, mut d, still)
-    if !s.nobody { for m in first..10usize { if hidden(s.troupe, s.yard, m.to_i32(), s.air.eye) { d.draw(P_BEHIND, level_shape(m.to_i32()), B_FIGURES, s.troupe.solid[m].first, s.troupe.solid[m].n) } } }
-    for m in first..38usize { d.draw(P_FIGURE, level_solid(m.to_i32(), level[m]), B_FIGURES, s.troupe.solid[m].first, s.troupe.solid[m].n) }
-    if s.troupe.edge_mesh >= 0 { d.draw(P_EDGE, level_whole(s.troupe.edge_mesh, level[s.troupe.edge_mesh.to_usize()]), B_FIGURES, s.troupe.edge, 1) }
+    if !s.nobody && first == 0 { for c in 0..CHAMPS { let i = mesh_champ(c)
+        let m = kind_of(i).to_usize()
+        if s.troupe.solid[m].n > 0 && hidden(s.troupe, s.yard, i, s.air.eye) { d.draw(P_BEHIND, level_shape(i), B_FIGURES, s.troupe.solid[m].first, s.troupe.solid[m].n) } } }
+    for m in 0usize..KINDS.to_usize() { let i = mesh_of_kind(m.to_i32())
+        if m >= 38usize && m < 56usize || first == 1 && champ_of_mesh(i) >= 0 { continue }
+        d.draw(P_FIGURE, level_solid(i, level[m]), B_FIGURES, s.troupe.solid[m].first, s.troupe.solid[m].n) }
+    if s.troupe.edge_mesh >= 0 { d.draw(P_EDGE, level_whole(s.troupe.edge_mesh, level[kind_of(s.troupe.edge_mesh).to_usize()]), B_FIGURES, s.troupe.edge, 1) }
     for i in 0usize..40usize { let m = mesh_flora(i.to_i32())
         d.draw(P_FLORA, m, B_FLORA, s.yard.flora_at[i * 4usize], s.yard.flora_n[i * 4usize])
         d.draw(P_FLORA, level_whole(m, MIDDLE), B_FLORA, s.yard.flora_at[i * 4usize + 1usize], s.yard.flora_n[i * 4usize + 1usize]) }
@@ -302,7 +306,7 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
 }
 /// Effects get a picture of their own. Then it meets the scene, and the rings under feet lie on top:
 /// see `meet` in shaders/post and docs/EFFECTS.md, "In a crowd".
-fn magic(s: Stage, level: [i32; 56], mut d: Deck) {
+fn magic(s: Stage, level: [i32; 74], mut d: Deck) {
     let none = vec4(0.0)
     d.pass(S_MAGIC, 1, none)
     marks(s.fx, mut d)
@@ -310,7 +314,7 @@ fn magic(s: Stage, level: [i32; 56], mut d: Deck) {
     d.resolve(S_MAGIC, true, false)
     d.pass(S_WHO, 1, none)
     for i in 0..s.troupe.roll_n { let m = s.troupe.roll[i.to_usize()]
-        d.draw(P_WHO, level_whole(m, level[m.to_usize()]), B_FIGURES, s.troupe.roll_first + i, 1) }
+        d.draw(P_WHO, level_whole(m, level[kind_of(m).to_usize()]), B_FIGURES, s.troupe.roll_first + i, 1) }
     d.mips(X_WHO)
     d.tap(5, X_MAGIC)
     d.tap(6, X_WHO)
@@ -320,7 +324,7 @@ fn magic(s: Stage, level: [i32; 56], mut d: Deck) {
     d.draw(P_FOOT, level_whole(MESH_DISC, MIDDLE), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n)
 }
 /// The same with a quarter of the pixels; `light_finish` lays it over the scene.
-fn light_magic(s: Stage, level: [i32; 56], mut d: Deck) {
+fn light_magic(s: Stage, level: [i32; 74], mut d: Deck) {
     let none = vec4(0.0)
     let shown = s.bare & 1 == 0
     d.pass(S_MAGIC, 3, none)
@@ -333,38 +337,39 @@ fn light_magic(s: Stage, level: [i32; 56], mut d: Deck) {
     d.pass(S_WHO, 3, none)
     if shown { d.bare(P_SIFT, 3, -1, 0, 1)
         for i in 0..s.troupe.roll_n { let m = s.troupe.roll[i.to_usize()]
-        d.draw(P_WHO, level_whole(m, level[m.to_usize()]), B_FIGURES, s.troupe.roll_first + i, 1) } }
+        d.draw(P_WHO, level_whole(m, level[kind_of(m).to_usize()]), B_FIGURES, s.troupe.roll_first + i, 1) } }
     d.spent(S_WHO)
     d.mips(X_WHO)
 }
 /// What one can see through, what fades and what falls apart: first only its depth, so nobody sees his own back through his chest.
-fn ghosts(t: Troupe, first: usize, level: [i32; 56], mut d: Deck) {
-    for pipe in [P_HOLLOW, P_GHOST] { for m in first..56usize { let i = m.to_i32()
+fn ghosts(t: Troupe, first: i32, level: [i32; 74], mut d: Deck) {
+    for pipe in [P_HOLLOW, P_GHOST] { for m in 0usize..KINDS.to_usize() { let i = mesh_of_kind(m.to_i32())
+        if first == 1 && champ_of_mesh(i) >= 0 { continue }
         d.draw(pipe, level_clear(i, level[m]), B_FIGURES, t.solid[m].first, t.solid[m].n)
         d.draw(pipe, level_whole(i, level[m]), B_FIGURES, t.ghost[m].first, t.ghost[m].n) } }
 }
 /// The level each kind of creature is drawn at: in a match always the middle one. Where nobody plays it is chosen when the first of its kind
 /// comes into sight, and stays until `post` is set anew. As soon as anybody walks near the lens, whoever comes later is not coarse either.
 fn levels(mut s: Stage) {
-    if !s.nobody { s.level = [MIDDLE; 56]
+    if !s.nobody { s.level = [MIDDLE; 74]
         s.level_from = vec3(NEVER)
         return }
     let moved = s.post.eye - s.level_from
-    if dot3(moved, moved) > 0.0001 { s.level = [-1; 56]
+    if dot3(moved, moved) > 0.0001 { s.level = [-1; 74]
         s.level_from = s.post.eye
         s.busy = false }
-    let mut near = [NEVER; 56]
+    let mut near = [NEVER; 74]
     for i in 0usize..s.troupe.thing_n.to_usize() { let g = s.troupe.thing[i]
         if !g.seen { continue }
         note(mut near, g.mesh, g.a.xyz - s.post.eye)
-        if g.mesh < 46 && near[g.mesh.to_usize()] < OFF { s.busy = true } }
+        if (g.mesh < 46 || g.mesh >= LATER) && near[kind_of(g.mesh).to_usize()] < OFF { s.busy = true } }
     // a Spire may still be out of sight and be the nearest later on
     for i in 0usize..300usize { let b = s.troupe.body[i]
         if b.kind == K_TOWER && s.post.sees(b.at, 3.0, s.w.to_f32() / s.h.to_f32()) { note(mut near, b.mesh, b.at - s.post.eye) } }
-    for m in 0usize..56usize { if s.level[m] >= 0 || near[m] == NEVER { continue }
-        s.level[m] = if near[m] * s.air.lens.fov < CLOSE { FINE } else if near[m] < OFF || m < 46usize && s.busy { MIDDLE } else { FAR } }
+    for m in 0usize..KINDS.to_usize() { if s.level[m] >= 0 || near[m] == NEVER { continue }
+        s.level[m] = if near[m] * s.air.lens.fov < CLOSE { FINE } else if near[m] < OFF || (m < 46usize || m >= 56usize) && s.busy { MIDDLE } else { FAR } }
 }
-fn note(mut near: [f32; 56], mesh: i32, d: vec3) { let m = mesh.to_usize()
+fn note(mut near: [f32; 74], mesh: i32, d: vec3) { let m = kind_of(mesh).to_usize()
     near[m] = min(near[m], sqrt(dot3(d, d))) }
 /// The ground from the first strip that is in the picture to the last, in one draw.
 fn ground(air: Air, mut d: Deck, at: i32) {
@@ -439,7 +444,7 @@ fn pose_alone(mut s: Stage, mut d: Deck, who: Sitter) {
         d.pass(S_WHO, 1, vec4(0.0))
         d.mips(X_WHO) }
 }
-/// Paints the heads of the ten champions into X_FACES, four to a row, FACE pixels each, champion 0 at the top left (v = 0, like every picture).
+/// Paints the heads of all champions into X_FACES, four to a row, FACE pixels each, champion 0 at the top left (v = 0, like every picture).
 /// Done once by itself before the first picture.
 pub fn faces(mut s: Stage, mut d: Deck) {
     d.texture(X_FACES, F_RGBA8, FACE * 4, FACE * 4, 0, T_LINEAR)
@@ -449,7 +454,7 @@ pub fn faces(mut s: Stage, mut d: Deck) {
     let keep = s.air.lens
     let edge = s.air.vignette
     s.air.vignette = 1.0
-    for c in 0..CHAMPS { let mut who = sitter(c)
+    for c in 0..CHAMPS { let mut who = sitter(mesh_champ(c))
         who.yaw = face_at(c).z
         who.time = 2.0
         who.land = if c % 2 == 0 { 0.7 } else { -0.7 }

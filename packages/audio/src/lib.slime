@@ -33,6 +33,9 @@ pub mod azhur
 pub mod tock
 pub mod halvard
 pub mod oolo
+pub mod solenne
+pub mod vanda
+pub mod murmur
 pub mod places
 pub mod orchestra
 pub mod hall
@@ -41,6 +44,9 @@ pub mod desk
 pub use desk.*
 pub mod score
 
+/// Whose voice a sound is, and which of its sixteen.
+fn champ_of(kind: i32) -> i32 { if kind >= N_LATER { 10 + (kind - N_LATER) / 16 } else { (kind - N_CHAMPIONS) / 16 } }
+fn what_of(kind: i32) -> i32 { if kind >= N_LATER { (kind - N_LATER) % 16 } else { (kind - N_CHAMPIONS) % 16 } }
 /// What sound `kind` is like. `takes` 0 means there is none.
 pub fn about(kind: i32) -> Card {
     if kind < 40 { return glass.about(kind) }
@@ -49,25 +55,27 @@ pub fn about(kind: i32) -> Card {
     if kind < 168 { return moments.about(kind) }
     if kind < N_AIR { return feet.about(kind) }
     if kind < N_CHAMPIONS { return places.about(kind) }
-    if kind >= N_ORCHESTRA { return orchestra.about(kind) }
-    let what = (kind - N_CHAMPIONS) % 16
-    match (kind - N_CHAMPIONS) / 16 {
+    if kind >= N_ORCHESTRA && kind < N_LATER { return orchestra.about(kind) }
+    let what = what_of(kind)
+    match champ_of(kind) {
         0 => kessa.about(what), 1 => mossgar.about(what), 2 => ysmere.about(what), 3 => veyra.about(what), 4 => kindle.about(what),
-        5 => thimble.about(what), 6 => azhur.about(what), 7 => tock.about(what), 8 => halvard.about(what), 9 => oolo.about(what), _ => no_card(),
+        5 => thimble.about(what), 6 => azhur.about(what), 7 => tock.about(what), 8 => halvard.about(what), 9 => oolo.about(what),
+        10 => solenne.about(what), 11 => vanda.about(what), 12 => murmur.about(what), _ => no_card(),
     }
 }
 /// Makes take `take` of sound `kind`, finished and ready to pack.
 pub fn make(kind: i32, take: i32) -> Tape {
     let c = about(kind)
     let mut t = tape(c.long, (kind * 53 + take * 7919 + 11).to_u32())
-    if kind < 40 { glass.make(kind, take, mut t) } else if kind < 96 { battle.make(kind, take, mut t) } else if kind < 140 { others.make(kind, take, mut t) } else if kind < 168 { moments.make(kind, take, mut t) } else if kind < N_AIR { feet.make(kind, take, mut t) } else if kind < N_CHAMPIONS { places.make(kind, take, mut t) } else if kind >= N_ORCHESTRA { orchestra.make(kind, take, mut t) } else {
-        let what = (kind - N_CHAMPIONS) % 16
-        match (kind - N_CHAMPIONS) / 16 {
+    if kind < 40 { glass.make(kind, take, mut t) } else if kind < 96 { battle.make(kind, take, mut t) } else if kind < 140 { others.make(kind, take, mut t) } else if kind < 168 { moments.make(kind, take, mut t) } else if kind < N_AIR { feet.make(kind, take, mut t) } else if kind < N_CHAMPIONS { places.make(kind, take, mut t) } else if kind >= N_ORCHESTRA && kind < N_LATER { orchestra.make(kind, take, mut t) } else {
+        let what = what_of(kind)
+        match champ_of(kind) {
             0 => kessa.make(what, take, mut t), 1 => mossgar.make(what, take, mut t), 2 => ysmere.make(what, take, mut t), 3 => veyra.make(what, take, mut t), 4 => kindle.make(what, take, mut t),
-            5 => thimble.make(what, take, mut t), 6 => azhur.make(what, take, mut t), 7 => tock.make(what, take, mut t), 8 => halvard.make(what, take, mut t), _ => oolo.make(what, take, mut t),
+            5 => thimble.make(what, take, mut t), 6 => azhur.make(what, take, mut t), 7 => tock.make(what, take, mut t), 8 => halvard.make(what, take, mut t), 9 => oolo.make(what, take, mut t),
+            10 => solenne.make(what, take, mut t), 11 => vanda.make(what, take, mut t), _ => murmur.make(what, take, mut t),
         } }
     // Whatever is held has seen to its own ends.
-    if t.back < 0 && kind < N_ORCHESTRA { t.finish(c.loud) }
+    if t.back < 0 && (kind < N_ORCHESTRA || kind >= N_LATER) { t.finish(c.loud) }
     t
 }
 /// Everything that is heard in the next moment.
@@ -89,7 +97,10 @@ pub fn zone_voice(champ: i32, n: i32) -> i32 {
         6 => azhur.zone_voice(n),
         7 => tock.zone_voice(n),
         8 => halvard.zone_voice(n),
-        _ => oolo.zone_voice(n),
+        9 => oolo.zone_voice(n),
+        10 => solenne.zone_voice(n),
+        11 => vanda.zone_voice(n),
+        _ => murmur.zone_voice(n),
     }
 }
 pub fn told_voice(champ: i32, n: i32) -> i32 {
@@ -103,6 +114,9 @@ pub fn told_voice(champ: i32, n: i32) -> i32 {
         6 => azhur.told_voice(n),
         7 => tock.told_voice(n),
         8 => halvard.told_voice(n),
-        _ => oolo.told_voice(n),
+        9 => oolo.told_voice(n),
+        10 => solenne.told_voice(n),
+        11 => vanda.told_voice(n),
+        _ => murmur.told_voice(n),
     }
 }

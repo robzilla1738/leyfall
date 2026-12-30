@@ -5,7 +5,7 @@ Read [BIBLE.md](BIBLE.md) for what the game is. This says how it is built, where
 ## Commands
 
 ```sh
-export SLIME=/path/to/slime          # Slime 0.0.9
+export SLIME=/path/to/slime          # see "Which Slime"
 tools/build.sh                       # everything into dist/index.html, about 5 s
 tools/build.sh fast                  # only what changed
 tools/shaders.sh                     # shaders alone, under a second; prints errors
@@ -26,6 +26,10 @@ node tools/sharp.mjs                        # how sharp made-up machines draw ov
 ```
 
 Look at the pictures you make. Software rendering here is slow (about a second for a 1280x720 frame) and says nothing about a real graphics card, so judge cost by draws, triangles and overdraw, not by the clock.
+
+### Which Slime
+
+The finished game is built with the newest Slime (the branch `v0.1.0/integration`, which calls itself 0.0.10). It plays the same match as a build with 0.0.9, bit for bit, about a tenth faster and a sixth larger. While working, 0.0.9 is quicker: `check packages/play` takes it 3 seconds and the newest one 50. The code must please both. What the newest one asks for beyond 0.0.9: a `pub fn` that prints or reads the clock says so (`uses { Console }`), and nothing may keep a whole `World` in a `Vec` where it is built with `--target native`: a helper would take it by value and clang needs minutes. `packages/arena` does (see `place.slime`), so it is built with 0.0.9.
 
 ## Packages
 

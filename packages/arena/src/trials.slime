@@ -23,8 +23,11 @@ mod azhur
 mod tock
 mod halvard
 mod oolo
+mod solenne
+mod vanda
+mod murmur
 use crate.place.{draw, ill, mmss}
-use crate.bench.{ALL, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet, step_on, wait, well_placed}
+use crate.bench.{ALL, LATE, quiet_with, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet, step_on, wait, well_placed}
 
 // ---------------------------------------------------------------- walking
 fn walking_trial(mut w: World, mut t: Tally) {
@@ -130,8 +133,9 @@ fn room_trial(mut w: World, mut t: Tally) {
         took += DT }
     expect(mut t, took < need * 1.15, "whoever walks past a friend is hardly held up ({took:.2} s instead of {need:.2})")
 }
-fn dash_trial(mut w: World, mut t: Tally) {
-    quiet(mut w)
+fn dash_trial(mut w: World, mut t: Tally) { for who in [ALL, LATE] { dashes(mut w, who, mut t) } }
+fn dashes(mut w: World, who: [i32; 10], mut t: Tally) {
+    quiet_with(mut w, who)
     let mut d = dice(5u32)
     let mut wrong = 0
     let mut used = 0
@@ -459,7 +463,8 @@ fn trade_trial(mut w: World, mut t: Tally) {
 /// What relics and sigils promise holds for whoever strikes by hand and from afar, and for abilities that hold several uses.
 fn promise_trial(mut w: World, mut t: Tally) {
     let o = vec2(0.0, 0.0)
-    for c in 0..10 { quiet(mut w)
+    for who in 0..CHAMPS { quiet_with(mut w, if who < 10 { ALL } else { LATE })
+        let c = if who < 10 { who } else { who - 10 }
         let foe = if c < 5 { 7 } else { 2 }
         put(mut w, c, o)
         put(mut w, foe, vec2(1.6, 0.0))
@@ -470,7 +475,7 @@ fn promise_trial(mut w: World, mut t: Tally) {
         let mut slow = 0.0
         for _ in 0..45 { step_on(mut w)
             slow = max(slow, much(w, foe, S_SLOW)) }
-        expect(mut t, close_to(slow, 0.25, 0.001), "the Hunting Moon slows for champion {c} ({slow:.2})") }
+        expect(mut t, close_to(slow, 0.25, 0.001), "the Hunting Moon slows for champion {who} ({slow:.2})") }
     for c in [0, 7, 8] { quiet(mut w)
         put(mut w, c, o)
         grown(mut w, c, 9)
@@ -558,10 +563,10 @@ pub fn combo(mut w: World, c: i32, lv: i32, secs: f32) -> f32 {
 }
 /// Advice to a bot is the same whether somebody it cannot see stands beside it or far away.
 fn sight_trial(mut w: World, mut t: Tally) {
-    for c in 0..10 { let mut s = setup()
+    for c in 0..CHAMPS { let mut s = setup()
         s.champs = ALL
         s.champs[0] = c
-        s.champs[c] = 0
+        if c < 10 { s.champs[c] = 0 }
         s.bots = [0; 10]
         open_match(mut w, s)
         grown(mut w, 0, 11)
@@ -586,10 +591,11 @@ fn sight_trial(mut w: World, mut t: Tally) {
 }
 fn combo_trial(mut w: World, mut t: Tally) {
     let mut sum = 0.0
-    for c in 0..10 { let half = combo(mut w, c, 8, 3.5)
+    for c in 0..CHAMPS { let half = combo(mut w, c, 8, 3.5)
         expect(mut t, half < 1.0, "champion {c} does not kill from full health with one combo before level 9 ({half * 100.0:.0}%)")
         sum += half }
-    expect(mut t, sum > 4.0 && sum < 7.0, "a combo at level 8 takes about 60% of a soft target ({sum * 10.0:.0}% on average)")
+    let half = sum / CHAMPS.to_f32()
+    expect(mut t, half > 0.4 && half < 0.7, "a combo at level 8 takes about 60% of a soft target ({half * 100.0:.0}% on average)")
 }
 
 // ---------------------------------------------------------------- whole matches
@@ -675,10 +681,10 @@ fn camp_trial(mut w: World, mut t: Tally) {
 }
 
 /// All of them, or with `one` above 0 only the trial of champion `one` - 1.
-pub fn trials(mut w: World, one: i32) -> i32 uses { Clock } {
+pub fn trials(mut w: World, one: i32) -> i32 uses { Clock, Console } {
     let mut t = Tally { ok: 0, bad: 0 }
-    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "the small camps", "Kessa", "Mossgar", "Ysmere", "Veyra", "Kindle", "Thimble", "Azhur", "Tock", "Halvard", "Oolo", "combos", "what bots see", "whole matches", "fairness"]
-    for k in 0..26 { if one > 0 && k != 11 + one { continue }
+    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "the small camps", "Kessa", "Mossgar", "Ysmere", "Veyra", "Kindle", "Thimble", "Azhur", "Tock", "Halvard", "Oolo", "Solenne", "Vanda", "Murmur", "combos", "what bots see", "whole matches", "fairness"]
+    for k in 0..29 { if one > 0 && k != 11 + one { continue }
         let from = Clock.now_ns()
         let before = t.bad
         match k {
@@ -707,9 +713,12 @@ pub fn trials(mut w: World, one: i32) -> i32 uses { Clock } {
             19 => { tock.trial(mut w, mut t) }
             20 => { halvard.trial(mut w, mut t) }
             21 => { oolo.trial(mut w, mut t) }
-            22 => { combo_trial(mut w, mut t) }
-            23 => { sight_trial(mut w, mut t) }
-            24 => { match_trial(mut w, mut t) }
+            22 => { solenne.trial(mut w, mut t) }
+            23 => { vanda.trial(mut w, mut t) }
+            24 => { murmur.trial(mut w, mut t) }
+            25 => { combo_trial(mut w, mut t) }
+            26 => { sight_trial(mut w, mut t) }
+            27 => { match_trial(mut w, mut t) }
             _ => { fair_trial(mut w, mut t) }
         }
         let word = if t.bad == before { "good" } else { "WRONG" }

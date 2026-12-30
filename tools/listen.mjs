@@ -18,11 +18,12 @@ import {wav, measure, loudness, spectrum, paint, Picture} from './ears.mjs'
 
 const source = fs.readFileSync('packages/audio/src/names.slime', 'utf8'), number = {}, name = {}
 for (const [, k, v] of source.matchAll(/pub const N_([A-Z_0-9]+): i32 = (\d+)/g)) { number[k] = +v; if (+v >= 16) name[v] = k }
-const champs = ['KESSA', 'MOSSGAR', 'YSMERE', 'VEYRA', 'KINDLE', 'THIMBLE', 'AZHUR', 'TOCK', 'HALVARD', 'OOLO'], acts = 'SWING STRIKE CAST-Q CAST-W CAST-E CAST-R LAND-Q LAND-W LAND-E LAND-R MORE-0 MORE-1 MORE-2 MORE-3 CALL FALL'.split(' ')
+const champs = ['KESSA', 'MOSSGAR', 'YSMERE', 'VEYRA', 'KINDLE', 'THIMBLE', 'AZHUR', 'TOCK', 'HALVARD', 'OOLO', 'SOLENNE', 'VANDA', 'MURMUR'], acts = 'SWING STRIKE CAST-Q CAST-W CAST-E CAST-R LAND-Q LAND-W LAND-E LAND-R MORE-0 MORE-1 MORE-2 MORE-3 CALL FALL'.split(' ')
 const beasts = ['GRUMBLE', 'EMBERBACK', 'WISP', 'REEDSTALKER', 'WYRM', 'HOLLOWHORN'], deeds = ['STRIKE', 'POWER', 'DIES', 'WAKES'], magics = ['EMBER', 'FROST', 'STORM', 'WILD', 'ASTRAL', 'SHADE']
 const PLAYERS = {}; for (const [, k, v] of fs.readFileSync('packages/audio/src/orchestra.slime', 'utf8').matchAll(/pub const ([A-Z_]+): i32 = (4\d\d)/g)) PLAYERS[k] = +v
 export function label(k) {
   if (k >= number.CHAMPIONS && k < number.CHAMPIONS + 160) return champs[k - 200 >> 4] + ' ' + acts[(k - 200) % 16]
+  if (k >= number.LATER && k < number.LATER + 48) return champs[10 + (k - number.LATER >> 4)] + ' ' + acts[(k - number.LATER) % 16]
   if (k >= number.BEASTS && k < number.BEASTS + 24) return beasts[k - 112 >> 2] + ' ' + deeds[(k - 112) % 4]
   for (const [base, words] of [[number.HIT_OF, magics], [number.PRIME, magics], [number.SURGE, magics]]) if (k >= base && k < base + 6) return name[base] + ' ' + words[k - base]
   for (const [w, base] of Object.entries(PLAYERS).reverse()) if (k >= base) return w + (k > base || k < 488 ? ' ' + (k - base) : '')

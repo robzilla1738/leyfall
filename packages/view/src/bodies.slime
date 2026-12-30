@@ -54,7 +54,7 @@ pub struct Troupe {
     pub body: [Body; 300], pub now: [Pose; 300], pub was: [Pose; 300],
     pub husk: [Husk; 40], pub husk_i: i32,
     pub thing: [Thing; 420], pub thing_n: i32,
-    pub solid: [Few; 56], pub ghost: [Few; 56],                 // by mesh
+    pub solid: [Few; 74], pub ghost: [Few; 74],                 // by kind (`kind_of` a mesh)
     pub foot_first: i32, pub foot_n: i32, pub edge: i32, pub edge_mesh: i32,
     pub roll: [i32; 24], pub roll_first: i32, pub roll_n: i32,  // champions once more, one after another: their models, where they begin among the instances
     pub row: i32, pub hover: i32,       // the unit under the pointer, plus one
@@ -63,7 +63,7 @@ pub struct Troupe {
 /// Which model a unit wears.
 pub fn mesh_of(u: Unit) -> i32 {
     match u.kind {
-        1 => u.form,
+        1 => mesh_champ(u.form),
         2 => mesh_minion(u.form, u.team),
         3 => mesh_beast(u.form),
         4 => mesh_tower(u.team),
@@ -392,7 +392,7 @@ fn show(mut t: Troupe, i: usize, w: World, seat: i32, seen: bool, lit: bool) {
         a: on(b.at, b.size), b: vec4(sine(b.yaw), cosine(b.yaw), t.row.to_f32(), 0.0),
         tint: on(ink, coat + 0.99), fx: vec4(b.flash, b.gone, b.power, clear),
         foot: vec4(slope.x, slope.y, ring * u.grow, wide * u.grow), ring: on(circle, whose + 0.99 * live * b.show * (if mine { 1.0 } else { 1.0 - 0.5 * b.veil }) * (if me == b.team || b.team > 1 || hot || mine { 0.85 } else { 1.0 })),
-        who: if b.mesh < 10 && (b.kind == K_CHAMP || b.kind == K_CHILD) { vec4((if foe { 0.5 } else { 0.0 }) + 0.05 * (i % 10usize).to_f32(), if mine { 1.0 } else { 0.0 }, live * line_of(t, i, foe), b.show) } else { vec4(0.0) }, seen: seen, lit: lit }
+        who: if champ_of_mesh(b.mesh) >= 0 && (b.kind == K_CHAMP || b.kind == K_CHILD) { vec4((if foe { 0.5 } else { 0.0 }) + 0.05 * (i % 10usize).to_f32(), if mine { 1.0 } else { 0.0 }, live * line_of(t, i, foe), b.show) } else { vec4(0.0) }, seen: seen, lit: lit }
     t.thing_n += 1
 }
 
@@ -458,10 +458,11 @@ pub fn line_up(mut t: Troupe, mut d: Deck, at: i32) -> i32 {
     let mut n = 0
     t.edge_mesh = -1
     let edge = t.edge - 1
-    let mut any = [false; 56]
-    for i in 0usize..t.thing_n.to_usize() { any[t.thing[i].mesh.to_usize()] = true }
-    for pass in 0..2 { for m in 0..56 { let mut f = Few { first: n, n: 0, lit: n, lit_n: 0 }
-        if any[m.to_usize()] { for part in 0..3 { if part == 1 { f.lit = n }
+    let mut any = [false; 74]
+    for i in 0usize..t.thing_n.to_usize() { any[kind_of(t.thing[i].mesh).to_usize()] = true }
+    for pass in 0..2 { for kind in 0..KINDS { let m = mesh_of_kind(kind)
+        let mut f = Few { first: n, n: 0, lit: n, lit_n: 0 }
+        if any[kind.to_usize()] { for part in 0..3 { if part == 1 { f.lit = n }
             if part == 2 { f.n = n - f.first }
             for i in 0..t.thing_n { let j = i.to_usize()
                 if t.thing[j].mesh != m || t.thing[j].ghost != (pass == 1) || t.thing[j].seen != (part < 2) || t.thing[j].lit != (part > 0) { continue }
@@ -470,7 +471,7 @@ pub fn line_up(mut t: Troupe, mut d: Deck, at: i32) -> i32 {
                 put_thing(mut d, at + n * 16, g.a, g.b, g.tint, g.fx)
                 n += 1 } } }
         f.lit_n = n - f.lit
-        if pass == 0 { t.solid[m.to_usize()] = f } else { t.ghost[m.to_usize()] = f } } }
+        if pass == 0 { t.solid[kind.to_usize()] = f } else { t.ghost[kind.to_usize()] = f } } }
     t.foot_first = n
     for i in 0..t.thing_n { let g = t.thing[i.to_usize()]
         if g.foot.w <= 0.0 || !g.seen { continue }
@@ -502,7 +503,7 @@ fn covered(t: Troupe, y: Yard, i: usize, eye: vec3) -> bool {
     let p = g.a.xyz + vec3(0.0, r - 0.3, 0.0)
     let to = dir3(eye - p)
     for j in 0usize..t.thing_n.to_usize() { let o = t.thing[j]
-        if o.mesh < 38 || !o.seen { continue }
+        if o.mesh < 38 || o.mesh >= 56 || !o.seen { continue }
         let far = tall(o.mesh) * o.a.w * 0.8 + 0.6
         let q = o.a.xyz + vec3(0.0, far * 0.6, 0.0) - p
         let along = dot3(q, to)

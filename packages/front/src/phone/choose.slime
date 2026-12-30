@@ -88,7 +88,7 @@ fn about(mut f: Front, mut pen: Pen, s: Rect, t: f32) {
         let look = if slot == 4 { all_corners(C_ROUND) } else { magic_corners(m) }
         let radius = if slot == 4 { size * 0.5 } else { size * 0.24 }
         if on > 0.02 { pen.shine(r, radius, look, 12.0 * t, thin(magic_ink(m), 0.55 * on)) }
-        pen.sign_in(r, SG_ABILITY + v * 5 + slot, radius, look, WHITE, 0.0, 0.10 * on)
+        pen.sign_in(r, ability_sign(v, slot), radius, look, WHITE, 0.0, 0.10 * on)
         pen.frame(r, radius, look, mingle(mingle(magic_ink(m), GOLD, 0.45), GOLD_LIGHT, on), 1.8)
         pen.spot(id, r) }
     pen.fade = 1.0
@@ -104,7 +104,7 @@ fn told(f: Front, mut pen: Pen, s: Rect, t: f32) {
         let a = ability(v, min(slot, 3), 1)
         let n = a.base + a.by_attack * base(v).attack
         let more = match slot { 4 => "Always at work".to_string(), 3 => "The great one, from level 5".to_string(), _ => magic_name(m) }
-        leaflet(mut pen, x, foot, wide, SG_ABILITY + v * 5 + slot, ability_name(v, slot), more, ability_text(v, slot, a, n), magic_ink(m)) }
+        leaflet(mut pen, x, foot, wide, ability_sign(v, slot), ability_name(v, slot), more, ability_text(v, slot, a, n), magic_ink(m)) }
     for i in 0..4 { if f.read == ID_SPELL + i { leaflet(mut pen, x, foot, wide, SG_SPELL + i, spell_name(i), "Once in a while", spell_text(i), GOLD) } }
 }
 
@@ -183,18 +183,18 @@ fn go(mut f: Front, mut pen: Pen, mut l: Link, mut deck: Deck, s: Rect, t: f32) 
         if !on { sound_tap(mut deck, N_LOCK) } }
 }
 
-// ---------------------------------------------------------------- the ten
+// ---------------------------------------------------------------- all champions
 fn ten(mut f: Front, mut pen: Pen, mut l: Link, s: Rect, t: f32) {
     let long = s.w - (GO + 10.0) * t
-    let gap = min((long - 42.0 * t) / 9.0, 60.0 * t)
-    let from = s.x + (long - gap * 9.0) * 0.5
+    let gap = min((long - 42.0 * t) / (CHAMPS - 1).to_f32(), 60.0 * t)
+    let from = s.x + (long - gap * (CHAMPS - 1).to_f32()) * 0.5
     let r = min(20.0 * t, gap * 0.44)
     let base = s.foot() - 37.0 * t
     let owner = chair_of(f, l)
     let settled = owner >= 0 && f.aim < 0 && l.lobby.chairs[owner.to_usize()].ready
-    pen.rule(from, base, from + gap * 9.0, base, 7.0 * t, thin(tint(0x8a6cf0u32, 1.0), 0.18), thin(tint(0x8a6cf0u32, 1.0), 0.18))
-    pen.rule(from, base, from + gap * 9.0, base, 1.6 * t, thin(GOLD_LIGHT, 0.7), thin(GOLD_LIGHT, 0.7))
-    for i in 0..10 { let id = ID_CHOOSE + i
+    pen.rule(from, base, from + gap * (CHAMPS - 1).to_f32(), base, 7.0 * t, thin(tint(0x8a6cf0u32, 1.0), 0.18), thin(tint(0x8a6cf0u32, 1.0), 0.18))
+    pen.rule(from, base, from + gap * (CHAMPS - 1).to_f32(), base, 1.6 * t, thin(GOLD_LIGHT, 0.7), thin(GOLD_LIGHT, 0.7))
+    for i in 0..CHAMPS { let id = ID_CHOOSE + i
         let x = from + i.to_f32() * gap
         let k = pen.heat(id, false)
         let on = pen.warm(id + 100000, f.pick == i, 16.0)
@@ -217,7 +217,7 @@ fn ten(mut f: Front, mut pen: Pen, mut l: Link, s: Rect, t: f32) {
     let has = if mine >= 0 { l.lobby.chairs[mine.to_usize()].champ } else { -1 }
     let words = if f.aim >= 0 { "Choose a champion for the bot".to_string() } else if has >= 0 { "{name} is taken. You play {champ_name(has)}." } else { "{name} is taken. Choose another." }
     let look = strong(14.0 * t, GOLD_LIGHT).middle()
-    let q = around(from + gap * 4.5, base - 47.0 * t, pen.wide(look, words) + 36.0 * t, 30.0 * t)
+    let q = around(from + gap * (CHAMPS - 1).to_f32() * 0.5, base - 47.0 * t, pen.wide(look, words) + 36.0 * t, 30.0 * t)
     pen.note(q, GOLD)
     pen.text_in(q, look, words)
 }

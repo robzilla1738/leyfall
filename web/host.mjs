@@ -35,7 +35,7 @@ function memory(x) {
 const smith = `onmessage = async ({data:{module, jobs}}) => {
   const {exports:x} = await WebAssembly.instantiate(module)
   const slice = (n, T) => { const at = x.__slime_bump_alloc(n * 4, 16), ref = x.__slime_bump_alloc(8, 8); new Uint32Array(x.memory.buffer, ref, 2).set([at, n]); return {at, ref, n, get data() { return new T(x.memory.buffer, at, n) }} }
-  // room for the largest model; whoever paints also gets room for the largest picture: the signs, 2048 by 1664
+  // room for the largest model; whoever paints also gets room for the largest picture: the signs, 2048 by 1792
   const corners = slice(8 * 130000, Uint32Array), indices = slice(800000, Uint32Array), told = slice(256, Int32Array)
   let sheet
   const next = () => postMessage({next:true})
@@ -46,12 +46,12 @@ const smith = `onmessage = async ({data:{module, jobs}}) => {
         x.model(id, corners.ref, indices.ref, told.ref)
         const [n, m, big, whole, pieces] = told.data
         if (big) throw Error('Model ' + id + ' is too big')
-        // a champion may do without its extra shapes (10 to 29)
-        if (!n && (id < 10 || id >= 30)) throw Error('Model ' + id + ' came out empty')
+        // a champion may do without its extra shapes (10 to 29, and those behind 160)
+        if (!n && (id < 10 || id >= 30 && id < 160 || id >= 178)) throw Error('Model ' + id + ' came out empty')
         const c = corners.data.slice(0, n * 8), i = indices.data.slice(0, m)
         postMessage({id, corners:c, indices:i, cuts:[whole, ...told.data.slice(5, 6 + pieces)], took:performance.now() - began}, [c.buffer, i.buffer])
       } else {
-        sheet ??= slice(2048 * 1664, Uint32Array)
+        sheet ??= slice(2048 * 1792, Uint32Array)
         x.picture(id - 1000, sheet.ref, told.ref)
         const t = told.data.slice(0, 5), p = sheet.data.slice(0, t[1] * t[2] * [1, 2, 1, 1, 4, .25, 1, 1, 1][t[0]])
         postMessage({id, told:t, pixels:p, took:performance.now() - began}, [p.buffer])

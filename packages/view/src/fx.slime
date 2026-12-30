@@ -25,6 +25,9 @@ pub mod azhur
 pub mod tock
 pub mod halvard
 pub mod oolo
+pub mod solenne
+pub mod vanda
+pub mod murmur
 pub mod beasts
 pub mod wyrm
 pub mod hollowhorn
@@ -146,6 +149,9 @@ fn happened(mut x: Fx, w: World, e: Event) {
             6 => { azhur.kit(mut x, w, e) }
             7 => { tock.kit(mut x, w, e) }
             9 => { oolo.kit(mut x, w, e) }
+            10 => { solenne.kit(mut x, w, e) }
+            11 => { vanda.kit(mut x, w, e) }
+            12 => { murmur.kit(mut x, w, e) }
             _ => {} } }
         _ => {}
     }
@@ -174,6 +180,9 @@ fn champ_cast(mut x: Fx, w: World, e: Event) {
         7 => { tock.cast(mut x, w, e) }
         8 => { halvard.cast(mut x, w, e) }
         9 => { oolo.cast(mut x, w, e) }
+        10 => { solenne.cast(mut x, w, e) }
+        11 => { vanda.cast(mut x, w, e) }
+        12 => { murmur.cast(mut x, w, e) }
         _ => {}
     }
 }
@@ -189,10 +198,13 @@ fn champ_hit(mut x: Fx, w: World, e: Event) {
         7 => { tock.hit(mut x, w, e) }
         8 => { halvard.hit(mut x, w, e) }
         9 => { oolo.hit(mut x, w, e) }
+        10 => { solenne.hit(mut x, w, e) }
+        11 => { vanda.hit(mut x, w, e) }
+        12 => { murmur.hit(mut x, w, e) }
         _ => { common.struck(mut x, w, e, verbs.nature(w, e.who)) }
     }
 }
-/// A place goes off. Its look says whose it is: champion * 10 + number, from 100 on it belongs to everyone.
+/// A place goes off. Its look says whose it is: champion * 10 + number, from 200 on it belongs to everyone.
 fn went_off(mut x: Fx, w: World, e: Event, z: Zone) {
     match e.a / 10 {
         0 => { kessa.fire(mut x, w, e, z) }
@@ -205,6 +217,9 @@ fn went_off(mut x: Fx, w: World, e: Event, z: Zone) {
         7 => { tock.fire(mut x, w, e, z) }
         8 => { halvard.fire(mut x, w, e, z) }
         9 => { oolo.fire(mut x, w, e, z) }
+        10 => { solenne.fire(mut x, w, e, z) }
+        11 => { vanda.fire(mut x, w, e, z) }
+        12 => { murmur.fire(mut x, w, e, z) }
         _ => { match z.look { L_BEAST => { beasts.fire(mut x, w, e, z) }
             L_WYRM => { wyrm.fire(mut x, w, e, z) }
             L_HOLLOWHORN => { hollowhorn.fire(mut x, w, e, z) }
@@ -300,6 +315,9 @@ fn attend(mut x: Fx, w: World, i: i32, u: Unit) {
         7 => { tock.body(mut x, w, i, at) }
         8 => { halvard.body(mut x, w, i, at) }
         9 => { oolo.body(mut x, w, i, at) }
+        10 => { solenne.body(mut x, w, i, at) }
+        11 => { vanda.body(mut x, w, i, at) }
+        12 => { murmur.body(mut x, w, i, at) }
         _ => {}
     }
 }
@@ -352,6 +370,9 @@ fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
         7 => { tock.bolt(mut x, w, b, i, at, go) }
         8 => { halvard.bolt(mut x, w, b, i, at, go) }
         9 => { oolo.bolt(mut x, w, b, i, at, go) }
+        10 => { solenne.bolt(mut x, w, b, i, at, go) }
+        11 => { vanda.bolt(mut x, w, b, i, at, go) }
+        12 => { murmur.bolt(mut x, w, b, i, at, go) }
         _ => { match b.look { L_TOWER => { spires.shot(mut x, b, i, at, go) }
             L_LOBBER => { beasts.shot(mut x, b, i, at) }
             L_BEAST => { beasts.light(mut x, b, i, at, go) }
@@ -379,6 +400,9 @@ fn bolt_lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
         7 => { tock.lost(mut x, w, b, at, go) }
         8 => { halvard.lost(mut x, w, b, at, go) }
         9 => { oolo.lost(mut x, w, b, at, go) }
+        10 => { solenne.lost(mut x, w, b, at, go) }
+        11 => { vanda.lost(mut x, w, b, at, go) }
+        12 => { murmur.lost(mut x, w, b, at, go) }
         _ => { match b.look { L_TOWER => { spires.shot_lands(mut x, b, at, go) }
             L_LOBBER => { beasts.shot_lands(mut x, b, at) }
             L_BEAST => { beasts.light_ends(mut x, at) }
@@ -399,7 +423,7 @@ fn hold(mut x: Fx, w: World, i: i32, k: f32) {
     if !close_by(x, z.pos, z.radius + z.reach) || z.team != x.team && !in_sight(w, z.pos, x.team) && !in_sight(w, z.pos + z.dir * z.reach, x.team) { return }
     let at = over(z.pos, 0.0)
     told_by(mut x, w, z.owner)
-    if z.look < 70 && z.slot >= 0 && z.slot < 4 { x.brew = magic_of(z.look / 10, z.slot) }
+    if (z.look < 70 || z.look >= 100 && z.look < 200) && z.slot >= 0 && z.slot < 4 { x.brew = magic_of(z.look / 10, z.slot) }
     if age < z.fuse && z.fuse > 0.1 { let t = age / z.fuse
         // what a foe announces is never quiet
         let first = if z.team != x.team { TO_ME } else { rank_of(x, z.owner, z.team) }
@@ -428,6 +452,9 @@ fn hold(mut x: Fx, w: World, i: i32, k: f32) {
         7 => { tock.zone(mut x, w, z, at, age) }
         8 => { halvard.zone(mut x, w, z, at, age) }
         9 => { oolo.zone(mut x, w, z, at, age) }
+        10 => { solenne.zone(mut x, w, z, at, age) }
+        11 => { vanda.zone(mut x, w, z, at, age) }
+        12 => { murmur.zone(mut x, w, z, at, age) }
         _ => { if z.look == L_WYRM { wyrm.zone(mut x, w, z, at, age) } else if z.look == L_HOLLOWHORN { hollowhorn.zone(mut x, w, z, at, age) } else if age >= z.fuse { common.school_zone(mut x, z, at, age - z.fuse, z.life - z.fuse, common.own_magic(w, z.look, z.owner, z.team)) } }
     }
 }

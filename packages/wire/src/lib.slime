@@ -259,9 +259,23 @@ pub const TILE_Z: f32 = 16.0
 pub fn tile_of(x: f32, z: f32) -> i32 { clamp((z / TILE_Z + 5.0).trunc_i32(), 0, TILES_Z - 1) * TILES_X + clamp((x / TILE_X + 10.0).trunc_i32(), 0, TILES_X - 1) }
 
 // ---------------------------------------------------------------- meshes
-/// 0-9 the ten champions, then two more shapes for each (sentries, trees, husks): `mesh_extra(champ, 0 or 1)`.
-pub const MESHES: i32 = 160
-pub fn mesh_extra(champ: i32, k: i32) -> i32 { 10 + champ * 2 + k }
+/// The champions, and two more shapes for each (sentries, trees, husks): `mesh_champ(champ)`, `mesh_extra(champ, 0 or 1)`. The first ten and
+/// their twenty shapes have the numbers from 0; whoever came later has three in a row from `LATER` on. Numbers end below 256: see `parts_of`.
+pub const MESHES: i32 = 256
+pub const LATER: i32 = 160
+pub const CHAMPS_MADE: i32 = 13     // how many champions there are, for the workshop, which knows no rules
+pub const LATER_END: i32 = 178     // room for six
+pub fn mesh_champ(champ: i32) -> i32 { if champ < 10 { champ } else { LATER + (champ - 10) * 3 } }
+pub fn mesh_extra(champ: i32, k: i32) -> i32 { if champ < 10 { 10 + champ * 2 + k } else { LATER + (champ - 10) * 3 + 1 + k } }
+/// Whose body a mesh is, or -1.
+pub fn champ_of_mesh(mesh: i32) -> i32 { if mesh >= 0 && mesh < 10 { mesh } else if mesh >= LATER && mesh < LATER_END && (mesh - LATER) % 3 == 0 { 10 + (mesh - LATER) / 3 } else { -1 } }
+/// Whose other shape a mesh is, or -1, and which of the two.
+pub fn extra_of_mesh(mesh: i32) -> i32 { if mesh >= 10 && mesh < 30 { (mesh - 10) / 2 } else if mesh >= LATER && mesh < LATER_END && (mesh - LATER) % 3 > 0 { 10 + (mesh - LATER) / 3 } else { -1 } }
+pub fn which_extra(mesh: i32) -> i32 { if mesh < 30 { mesh % 2 } else { (mesh - LATER) % 3 - 1 } }
+/// Creatures counted without a gap, for lists with a place for each kind: the first 56 numbers, then the later champions.
+pub const KINDS: i32 = 74
+pub fn kind_of(mesh: i32) -> i32 { if mesh < 56 { mesh } else { 56 + mesh - LATER } }
+pub fn mesh_of_kind(kind: i32) -> i32 { if kind < 56 { kind } else { LATER + kind - 56 } }
 /// Minions: `mesh_minion(kind 0..3, team 0..1)`.
 pub fn mesh_minion(kind: i32, team: i32) -> i32 { 30 + kind * 2 + team }
 /// Monsters 0..5: Grumblestone, Emberback, Wisp, Reedstalker, the Wyrm, Hollowhorn.

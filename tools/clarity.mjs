@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {open} from './harness.mjs'
 process.chdir(path.join(import.meta.dirname, '..'))
-const NAMES = ['Kessa', 'Mossgar', 'Ysmere', 'Veyra', 'Kindle', 'Thimble', 'Azhur', 'Tock', 'Halvard', 'Oolo']
+const NAMES = ['Kessa', 'Mossgar', 'Ysmere', 'Veyra', 'Kindle', 'Thimble', 'Azhur', 'Tock', 'Halvard', 'Oolo', 'Solenne', 'Vanda', 'Murmur']
 const o = {jobs: 2, size: '1280x720', seeds: '3,12,20,34,47,58', until: 900, each: 2, file: 'dist/index.html'}, words = []
 for (const a of process.argv.slice(2)) { const [k, v] = a.split('='); if (v === undefined) words.push(a); else o[k] = isNaN(v) ? v : +v }
 const [W, H] = o.size.split('x').map(Number)
