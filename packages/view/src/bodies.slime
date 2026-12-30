@@ -388,6 +388,11 @@ fn cue_of(b: Body, u: Unit, time: f32, i: i32) -> Cue {
     c.lift = u.lift
     c
 }
+/// Seen from low down a champion is large, or far away and tiny: a line as wide as from above would cover it.
+fn fine_line(t: Troupe, at: vec3, mine: bool) -> f32 {
+    let d = at - t.lens
+    let far = sqrt(dot3(d, d))
+    1.0 - t.low * (if mine { 0.55 } else { max(0.40 * ramp(11.0, 6.0, far), 0.65 * ramp(16.0, 34.0, far)) }) }
 /// How much something of this width at `at` stands between the lens and the champion it follows, or has the lens in it. Only seen from low down.
 fn in_way(t: Troupe, at: vec3, wide: f32) -> f32 {
     if t.low <= 0.0 { return 0.0 }
@@ -433,7 +438,7 @@ fn show(mut t: Troupe, i: usize, w: World, seat: i32, seen: bool, lit: bool) {
         a: on(b.at, b.size), b: vec4(sine(b.yaw), cosine(b.yaw), t.row.to_f32(), lean_of(slope * sat(1.0 - u.lift * 1.5))),
         tint: on(ink, coat + 0.99), fx: vec4(b.flash, b.gone, b.power, clear),
         foot: vec4(slope.x, slope.y, ring * u.grow, wide * u.grow), ring: on(circle, whose + 0.99 * live * b.show * (if mine { 1.0 } else { 1.0 - 0.5 * b.veil }) * (if me == b.team || b.team > 1 || hot || mine { 0.85 } else { 1.0 })),
-        who: if champ_of_mesh(b.mesh) >= 0 && (b.kind == K_CHAMP || b.kind == K_CHILD) { vec4((if foe { 0.5 } else { 0.0 }) + 0.05 * (i % 10usize).to_f32(), if mine { 1.0 } else { 0.0 }, live * line_of(t, i, foe), b.show) } else { vec4(0.0) }, seen: seen, lit: lit }
+        who: if champ_of_mesh(b.mesh) >= 0 && (b.kind == K_CHAMP || b.kind == K_CHILD) { vec4((if foe { 0.5 } else { 0.0 }) + 0.05 * (i % 10usize).to_f32(), if mine { 1.0 } else { 0.0 }, live * line_of(t, i, foe) * fine_line(t, b.at, mine), b.show) } else { vec4(0.0) }, seen: seen, lit: lit }
     t.thing_n += 1
 }
 

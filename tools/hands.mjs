@@ -61,6 +61,28 @@ go(424, 280); press(2); expect('right button buys a draught', only(BUY, 4))
 frame([down(27)]); frame([up(27)])
 if (x.page(game) !== 0) { failed++; console.log('FAIL Esc closes the shop') } else console.log('ok   Esc closes the shop')
 
+// ---- the same over the shoulder of one's champion
+/// The hand moves by this much while the pointer is caught, over `n` pictures.
+const turn = (dx, dy, n = 1) => { for (let i = 0; i < n; i++) { keys.data.set([dx, dy, 1], 922); frame() } keys.data.set([0, 0, 1], 922) }
+const tapped = k => { frame([down(k)]); frame([up(k)]) }
+const me = p => x.probe(game, 0, p), way = o => [o[3] - me(0), o[4] - me(1)]
+const heading = v => Math.atan2(v[0], v[1]), apart = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+const walks = key => { frame([down(key)]); for (let i = 0; i < 6; i++) frame(); const o = orders().filter(o => o[0] === MOVE); frame([up(key)]); frame(); orders(); return o.length ? heading(way(o.at(-1))) : NaN }
+const says = (what, good, more = '') => { if (!good) failed++; console.log(good ? 'ok  ' : 'FAIL', what, good ? '' : more) }
+moment(0)
+keys.data.set([0, 0, 1], 922); tapped('V'); for (let i = 0; i < 90; i++) frame(); orders()
+const on = walks('W'), back = walks('S'), left = walks('A'), right = walks('D')
+says('over the shoulder: W walks on, S back, A and D aside', apart(back, on + Math.PI) < .5 && apart(left, on + Math.PI / 2) < .5 && apart(right, on - Math.PI / 2) < .5, [on, back, left, right])
+turn(120, 0, 8); for (let i = 0; i < 20; i++) frame()
+const after = walks('W')
+says('the hand to the right turns the view to the right, and W goes there', Math.sin(on - after) > .1, [on, after])
+turn(-120, 0, 8); orders()
+tapped('Q'); { const o = orders(); says('Q casts at the cross', o.length === 1 && o[0][0] === CAST && o[0][1] === 0 && apart(heading(way(o[0])), on) < .6, JSON.stringify(o)) }
+moment(0); tapped('V'); for (let i = 0; i < 60; i++) frame(); orders()
+press(0); { const o = orders(); says('the left button never walks blindly: it attacks or does nothing', o.every(o => o[0] === HIT || o[0] === PROWL || o[0] === STOP), JSON.stringify(o)) }
+tapped('V'); keys.data.set([0, 0, 0], 922); for (let i = 0; i < 90; i++) frame(); orders()
+go(500, 480); press(2); expect('V again, and the right button walks as before', only(MOVE))
+
 // how much the fullest picture takes, and whether pictures leave anything behind
 moment(0)
 x.uproar(game, 0); frame([down(9)]); frame([], 0.4); const board = x.leaves(game); frame([up(9)]); frame([down('P')]); frame([], 0.4)
