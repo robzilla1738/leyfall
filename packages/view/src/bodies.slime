@@ -160,7 +160,28 @@ pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f3
     for i in 0usize..40usize { if t.husk[i].live { crumble(mut t, i, air, mut d, bones, dt) } }
     for team in 0..2 { ruins(mut t, w, team, air, mut d, bones) }
     for i in 0usize..128usize { let z = w.zones[i]
-        if z.live && z.look == 73 && (z.team == team || in_sight(w, z.pos, team)) { lie(mut t, z, mesh_extra(7, 1), air, mut d, bones) } }
+        if z.live && z.look == 73 && (z.team == team || in_sight(w, z.pos, team)) { lie(mut t, z, mesh_extra(7, 1), air, mut d, bones) }
+        if z.live && z.look == L_LURE && (z.team == team || in_sight(w, z.pos, team)) { bloom(mut t, z, mesh_extra(11, 0), air, mut d, bones) } }
+}
+/// A place whose body moves: Vanda's blossom opens, trembles, shuts and wilts. Its pose is told its age, when it shuts, how long it holds and when it is gone.
+fn bloom(mut t: Troupe, z: Zone, mesh: i32, air: Air, mut d: Deck, bones: i32) {
+    let at = vec3(z.pos.x, height(t.map, z.pos), z.pos.y)
+    if t.row >= ROWS || t.thing_n >= THINGS || !air.sees(at, 2.5) { return }
+    let mut c = cue()
+    c.time = air.time
+    c.charge = [z.age, z.fuse, z.a, z.life]
+    let r = skeleton(mesh)
+    let mut p = at_rest()
+    move_body(mesh, c, mut p)
+    let mut out = [vec4(0.0); 120]
+    rows(r, p, mut out)
+    for j in 0..r.n * 3 { d.put4(bones + t.row * 480 + j * 4, out[j.to_usize()]) }
+    let gone = ramp(z.life - 0.35, z.life, z.age)
+    let yaw = z.pos.x * 2.7 + z.pos.y
+    t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: gone > 0.0, a: on(at, z.radius / 1.5), b: vec4(sine(yaw), cosine(yaw), t.row.to_f32(), 0.0),
+        tint: on(team_ink(z.team), 0.99), fx: vec4(0.0, gone, 0.0, 1.0), foot: vec4(0.0, 0.0, 0.0, z.radius * 0.8), ring: vec4(0.0), who: vec4(0.0), seen: true, lit: true }
+    t.thing_n += 1
+    t.row += 1
 }
 /// A place with a body of its own, such as a trap that waits: it comes out of the ground and keeps still.
 fn lie(mut t: Troupe, z: Zone, mesh: i32, air: Air, mut d: Deck, bones: i32) {

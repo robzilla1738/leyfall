@@ -1,13 +1,901 @@
-//! Vanda, the Orchid Blade. Not made yet: Veyra underneath.
+//! 11 · Vanda, the Orchid Blade. Shut, she is an orchid as tall as a man: three pale sepals, two broad petals, a lip with a drop of
+//! nectar. Open, she is a mantis: the petals fall back into a skirt over four stalks, a straight thin body rises out of them, and what
+//! looked like the heart of the flower unfolds into two scythes of plum glass.
+//! The five petals are leaves of one drawing (`outline`), held in five ways: `SKIRT`, `BLOOM`, `FLARE`, `STREAM` and `BUD`.
 use kit.*
 use wire.*
 use sculpt.*
 use crate.rig.*
-use crate.veyra.{rig as old_rig, body as old_body, other as old_other, pose as old_pose, TALL as OLD_TALL, FACE_AT as OLD_FACE_AT}
 
-pub fn rig() -> Rig { old_rig() }
-pub fn body(mut s: Shape) { old_body(mut s) }
-pub fn other(k: i32, mut s: Shape) { old_other(k, mut s) }
-pub fn pose(c: Cue, mut p: Pose) { old_pose(c, mut p) }
-pub const TALL: f32 = OLD_TALL
-pub const FACE_AT: vec3 = OLD_FACE_AT
+// singles
+const ROOT: i32 = 0
+const HIPS: i32 = 1
+const REAR: i32 = 2      // the hind body, curled up under the back petal
+const STEM: i32 = 3      // the long upright breast
+const HEAD: i32 = 4
+const LIP: i32 = 5
+const DROP: i32 = 6      // nectar
+const BACK: i32 = 7      // the petal behind her, in two halves
+const THREAD: i32 = 9    // roots that trail: three
+// pairs, left first
+const ARM: i32 = 12
+const FORE: i32 = 14
+const SCYTHE: i32 = 16
+const FEELER: i32 = 18
+const FRONT: i32 = 20    // a front leg: hip, knee, foot
+const HIND: i32 = 26     // a hind leg
+const SIDE: i32 = 32     // the broad petals, in two halves
+const LOW: i32 = 36      // the lower ones
+
+const SHOULDER: vec3 = vec3(0.110, 1.560, 0.060)
+const ELBOW: vec3 = vec3(0.265, 1.205, 0.170)
+const WRIST: vec3 = vec3(0.285, 1.640, 0.400)
+const F_HIP: vec3 = vec3(0.065, 0.850, 0.070)
+const F_KNEE: vec3 = vec3(0.330, 0.985, 0.310)
+const F_FOOT: vec3 = vec3(0.480, 0.0, 0.500)
+const H_HIP: vec3 = vec3(0.065, 0.850, -0.060)
+const H_KNEE: vec3 = vec3(0.370, 1.010, -0.330)
+const H_FOOT: vec3 = vec3(0.540, 0.0, -0.560)
+const BROW: vec3 = vec3(0.055, 1.905, 0.165)       // where a feeler grows
+const SIDE_AT: vec3 = vec3(0.070, 0.980, -0.040)
+const LOW_AT: vec3 = vec3(0.060, 0.910, -0.060)
+const BACK_AT: vec3 = vec3(0.0, 1.000, -0.110)
+const LIP_AT: vec3 = vec3(0.0, 1.560, 0.130)
+const TRAIL: [vec4; 5] = [vec4(0.0, 0.840, -0.300, 0.030), vec4(0.050, 0.420, -0.640, 0.024), vec4(-0.030, 0.090, -1.020, 0.019), vec4(0.060, 0.030, -1.420, 0.014), vec4(-0.010, 0.030, -1.850, 0.003)]
+
+// what she may be doing (sim.A_*)
+const A_IDLE: i32 = 0
+const A_RUN: i32 = 1
+const A_ATTACK: i32 = 2
+const A_Q: i32 = 3
+const A_W: i32 = 4
+const A_E: i32 = 5
+const A_R: i32 = 6
+const A_HELD: i32 = 7
+const A_DEATH: i32 = 8
+const A_HOME: i32 = 9
+const A_JOY: i32 = 10
+const A_SPAWN: i32 = 11
+const A_BLINK: i32 = 12
+
+const DEG: f32 = 0.017453293
+fn pointing(az: f32, el: f32) -> vec3 { let a = az * DEG
+    let e = el * DEG
+    vec3(sine(a) * cosine(e), sine(e), cosine(a) * cosine(e)) }
+/// The turn that takes a leaf drawn along +y with its face to +z so that it grows along `d` and faces `n`.
+fn holding(d: vec3, n: vec3) -> vec4 { facing(n - d * dot3(n, d), d) }
+
+// ---------------------------------------------------------------- one petal
+/// Half as wide as `wide` says at its widest. `sharp` draws the tip to a point, `claw` narrows the root, both 0..1. `cup` lifts the sides toward
+/// the face, `roll` bends the tip away from it, both as shares of its size. `frill` waves the rim.
+@copy
+struct Leaf { long: f32, wide: f32, sharp: f32, claw: f32, cup: f32, roll: f32, frill: f32, waves: f32 }
+const BROAD: Leaf = Leaf { long: 1.16, wide: 0.53, sharp: 0.05, claw: 0.55, cup: 0.22, roll: 0.16, frill: 0.030, waves: 5.0 }
+const SEPAL: Leaf = Leaf { long: 1.08, wide: 0.30, sharp: 0.50, claw: 0.25, cup: 0.38, roll: 0.20, frill: 0.018, waves: 4.0 }
+const CREST: Leaf = Leaf { long: 1.26, wide: 0.37, sharp: 0.45, claw: 0.30, cup: 0.34, roll: 0.20, frill: 0.020, waves: 4.0 }
+const APRON: Leaf = Leaf { long: 0.66, wide: 0.22, sharp: 0.55, claw: 0.20, cup: 0.40, roll: 0.30, frill: 0.012, waves: 3.0 }
+const MANTLE: Leaf = Leaf { long: 0.66, wide: 0.205, sharp: 0.45, claw: 0.25, cup: -0.35, roll: 0.22, frill: 0.012, waves: 3.0 }
+const RUFF: Leaf = Leaf { long: 0.42, wide: 0.150, sharp: 0.40, claw: 0.35, cup: 0.45, roll: 0.22, frill: 0.014, waves: 3.0 }
+/// The heart of a petal hangs on the line from its root; `a` runs from the root (-1) up one side, over the tip (0) and down the other (1), `v` from
+/// the root (0) to the rim (1).
+fn place_on(l: Leaf, a: f32, v: f32) -> vec3 {
+    let f = a * PI
+    let h = pow(abs(sine(f * 0.5)) + 0.0001, l.sharp)
+    let k = pow(abs(cosine(f * 0.5)) + 0.0001, l.claw)
+    let x = sine(f) * h * k * (1.0 + 0.45 * l.sharp + 0.30 * l.claw) * v
+    let y = (1.0 + cosine(f)) * 0.5 * v
+    let fold = 1.0 - ramp(0.0, 0.22, abs(x))
+    vec3(l.wide * x, l.long * y, l.cup * l.wide * x * x - l.roll * l.long * y * y - 0.045 * l.wide * fold * (1.0 - v * 0.6) + l.frill * sine(a * l.waves * PI) * v * v * v)
+}
+/// Lays a petal down: `rows` says how far out each row of corners lies; two rows close together with different inks draw a clean band.
+/// It hangs on `chain` bones from `bone` on, every `step`th.
+fn petal(mut s: Shape, l: Leaf, at: vec3, q: vec4, nu: i32, rows: [f32], over: [u32], below: [u32], bone: i32, chain: i32, step: i32, g: Glaze, h: Glaze) {
+    let nv = rows.len().to_i32()
+    for f in 0..2 { let first = s.count()
+        let look = if f == 0 { g } else { h }
+        let out = if f == 0 { 1.0 } else { -1.0 }
+        for j in 0..nv { let v = rows[j.to_usize()]
+            let ink = ink3(if f == 0 { over[j.to_usize()] } else { below[j.to_usize()] })
+            // the last row is a line of light all round
+            let rim = j >= nv - 2
+            for i in 0..nu + 1 { let a = (2.0 * i.to_f32() / nu.to_f32() - 1.0) * 0.94
+                let p = place_on(l, a, v)
+                // it looks where the faces round the corner look, not where the curve would
+                let e = 1.88 / nu.to_f32()
+                let w = max(v, 0.03)
+                let du = place_on(l, min(a + e, 0.94), w) - place_on(l, max(a - e, -0.94), w)
+                let dv = place_on(l, a, rows[min(j + 1, nv - 1).to_usize()]) - place_on(l, a, rows[max(j - 1, 0).to_usize()])
+                let n = dir3(cross3(du, dv)) * out
+                let c = carried(bone, chain, step, p.y / l.long)
+                let shade = 0.60 + 0.40 * ramp(0.05, 0.45, v)
+                s.stand(at + qrot(q, p + n * (0.006 * (1.0 - ramp(0.9, 1.0, v)))), qrot(q, n), Look { ink: ink, gloss: look.gloss, glow: if rim { 0.10 } else { look.glow }, thin: look.thin, mat: look.mat }, shade, 0.16 * v * v, c.bones, c.shares) } }
+        for j in 0..nv - 1 { for i in 0..nu { let a = first + j * (nu + 1) + i
+            if f == 0 { s.quad(a, a + 1, a + nu + 2, a + nu + 1) } else { s.quad(a, a + nu + 1, a + nu + 2, a + 1) } } } }
+}
+
+pub fn rig() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(ROOT, 0.0, 0.88, 0.0)
+    r.joint(HIPS, 0.0, 0.90, -0.10)
+    r.joint(HIPS, 0.0, 0.95, 0.01)
+    r.joint(STEM, 0.0, 1.70, 0.09)
+    r.joint(STEM, LIP_AT.x, LIP_AT.y, LIP_AT.z)
+    r.joint(LIP, 0.0, 1.415, 0.485)
+    r.joint(HIPS, BACK_AT.x, BACK_AT.y, BACK_AT.z)
+    let q = holding(BACK_WAY, BACK_FACE)
+    let b = BACK_AT + qrot(q, vec3(0.0, CREST.long * 0.5, 0.0))
+    r.joint(BACK, b.x, b.y, b.z)
+    r.joint(REAR, TRAIL[0].x, TRAIL[0].y, TRAIL[0].z)
+    r.joint(THREAD, TRAIL[1].x, TRAIL[1].y, TRAIL[1].z)
+    r.joint(THREAD + 1, TRAIL[2].x, TRAIL[2].y, TRAIL[2].z)
+    r.pair(STEM, SHOULDER.x, SHOULDER.y, SHOULDER.z)
+    r.pair(ARM, ELBOW.x, ELBOW.y, ELBOW.z)
+    r.pair(FORE, WRIST.x, WRIST.y, WRIST.z)
+    r.pair(HEAD, BROW.x, BROW.y, BROW.z)
+    r.pair(HIPS, F_HIP.x, F_HIP.y, F_HIP.z)
+    r.pair(FRONT, F_KNEE.x, F_KNEE.y, F_KNEE.z)
+    r.pair(FRONT + 2, F_FOOT.x, F_FOOT.y, F_FOOT.z)
+    r.pair(HIPS, H_HIP.x, H_HIP.y, H_HIP.z)
+    r.pair(HIND, H_KNEE.x, H_KNEE.y, H_KNEE.z)
+    r.pair(HIND + 2, H_FOOT.x, H_FOOT.y, H_FOOT.z)
+    let qs = holding(SIDE_WAY, SIDE_FACE)
+    let m = SIDE_AT + qrot(qs, vec3(0.0, BROAD.long * 0.5, 0.0))
+    r.pair(HIPS, SIDE_AT.x, SIDE_AT.y, SIDE_AT.z)
+    r.pair(SIDE, m.x, m.y, m.z)
+    let ql = holding(LOW_WAY, LOW_FACE)
+    let k = LOW_AT + qrot(ql, vec3(0.0, SEPAL.long * 0.5, 0.0))
+    r.pair(HIPS, LOW_AT.x, LOW_AT.y, LOW_AT.z)
+    r.pair(LOW, k.x, k.y, k.z)
+    r }
+// how the petals lie at rest, in the model: the open flower
+const SIDE_WAY: vec3 = vec3(0.900, 0.420, 0.120)
+const SIDE_FACE: vec3 = vec3(0.0, 0.350, 0.940)
+const LOW_WAY: vec3 = vec3(0.720, -0.640, 0.260)
+const LOW_FACE: vec3 = vec3(0.0, 0.450, 0.890)
+const BACK_WAY: vec3 = vec3(0.0, 0.950, -0.310)
+const BACK_FACE: vec3 = vec3(0.0, 0.310, 0.950)
+
+const CREAM: u32 = 0xfbf0dcu32
+const ROSE: u32 = 0xe58fb0u32
+const PLUM: u32 = 0x3b1446u32
+const STALK: u32 = 0x9aa36cu32
+const MOON: u32 = 0xdfe8ffu32
+const NECTAR: u32 = 0xffb02eu32
+const HOT: u32 = 0xff5fa8u32       // the edges of the scythes
+
+// rows and inks of the great petals
+const ROWS: [f32; 10] = [0.05, 0.26, 0.54, 0.71, 0.775, 0.782, 0.86, 0.962, 0.970, 1.0]
+const OVER: [u32; 10] = [0xe8d8a8u32, 0xfdf3e2u32, 0xf6c6ccu32, 0xdf7fa8u32, 0xc25a92u32, 0x6a2466u32, 0x3a1448u32, 0x1c0828u32, 0xf2a6cau32, 0xf8c4dcu32]
+const BELOW: [u32; 10] = [0xc8c08cu32, 0xe9dcc8u32, 0xdaaabau32, 0xa85e90u32, 0x7c3a74u32, 0x4c1c58u32, 0x34123fu32, 0x1c0828u32, 0xd88cb4u32, 0xe8a8c8u32]
+/// The same in fewer rows, for the small ones.
+const FEW: [f32; 7] = [0.05, 0.45, 0.74, 0.75, 0.945, 0.955, 1.0]
+const FEW_OVER: [u32; 7] = [0xe8d8a8u32, 0xf9dcd2u32, 0xd06a9cu32, 0x5c1f5cu32, 0x240c32u32, 0xf2a6cau32, 0xf8c4dcu32]
+const FEW_BELOW: [u32; 7] = [0xc8c08cu32, 0xd8b0b8u32, 0x8c4080u32, 0x4c1c58u32, 0x240c32u32, 0xd88cb4u32, 0xe8a8c8u32]
+
+pub fn body(mut s: Shape) {
+    let mut c = clay(0.0115, ARM)
+    let skin = glaze(CREAM, M_PORCELAIN, STEM).glossy(0.35)
+    // ---- the straight breast, and the hind body that curls up behind it
+    c.add(tube([vec4(0.0, 0.880, -0.030, 0.088), vec4(0.0, 1.060, 0.005, 0.060), vec4(0.0, 1.320, 0.035, 0.056), vec4(0.0, 1.530, 0.055, 0.092), vec4(0.0, 1.690, 0.085, 0.040)]), skin.fade(0xf6cfd0u32, 0.35, 0.9))
+    c.add(egg(vec3(0.0, 0.900, -0.020), vec3(0.105, 0.085, 0.120)).melt(0.05), glaze(0xd9c48cu32, M_PLAIN, HIPS))
+    c.add(tube([vec4(0.0, 0.890, -0.090, 0.085), vec4(0.0, 0.850, -0.260, 0.120), vec4(0.0, 0.900, -0.450, 0.105), vec4(0.0, 1.050, -0.590, 0.055), vec4(0.0, 1.170, -0.620, 0.008)]).ringed(7.0, 0.10).melt(0.03), glaze(0xf2dcc6u32, M_PLAIN, REAR).fade(0xb0487eu32, 0.30, 1.0))
+    // ---- a small three-cornered head
+    let face = glaze(CREAM, M_PORCELAIN, HEAD).glossy(0.4)
+    c.add(egg(vec3(0.0, 1.860, 0.135), vec3(0.135, 0.085, 0.100)), face)
+    c.add(limb(vec3(0.0, 1.690, 0.085), vec3(0.0, 1.815, 0.115), 0.040, 0.046).melt(0.03), face)
+    c.add(tube([vec4(0.0, 1.845, 0.170, 0.080), vec4(0.0, 1.750, 0.222, 0.054), vec4(0.0, 1.664, 0.250, 0.018)]).melt(0.05), face.fade(0xe07a9cu32, 0.45, 1.0))
+    c.twin = true
+    c.add(limb(vec3(0.060, 1.865, 0.140), vec3(0.185, 1.925, 0.130), 0.070, 0.074).melt(0.05), face)
+    // a blush under the eyes, and the dark line of the brow running down into the mouth
+    c.paint(tube([vec4(0.205, 1.990, 0.200, 0.030), vec4(0.090, 1.900, 0.235, 0.026), vec4(0.020, 1.800, 0.250, 0.018), vec4(0.0, 1.690, 0.262, 0.020)]), glaze(0x6a2466u32, M_PORCELAIN, HEAD).glossy(0.5), 1.0)
+    // ---- arms: the upper part is a stalk
+    c.add(limb(SHOULDER, ELBOW, 0.048, 0.030).melt(0.03).grip(0.10), glaze(0xf6dccau32, M_PLAIN, ARM))
+    c.add(limb(ELBOW, WRIST, 0.032, 0.026).melt(0.012), glaze(0xf0c0c6u32, M_PLAIN, FORE))
+    c.twin = false
+    c.fire(mut s, 2600)
+
+    let half = s.mark()
+    let g = glaze(CREAM, M_PETAL, SIDE).glossy(0.25).sheer(0.45)
+    petal(mut s, BROAD, SIDE_AT, holding(SIDE_WAY, SIDE_FACE), 20, ROWS, OVER, BELOW, SIDE, 2, 2, g, g)
+    petal(mut s, SEPAL, LOW_AT, holding(LOW_WAY, LOW_FACE), 16, ROWS, OVER, BELOW, LOW, 2, 2, g, g)
+    petal(mut s, APRON, vec3(0.045, 0.930, 0.060), holding(pointing(38.0, -46.0), pointing(30.0, 42.0)), 12, FEW, FEW_OVER, FEW_BELOW, HIPS, 1, 1, g, g)
+    // two that fall from the shoulders, and two that stand up round the neck
+    petal(mut s, MANTLE, vec3(0.045, 1.625, -0.005), holding(pointing(148.0, -52.0), pointing(136.0, 36.0)), 12, FEW, FEW_OVER, FEW_BELOW, STEM, 1, 1, g, g)
+    petal(mut s, RUFF, vec3(0.050, 1.575, 0.020), holding(pointing(104.0, 46.0), pointing(8.0, 24.0)), 12, [0.05, 0.30, 0.66, 0.93, 0.945, 1.0],
+        [0xffc060u32, 0xf0709cu32, 0xc42c78u32, 0x8c1860u32, 0xff9ccau32, 0xffc4deu32], [0xd89a68u32, 0xc45c88u32, 0x8c3070u32, 0x5c1450u32, 0xe884b4u32, 0xffc4deu32], STEM, 1, 1, g, g)
+    arm(mut s)
+    leg(mut s, FRONT, F_HIP, F_KNEE, F_FOOT)
+    leg(mut s, HIND, H_HIP, H_KNEE, H_FOOT)
+    feeler(mut s)
+    // moonstones: pale below, violet in the depth, a slit of night in each; a dark lid makes them hunt
+    let eye = s.mark()
+    let e3 = vec3(0.092, 0.150, 0.094)
+    ball(mut s, vec3(0.0), e3, glaze(MOON, M_PORCELAIN, HEAD).glossy(1.0).lit(0.15), 14, 10)
+    s.brush(eye, |d| { let pale = ramp(-0.4, 0.95, dot3(d.n, dir3(vec3(-0.15, -0.35, 1.0))))
+        Dab { look: Look { ink: blend3(ink3(0x4a34a4u32), ink3(0xc4d0ffu32), pale * pale), glow: 0.05 + 0.17 * pale, ..d.look }, ..d } })
+    ball(mut s, vec3(-0.006, -0.030, 0.083), vec3(0.012, 0.060, 0.016), glaze(0x1c0f38u32, M_VELVET, HEAD), 8, 6)
+    lid(mut s, e3 * 1.06, dir3(vec3(-0.75, 1.0, 0.22)), 1.12, glaze(0x4a1a58u32, M_PORCELAIN, HEAD).glossy(0.6))
+    s.place(eye, vec3(0.200, 1.945, 0.158), euler(-0.02, 0.34, -0.62), 1.0)
+    s.mirror(half, ARM)
+    petal(mut s, CREST, BACK_AT, holding(BACK_WAY, BACK_FACE), 16, ROWS, OVER, BELOW, BACK, 2, 1, g, g)
+    lip(mut s)
+    // three small eyes on the forehead, in the colour of her side
+    for i in 0..3 { let x = (i - 1).to_f32()
+        s.stud(vec3(0.034 * x, 1.898 + 0.026 * (1.0 - abs(x)), 0.196 - 0.012 * (1.0 - abs(x))), vec3(0.2 * x, 0.55, 1.0), 0.015, 0.014, glaze(0xffffffu32, M_CORE, HEAD).lit(1.0), 6) }
+    threads(mut s)
+}
+/// The cap of an egg round `axis`, `wide` radians from its middle to its rim: an eyelid.
+fn lid(mut s: Shape, r: vec3, axis: vec3, wide: f32, g: Glaze) {
+    let q = arc(vec3(0.0, 1.0, 0.0), axis)
+    let first = s.count()
+    for i in 0..4 { let a = wide * i.to_f32() / 3.0
+        for k in 0..15 { let b = k.to_f32() / 14.0 * TAU
+            let u = qrot(q, vec3(sine(a) * sine(b), cosine(a), sine(a) * cosine(b)))
+            s.stand(vec3(u.x * r.x, u.y * r.y, u.z * r.z), dir3(vec3(u.x / r.x, u.y / r.y, u.z / r.z)), look_of(g), 1.0, 0.0, vec4(g.bone.to_f32(), 0.0, 0.0, 0.0), vec4(1.0, 0.0, 0.0, 0.0)) } }
+    for i in 0..3 { for k in 0..14 { let a = first + i * 15 + k
+        s.quad(a, a + 15, a + 16, a + 1) } }
+}
+/// The lip: three lobes, dark and hot against all the cream, with a throat of gold and a drop of nectar on it.
+const TONGUE: Leaf = Leaf { long: 0.46, wide: 0.25, sharp: 0.0, claw: 0.40, cup: 0.10, roll: 0.42, frill: 0.045, waves: 5.0 }
+fn lip(mut s: Shape) {
+    let q = holding(pointing(0.0, 4.0), pointing(0.0, 88.0))
+    let g = glaze(0xb0246cu32, M_PETAL, LIP).glossy(0.45).sheer(0.2).lit(0.06)
+    petal(mut s, TONGUE, LIP_AT, q, 20, [0.06, 0.26, 0.34, 0.35, 0.60, 0.80, 0.93, 0.94, 1.0], [0xffc648u32, 0xffb53cu32, 0xf08a4cu32, 0xb8245eu32, 0xc42c78u32, 0xa01c68u32, 0x6c1254u32, 0xff9ccau32, 0xffc4deu32],
+        [0xd8a050u32, 0xd89a68u32, 0xc06a6cu32, 0xa04878u32, 0x8c3070u32, 0x6c1c58u32, 0x4c1048u32, 0xe884b4u32, 0xffc4deu32], LIP, 1, 1, g, g)
+    ball(mut s, vec3(0.0, 1.415, 0.505), vec3(0.036, 0.044, 0.036), glaze(NECTAR, M_PORCELAIN, DROP).glossy(1.0).lit(0.95), 10, 7)
+    s.rod([vec4(0.0, 1.500, 0.480, 0.006), vec4(0.0, 1.455, 0.503, 0.010), vec4(0.0, 1.430, 0.505, 0.022)], glaze(NECTAR, M_PORCELAIN, DROP).glossy(1.0).lit(0.8), 6, 3)
+}
+/// A petal along the outside of the forearm, and folded in behind it the scythe. Shut, one sees the petal only.
+fn arm(mut s: Shape) {
+    let up = dir3(WRIST - ELBOW)
+    let g = glaze(CREAM, M_PETAL, FORE).glossy(0.25).sheer(0.4)
+    petal(mut s, Leaf { long: 0.74, wide: 0.175, sharp: 0.35, claw: 0.10, cup: -0.45, roll: 0.10, frill: 0.008, waves: 3.0 }, ELBOW - up * 0.10 + vec3(0.034, 0.0, 0.020), holding(up, vec3(0.80, 0.05, 0.60)), 12,
+        [0.04, 0.34, 0.62, 0.78, 0.79, 0.93, 0.94, 1.0], [0xf2dcb4u32, 0xfdf0e0u32, 0xf3b8c6u32, 0xd8709eu32, 0x6a2466u32, 0x2c0f3au32, 0xf7b4d2u32, 0xffd0e4u32],
+        [0xd8c0a0u32, 0xe9ccc4u32, 0xcf8cacu32, 0x9c4a84u32, 0x54205cu32, 0x2c0f3au32, 0xe79cc0u32, 0xf4b8d4u32], FORE, 1, 1, g, g)
+    let glass = glaze(0x5a1a68u32, M_GLASS, SCYTHE).glossy(0.9).lit(0.18).fade(0x2c0a3cu32, 0.2, 0.9)
+    let edge = glaze(HOT, M_RUNE, SCYTHE).lit(0.75)
+    s.blade(CURVE, vec3(0.0, 0.0, -1.0), 0.030, 0.24, glass, edge, 14)
+    // the knuckle it turns on, and the thorns that hold what it catches
+    s.stud(WRIST, vec3(1.0, 0.0, 0.1), 0.044, 0.040, glaze(PLUM, M_PORCELAIN, SCYTHE), 8)
+    s.stud(WRIST, vec3(-1.0, 0.0, 0.1), 0.044, 0.040, glaze(PLUM, M_PORCELAIN, SCYTHE), 8)
+    for i in 0..5 { let u = 0.16 + 0.17 * i.to_f32()
+        let p = ELBOW + (WRIST - ELBOW) * u
+        s.rod([vec4(p.x, p.y, p.z, 0.014), vec4(p.x - 0.012, p.y + 0.030, p.z + 0.085 + 0.02 * u, 0.001)], glaze(PLUM, M_PORCELAIN, FORE), 4, 1) }
+    for i in 0..6 { let u = 0.12 + 0.12 * i.to_f32()
+        let q = curve(CURVE, u)
+        let t = dir3(curve(CURVE, u + 0.03).xyz - q.xyz)
+        let e = dir3(vec3(0.0, 0.0, -1.0) + t * t.z)
+        s.gem(q.xyz + e * (q.w * 0.86), q.xyz + e * (q.w + 0.050) + t * 0.030, 0.013, 4, 0.9, glaze(HOT, M_RUNE, SCYTHE).lit(0.6), i.to_u32()) }
+}
+/// The line of a scythe from the wrist down, with half its breadth.
+const CURVE: [vec4; 6] = [vec4(0.285, 1.640, 0.400, 0.046), vec4(0.290, 1.490, 0.560, 0.096), vec4(0.288, 1.200, 0.655, 0.120), vec4(0.280, 0.880, 0.610, 0.100), vec4(0.268, 0.610, 0.440, 0.058), vec4(0.258, 0.450, 0.200, 0.002)]
+/// A stalk of two parts with a small petal on the upper one.
+fn leg(mut s: Shape, bone: i32, hip: vec3, knee: vec3, foot: vec3) {
+    let up = glaze(0xc9bd84u32, M_PLAIN, bone).fade(STALK, 0.2, 0.9)
+    s.rod([vec4(hip.x, hip.y, hip.z, 0.046), vec4((hip.x + knee.x) * 0.5, (hip.y + knee.y) * 0.5 + 0.03, (hip.z + knee.z) * 0.5, 0.040), vec4(knee.x, knee.y, knee.z, 0.030)], up, 7, 5)
+    let low = glaze(STALK, M_PLAIN, bone + 2).fade(0x4a2350u32, 0.25, 0.85)
+    let m = knee + (foot - knee) * 0.5
+    s.rod([vec4(knee.x, knee.y, knee.z, 0.034), vec4(knee.x + (m.x - knee.x) * 1.35, (knee.y + m.y) * 0.5, knee.z + (m.z - knee.z) * 1.35, 0.029), vec4(m.x + 0.02, m.y - 0.10, m.z + 0.02 * foot.z, 0.021), vec4(foot.x, foot.y + 0.012, foot.z, 0.012)], low, 6, 9)
+    // a foot like two small hooks
+    for k in 0..2 { let o = k.to_f32() * 2.0 - 1.0
+        s.rod([vec4(foot.x, foot.y + 0.016, foot.z, 0.010), vec4(foot.x + 0.045 + 0.02 * o, 0.022, foot.z + 0.045 * o, 0.007), vec4(foot.x + 0.075 + 0.03 * o, 0.002, foot.z + 0.085 * o, 0.001)], glaze(0x4a2350u32, M_PLAIN, bone + 4), 5, 3) }
+    let d = dir3(knee - hip)
+    let g = glaze(CREAM, M_PETAL, bone).glossy(0.25).sheer(0.4)
+    petal(mut s, Leaf { long: 0.44, wide: 0.115, sharp: 0.35, claw: 0.30, cup: -0.5, roll: 0.05, frill: 0.006, waves: 3.0 }, hip + d * 0.09 + vec3(0.0, 0.020, 0.0), holding(d, vec3(0.25, 1.0, 0.0)), 8, FEW, FEW_OVER, FEW_BELOW, bone, 1, 1, g, g)
+}
+/// A feeler like a fern, thin and swept back.
+fn feeler(mut s: Shape) {
+    let line = [vec4(BROW.x, BROW.y, BROW.z, 0.018), vec4(0.120, 2.090, 0.215, 0.015), vec4(0.235, 2.245, 0.100, 0.012), vec4(0.390, 2.270, -0.150, 0.008), vec4(0.560, 2.160, -0.400, 0.001)]
+    s.rod(line, glaze(0x7a3a78u32, M_BONE, FEELER).fade(0xe08cb0u32, 0.2, 0.9).swaying(0.5), 4, 9)
+    for i in 0..15 { let u = 0.14 + 0.82 * i.to_f32() / 14.0
+        let q = curve(line, u)
+        let t = dir3(curve(line, min(u + 0.03, 1.0)).xyz - curve(line, max(u - 0.03, 0.0)).xyz)
+        let front = dir3(vec3(0.35, 0.80, 0.45) - t * dot3(vec3(0.35, 0.80, 0.45), t))
+        let x = cross3(t, front)
+        let long = 0.115 * sqrt(sat(sine(pow(u, 0.9) * PI) + 0.06))
+        for k in 0..2 { let o = 1.0 - 2.0 * k.to_f32()
+            s.vane(V_TONGUE, q.xyz, x * o + t * 0.8, front, long, 0.040, 0.10, glaze(0xe7a0bcu32, M_FUR, FEELER).fade(0xffe9dcu32, 0.2, 0.9).swaying(0.5 * u), 1) } }
+}
+/// The roots she pulls after her: three strands that never lie quite together.
+fn threads(mut s: Shape) {
+    for k in 0..3 { let f = k.to_f32()
+        let a = f * 2.1 + 0.4
+        let mut line = TRAIL
+        for i in 1usize..5usize { let r = 0.050 + 0.020 * i.to_f32()
+            line[i] = vec4(line[i].x + r * sine(a + 0.9 * i.to_f32()), max(line[i].y + r * 0.6 * cosine(a + 0.9 * i.to_f32()), 0.012), line[i].z + 0.13 * f, line[i].w * (1.0 - 0.18 * f)) }
+        s.rod(line, glaze(0xb9c2a4u32, M_PLAIN, THREAD).chained(3, 1).fade(0x7f9a5cu32, 0.55, 1.0).swaying(0.35), 5, 12) }
+}
+
+// ---------------------------------------------------------------- the blossom of Lure
+/// 0: the blossom. 1: the seed it comes from.
+pub fn other(k: i32, mut s: Shape) { if k == 0 { blossom(mut s) } else { seed(mut s) } }
+const HEART: i32 = 1
+const JAWS: i32 = 2      // five petals in two halves
+const THREADS: i32 = 12  // five stamens
+const JAW: Leaf = Leaf { long: 1.36, wide: 0.70, sharp: 0.30, claw: 0.12, cup: 0.20, roll: -0.10, frill: 0.045, waves: 3.0 }
+const CALYX: Leaf = Leaf { long: 0.92, wide: 0.30, sharp: 0.60, claw: 0.10, cup: 0.25, roll: 0.10, frill: 0.0, waves: 3.0 }
+fn jaw_az(i: i32) -> f32 { 72.0 * i.to_f32() + 36.0 }
+fn jaw_at(i: i32) -> vec3 { pointing(jaw_az(i), 0.0) * 0.17 + vec3(0.0, 0.10 + 0.012 * (i % 2).to_f32(), 0.0) }
+fn jaw_way(i: i32) -> vec4 { holding(pointing(jaw_az(i), 9.0), vec3(0.0, 1.0, 0.0)) }
+pub fn blossom_rig() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(ROOT, 0.0, 0.05, 0.0)
+    for i in 0..5 { let a = jaw_at(i)
+        let b = a + qrot(jaw_way(i), vec3(0.0, JAW.long * 0.5, 0.0))
+        r.joint(ROOT, a.x, a.y, a.z)
+        r.joint(JAWS + i * 2, b.x, b.y, b.z) }
+    for i in 0..5 { let d = pointing(jaw_az(i) + 36.0, 0.0) * 0.07
+        r.joint(HEART, d.x, 0.16, d.z) }
+    r }
+/// Lies open as wide as it bites: a golden throat, flesh of rose, and a rim of thorns that close like fingers.
+fn blossom(mut s: Shape) {
+    let g = glaze(ROSE, M_PETAL, ROOT).glossy(0.35).sheer(0.35)
+    for i in 0..5 { let bone = JAWS + i * 2
+        petal(mut s, JAW, jaw_at(i), jaw_way(i), 12, [0.06, 0.28, 0.56, 0.78, 0.79, 1.0], [0xffd86au32, 0xff9a6cu32, 0xe8488cu32, 0xf6b6c6u32, 0x7a1c6cu32, 0x34103eu32],
+            [0xb8b070u32, 0xb0a070u32, 0x9c5478u32, 0x8c3a78u32, 0x5a1c5eu32, 0x34103eu32], bone, 2, 1, g, g)
+        // thorns along the rim, and freckles that lead inwards
+        for k in 0..8 { let a = -0.63 + 0.18 * k.to_f32()
+            let p = place_on(JAW, a, 0.985)
+            let o = place_on(JAW, a, 0.80)
+            let out = dir3(p - o)
+            let c = carried(bone, 2, 1, p.y / JAW.long)
+            let near = if c.shares.x > 0.5 { bone } else { bone + 1 }
+            let q = jaw_way(i)
+            let root = jaw_at(i) + qrot(q, p)
+            let tip = jaw_at(i) + qrot(q, p + out * 0.13 + vec3(0.0, 0.0, 0.15))
+            s.rod([vec4(root.x, root.y, root.z, 0.017), vec4(tip.x, tip.y, tip.z, 0.001)], glaze(0x6a1c62u32, M_BONE, near).fade(0xffd9e8u32, 0.1, 0.8).lit(0.15), 3, 1) }
+        // a green leaf under every gap
+        petal(mut s, CALYX, vec3(0.0, 0.035, 0.0), holding(pointing(jaw_az(i) + 36.0, 3.0), vec3(0.0, 1.0, 0.0)), 6, [0.10, 0.70, 0.94, 1.0], [0x3c5a2cu32, 0x6d9a3cu32, 0xa8cc5cu32, 0xd8f09au32], [0x2c4424u32, 0x3c5a2cu32, 0x4c6c34u32, 0x6d9a3cu32], ROOT, 1, 1, g.of(M_PETAL), g)
+        // stamens with a drop on each
+        let d = pointing(jaw_az(i) + 36.0, 0.0)
+        let e = d * 0.07
+        s.rod([vec4(e.x, 0.14, e.z, 0.018), vec4(d.x * 0.14, 0.34, d.z * 0.14, 0.012), vec4(d.x * 0.26, 0.47, d.z * 0.26, 0.009)], glaze(0xf4d8a0u32, M_PLAIN, THREADS + i).lit(0.2), 4, 3)
+        ball(mut s, vec3(d.x * 0.27, 0.49, d.z * 0.27), vec3(0.042, 0.050, 0.042), glaze(NECTAR, M_PORCELAIN, THREADS + i).glossy(1.0).lit(0.9), 6, 4) }
+    s.turned(vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), [vec2(0.30, 0.02), vec2(0.27, 0.14), vec2(0.20, 0.17), vec2(0.13, 0.12), vec2(0.0, 0.11)], 12, glaze(0xffb63cu32, M_PORCELAIN, HEART).glossy(1.0).lit(0.8))
+}
+/// Told by `charge`: its age, when it shuts, how long it holds, and when it is gone. Without any it lies open.
+pub fn blossom_pose(c: Cue, mut p: Pose) { let r = blossom_rig()
+    let known = c.charge[1] > 0.0
+    let age = if known { c.charge[0] } else { 1.0 }
+    let fuse = if known { c.charge[1] } else { 99.0 }
+    let gone = fuse + (if known { c.charge[2] } else { 9.0 })
+    let born = sat(age / 0.42)
+    let open = sat(age / 0.34) + ring(sat((age - 0.24) / 0.6), 1.5) * 0.12
+    let warn = ramp(fuse - 0.55, fuse - 0.05, age)
+    let snap = ramp(fuse, fuse + 0.09, age)
+    let bite = ring(sat((age - fuse - 0.06) / 0.5), 3.0)
+    let wilt = ramp(gone, gone + 0.45, age)
+    let gape = (open - 0.24 * warn) * (1.0 - snap) + wilt * 0.75
+    p.swell(ROOT, vec3(0.35 + 0.65 * ease_out(born)) * (1.0 - 0.10 * wilt))
+    p.swell(ROOT, vec3(1.0 - 0.10 * bite, 1.0 + 0.16 * bite + 0.22 * snap * (1.0 - wilt), 1.0 - 0.10 * bite))
+    for i in 0..5 { let j = JAWS + i * 2
+        let f = i.to_f32()
+        let axis = qrot(jaw_way(i), vec3(1.0, 0.0, 0.0))
+        // it breathes; near the end it trembles; whoever is inside struggles
+        let slow = 0.05 * sine(c.time * 1.9 + f * 1.3) * (1.0 - warn) * (1.0 - snap)
+        let quick = 0.05 * sine(c.time * 47.0 + f * 2.1) * warn * (1.0 - snap) + 0.035 * sine(c.time * 33.0 + f * 1.7) * snap * (1.0 - wilt)
+        let shut = 1.0 - gape
+        p.turn[j.to_usize()] = turn(axis, 1.12 * shut + slow + quick)
+        p.turn[(j + 1).to_usize()] = turn(axis, 0.62 * shut + 0.10 + slow * 1.6 + quick * 1.5 - 0.35 * wilt)
+        let k = THREADS + i
+        p.bend(k, 0.10 * sine(c.time * 2.3 + f), 0.0, 0.10 * cosine(c.time * 2.0 + f * 1.4))
+        p.swell(k, vec3(1.0, max(1.0 - 0.45 * snap, 0.05), 1.0) * (0.3 + 0.7 * born)) }
+    p.swell(HEART, vec3(1.0 + 0.08 * sine(c.time * 5.0) * (1.0 - snap)))
+}
+pub const BLOSSOM_TALL: f32 = 0.9
+/// A bud no bigger than a fist, a drop of light in its tip and three roots behind it.
+fn seed(mut s: Shape) {
+    let g = glaze(ROSE, M_PETAL, 0).glossy(0.3).sheer(0.3)
+    for i in 0..5 { let az = 72.0 * i.to_f32()
+        petal(mut s, Leaf { long: 0.44, wide: 0.17, sharp: 0.45, claw: 0.05, cup: 0.7, roll: -0.42, frill: 0.0, waves: 3.0 }, pointing(az, 0.0) * 0.05 - vec3(0.0, 0.18, 0.0), holding(pointing(az, 58.0), pointing(az + 180.0, 32.0)), 8,
+            [0.05, 0.60, 0.86, 1.0], [0x8c1c60u32, 0xb83078u32, 0xffb0d0u32, 0xffe0ecu32], [0x9ab46cu32, 0xe58fb0u32, 0x5c1f5cu32, 0x34103eu32], 0, 1, 1, g, g) }
+    ball(mut s, vec3(0.0, 0.10, 0.0), vec3(0.075, 0.100, 0.075), glaze(NECTAR, M_PORCELAIN, 0).glossy(1.0).lit(1.0), 8, 6)
+    for i in 0..3 { let d = pointing(120.0 * i.to_f32() + 20.0, 0.0)
+        s.rod([vec4(0.0, -0.16, 0.0, 0.030), vec4(d.x * 0.07, -0.34, d.z * 0.07, 0.018), vec4(d.x * 0.02, -0.54, d.z * 0.02, 0.010), vec4(d.x * 0.10, -0.74, d.z * 0.10, 0.001)], glaze(0xb9d48au32, M_PLAIN, 0).swaying(0.6), 4, 6) }
+}
+
+// ---------------------------------------------------------------- how the petals are held
+// (which way it grows, how high, which way its face looks, how high) in degrees: 0 is ahead, 90 to her side, 180 behind; for the left one of a pair.
+// In turn the broad pair, the lower pair, the one at her back. Beside it how far the outer half bends away from the face (below 0: over it).
+const SKIRT: [vec4; 3] = [vec4(106.0, -34.0, 100.0, 54.0), vec4(150.0, -42.0, 146.0, 46.0), vec4(180.0, -10.0, 180.0, 80.0)]
+const BLOOM: [vec4; 3] = [vec4(80.0, 24.0, 4.0, 34.0), vec4(66.0, -34.0, 6.0, 34.0), vec4(180.0, 79.0, 0.0, 11.0)]
+const FLARE: [vec4; 3] = [vec4(98.0, 34.0, 30.0, 40.0), vec4(130.0, -2.0, 100.0, 70.0), vec4(180.0, 46.0, 0.0, 44.0)]
+const STREAM: [vec4; 3] = [vec4(158.0, -10.0, 112.0, 60.0), vec4(170.0, -26.0, 150.0, 60.0), vec4(180.0, -8.0, 0.0, 82.0)]
+const BUD: [vec4; 3] = [vec4(62.0, 74.0, 238.0, 16.0), vec4(124.0, 72.0, 302.0, 18.0), vec4(180.0, 76.0, 0.0, 14.0)]
+const LAID: [vec4; 3] = [vec4(92.0, 1.0, 92.0, 88.0), vec4(146.0, -3.0, 146.0, 86.0), vec4(186.0, 2.0, 186.0, 88.0)]
+const BENDS: [vec3; 6] = [vec3(0.30, 0.16, 0.42), vec3(0.10, 0.16, 0.12), vec3(0.24, 0.24, 0.26), vec3(0.42, 0.36, 0.34), vec3(-0.50, -0.46, -0.55), vec3(-0.06, 0.0, -0.06)]
+
+/// Her strings. Wrists are places in the model at rest and go along with her breast, and so do the ways the scythes point (`blade`) and the way
+/// their edges look (`edge`). `feet`: front left, front right, hind left, hind right, as steps away from where they stand at rest.
+@copy
+struct Strings {
+    body: vec3, turn: vec3,          // the hips, moved and turned (pitch, yaw, roll)
+    stem: vec3, head: vec3, rear: f32,
+    wrist: [vec3; 2], elbow: [vec3; 2], blade: [vec3; 2], edge: [vec3; 2],
+    feet: [vec3; 4], air: f32,       // 1: the legs hang from the body instead of standing
+    bloom: f32, flare: f32, stream: f32, bud: f32,     // how much of each way the petals are held; none of them: the skirt
+    lip: f32,                        // up over her face 1, down below 0
+    feel: f32,                       // feelers laid back 1, pricked forward below 0
+    limp: f32,                       // petals without strength
+    laid: f32,                       // petals on the ground
+    tuck: f32,                       // the head drawn in between the shoulders
+}
+impl Strings {
+    fn toward(self, b: Strings, k: f32) -> Strings {
+        if k <= 0.0 { return self }
+        if k >= 1.0 { return b }
+        let a = self
+        let mut c = a
+        c.body = blend3(a.body, b.body, k)
+        c.turn = blend3(a.turn, b.turn, k)
+        c.stem = blend3(a.stem, b.stem, k)
+        c.head = blend3(a.head, b.head, k)
+        c.rear = blend(a.rear, b.rear, k)
+        for i in 0usize..2usize { c.wrist[i] = blend3(a.wrist[i], b.wrist[i], k)
+            c.elbow[i] = blend3(a.elbow[i], b.elbow[i], k)
+            c.blade[i] = blend3(a.blade[i], b.blade[i], k)
+            c.edge[i] = blend3(a.edge[i], b.edge[i], k) }
+        for i in 0usize..4usize { c.feet[i] = blend3(a.feet[i], b.feet[i], k) }
+        c.air = blend(a.air, b.air, k)
+        c.bloom = blend(a.bloom, b.bloom, k)
+        c.flare = blend(a.flare, b.flare, k)
+        c.stream = blend(a.stream, b.stream, k)
+        c.bud = blend(a.bud, b.bud, k)
+        c.lip = blend(a.lip, b.lip, k)
+        c.feel = blend(a.feel, b.feel, k)
+        c.limp = blend(a.limp, b.limp, k)
+        c.laid = blend(a.laid, b.laid, k)
+        c.tuck = blend(a.tuck, b.tuck, k)
+        c }
+    fn play(self, wound: Strings, struck: Strings, w: vec3) -> Strings { self.toward(wound, w.x).toward(struck, w.y) }
+}
+fn across(v: vec3) -> vec3 { vec3(0.0 - v.x, v.y, v.z) }
+fn turned_across(v: vec3) -> vec3 { vec3(v.x, 0.0 - v.y, 0.0 - v.z) }
+/// Left for right.
+fn flipped(a: Strings) -> Strings { let mut b = a
+    b.body = across(a.body)
+    b.turn = turned_across(a.turn)
+    b.stem = turned_across(a.stem)
+    b.head = turned_across(a.head)
+    for i in 0usize..2usize { b.wrist[i] = across(a.wrist[1usize - i])
+        b.elbow[i] = across(a.elbow[1usize - i])
+        b.blade[i] = across(a.blade[1usize - i])
+        b.edge[i] = across(a.edge[1usize - i]) }
+    for i in 0usize..4usize { b.feet[i] = across(a.feet[i ^ 1usize]) }
+    b }
+/// Both arms alike.
+fn arms(mut a: Strings, wrist: vec3, elbow: vec3, blade: vec3, edge: vec3) { a.wrist = [wrist, across(wrist)]
+    a.elbow = [elbow, across(elbow)]
+    a.blade = [blade, across(blade)]
+    a.edge = [edge, across(edge)] }
+
+/// She waits: arms folded, swaying as if there were wind; then for a while she does not move at all, her head tilted.
+fn stand(c: Cue) -> Strings {
+    let x = c.time / 7.0 + c.seed
+    let f = x - floor(x)
+    let hush = ramp(0.55, 0.62, f) * (1.0 - ramp(0.93, 1.0, f))
+    let calm = (1.0 - 0.94 * hush) * (1.0 - 0.6 * min(c.pace, 1.0))
+    let w = wind(c, 0.0)
+    let gaze = clamp(atan2(c.look.x, c.look.z), -1.1, 1.1) * (1.0 - min(c.pace, 1.0) * 0.6)
+    let b = breath(c, 0.22)
+    let mut a = Strings { body: vec3(0.035 * w * calm, 0.006 * b, 0.012 * wind(c, 1.3) * calm), turn: vec3(0.02 * wind(c, 0.8) * calm, 0.25 * gaze, -0.045 * w * calm),
+        stem: vec3(0.05 + 0.03 * wind(c, 0.5) * calm - 0.02 * b, 0.25 * gaze + 0.05 * wind(c, 2.0) * calm, -0.05 * wind(c, 0.6) * calm),
+        head: vec3(0.10 + 0.05 * wind(c, 1.1) * calm, 0.45 * gaze, 0.10 * w * calm + 0.42 * hush * (if hash1(floor(x).trunc_i32(), 3u32) > 0.5 { 1.0 } else { -1.0 })), rear: 0.03 * w,
+        wrist: [vec3(0.0); 2], elbow: [vec3(0.0); 2], blade: [vec3(0.0); 2], edge: [vec3(0.0); 2],
+        feet: [vec3(0.0); 4], air: 0.0, bloom: 0.0, flare: 0.0, stream: 0.0, bud: 0.0, lip: 0.05 * b, feel: 0.0, limp: 0.0, laid: 0.0, tuck: 0.0 }
+    arms(mut a, vec3(0.270, 1.700 + 0.010 * b, 0.340 + 0.012 * w * calm), vec3(0.85, -1.0, 0.0), vec3(0.40, -0.80, 0.34), vec3(-0.50, -0.35, -0.80))
+    a
+}
+/// The same breeze goes through all of her, a little later the further out.
+fn wind(c: Cue, late: f32) -> f32 { let t = c.time * 1.15 + c.seed * 20.0 - late * 0.7
+    0.62 * sine(t) + 0.30 * sine(t * 1.73 + 1.0) + 0.16 * sine(t * 3.1 + 2.0) }
+
+/// The flower: everything of the mantis tucked away. What she does inside it moves the petals a little.
+fn flower(c: Cue) -> Strings { let mut a = stand(c)
+    let w = wind(c, 0.0)
+    let stir = if c.act == A_W { pulse(c.t, 0.32) } else { 0.0 }
+    a.body = vec3(0.020 * w, -0.16 - 0.05 * stir, 0.02)
+    a.turn = vec3(-0.10 + 0.16 * stir, 0.0, -0.035 * w)
+    a.stem = vec3(-0.04 + 0.12 * stir, 0.0, -0.05 * wind(c, 0.6))
+    a.head = vec3(0.70 - 0.3 * stir, 0.0, 0.04 * w)
+    a.lip = 0.10 - 0.7 * stir
+    a.feel = 1.0
+    a.rear = -0.5
+    a.bloom = 1.0
+    a.feet = [vec3(-0.34, 0.0, -0.40), vec3(0.34, 0.0, -0.40), vec3(-0.40, 0.0, 0.40), vec3(0.40, 0.0, 0.40)]
+    shut(mut a)
+    a }
+/// The arms as the column of the orchid: their petals meet before her face, the blades frame the lip.
+fn shut(mut a: Strings) { a.tuck = 1.0
+    arms(mut a, vec3(0.085, 1.930, 0.300), vec3(0.35, 0.10, 1.0), vec3(0.15, -1.0, -0.06), vec3(0.45, 0.0, -1.0)) }
+const HIT: f32 = 0.35
+const FOUR: [f32; 4] = [0.0, 0.5, 0.56, 0.06]      // front left, front right, hind left, hind right: crosswise, the hind ones a little late
+const STRIDE: Gait = Gait { long: 1.55, stay: 0.56, high: 0.24, bob: 0.030, crouch: 0.03, lean: 0.10, twist: 0.05, swing: 0.0, narrow: -0.08, under: 0.02 }
+/// The four stalks go, whatever the rest of her is doing.
+fn legs(mut a: Strings, c: Cue) { let k = c.pace * (1.0 - a.air)
+    if k <= 0.001 { return }
+    let phase = c.stride * TALL / STRIDE.long
+    let mut dip = vec3(0.0)
+    for i in 0usize..4usize { let f = phase + FOUR[i]
+        let t = tread(f, STRIDE.long, STRIDE.stay)
+        let x = if i % 2usize == 0usize { 1.0 } else { -1.0 }
+        let z = if i < 2usize { STRIDE.under } else { STRIDE.under + 0.10 }
+        a.feet[i] = blend3(a.feet[i], vec3(STRIDE.narrow * x, t.up * STRIDE.high, t.ahead + z), k)
+        let s = f - floor(f)
+        let hit = ramp(0.0, 0.05, s) * (1.0 - ease(s / 0.30))
+        dip = dip + vec3(if i < 2usize { hit } else { 0.0 - hit }, hit, hit * x) }
+    a.body = a.body + vec3(0.0, 0.0 - dip.y * STRIDE.bob - STRIDE.crouch, 0.0) * k
+    a.turn = a.turn + vec3(STRIDE.lean + dip.x * 0.030, STRIDE.twist * sine(phase * TAU), dip.z * -0.030) * k
+    a.stem = a.stem + vec3(dip.y * 0.030, STRIDE.twist * -0.8 * sine(phase * TAU), dip.z * 0.025) * k
+    a.head = a.head + vec3(dip.y * 0.020 - STRIDE.lean, 0.0, dip.z * 0.012) * k }
+/// Walking, she leans into it with her blades laid along her sides; the petals stream.
+fn running(b: Strings, c: Cue) -> Strings { let mut a = b
+    a.turn = b.turn + vec3(0.06, 0.0, 0.0)
+    a.stem = b.stem + vec3(0.30, 0.0, 0.0)
+    a.head = b.head + vec3(-0.28, 0.0, 0.0)
+    a.stream = 1.0
+    a.feel = 0.45
+    a.rear = 0.12
+    a.lip = 0.12
+    arms(mut a, vec3(0.235, 1.560, 0.330), vec3(0.85, -0.7, -0.35), vec3(0.16, -0.80, -0.62), vec3(-0.15, 0.55, -0.80))
+    a }
+/// Up on her stalks, arms wide, every petal spread: what a mantis does to seem larger.
+fn threat(b: Strings, k: f32) -> Strings { let mut a = b
+    a.body = b.body + vec3(0.0, 0.07 * k, -0.10 * k)
+    a.turn = vec3(-0.12 * k, b.turn.y, 0.0)
+    a.stem = vec3(-0.20 * k, b.stem.y * 0.5, 0.0)
+    a.head = vec3(0.32 * k, b.head.y * 0.5, 0.0)
+    a.flare = k
+    a.feel = -0.6
+    a.lip = -0.35
+    a.rear = -0.45
+    arms(mut a, vec3(0.500, 1.840, 0.120), vec3(0.9, -0.5, -0.4), vec3(0.42, 0.86, 0.10), vec3(-0.15, 0.10, 1.0))
+    a }
+/// Both blades shut on what stands before her.
+fn seized(b: Strings) -> Strings { let mut a = b
+    a.body = b.body + vec3(0.0, -0.08, 0.20)
+    a.turn = vec3(0.16, 0.0, 0.0)
+    a.stem = vec3(0.30, 0.0, 0.0)
+    a.head = vec3(0.10, 0.0, 0.0)
+    a.stream = 0.6
+    a.feel = 0.8
+    a.lip = 0.1
+    arms(mut a, vec3(0.330, 1.500, 0.560), vec3(1.0, -0.4, -0.2), vec3(-0.44, -0.20, 0.86), vec3(-0.95, 0.0, -0.35))
+    a }
+/// A blow with the left blade from above, folding out as it falls: 0 wound up, 1 struck. Its other half holds still at her side.
+fn chop(b: Strings, struck: bool) -> Strings { let mut a = b
+    if struck { a.body = b.body + vec3(-0.03, -0.09, 0.24)
+        a.turn = vec3(0.16, -0.24, 0.05)
+        a.stem = vec3(0.36, -0.34, 0.06)
+        a.head = vec3(-0.12, 0.36, -0.10)
+        a.stream = 0.45
+        a.feel = 0.7
+        a.rear = 0.30
+        a.wrist[0] = vec3(0.090, 1.500, 0.620)
+        a.elbow[0] = vec3(1.0, 0.1, -0.2)
+        a.blade[0] = vec3(-0.30, -0.42, 0.86)
+        a.edge[0] = vec3(-0.45, -0.90, -0.10)
+        a.wrist[1] = vec3(-0.285, 1.600, 0.180)
+        a.blade[1] = vec3(-0.22, -0.90, -0.40)
+        a.edge[1] = vec3(0.2, 0.3, -1.0)
+    } else { a.body = b.body + vec3(0.04, 0.03, -0.12)
+        a.turn = vec3(-0.08, 0.26, -0.05)
+        a.stem = vec3(-0.20, 0.36, -0.06)
+        a.head = vec3(0.22, -0.40, 0.16)
+        a.flare = 0.55
+        a.feel = -0.5
+        a.rear = -0.25
+        a.wrist[0] = vec3(0.400, 1.930, 0.020)
+        a.elbow[0] = vec3(1.0, 0.2, -0.3)
+        a.blade[0] = vec3(0.30, 0.78, -0.42)
+        a.edge[0] = vec3(-0.10, 0.45, 0.90)
+        a.wrist[1] = vec3(-0.170, 1.560, 0.330) }
+    a }
+/// A flat cut with the left blade, out of the hips, all the way across: 0 wound up, 1 through.
+fn sweep(b: Strings, struck: bool) -> Strings { let mut a = b
+    if struck { a.body = b.body + vec3(-0.06, -0.12, 0.18)
+        a.turn = vec3(0.10, -0.60, 0.06)
+        a.stem = vec3(0.24, -0.72, 0.05)
+        a.head = vec3(-0.10, 0.95, 0.0)
+        a.flare = 0.35
+        a.stream = 0.35
+        a.feel = 0.5
+        a.wrist[0] = vec3(0.060, 1.420, 0.620)
+        a.elbow[0] = vec3(1.0, 0.0, 0.2)
+        a.blade[0] = vec3(-0.75, -0.18, 0.62)
+        a.edge[0] = vec3(-0.6, -0.1, -0.8)
+        a.wrist[1] = vec3(-0.420, 1.600, -0.020)
+        a.elbow[1] = vec3(-1.0, -0.1, -0.5)
+        a.blade[1] = vec3(-0.70, 0.10, -0.70)
+        a.edge[1] = vec3(-0.5, 0.0, 0.7)
+    } else { a.body = b.body + vec3(0.05, -0.05, -0.06)
+        a.turn = vec3(0.02, 0.55, -0.05)
+        a.stem = vec3(0.02, 0.66, -0.04)
+        a.head = vec3(0.08, -0.85, 0.10)
+        a.flare = 0.60
+        a.feel = -0.4
+        a.wrist[0] = vec3(0.560, 1.520, 0.020)
+        a.elbow[0] = vec3(0.8, -0.2, -0.8)
+        a.blade[0] = vec3(0.80, 0.10, -0.55)
+        a.edge[0] = vec3(0.45, 0.0, 0.88)
+        a.wrist[1] = vec3(-0.120, 1.600, 0.360) }
+    a }
+/// Lying in the air, legs behind her, everything streaming.
+fn flying(b: Strings) -> Strings { let mut a = b
+    a.body = vec3(0.0, 0.10, 0.06)
+    a.turn = vec3(0.50, 0.0, 0.0)
+    a.stem = vec3(0.30, 0.0, 0.0)
+    a.head = vec3(-0.66, 0.0, 0.0)
+    a.air = 1.0
+    a.stream = 1.0
+    a.feel = 1.0
+    a.rear = 0.25
+    a.feet = [vec3(-0.22, 0.34, -0.52), vec3(0.22, 0.34, -0.52), vec3(-0.26, 0.30, -0.42), vec3(0.26, 0.30, -0.42)]
+    arms(mut a, vec3(0.330, 1.640, 0.180), vec3(1.0, -0.3, -0.5), vec3(0.42, -0.62, -0.66), vec3(-0.2, 0.7, -0.6))
+    a }
+/// Low on four bent legs, petals up as brakes.
+fn landing(b: Strings) -> Strings { let mut a = b
+    a.body = vec3(0.0, -0.26, 0.05)
+    a.turn = vec3(0.10, 0.0, 0.0)
+    a.stem = vec3(0.42, 0.0, 0.0)
+    a.head = vec3(-0.34, 0.0, 0.0)
+    a.flare = 0.9
+    a.feel = -0.3
+    a.feet = [vec3(0.10, 0.0, 0.06), vec3(-0.10, 0.0, 0.06), vec3(0.10, 0.0, -0.06), vec3(-0.10, 0.0, -0.06)]
+    arms(mut a, vec3(0.420, 1.560, 0.260), vec3(1.0, 0.0, -0.4), vec3(0.30, -0.35, 0.80), vec3(-0.4, -0.8, 0.0))
+    a }
+/// Shut like a bud, blades round her.
+fn budded(b: Strings) -> Strings { let mut a = flower_of(b)
+    a.bloom = 0.0
+    a.bud = 1.0
+    a.lip = 1.0
+    a.body.y = -0.20
+    a.head = vec3(0.85, 0.0, 0.0)
+    a }
+fn flower_of(b: Strings) -> Strings { let mut a = b
+    a.turn = vec3(0.0)
+    a.stem = vec3(-0.06, 0.0, 0.0)
+    a.feel = 1.0
+    a.rear = -0.4
+    a.feet = [vec3(-0.34, 0.0, -0.40), vec3(0.34, 0.0, -0.40), vec3(-0.40, 0.0, 0.40), vec3(0.40, 0.0, 0.40)]
+    shut(mut a)
+    a }
+/// Wilted: the stem has given way, the petals lie where they fell.
+fn wilted(b: Strings) -> Strings { let mut a = b
+    a.body = vec3(0.04, -0.72, 0.0)
+    a.turn = vec3(0.03, 0.10, 0.07)
+    a.stem = vec3(1.12, 0.30, 0.26)
+    a.head = vec3(0.55, 0.20, 0.30)
+    a.rear = 0.42
+    a.limp = 0.0
+    a.laid = 1.0
+    a.feel = -0.5
+    a.lip = -0.3
+    a.feet = [vec3(0.26, 0.0, 0.24), vec3(-0.30, 0.0, 0.10), vec3(0.24, 0.0, -0.20), vec3(-0.22, 0.0, -0.26)]
+    a.wrist = [vec3(0.42, 1.36, 0.36), vec3(-0.36, 1.30, 0.46)]
+    a.elbow = [vec3(1.0, 0.4, 0.0), vec3(-1.0, 0.5, 0.0)]
+    a.blade = [vec3(0.55, 0.60, 0.62), vec3(-0.60, 0.70, 0.40)]
+    a.edge = [vec3(-0.8, 0.0, 0.2), vec3(0.8, 0.0, 0.2)]
+    a }
+
+fn strings(c: Cue) -> Strings { let still = stand(c)
+    let t = c.t
+    // the blow out of the flower opens her wider than any other
+    let wild = c.charge[1]
+    let mut base = still.toward(running(still, c), min(c.pace, 1.0))
+    // she won: a blade goes through her mouth, slowly, from the hilt to the tip
+    if c.charge[2] > 0.0 && (c.act == A_IDLE || c.act == A_RUN || c.act == A_JOY) { base = base.toward(cleaning(base, 1.0 - c.charge[2]), ramp(0.0, 0.18, c.charge[2]) * ramp(1.0, 0.86, c.charge[2])) }
+    let mut a = base
+    match c.act {
+        A_ATTACK => { let w = beats(t, HIT, 0.16)
+            if c.n % 3 == 2 { // both at once, from the outside in
+                a = base.play(threat(base, 0.8), seized(base), w)
+            } else if c.n % 3 == 1 { let f = flipped(base)
+                a = flipped(f.play(chop(f, false), chop(f, true), w))
+            } else { a = base.play(chop(base, false), chop(base, true), w) } }
+        A_Q => { let w = beats(t, 0.25, 0.26)
+            if c.n % 2 == 1 { let f = flipped(base)
+                a = flipped(f.play(sweep(f, false), sweep(f, true), w))
+            } else { a = base.play(sweep(base, false), sweep(base, true), w) } }
+        A_W => { // she draws breath, and the lip throws the seed
+            let w = beats(t, 0.30, 0.16)
+            let mut drawn = base
+            drawn.body = base.body + vec3(0.0, 0.02, -0.12)
+            drawn.stem = vec3(-0.34, base.stem.y * 0.5, 0.0)
+            drawn.head = vec3(-0.06, base.head.y * 0.5, 0.0)
+            drawn.lip = 0.75
+            drawn.bloom = 0.65
+            drawn.feel = 0.6
+            arms(mut drawn, vec3(0.430, 1.420, 0.200), vec3(1.0, -0.2, -0.6), vec3(0.45, -0.75, 0.10), vec3(-0.6, 0.0, -0.8))
+            let mut thrown = base
+            thrown.body = base.body + vec3(0.0, -0.08, 0.20)
+            thrown.turn = vec3(0.12, 0.0, 0.0)
+            thrown.stem = vec3(0.52, 0.0, 0.0)
+            thrown.head = vec3(-0.52, 0.0, 0.0)
+            thrown.lip = -0.55
+            thrown.flare = 0.8
+            thrown.feel = -0.8
+            arms(mut thrown, vec3(0.480, 1.560, 0.020), vec3(1.0, 0.0, -0.6), vec3(0.55, -0.50, -0.60), vec3(-0.2, 0.6, -0.8))
+            a = base.play(drawn, thrown, w) }
+        A_E => { let down = pulse(t / 0.18, 0.7)
+            let up = ramp(0.08, 0.20, t) * (1.0 - ramp(0.66, 0.80, t))
+            let land = ramp(0.68, 0.80, t) * (1.0 - ramp(0.84, 1.0, t))
+            let mut low = landing(base)
+            low.flare = 0.0
+            low.bud = 0.35
+            a = base.toward(low, down).toward(flying(base), up).toward(landing(base), land) }
+        A_R => { // the whole orchid opens over somebody; two beats later there is nobody there
+            let rise = ramp(0.0, 0.16, t) * (1.0 - ramp(0.20, 0.27, t))
+            let hold = ramp(0.20, 0.27, t) * (1.0 - ramp(0.90, 1.0, t))
+            let air = ramp(0.25, 0.36, t) * (1.0 - ramp(0.63, 0.71, t))
+            let land = ramp(0.64, 0.714, t) * (1.0 - ramp(0.86, 1.0, t))
+            a = base.toward(threat(base, 1.15), rise).toward(seized(base), hold).toward(carried_off(c, base), air)
+            let mut shut = landing(base)
+            let s = seized(base)
+            shut.wrist = s.wrist
+            shut.elbow = s.elbow
+            shut.blade = [vec3(-0.80, -0.20, 0.45), vec3(0.80, -0.20, 0.45)]
+            shut.edge = s.edge
+            shut.flare = 1.0
+            a = a.toward(shut, land) }
+        A_HELD => { let k = min(min(c.since * 8.0, 1.0), (1.0 - t) * 6.0 + 0.0)
+            let q = sine(c.time * 31.0) * 0.5 + sine(c.time * 23.0) * 0.5
+            let mut b = base
+            b.body = vec3(0.02 * q, -0.12, -0.05)
+            b.turn = vec3(-0.06, 0.05 * q, 0.10)
+            b.stem = vec3(-0.18, 0.10 * q, 0.16)
+            b.head = vec3(0.45, 0.12 * q, 0.30)
+            b.limp = 0.45
+            b.feel = 0.5 + 0.3 * q
+            arms(mut b, vec3(0.330 + 0.015 * q, 1.420, 0.250), vec3(1.0, -0.2, -0.4), vec3(0.35, -0.80, 0.30), vec3(-0.5, 0.0, -0.8))
+            a = base.toward(b, sat(k)) }
+        A_DEATH => { let k = ramp(0.10, 0.62, t)
+            let mut hurt = threat(base, 0.9)
+            hurt.stem = vec3(-0.45, 0.30, -0.20)
+            hurt.head = vec3(-0.40, 0.20, -0.20)
+            a = base.toward(hurt, ramp(0.0, 0.12, t)).toward(wilted(base), k * k * (3.0 - 2.0 * k))
+            a.body.y -= 0.02 * jolt(t, 0.62) }
+        A_HOME => { a = base.toward(budded(base), ramp(0.0, 0.30, t))
+            a.turn.y += 0.35 * sine(t * TAU) * ramp(0.2, 0.5, t) * 0.3 }
+        A_JOY => { // a slow turn of the wrists, petals wide, then a bow
+            let k = ramp(0.0, 0.16, t) * (1.0 - ramp(0.52, 0.66, t))
+            let bow = ramp(0.54, 0.68, t) * (1.0 - ramp(0.88, 1.0, t))
+            let mut up = threat(base, 1.0)
+            let s = sine(t * TAU * 2.0)
+            up.stem.z = 0.16 * s
+            up.head.z = -0.22 * s
+            up.body.x = 0.06 * s
+            up.blade = [vec3(0.42 + 0.35 * s, 0.86, 0.10), vec3(-0.42 + 0.35 * s, 0.86, 0.10)]
+            let mut low = base
+            low.stem = vec3(0.62, 0.0, 0.0)
+            low.head = vec3(0.34, 0.0, 0.0)
+            low.body = vec3(0.0, -0.14, -0.06)
+            low.stream = 0.4
+            low.feel = -0.8
+            arms(mut low, vec3(0.520, 1.500, 0.060), vec3(1.0, 0.0, -0.5), vec3(0.60, -0.40, -0.62), vec3(-0.2, 0.6, -0.8))
+            a = base.toward(up, k).toward(low, bow) }
+        A_SPAWN => { let open = ramp(0.25, 0.80, t)
+            let mut b = budded(base)
+            b.body.y = -0.55 * (1.0 - ramp(0.0, 0.45, t)) - 0.20
+            let mut wide = threat(base, 0.8)
+            wide.flare = 1.0
+            a = b.toward(wide, open).toward(base, ramp(0.72, 1.0, t)) }
+        A_BLINK => { a = base.toward(budded(base), 1.0 - ramp(0.10, 1.0, t)) }
+        _ => {} }
+    if c.act == A_ATTACK || c.act == A_Q { a.flare = min(a.flare + 0.5 * wild * pulse(t, 0.25), 1.2) }
+    // somebody hangs in her blades
+    if c.act != A_R && c.charge[3] > 0.0 { a = a.toward(seized(base), ramp(0.0, 0.6, c.charge[3])) }
+    if c.act != A_DEATH && c.act != A_SPAWN { a = a.toward(flower(c), c.charge[0]) }
+    a.stem.x -= 0.22 * c.flinch
+    a.head.z += 0.20 * c.flinch
+    a.flare += 0.25 * c.flinch * (1.0 - c.charge[0])
+    if c.act != A_HELD && c.act != A_DEATH && c.act != A_SPAWN && c.act != A_HOME { legs(mut a, c) }
+    a }
+/// In the air with a guest: she stands over them, petals beating like wings.
+fn carried_off(c: Cue, b: Strings) -> Strings { let mut a = seized(b)
+    let flap = sine(c.since * 26.0)
+    a.body = vec3(0.0, 0.16, -0.10)
+    a.turn = vec3(-0.16, 0.0, 0.0)
+    a.stem = vec3(0.34, 0.0, 0.0)
+    a.head = vec3(0.22, 0.0, 0.0)
+    a.air = 1.0
+    a.stream = 0.0
+    a.flare = 0.75 + 0.55 * flap
+    a.feel = 0.6
+    a.rear = 0.2
+    a.feet = [vec3(-0.18, 0.42, 0.10), vec3(0.18, 0.42, 0.10), vec3(-0.26, 0.22, -0.16), vec3(0.26, 0.22, -0.16)]
+    a }
+/// `u` runs from 0 to 1 while the blade is drawn through her mouth.
+fn cleaning(b: Strings, u: f32) -> Strings { let mut a = b
+    let k = ease(sat((u - 0.12) / 0.74))
+    a.stem = vec3(-0.04, 0.10, 0.04)
+    a.head = vec3(0.12, -0.30 + 0.24 * k, 0.26 - 0.14 * k)
+    a.feel = 0.5
+    a.wrist[1] = vec3(-0.260 - 0.12 * k, 1.420 - 0.10 * k, 0.400)
+    a.elbow[1] = vec3(-1.0, -0.5, -0.2)
+    a.blade[1] = blend3(vec3(0.62, 0.78, -0.05), vec3(0.42, 0.90, -0.02), k)
+    a.edge[1] = vec3(-0.75, 0.65, -0.1)
+    a }
+
+pub fn pose(c: Cue, mut p: Pose) { let r = rig()
+    let a = strings(c)
+    settle(r, c, a, mut p)
+}
+fn part_of(k: i32) -> i32 { if k < 2 { 0 } else if k < 4 { 1 } else { 2 } }
+/// From strings to joints.
+fn settle(r: Rig, c: Cue, a: Strings, mut p: Pose) {
+    p.slide(HIPS, a.body)
+    p.tilt(HIPS, a.turn)
+    p.tilt(STEM, a.stem)
+    p.tilt(HEAD, a.head)
+    p.slide(HEAD, vec3(0.0, -0.17, -0.06) * a.tuck)
+    p.swell(HEAD, vec3(1.0 - 0.24 * a.tuck))
+    p.bend(REAR, a.rear, 0.0, 0.0)
+    p.bend(LIP, -1.15 * a.lip + 0.04 * wind(c, 1.0), 0.0, 0.0)
+    // ---- petals
+    for i in 0..5 { let k = part_of(i)
+        let side = i % 2
+        let t = k.to_usize()
+        let q = qmix(qmix(qmix(qmix(held_as(SKIRT[t]), held_as(STREAM[t]), a.stream), held_as(FLARE[t]), a.flare), held_as(BLOOM[t]), a.bloom), held_as(BUD[t]), a.bud)
+        let q = qmix(q, held_as(LAID[t]), a.laid)
+        let rest = match k { 0 => holding(SIDE_WAY, SIDE_FACE), 1 => holding(LOW_WAY, LOW_FACE), _ => holding(BACK_WAY, BACK_FACE) }
+        let mut u = qmul(q, qinv(rest))
+        let mut axis = qrot(rest, vec3(-1.0, 0.0, 0.0))
+        // the right one is the left one in a mirror
+        let mirrored = k < 2 && side == 1
+        if mirrored { u = vec4(u.x, 0.0 - u.y, 0.0 - u.z, u.w)
+            axis = vec3(axis.x, 0.0 - axis.y, 0.0 - axis.z) }
+        let j = match k { 0 => SIDE + side, 1 => LOW + side, _ => BACK }
+        let step = if k == 2 { 1 } else { 2 }
+        let late = 0.6 + 0.5 * k.to_f32() + 0.2 * side.to_f32()
+        let shake = 0.05 * wind(c, late) * (1.0 - 0.7 * a.bud)
+        p.turn[j.to_usize()] = qmul(u, turn(axis, shake * 0.6 + 0.55 * a.limp))
+        let bend = blend(blend(blend(blend(at3(BENDS[0], k), at3(BENDS[3], k), a.stream), at3(BENDS[2], k), a.flare), at3(BENDS[1], k), a.bloom), at3(BENDS[4], k), a.bud)
+        let bend = blend(bend, at3(BENDS[5], k), a.laid)
+        p.turn[(j + step).to_usize()] = turn(axis, bend + 0.07 * wind(c, late + 0.8) + 0.5 * a.limp)
+        r.trail(mut p, c, j, 2, step, 0.55 * (1.0 - 0.5 * a.bud)) }
+    // ---- arms
+    let breast = r.stand(p, STEM).turn
+    for side in 0..2 { let i = side.to_usize()
+        let goal = r.carry(p, STEM, a.wrist[i])
+        r.reach(mut p, ARM + side, FORE + side, SCYTHE + side, goal, qrot(breast, a.elbow[i]))
+        let d = dir3(a.blade[i])
+        let q = qmul(holding(d, a.edge[i]), qinv(holding(vec3(0.0, -1.0, 0.0), vec3(0.0, 0.0, -1.0))))
+        r.face(mut p, SCYTHE + side, qmul(breast, q)) }
+    // ---- legs
+    let hips = r.stand(p, HIPS).turn
+    for i in 0..4 { let side = i % 2
+        let first = (if i < 2 { FRONT } else { HIND }) + side
+        let end = first + 4
+        let at = r.at[end.to_usize()] + a.feet[i.to_usize()]
+        let goal = blend3(at, r.carry(p, HIPS, at), a.air)
+        let x = 1.0 - 2.0 * side.to_f32()
+        let out = vec3(0.75 * x, 1.0, if i < 2 { 0.35 } else { -0.35 })
+        r.reach(mut p, first, first + 2, end, goal, blend3(out, qrot(hips, out), a.air))
+        r.face(mut p, end, qmix(no_turn(), hips, a.air)) }
+    // ---- what hangs
+    r.trail(mut p, c, THREAD, 3, 1, 0.9)
+    r.wave(mut p, c.time, THREAD, 3, 1, 0.10, 0.02, 0.25, 0.8)
+    r.trail(mut p, c, DROP, 1, 1, 0.5)
+    p.bend(DROP, 0.10 * wind(c, 1.6), 0.0, 0.12 * wind(c, 1.2))
+    for side in 0..2 { let x = 1.0 - 2.0 * side.to_f32()
+        p.bend(FEELER + side, 0.10 * wind(c, 1.5 + 0.3 * x) - 0.05 - 0.75 * a.feel, 0.0, 0.06 * wind(c, 2.0) * x + 0.22 * max(a.feel, 0.0) * x) }
+}
+fn at3(v: vec3, k: i32) -> f32 { match k { 0 => v.x, 1 => v.y, _ => v.z } }
+fn held_as(h: vec4) -> vec4 { holding(pointing(h.x, h.y), pointing(h.z, h.w)) }
+
+/// How tall it stands, for the health bar, and how wide a shadow it needs.
+pub const TALL: f32 = 2.15
+/// For the portrait: how high the middle of the face is and half the height of the picture, both as shares of TALL, and how far it turns away.
+pub const FACE_AT: vec3 = vec3(0.850, 0.250, 0.10)
+
+test "Vanda, her blossom and its seed are sound and within budget" {
+    let most = [14000, 2500, 2500]
+    for k in 0..3 { let mut s = shape()
+        if k == 0 { body(mut s) } else { other(k - 1, mut s) }
+        let n = if k == 0 { rig().n } else if k == 1 { blossom_rig().n } else { 1 }
+        let f = inspect(s, n)
+        println("  {f.faces} triangles, {f.corners} corners, {n} bones, inward {f.inward}, thin {f.thin}, loose {f.loose}, y {f.lo.y} to {f.hi.y}")
+        assert f.sound()
+        assert f.faces <= most[k.to_usize()] }
+}
