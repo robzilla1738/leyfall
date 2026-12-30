@@ -1,23 +1,396 @@
-//! Solenne, the Caged Star. Not made yet: Kessa underneath.
+//! Solenne, the Caged Star. Marksman, Astral with Ember. Everything she sends out comes round again.
+//! Looks: 100 a spark of the star (attack), 101 the same out of rings at full turn, it burns, 102 the beam of the open cage (the strike is told, the bolt itself is not seen),
+//! 103 the comet, 104 where the comet turns (zone, strikes at `fuse`), 105 the star flares as the cage shuts (zone, follows her, strikes at `fuse`; `a` how far the star has swelled).
+//! For the animation, own 0-3: turns of the rings 0..1; the cage is open 1..0; how far the star has swelled 0..1; the way of the comet 0..1, 0 when it is at home.
+//! Told (E_KIT): 0 the rings reach full turn, 1 she is swung round a body (`at` the body, `dir` the way she comes from, whole length: how far the body is), 2 a beam (`at` its end, `dir` the way, whole length: how long),
+//! 3 the comet is home again, 4 the star is about to flare.
 use kit.*
 use crate.types.*
+use crate.magic.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.bloom.*
 use crate.verbs.*
-use crate.kits.kessa.{base as old_base, ability as old_ability, able as old_able, tally as old_tally, stretch as old_stretch, cast as old_cast, again as old_again, tick as old_tick, swing as old_swing, landed as old_landed, bolt as old_bolt, zone as old_zone, hit as old_hit, hurt as old_hurt, takedown as old_takedown, fall as old_fall, urge as old_urge}
 
-pub fn base() -> Base { old_base() }
-pub fn ability(slot: i32, rank: i32) -> Ability { old_ability(slot, rank) }
-pub fn able(w: World, me: i32, slot: i32, mut a: Ability) { old_able(w, me, slot, mut a) }
-pub fn tally(w: World, me: i32, mut n: Numbers) { old_tally(w, me, mut n) }
-pub fn stretch(w: World, me: i32, foe: i32) -> f32 { old_stretch(w, me, foe) }
-pub fn cast(mut w: World, me: i32, c: Cast) { old_cast(mut w, me, c) }
-pub fn again(mut w: World, me: i32, c: Cast) { old_again(mut w, me, c) }
-pub fn tick(mut w: World, me: i32) { old_tick(mut w, me) }
-pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) { old_swing(mut w, me, foe, mut b) }
-pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) { old_landed(mut w, me, foe, b) }
-pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) { old_bolt(mut w, me, k, foe) }
-pub fn zone(mut w: World, me: i32, k: i32, n: i32) { old_zone(mut w, me, k, n) }
-pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) { old_hit(mut w, me, foe, amount, slot) }
-pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) { old_hurt(mut w, me, by, amount, slot) }
-pub fn takedown(mut w: World, me: i32, foe: i32) { old_takedown(mut w, me, foe) }
-pub fn fall(mut w: World, me: i32) -> bool { old_fall(mut w, me) }
-pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge { old_urge(w, me, slot, foe) }
+pub const TURNS: f32 = 6.0     // the most the rings can turn
+pub const FASTER: f32 = 0.07       // attack speed for each turn
+pub const HOLD: f32 = 4.0          // seconds before they slow down
+const SLOWS: f32 = 0.4         // and then a turn is lost every so often
+const BURN_T: f32 = 2.0
+pub const ROUND: f32 = 1.3     // seconds the comet is away
+const NEAR: f32 = 3.0          // the shortest way it can be sent
+pub const HEAD: f32 = 0.7      // half as wide as the comet strikes
+pub const BEND: f32 = 1.5      // how wide it strikes where it turns
+const HARD: f32 = 1.75         // and how much harder
+pub const PULL: f32 = 1.3      // a body whose edge comes this close swings her round
+const SWUNG: f32 = 2.8         // so much further
+const CURVE: f32 = 0.75        // and round by so much
+const FALL: f32 = 13.0         // her speed as she falls, and out of the curve
+const FLING: f32 = 18.0
+const OPEN: f32 = 6.0          // seconds the cage stands open
+const WARN: f32 = 0.9          // of these the last ones, when the star is about to flare
+const LONGER: f32 = 1.6        // more reach meanwhile
+const BEAM: f32 = 0.45         // half as wide as a beam
+const THROUGH: f32 = 0.7       // what a beam does to those who are only in the way
+const FLARE: f32 = 3.2         // how wide the star flares, and with a full star
+const FLARE_UP: f32 = 1.3
+// the rest of `own`: 4 turns, 5 seconds they hold, 6 and 7 where the comet turns, 8 and 9 where it was sent from, 10 seconds the cage stays open, 11 how far she still has to be swung round (by its sign to which side)
+// tag: 0 the comet's bolt + 1, 1 is she falling (1), swung round already (2), 2 a beam was loosed this tick
+
+pub fn base() -> Base { Base { hp: 600.0, hp_up: 88.0, mana: 340.0, mana_up: 40.0, attack: 60.0, attack_up: 2.8, armor: 23.0, armor_up: 3.7, ward: 27.0, ward_up: 1.1, rate: 0.68, rate_up: 0.017,
+    regen: 0.7, regen_up: 0.09, mana_regen: 1.7, mana_regen_up: 0.13, reach: 5.6, speed: 3.85, radius: 0.55 } }
+pub fn ability(slot: i32, rank: i32) -> Ability {
+    match slot {
+        0 => { let mut a = ability_new(aim(AIM_SPOT, 8.5, BEND), 50.0, per(rank, 9.0, -0.7), 0.20)
+            a.aim.delay = ROUND * 0.5
+            a.aim.blow = BLOW_ROUND
+            a.base = per(rank, 42.0, 21.0)      // each time it goes by
+            a.by_attack = 0.40
+            a.by_magic = 0.35
+            a.a = HARD
+            a.b = per(rank, 0.30, 0.05)     // slow where it turns
+            a.c = 1.5                       // seconds
+            a.show = 0.70
+            a }
+        1 => { let mut a = ability_new(aim(AIM_FAN, 6.0, 0.48), 55.0, per(rank, 11.0, -0.8), 0.22)
+            a.base = per(rank, 48.0, 28.0)
+            a.by_attack = 0.25
+            a.by_magic = 0.50
+            a.a = 2.2                       // how far it shoves
+            a.b = per(rank, 10.0, 6.0)      // burning, each second
+            a.c = 2.0
+            a.show = 0.75
+            a }
+        2 => { let mut a = ability_new(aim(AIM_DASH, 3.8, PULL), 45.0, per(rank, 14.0, -1.3), 0.0)
+            a.aim.moves = true
+            a.aim.harm = false
+            a.aim.whole = true
+            a.walk = true
+            a.a = SWUNG
+            a.b = 2.0                       // turns of the rings
+            a.show = 0.62
+            a }
+        _ => { let mut a = ability_new(aim(AIM_SELF, 0.0, 7.0), 100.0, per(rank, 95.0, -14.0), 0.25)
+            a.base = per(rank, 125.0, 65.0)     // the flare of a full star
+            a.by_attack = 0.55
+            a.by_magic = 0.55
+            a.a = OPEN
+            a.b = LONGER
+            a.c = THROUGH
+            a.d = per(rank, 38.0, 14.0)         // what every beam burns besides
+            a.show = 0.90
+            a }
+    }
+}
+pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
+pub fn tally(w: World, me: i32, mut n: Numbers) { n.rate += FASTER * floor(w.units[me].own[4] + 0.01)
+    if w.units[me].own[10] > 0.0 { n.reach += LONGER } }
+pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
+
+pub fn cast(mut w: World, me: i32, c: Cast) {
+    let p = w.units[me].pos
+    match c.slot {
+        0 => { comet(mut w, me, c) }
+        1 => { let f = in_fan(w, me, p, c.dir, c.a.aim.range, c.a.aim.width)
+            for k in 0..f.n { let j = f.id[k]
+                harm(mut w, me, j, c.harm, H_MAGIC, W, 0)
+                give(mut w, j, S_BURN, c.a.c, c.a.b, me)
+                let d = w.units[j].pos - p
+                push(mut w, j, if dot2(d, d) < 0.04 { c.dir } else { dir2(d) }, c.a.a) }
+            // it carries her Bloom as far as it blows
+            burst(mut w, me, p + c.dir * 1.4, 1.5, 0.45)
+            burst(mut w, me, p + c.dir * 2.9, 2.0, 0.45)
+            burst(mut w, me, p + c.dir * 4.4, 2.5, 0.45) }
+        2 => { let _ = dash(mut w, me, c.dir, c.a.aim.range, FALL, 0)
+            w.units[me].own[11] = 0.0
+            w.units[me].tag[1] = 1
+            feel_weight(mut w, me) }
+        _ => { w.units[me].own[10] = OPEN
+            w.units[me].own[2] = 0.0
+            fresh_attack(mut w, me)
+            arm(mut w, me, R, OPEN - WARN) }
+    }
+}
+/// Pressing it again shuts the cage early; not by a finger that slipped.
+pub fn again(mut w: World, me: i32, c: Cast) { if c.slot == R && w.units[me].own[10] < OPEN - 0.7 { w.units[me].own[10] = min(w.units[me].own[10], WARN)
+    disarm(mut w, me, R) } }
+
+pub fn tick(mut w: World, me: i32) {
+    slow_down(mut w, me)
+    fly_round(mut w, me)
+    if w.units[me].tag[1] > 0 { feel_weight(mut w, me) }
+    if w.units[me].tag[2] > 0 { at_once(mut w, me) }
+    keep_open(mut w, me)
+    w.units[me].own[0] = sat(w.units[me].own[4] / TURNS)
+    w.units[me].own[1] = sat(w.units[me].own[10] / OPEN)
+}
+
+// ---------------------------------------------------------------- the rings
+fn turn_faster(mut w: World, me: i32, n: f32) {
+    let was = w.units[me].own[4]
+    w.units[me].own[4] = min(floor(was + 0.99) + n, TURNS)
+    w.units[me].own[5] = HOLD
+    if was < TURNS && w.units[me].own[4] >= TURNS { let p = w.units[me].pos
+        tell(mut w, me, 0, p, vec2(0.0, 0.0)) }
+}
+/// Without an attack they run down, but not over her own Bloom.
+fn slow_down(mut w: World, me: i32) {
+    if own_ground(w, me) && w.units[me].own[4] > 0.0 { return }
+    w.units[me].own[5] = max(w.units[me].own[5] - DT, 0.0)
+    if w.units[me].own[5] <= 0.0 { w.units[me].own[4] = max(w.units[me].own[4] - DT / SLOWS, 0.0) }
+}
+
+// ---------------------------------------------------------------- the comet
+fn comet(mut w: World, me: i32, c: Cast) {
+    put_out(mut w, me)
+    let p = w.units[me].pos
+    let far = p + c.dir * clamp(dist(c.at, p), NEAR, c.a.aim.range)
+    let k = shoot(mut w, me, Q, 103, c.dir, 1.0, 99.0, HEAD, 0.0)
+    w.bolts[k].pierce = 9999
+    w.bolts[k].a = c.harm
+    w.units[me].tag[0] = k + 1
+    w.units[me].own[6] = far.x
+    w.units[me].own[7] = far.y
+    w.units[me].own[8] = p.x
+    w.units[me].own[9] = p.y
+    let z = lay(mut w, me, Q, 104, far, BEND, ROUND * 0.5, ROUND * 0.5 + 0.1, c.harm * c.a.a)
+    w.zones[z].a = c.a.b
+    w.zones[z].b = c.a.c
+    w.zones[z].dir = c.dir
+}
+/// Half as wide as the round of a comet that goes `far`.
+pub fn belly(far: f32) -> f32 { 0.9 + 0.20 * far }
+/// Where the comet is after `u` of its round (0..1): from `from` round by the right to `far` and home on the left. Slowest where it turns, like everything that falls round a star.
+pub fn way_round(from: vec2, far: vec2, u: f32) -> vec2 {
+    let a = TAU * u + 0.45 * sine(TAU * u)
+    let d = far - from
+    let s = side(dir2(d))
+    from + d * (0.5 - 0.5 * cosine(a)) + s * (belly(len2(d)) * sine(a))
+}
+/// The bolt flies straight; this bends its way, one tick after the other.
+fn fly_round(mut w: World, me: i32) {
+    let k = w.units[me].tag[0] - 1
+    if k < 0 { w.units[me].own[3] = 0.0
+        return }
+    if !w.bolts[k].live || w.bolts[k].owner != me || w.bolts[k].look != 103 { put_out(mut w, me)
+        return }
+    let b = w.bolts[k]
+    let u = (b.age + DT) / ROUND
+    let p = w.units[me].pos
+    if u >= 1.0 { put_out(mut w, me)
+        tell(mut w, me, 3, p, vec2(0.0, 0.0))
+        return }
+    // it comes home to where she is by then
+    let from = vec2(w.units[me].own[8], w.units[me].own[9])
+    let home = from + (p - from) * ease((u - 0.5) * 2.0)
+    let far = vec2(w.units[me].own[6], w.units[me].own[7])
+    let d = way_round(home, far, u) - b.pos
+    let l = max(len2(d), 0.001)
+    w.bolts[k].dir = d * (1.0 / l)
+    w.bolts[k].speed = l / DT
+    w.bolts[k].left = l + 1.0
+    // round the far end everybody can be struck once more
+    if u >= 0.5 && b.age < ROUND * 0.5 { w.bolts[k].hit = [0u32; 10] }
+    w.units[me].own[3] = u
+}
+fn put_out(mut w: World, me: i32) {
+    let k = w.units[me].tag[0] - 1
+    if k >= 0 && w.bolts[k].owner == me && w.bolts[k].look == 103 { w.bolts[k].live = false }
+    w.units[me].tag[0] = 0
+    w.units[me].own[3] = 0.0
+}
+
+// ---------------------------------------------------------------- the slingshot
+/// Whose weight she feels at `p` on her way along `dir`: the closest body beside her, not one she has yet to reach. -1 none.
+fn weight_at(w: World, me: i32, p: vec2, dir: vec2) -> i32 {
+    let f = around(w, p, PULL + w.units[me].radius, 9, F_ALL - F_EYE)
+    let team = w.units[me].team
+    let mut best = -1
+    let mut low = 99.0
+    for k in 0..f.n { let j = f.id[k]
+        if j == me || !live(w, j) || !shown(w, j, team) { continue }
+        let d = w.units[j].pos - p
+        let ahead = dot2(d, dir)
+        if ahead > 0.25 || ahead < -0.45 - w.units[j].radius { continue }
+        let far = len2(d) - w.units[j].radius
+        if far < low { low = far
+            best = j } }
+    best
+}
+/// While she falls: close to a body she is swung round it, and flies on.
+fn feel_weight(mut w: World, me: i32) {
+    if w.units[me].dash_t <= 0.0 || w.units[me].dash_kind & D_FORCED != 0 { w.units[me].tag[1] = 0
+        w.units[me].own[11] = 0.0
+        return }
+    let v = w.units[me].dash_v
+    let dir = dir2(v)
+    if w.units[me].tag[1] == 1 { let p = w.units[me].pos
+        let j = weight_at(w, me, p, dir)
+        if j < 0 { return }
+        let q = w.units[j].pos
+        let left = w.units[me].dash_t * len2(v)
+        let a = ability(E, 1)
+        turn_faster(mut w, me, a.b)
+        tell(mut w, me, 1, q, p - q)
+        let _ = dash(mut w, me, dir, left + SWUNG, FLING, 0)
+        w.units[me].tag[1] = 2
+        w.units[me].own[11] = if cross2(dir, q - p) < 0.0 { CURVE } else { 0.0 - CURVE }
+        return }
+    let left = w.units[me].own[11]
+    if left == 0.0 { return }
+    let step = clamp(left, -0.16, 0.16)
+    w.units[me].own[11] = if abs(left) <= 0.161 { 0.0 } else { left - step }
+    let to = turned(v, step)
+    w.units[me].dash_v = to
+    face(mut w, me, to)
+}
+
+// ---------------------------------------------------------------- the open cage
+fn flare_r(swell: f32) -> f32 { FLARE + FLARE_UP * swell }
+/// What the star will do when it flares: by as much as it has swelled, but never nothing.
+fn flare_x(w: World, me: i32) -> f32 { power(w, me, ability(R, max(rank_of(w, me, R), 1))) * (0.25 + 0.75 * w.units[me].own[2]) }
+fn keep_open(mut w: World, me: i32) {
+    let was = w.units[me].own[10]
+    if was <= 0.0 { return }
+    let now = max(was - DT, 0.0)
+    w.units[me].own[10] = now
+    if now <= WARN { let mut z = flaring(w, me)
+        if z < 0 { let p = w.units[me].pos
+            let r = flare_r(w.units[me].own[2])
+            z = lay(mut w, me, R, 105, p, r, now + DT, now + 0.2, 1.0)
+            w.zones[z].follow = me
+            disarm(mut w, me, R)
+            tell(mut w, me, 4, p, vec2(0.0, 0.0)) }
+        let x = flare_x(w, me)
+        w.zones[z].harm = x
+        w.zones[z].a = w.units[me].own[2] }
+}
+fn flaring(w: World, me: i32) -> i32 { let mut z = -1
+    for k in 0..ZONES { if w.zones[k].live && w.zones[k].owner == me && w.zones[k].look == 105 && !w.zones[k].done { z = k } }
+    z }
+/// The star swallows a little of whatever it strikes.
+fn feed(mut w: World, me: i32, foe: i32) {
+    if w.units[me].own[10] <= 0.0 || !live(w, me) { return }
+    w.units[me].own[2] = min(w.units[me].own[2] + (if is_champ(w, foe) || epic(w, foe) { 0.14 } else { 0.05 }), 1.0)
+}
+
+pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {
+    b.look = if w.units[me].own[4] >= TURNS { 101 } else { 100 }
+    b.mark = if w.units[me].own[4] >= TURNS { 1.0 } else { 0.0 }
+    turn_faster(mut w, me, 1.0)
+    if w.units[me].own[10] <= 0.0 { return }
+    b.look = 102
+    let p = w.units[me].pos
+    let dir = dir2(w.units[foe].pos - p)
+    let long = max(w.units[me].reach + 1.2, dist(w.units[foe].pos, p) + 0.6)
+    let f = in_line(w, me, p, dir, long, BEAM)
+    for k in 0..f.n { let j = f.id[k]
+        if j != foe { harm(mut w, me, j, b.harm * THROUGH, H_BODY, ASIDE, 0)
+            scorch(mut w, me, j, b.mark)
+            sear(mut w, me, j)
+            feed(mut w, me, j) } }
+    feed(mut w, me, foe)
+    w.units[me].tag[2] = 1
+    tell(mut w, me, 2, p + dir * long, dir * long)
+}
+/// A beam does not travel: whoever it is meant for is struck in the same moment as those in its way.
+fn at_once(mut w: World, me: i32) {
+    w.units[me].tag[2] = 0
+    for k in 0..BOLTS { if w.bolts[k].live && w.bolts[k].owner == me && w.bolts[k].look == 102 { w.bolts[k].speed = 900.0 } }
+}
+/// Out of rings at full turn everything burns.
+fn scorch(mut w: World, me: i32, foe: i32, full: f32) { if full > 0.0 { let x = 8.0 + 2.2 * w.seats[me].level.to_f32() + 0.08 * w.units[me].magic
+    give(mut w, foe, S_BURN, BURN_T, x, me) } }
+/// The star itself is in every beam, and with it its magic: beams prime and surge like anything else of the ultimate.
+fn sear(mut w: World, me: i32, foe: i32) { let x = ability(R, max(rank_of(w, me, R), 1)).d
+    if live(w, foe) { harm(mut w, me, foe, x, H_MAGIC, R, 0) } }
+pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) { scorch(mut w, me, foe, b.mark)
+    if b.look == 102 { sear(mut w, me, foe) } }
+/// `foe` is -1 at the end of the flight.
+pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
+    let b = w.bolts[k]
+    if b.look != 103 || foe < 0 { return }
+    // where it turns it strikes everybody at once: see `zone`
+    let far = vec2(w.units[me].own[6], w.units[me].own[7])
+    if b.age <= ROUND * 0.5 + DT && dist(w.units[foe].pos, far) <= BEND + w.units[foe].radius { return }
+    harm(mut w, me, foe, b.a, H_MAGIC, Q, 0)
+}
+/// `n` is 0 when the zone goes off, 1, 2 ... for each beat after it, -1 when it is over.
+pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
+    let z = w.zones[k]
+    if n != 0 { return }
+    if z.look == 104 { let f = foes_in(w, k)
+        give_all(mut w, me, f, S_SLOW, z.b, z.a)
+        // whoever was struck there is not struck again on its way back
+        let q = w.units[me].tag[0] - 1
+        for i in 0..f.n { if q >= 0 { mark(mut w.bolts[q].hit, f.id[i]) } } }
+    if z.look == 105 { burst(mut w, me, z.pos, z.radius, 0.6)
+        // with that the cage is shut
+        w.units[me].own[2] = 0.0
+        w.units[me].own[10] = 0.0 }
+}
+/// Abilities feed the open star as well.
+pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) { if slot >= 0 && slot < R { feed(mut w, me, foe) } }
+pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {}
+pub fn takedown(mut w: World, me: i32, foe: i32) {}
+/// With her the comet goes out and the cage shuts without a flare.
+pub fn fall(mut w: World, me: i32) -> bool { put_out(mut w, me)
+    let z = flaring(w, me)
+    if z >= 0 { w.zones[z].live = false }
+    w.units[me].own[1] = 0.0
+    w.units[me].own[2] = 0.0
+    w.units[me].own[4] = 0.0
+    w.units[me].own[10] = 0.0
+    w.units[me].own[11] = 0.0
+    w.units[me].tag[1] = 0
+    disarm(mut w, me, R)
+    false }
+
+/// When bots should use this ability; `foe` is the champion they fight, or -1. See `Urge`.
+/// She keeps them away with the wind, falls past whoever is near to get away further, and opens the cage once a fight is worth it.
+pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
+    if foe < 0 { return if slot == R || slot == E { not_now() } else { as_usual() } }
+    let p = w.units[me].pos
+    let team = w.units[me].team
+    let q = w.units[foe].pos
+    let d = dist(p, q)
+    let weak = w.units[foe].hp / w.units[foe].hp_max
+    let own = w.units[me].hp / w.units[me].hp_max
+    let f = seen_near(w, team, p, 3.6)
+    let j = closest(w, f, p, team)
+    let pressed = j >= 0 && w.units[j].reach < 3.0 && dist(w.units[j].pos, p) < 3.2
+    match slot {
+        0 => as_usual(),
+        1 => { if pressed { return now_at(w.units[j].pos, j) }
+            // for what it burns only from close by, and not on the last of her mana
+            if w.units[foe].prime_t > 0.4 && w.units[foe].prime == ASTRAL && d < 5.9 { return as_usual() }
+            if d < 5.6 && (weak < 0.6 || w.units[me].mana > w.units[me].mana_max * 0.45) { as_usual() } else { not_now() } }
+        2 => { // with a full star she falls into them just before it flares
+            let r = flare_r(w.units[me].own[2])
+            let left = w.units[me].own[10]
+            if left > 0.05 && left < 1.4 && w.units[me].own[2] > 0.35 && own > 0.35 && f.n <= 2 && d > r - 0.5 && d < r + 3.2 { return now_at(q, foe) }
+            if pressed && own < 0.95 { return now_at(p + way_out(w, me, dir2(p - w.units[j].pos)) * 3.8, -1) }
+            if weak < 0.28 && own > 0.4 && f.n == 0 && d > w.units[me].reach + 0.6 && d < w.units[me].reach + 3.6 { now_at(q, -1) } else { not_now() } }
+        _ => { let long = w.units[me].reach + (if w.units[me].own[10] > 0.0 { 0.0 } else { LONGER })
+            if w.units[me].own[10] > 0.0 { // shuts it early for the flare that finishes somebody
+                let r = flare_r(w.units[me].own[2])
+                return if w.units[me].own[2] > 0.5 && d < r - 1.0 && w.units[foe].hp < flare_x(w, me) * 0.55 && w.units[me].own[10] > WARN + 0.3 { now_at(p, foe) } else { not_now() } }
+            let g = seen_near(w, team, p, long)
+            if own < 0.22 || d > long - 0.3 { return not_now() }
+            if g.n >= 2 && weak < 0.9 || weak < 0.72 && weak > 0.10 { now_at(p, foe) } else { not_now() } }
+    }
+}
+/// The way out near `away` on which a body swings her further.
+fn way_out(w: World, me: i32, away: vec2) -> vec2 {
+    let p = w.units[me].pos
+    let mut best = away
+    let mut most = -9.0
+    for k in 0..7 { let d = turned(away, (k.to_f32() - 3.0) * 0.26)
+        let mut x = 0.0 - 0.4 * abs(k.to_f32() - 3.0)
+        if wall_between(w, p, p + d * 3.4) { x -= 4.0 }
+        for s in 1..5 { if weight_at(w, me, p + d * (s.to_f32() * 0.8), d) >= 0 { x += 0.7 } }
+        if x > most { most = x
+            best = d } }
+    best
+}

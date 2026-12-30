@@ -1,7 +1,251 @@
-//! Solenne. Nothing to try yet.
+//! Does Solenne do what the bible says?
 use kit.*
+use field.*
 use sim.*
-use crate.bench.*
+use sim.body.*
+use sim.ground.*
+use sim.state.*
+use sim.fight.*
+use sim.walk.*
+use sim.bloom.*
+use sim.verbs.*
+use sim.growth.*
+use sim.shop.*
+use crate.bench.{LATE, Tally, before_wall, bid, close_to, expect, grown, halt_all, put, quiet_with, step_on, wait, well_placed}
 
-pub fn trial(mut w: World, mut t: Tally) uses { Console } { quiet(mut w)
-    wait(mut w, 0.1) }
+/// All as new: health, mana, waits, and nobody but those of the scene near.
+fn fresh(mut w: World, foe: i32, other: i32) {
+    halt_all(mut w)
+    for i in [0, foe, other] { free(mut w, i)
+        w.units[i].hp = w.units[i].hp_max
+        w.units[i].regen = 0.0
+        w.units[i].mana = w.units[i].mana_max
+        w.units[i].dash_t = 0.0
+        w.units[i].job = -1
+        w.units[i].next = -1
+        w.units[i].wind = 0.0
+        w.units[i].surge_rest = 99.0 }     // no Surge in what is measured
+    w.units[0].own[4] = 0.0
+    w.units[0].own[5] = 0.0 }
+/// How often something of hers was told in these seconds.
+fn told(mut w: World, n: i32, secs: f32) -> i32 { let mut c = 0
+    for _ in 0..(secs * 30.0).trunc_i32() { step_on(mut w)
+        for k in 0..w.event_n { if w.events[k].kind == E_KIT && w.events[k].a == n && w.events[k].who == 0 { c += 1 } } }
+    c }
+/// Time goes by and she strikes nobody of her own accord.
+fn idle(mut w: World, secs: f32) { for _ in 0..(secs * 30.0).trunc_i32() { w.units[0].cool = 1.0
+    step_on(mut w) } }
+/// The land round `p` belongs to Dawn (1), Dusk (-1) or nobody (0).
+fn paint(mut w: World, p: vec2, x: f32) { for a in 0..9 { for b in 0..9 { let q = p + vec2(a.to_f32() - 4.0, b.to_f32() - 4.0)
+    let c = clamp((q.x + 60.0) * 0.8, 0.0, 95.0).trunc_i32() + 96 * clamp((q.y + 60.0) * 0.8, 0.0, 95.0).trunc_i32()
+    w.land[c] = x } } }
+
+pub fn trial(mut w: World, mut t: Tally) uses { Console } {
+    quiet_with(mut w, LATE)
+    let foe = 7
+    let other = 8
+    let o = vec2(0.0, 0.0)
+    let away = vec2(-20.0, 20.0)
+    put(mut w, 0, o)
+    put(mut w, foe, vec2(4.5, 0.0))
+    put(mut w, other, away)
+    for i in [0, foe, other] { grown(mut w, i, 9) }
+    wait(mut w, 0.5)
+    fresh(mut w, foe, other)
+    // Perihelion: each attack turns the rings faster, at full turn they burn, and they run down again
+    let slow = w.units[0].rate
+    bid(mut w, 0, O_HIT, 0, foe, o)
+    let first = told(mut w, 0, 3.0)
+    let early = has(w, foe, S_BURN)
+    let mut n = 0
+    while w.units[0].own[0] < 1.0 && n < 400 { step_on(mut w)
+        n += 1 }
+    wait(mut w, 1.6)
+    let fast = w.units[0].rate
+    expect(mut t, first == 0 && !early && w.units[0].own[0] >= 1.0 && fast > slow * 1.25, "six attacks turn Solenne's rings to the full, she strikes faster ({slow:.2} to {fast:.2})")
+    expect(mut t, has(w, foe, S_BURN), "at full turn her attacks burn")
+    halt_all(mut w)
+    put(mut w, foe, away)
+    for _ in 0..90 { paint(mut w, o, 0.0)
+        step_on(mut w) }
+    let held_on = w.units[0].own[4]
+    for _ in 0..150 { paint(mut w, o, 0.0)
+        step_on(mut w) }
+    expect(mut t, held_on >= 6.0 && w.units[0].own[4] <= 0.0, "without attacks the rings run down after a while ({held_on:.1}, {w.units[0].own[4]:.1})")
+    w.units[0].own[4] = 6.0
+    for _ in 0..180 { paint(mut w, o, 1.0)
+        step_on(mut w) }
+    expect(mut t, w.units[0].own[4] >= 6.0, "on her own Bloom they do not")
+    paint(mut w, o, 0.0)
+    // Comet: out on the right, home on the left, hardest where it turns, nothing in the middle
+    fresh(mut w, foe, other)
+    put(mut w, foe, vec2(8.0, 0.0))
+    put(mut w, other, vec2(4.0, 0.0))
+    let a = w.units[foe].hp
+    let b = w.units[other].hp
+    bid(mut w, 0, O_CAST, Q, -1, vec2(8.0, 0.0))
+    idle(mut w, 0.70)
+    let calm = w.units[foe].hp
+    idle(mut w, 0.35)
+    let hard = calm - w.units[foe].hp
+    expect(mut t, calm >= a - 0.1 && hard > 50.0 && has(w, foe, S_SLOW), "the comet strikes and slows where it turns, and not before ({hard:.0})")
+    idle(mut w, 1.0)
+    expect(mut t, w.units[other].hp >= b - 0.1, "the middle of its curve is safe ({b - w.units[other].hp:.0})")
+    expect(mut t, calm - w.units[foe].hp <= hard + 0.5, "whoever was struck at the far end is not struck again on the way back")
+    expect(mut t, w.units[0].own[3] <= 0.0, "it is home again")
+    // to the sides: once on the way out, once on the way back
+    for s in 0..2 { fresh(mut w, foe, other)
+        put(mut w, foe, away)
+        put(mut w, other, vec2(4.0, if s == 0 { -2.5 } else { 2.5 }))
+        let c = w.units[other].hp
+        bid(mut w, 0, O_CAST, Q, -1, vec2(8.0, 0.0))
+        idle(mut w, 0.62)
+        let out = c - w.units[other].hp
+        idle(mut w, 1.4)
+        let back = c - w.units[other].hp - out
+        let one = if s == 0 { out } else { back }
+        let none = if s == 0 { back } else { out }
+        expect(mut t, one > 20.0 && one < hard * 0.75 && none < 0.1, "it goes out by the right and home on the left (side {s}: {out:.0}, {back:.0})") }
+    // whoever stays with her meets it twice
+    fresh(mut w, foe, other)
+    put(mut w, foe, vec2(1.2, 0.0))
+    put(mut w, other, away)
+    let c = w.units[foe].hp
+    bid(mut w, 0, O_CAST, Q, -1, vec2(8.0, 0.0))
+    idle(mut w, 0.7)
+    let once = c - w.units[foe].hp
+    idle(mut w, 1.2)
+    let twice = c - w.units[foe].hp
+    expect(mut t, once > 20.0 && close_to(twice, once * 2.0, once * 0.1), "and strikes on the way out and again on the way back ({once:.0}, {twice:.0})")
+    // it finds her wherever she went
+    fresh(mut w, foe, other)
+    put(mut w, foe, away)
+    bid(mut w, 0, O_CAST, Q, -1, vec2(8.0, 0.0))
+    idle(mut w, 0.4)
+    bid(mut w, 0, O_MOVE, 0, -1, vec2(0.0, 5.0))
+    let mut last = 99.0
+    for _ in 0..45 { step_on(mut w)
+        for k in 0..BOLTS { if w.bolts[k].live && w.bolts[k].look == 103 { last = dist(w.bolts[k].pos, w.units[0].pos) } } }
+    expect(mut t, last < 1.3, "the comet comes home to where she is ({last:.1} away at the end)")
+    // Solar Wind: back with them, burning, and her Bloom over the ground
+    fresh(mut w, foe, other)
+    put(mut w, 0, o)
+    put(mut w, foe, vec2(2.5, 0.4))
+    put(mut w, other, vec2(-2.0, 0.0))
+    paint(mut w, vec2(3.0, 0.0), 0.0)
+    let bloom = favour(w, vec2(3.5, 0.0), 0)
+    let d = w.units[foe].hp
+    bid(mut w, 0, O_CAST, W, -1, vec2(5.0, 0.0))
+    idle(mut w, 0.8)
+    expect(mut t, w.units[foe].hp < d - 50.0 && has(w, foe, S_BURN) && w.units[foe].pos.x > 4.2, "Solar Wind burns and pushes back ({w.units[foe].pos.x:.1})")
+    expect(mut t, w.units[other].hp >= w.units[other].hp_max - 0.1, "but only before her")
+    expect(mut t, favour(w, vec2(3.5, 0.0), 0) > bloom + 0.2, "and sows her Bloom")
+    // Slingshot: 3.8 by itself, further past a body, on whatever side it stands, with two turns
+    fresh(mut w, foe, other)
+    put(mut w, foe, away)
+    put(mut w, other, away)
+    put(mut w, 0, o)
+    bid(mut w, 0, O_CAST, E, -1, vec2(1.0, 0.0))
+    wait(mut w, 0.9)
+    let alone = w.units[0].pos
+    expect(mut t, close_to(alone.x, 3.8, 0.35) && abs(alone.y) < 0.1 && w.units[0].own[4] <= 0.0, "Slingshot alone goes 3.8 ({alone.x:.1})")
+    for s in 0..2 { fresh(mut w, foe, other)
+        put(mut w, 0, o)
+        let at = vec2(2.0, if s == 0 { 1.6 } else { -1.6 })
+        put(mut w, foe, at)
+        bid(mut w, 0, O_CAST, E, -1, vec2(6.0, 0.0))
+        wait(mut w, 0.9)
+        let p = w.units[0].pos
+        expect(mut t, len2(p) > 5.6 && p.y * at.y > 0.5 && w.units[0].own[4] >= 1.9, "past a body she is swung round it and further ({p.x:.1}, {p.y:.1}, {w.units[0].own[4]:.1} turns)") }
+    // friends and towers have weight as well
+    fresh(mut w, foe, other)
+    put(mut w, foe, away)
+    put(mut w, 0, o)
+    put(mut w, 1, vec2(2.0, 1.6))
+    bid(mut w, 0, O_CAST, E, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.9)
+    expect(mut t, len2(w.units[0].pos) > 5.6, "a friend swings her round too")
+    put(mut w, 1, away)
+    fresh(mut w, foe, other)
+    let tower = tower_unit(0, 1)
+    let q = w.units[tower].pos
+    let along = dir2(vec2(1.0, 1.0))
+    let beside = vec2(along.y, 0.0 - along.x) * (w.units[tower].radius + 1.0)
+    let from = q + beside - along * 2.0
+    put(mut w, 0, from)
+    let swung = { bid(mut w, 0, O_CAST, E, -1, from + along * 6.0)
+        told(mut w, 1, 0.8) }
+    expect(mut t, w.units[0].own[4] >= 1.9 || swung > 0, "and so does a tower")
+    // Open the Cage: further, through everybody, the star swells, and flares by as much
+    fresh(mut w, foe, other)
+    put(mut w, 0, o)
+    put(mut w, foe, vec2(3.6, 0.0))
+    put(mut w, other, vec2(5.6, 0.0))
+    let reach = w.units[0].reach
+    bid(mut w, 0, O_CAST, R, -1, vec2(1.0, 0.0))
+    wait(mut w, 0.5)
+    expect(mut t, w.units[0].own[1] > 0.8 && w.units[0].reach > reach + 1.2, "the open cage reaches further")
+    let e = w.units[other].hp
+    bid(mut w, 0, O_HIT, 0, foe, o)
+    let beams = told(mut w, 2, 1.6)
+    expect(mut t, beams >= 1 && w.units[other].hp < e - 20.0, "every attack is a beam through all in its way ({beams})")
+    let _ = told(mut w, 2, 2.6)
+    let swell = w.units[0].own[2]
+    halt_all(mut w)
+    w.units[foe].hp = w.units[foe].hp_max
+    // the warning can be seen and left
+    let mut warned = false
+    let mut g = 0.0
+    n = 0
+    while w.units[0].own[10] > 0.0 && n < 200 { g = w.units[foe].hp
+        put(mut w, other, vec2(8.0, 0.0))
+        step_on(mut w)
+        for k in 0..ZONES { if w.zones[k].live && w.zones[k].look == 105 && w.zones[k].fuse > 0.7 { warned = true } }
+        w.units[0].cool = 1.0
+        n += 1 }
+    let flare = g - w.units[foe].hp
+    wait(mut w, 0.1)
+    expect(mut t, warned && swell > 0.4 && flare > 100.0, "the star swells ({swell:.2}) and flares when the cage shuts ({flare:.0})")
+    expect(mut t, w.units[0].own[1] <= 0.0 && close_to(w.units[0].reach, reach, 0.05), "then the cage is shut")
+    // without a hit it flares only a little; pressed again it shuts early
+    fresh(mut w, foe, other)
+    put(mut w, foe, vec2(2.5, 0.0))
+    put(mut w, other, away)
+    bid(mut w, 0, O_CAST, R, -1, vec2(1.0, 0.0))
+    for _ in 0..45 { put(mut w, 0, o)
+        w.units[0].cool = 1.0
+        step_on(mut w) }
+    let h = w.units[foe].hp
+    bid(mut w, 0, O_CAST, R, -1, vec2(1.0, 0.0))
+    for _ in 0..33 { w.units[0].cool = 1.0
+        step_on(mut w) }
+    let small = h - w.units[foe].hp
+    expect(mut t, w.units[0].own[1] <= 0.0 && small > 10.0 && small < flare * 0.6, "pressed again it shuts early, and a star that has eaten nothing flares little ({small:.0} of {flare:.0})")
+    // when she falls her comet goes out and the star does not flare
+    fresh(mut w, foe, other)
+    bid(mut w, 0, O_CAST, R, -1, vec2(1.0, 0.0))
+    wait(mut w, 5.6)
+    bid(mut w, 0, O_CAST, Q, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.3)
+    let _ = harm(mut w, foe, 0, 99999.0, H_TRUE, ASIDE, 0)
+    step_on(mut w)
+    let mut left = 0
+    for k in 0..BOLTS { if w.bolts[k].live && w.bolts[k].owner == 0 { left += 1 } }
+    for k in 0..ZONES { if w.zones[k].live && w.zones[k].owner == 0 && w.zones[k].look == 105 { left += 1 } }
+    w.seats[0].back_in = 0.2
+    wait(mut w, 1.0)
+    expect(mut t, left == 0 && w.units[0].hp > 0.0 && w.units[0].own[1] <= 0.0, "nothing of hers is left when she falls ({left})")
+    // the slingshot never leaves her in the rock
+    let mut dd = dice(11u32)
+    let mut wrong = 0
+    for k in 0..40 { fresh(mut w, foe, other)
+        let s = before_wall(w, mut dd, 1.6 + 0.1 * k.to_f32())
+        let at = s[0]
+        put(mut w, 0, at)
+        let by = at + s[1] * 1.5 + vec2(s[1].y, 0.0 - s[1].x) * (if k % 2 == 0 { 1.4 } else { -1.4 })
+        put(mut w, foe, by)
+        bid(mut w, 0, O_CAST, E, -1, at + s[1] * 5.0)
+        wait(mut w, 1.0)
+        if !well_placed(w, 0) { wrong += 1 } }
+    expect(mut t, wrong == 0, "swung against a wall she stays out of it ({wrong} times not)")
+}

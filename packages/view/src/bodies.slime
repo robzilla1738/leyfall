@@ -30,7 +30,7 @@ pub struct Body {
     pub at: vec3, pub yaw: f32, pub size: f32,
     pub felt: [vec3; 3], pub felt_v: [vec3; 3],    // its velocity as loose parts feel it, in the world
     pub whirl: vec3, pub whirl_v: vec3,
-    pub walked: f32, pub pace: f32, pub flinch: f32, pub flash: f32, pub power: f32,
+    pub walked: f32, pub wound: f32, pub pace: f32, pub flinch: f32, pub flash: f32, pub power: f32,
     pub aim: vec3, pub look: vec3, pub point: vec3,
     pub act: i32, pub act_n: i32, pub since: f32,  // since: seconds in this act, for melting
     pub posed: bool,
@@ -254,6 +254,7 @@ fn enter(mut b: Body, u: Unit, mesh: i32, clock: f32) {
     b.since = MELT
     b.posed = false
     b.walked = 0.0
+    b.wound = 0.0
     b.pace = 0.0
     b.flinch = 0.0
     b.flash = 0.0
@@ -308,6 +309,7 @@ fn live(mut b: Body, u: Unit, w: World, team: i32, dt: f32, k: f32, me: bool) {
     let speed = len2(vec2(v.x, v.z))
     let walks = u.act != A_DEATH && u.dash_t <= 0.0 && u.lift < 0.05
     if walks { b.walked += speed * dt }
+    b.wound += u.own[0] * dt
     b.pace = blend(b.pace, if walks { speed / 3.9 } else { 0.0 }, chase(12.0, dt))
     b.flinch = max(b.flinch - dt * 4.5, 0.0)
     b.flash = max(b.flash - dt * 7.5, 0.0)
@@ -383,6 +385,7 @@ fn cue_of(b: Body, u: Unit, time: f32, i: i32) -> Cue {
     c.hp = sat(u.hp / max(u.hp_max, 1.0))
     c.mana = sat(u.mana / max(u.mana_max, 1.0))
     for j in 0usize..4usize { c.charge[j] = u.own[j] }
+    c.wound = b.wound
     if u.kind == K_TOWER || u.kind == K_WELL { c.charge[0] = b.heat
         c.charge[1] = b.lost }
     c.lift = u.lift
@@ -464,6 +467,7 @@ fn leave(mut t: Troupe, i: usize) {
     c.hp = 0.0
     c.seed = hash1(i.to_i32(), 17u32)
     c.charge[1] = b.lost
+    c.wound = b.wound
     c.n = b.act_n
     c.stride = b.walked / (stride_of(b.mesh) * max(b.size, 0.2)) + c.seed * 3.0
     c.aim = b.aim
