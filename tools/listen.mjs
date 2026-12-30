@@ -24,6 +24,7 @@ const PLAYERS = {}; for (const [, k, v] of fs.readFileSync('packages/audio/src/o
 export function label(k) {
   if (k >= number.CHAMPIONS && k < number.CHAMPIONS + 160) return champs[k - 200 >> 4] + ' ' + acts[(k - 200) % 16]
   if (k >= number.LATER && k < number.LATER + 48) return champs[10 + (k - number.LATER >> 4)] + ' ' + acts[(k - number.LATER) % 16]
+  if (k >= number.LANDS && k < number.LANDS + 8) return ['CROWN', 'PALE'][k - number.LANDS >> 2] + ' ' + ['LAKE', 'AIR', 'LAKE-NOW-AND-THEN', 'AIR-NOW-AND-THEN'][(k - number.LANDS) % 4]
   if (k >= number.BEASTS && k < number.BEASTS + 24) return beasts[k - 112 >> 2] + ' ' + deeds[(k - 112) % 4]
   for (const [base, words] of [[number.HIT_OF, magics], [number.PRIME, magics], [number.SURGE, magics]]) if (k >= base && k < base + 6) return name[base] + ' ' + words[k - base]
   for (const [w, base] of Object.entries(PLAYERS).reverse()) if (k >= base) return w + (k > base || k < 488 ? ' ' + (k - base) : '')
@@ -179,8 +180,8 @@ if (process.argv[1]?.endsWith('listen.mjs')) {
       await page.addInitScript(() => { const old = AudioNode.prototype.connect; AudioNode.prototype.connect = function (to, ...rest) { if (to instanceof AudioDestinationNode) { const a = new AnalyserNode(to.context, {fftSize:32768}); old.call(this, a); globalThis.tap = {a, box:to.context, peak() { const v = new Float32Array(a.fftSize); a.getFloatTimeDomainData(v); return v.reduce((m, x) => Math.max(m, Math.abs(x)), 0) }} } return old.call(this, to, ...rest) } })
       await page.goto('file://' + process.cwd() + '/dist/index.html'); await page.waitForFunction(() => globalThis.leyfall?.frame || leyfall.error, null, {timeout:60000})
       console.log('error', await page.evaluate(() => leyfall.error), 'before a touch', await page.evaluate(() => !globalThis.tap))
-      await page.mouse.click(320, 100)
-      for (let i = 0; i < +(rest[0] ?? 8); i++) { await page.waitForTimeout(1000); console.log(await page.evaluate(() => globalThis.tap && {state:tap.box.state, rate:tap.box.sampleRate, time:+tap.box.currentTime.toFixed(1), late:+(tap.box.outputLatency * 1000).toFixed(0), peak:+tap.peak().toFixed(3)})) }
+      // a slow computer needs long until it listens at all: go on touching it until something is heard
+      for (let i = 0; i < +(rest[0] ?? 40); i++) { await page.waitForTimeout(1000); if (await page.evaluate(() => !globalThis.tap)) await page.mouse.click(320, 100); console.log(await page.evaluate(() => globalThis.tap && {state:tap.box.state, rate:tap.box.sampleRate, time:+tap.box.currentTime.toFixed(1), late:+(tap.box.outputLatency * 1000).toFixed(0), peak:+tap.peak().toFixed(3)})) }
     } finally { await browser.close() }
   } else if (verb === 'speed') {
     const luck = () => Math.random(), busy = d => { for (let i = 0; i < 3; i++) d.ask(200 + luck() * 160 | 0, 1, luck() * 2 - 1, 1, luck()) }

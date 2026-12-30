@@ -95,7 +95,7 @@ export async function sound(bundle) {
     },
     play(kind, gain, pan, pitch, extra) {
       const order = [kind, gain, pan, pitch, extra]
-      if (kind < 6) levels.set(kind, order)
+      if (kind < 6 || kind === 7) levels.set(kind, order)
       port?.postMessage(order)
     },
     mood(numbers) {

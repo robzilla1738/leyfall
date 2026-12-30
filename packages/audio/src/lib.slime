@@ -38,6 +38,7 @@ pub mod vanda
 pub mod murmur
 pub mod places
 pub mod orchestra
+pub mod afar
 pub mod hall
 pub mod sheet
 pub mod desk
@@ -56,6 +57,7 @@ pub fn about(kind: i32) -> Card {
     if kind < N_AIR { return feet.about(kind) }
     if kind < N_CHAMPIONS { return places.about(kind) }
     if kind >= N_ORCHESTRA && kind < N_LATER { return orchestra.about(kind) }
+    if kind >= N_LANDS { return afar.about(kind) }
     let what = what_of(kind)
     match champ_of(kind) {
         0 => kessa.about(what), 1 => mossgar.about(what), 2 => ysmere.about(what), 3 => veyra.about(what), 4 => kindle.about(what),
@@ -67,7 +69,7 @@ pub fn about(kind: i32) -> Card {
 pub fn make(kind: i32, take: i32) -> Tape {
     let c = about(kind)
     let mut t = tape(c.long, (kind * 53 + take * 7919 + 11).to_u32())
-    if kind < 40 { glass.make(kind, take, mut t) } else if kind < 96 { battle.make(kind, take, mut t) } else if kind < 140 { others.make(kind, take, mut t) } else if kind < 168 { moments.make(kind, take, mut t) } else if kind < N_AIR { feet.make(kind, take, mut t) } else if kind < N_CHAMPIONS { places.make(kind, take, mut t) } else if kind >= N_ORCHESTRA && kind < N_LATER { orchestra.make(kind, take, mut t) } else {
+    if kind < 40 { glass.make(kind, take, mut t) } else if kind < 96 { battle.make(kind, take, mut t) } else if kind < 140 { others.make(kind, take, mut t) } else if kind < 168 { moments.make(kind, take, mut t) } else if kind < N_AIR { feet.make(kind, take, mut t) } else if kind < N_CHAMPIONS { places.make(kind, take, mut t) } else if kind >= N_ORCHESTRA && kind < N_LATER { orchestra.make(kind, take, mut t) } else if kind >= N_LANDS { afar.make(kind, take, mut t) } else {
         let what = what_of(kind)
         match champ_of(kind) {
             0 => kessa.make(what, take, mut t), 1 => mossgar.make(what, take, mut t), 2 => ysmere.make(what, take, mut t), 3 => veyra.make(what, take, mut t), 4 => kindle.make(what, take, mut t),
@@ -119,4 +121,13 @@ pub fn told_voice(champ: i32, n: i32) -> i32 {
         11 => vanda.told_voice(n),
         _ => murmur.told_voice(n),
     }
+}
+
+test "the shelf has a place for every take of every sound" {
+    assert SHELF == SOUNDS.to_usize() * 8usize
+    let mut last = 0
+    for kind in 0..SOUNDS { let n = about(kind).takes
+        assert n <= 8
+        if n > 0 { last = kind } }
+    assert last == SOUNDS - 1
 }
