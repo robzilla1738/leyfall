@@ -322,7 +322,7 @@ const parts = {
     /// `champ` at the middle of the land, the others far away, eight runelings of the other side to be put somewhere.
     const scene = (champ, foes, mine = 0) => { begin(champ); x.rush(game, 40); run(.1); away(); small = []; let theirs = []
       for (let i = 10; i < 300; i++) if (unit(i, 3) === 2) { if (unit(i, 4) === 1 && small.length < 6) small.push(i); else if (unit(i, 4) === 0 && theirs.length < 3) theirs.push(i); else put(i, -58, -58) }
-      put(0, 0, 0); small.forEach((i, k) => put(i, 57 - k, 50)); theirs.forEach((i, k) => put(i, -57 + k, -50)); x.arrange(game, 2, 0, 3, 0)
+      put(0, 0, 0); small.forEach((i, k) => put(i, 47 + k, -47)); theirs.forEach((i, k) => put(i, -47 - k, 47)); x.arrange(game, 2, 0, 3, 0)
       foes.forEach(([i, px, py, hp = 1]) => { put(i, px, py); x.arrange(game, 1, i, hp, 0); x.arrange(game, 3, i, 9, 0) }); run(.45); foes.forEach(([i, px, py]) => put(i, px, py)); put(0, 0, 0); frame(); return theirs }
     const line = (...at) => at.forEach((p, k) => { put(small[k], ...p); x.arrange(game, 3, small[k], 9, 0) })
     /// Holds an ability for a moment: whom it is meant for, and how many degrees it goes past `p`.
