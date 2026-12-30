@@ -4,13 +4,26 @@ use field.*
 use crate.plot.*
 use crate.meadow.*
 use crate.floor.{rise}
-use crate.cinder.{settle as settle_crown, grow as grow_crown}
-use crate.frozen.{settle as settle_pale, grow as grow_pale}
+use crate.cinder.{EXTENT as CROWN_REACH, settle as settle_crown, grow as grow_crown}
+use crate.frozen.{EXTENT as PALE_REACH, settle as settle_pale, grow as grow_pale}
 
 /// All stones, trunks and ruins of a land. The view draws them grouped by kind; what a kind is differs from land to land.
 pub fn stands(map: i32, mut out: Vec<Stand>) { settle(map, survey(map), mut out) }
 /// The same for whoever has measured the land already.
-pub fn settle(map: i32, lie: Vec<f32>, mut out: Vec<Stand>) { match map { 1 => settle_crown(lie, mut out), 2 => settle_pale(lie, mut out), _ => settle_vale(lie, mut out) } }
+pub fn settle(map: i32, lie: Vec<f32>, mut out: Vec<Stand>) {
+    match map { 1 => settle_crown(lie, mut out), 2 => settle_pale(lie, mut out), _ => settle_vale(lie, mut out) }
+    if map == VALE { return }
+    // roots reach only so far down: whatever would lean out over the cliff of a bank does not stand there
+    let mut kept = 0usize
+    for i in 0usize..out.len() { let p = out[i]
+        let q = vec2(p.at.x, p.at.z)
+        if open(map, q) < -1.0 && abs(pool(map, q) + 1.2) < 2.6 { let r = (if map == CROWN { CROWN_REACH[p.kind.to_usize()] } else { PALE_REACH[p.kind.to_usize()] }).x * p.size
+            let mut fall = 0.0
+            for k in 0..8 { fall = max(fall, p.at.y - rise(map, q + from_heading(k.to_f32() * TAU / 8.0) * r)) }
+            if fall > 2.4 { continue } }
+        out[kept] = p
+        kept += 1usize }
+    out.truncate(kept) }
 /// All that grows, given the survey of the land and all that stands.
 pub fn grow(map: i32, lie: Vec<f32>, all: Vec<Stand>, mut out: Vec<Sprig>) {
     match map { 1 => grow_crown(lie, all, mut out), 2 => grow_pale(lie, all, mut out), _ => grow_vale(lie, all, mut out) }

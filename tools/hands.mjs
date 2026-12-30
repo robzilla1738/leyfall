@@ -78,7 +78,8 @@ const after = walks('W')
 says('the hand to the right turns the view to the right, and W goes there', Math.sin(on - after) > .1, [on, after])
 turn(-120, 0, 8); orders()
 tapped('Q'); { const o = orders(); says('Q casts at the cross', o.length === 1 && o[0][0] === CAST && o[0][1] === 0 && apart(heading(way(o[0])), on) < .6, JSON.stringify(o)) }
-moment(0); tapped('V'); for (let i = 0; i < 60; i++) frame(); orders()
+moment(0); for (let i = 0; i < 60; i++) frame(); orders()          // a new match, but the view stays as it was
+says('the view stays from one match to the next', !isNaN(walks('W')))
 press(0); { const o = orders(); says('the left button never walks blindly: it attacks or does nothing', o.every(o => o[0] === HIT || o[0] === PROWL || o[0] === STOP), JSON.stringify(o)) }
 tapped('V'); keys.data.set([0, 0, 0], 922); for (let i = 0; i < 90; i++) frame(); orders()
 go(500, 480); press(2); expect('V again, and the right button walks as before', only(MOVE))

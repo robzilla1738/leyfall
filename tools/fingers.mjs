@@ -274,10 +274,10 @@ const parts = {
   // ---------------------------------------------------------------- all forty, by a tap and drawn
   cast() {
     console.log('Every ability, by a tap and drawn. The foe is held still for these; -N is what the ability took from it (plain attacks do nothing here)')
-    const REACH = {Kessa:[9, 7.5, 3.2, 9], Mossgar:[8, 3, 6.5, 5.5], Ysmere:[9.2, 7.5, 6.5, 9], Veyra:[4.6, 2, 4.5, 4.2], Kindle:[4.5, 2, 2, 2], Thimble:[7, 6.5, 5.5, 7], Azhur:[9, 7, 4.5, 9], Tock:[5, 8, 6, 6.5], Halvard:[2.6, 2, 4.6, 6], Oolo:[8, 1.9, 7, 3]}
-    const FAR = [[6, 5, 1.8, 4], [5, 2, 3, 4], [6, 5, 4, 6], [3, 1.6, 3, 3], [3, 1.8, 1.5, 2], [5, 5, 4, 5], [6, 5, 4, 6], [4.5, 5, 4, 4], [2.4, 1.6, 3.5, 5], [6, 1.7, 5, 2.5]]
+    const REACH = {Kessa:[9, 7.5, 3.2, 9], Mossgar:[8, 3, 6.5, 5.5], Ysmere:[9.2, 7.5, 6.5, 9], Veyra:[4.6, 2, 4.5, 4.2], Kindle:[4.5, 2, 2, 2], Thimble:[7, 6.5, 5.5, 7], Azhur:[9, 7, 4.5, 9], Tock:[5, 8, 6, 6.5], Halvard:[2.6, 2, 4.6, 6], Oolo:[8, 1.9, 7, 3], Solenne:[8.5, 6, 3.8, 7], Vanda:[2.9, 6.5, 5.2, 6], Murmur:[7.5, 7, 6.5, 16]}
+    const FAR = [[6, 5, 1.8, 4], [5, 2, 3, 4], [6, 5, 4, 6], [3, 1.6, 3, 3], [3, 1.8, 1.5, 2], [5, 5, 4, 5], [6, 5, 4, 6], [4.5, 5, 4, 4], [2.4, 1.6, 3.5, 5], [6, 1.7, 5, 2.5], [6, 4, 1.8, 5], [2, 4.5, 4, 4], [5, 2, 4.5, 6]]
     // nobody is hurt by these: a parry, a cloak, a shield for a friend, a fall that only heals or turns blows
-    const mild = {Mossgar:[1], Veyra:[1], Thimble:[1], Halvard:[1], Oolo:[3]}
+    const mild = {Mossgar:[1], Veyra:[1], Thimble:[1], Halvard:[1], Oolo:[3], Solenne:[2], Vanda:[2], Murmur:[1]}
     for (let c = 0; c < NAMES.length; c++) {
       const line = [], name = NAMES[c]
       for (let slot = 0; slot < 4; slot++) for (const way of ['tap', 'drawn']) {
