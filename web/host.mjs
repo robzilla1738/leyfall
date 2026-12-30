@@ -490,7 +490,7 @@ async function launch() {
   Object.assign(api, {x, state, slice, gpu, hand, hold, frame, net, audio, post:words => inbox.push(words)})
   if (harness) { // `only=none` makes nothing at all, for tools that never look at a picture
     if (query.get('only') === 'none') gpu.early = true; else await forge(gpu, v => { ready = v }, drawn, true)
-    api.travel = travel
+    api.travel = async map => { if (query.get('only') === 'none') drawn = map; else await travel(map) }
     begun(); ready = 1; api.ready = true; return
   }
   gpu.early = true

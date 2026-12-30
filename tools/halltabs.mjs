@@ -36,7 +36,7 @@ async function open(name, held) {
     if (held) await page.evaluate(([e, s, w, h]) => { leyfall.hold.look = () => {}; Object.assign(leyfall.hold, {edges:e, w, h, lies:false}) }, [edges, S, w0, h0])
     // the harness stands still by itself: run it without drawing, as fast as the clock, and note what the world adds up to
     await page.evaluate(([w, h, s1]) => { globalThis.sums = {}; let last = performance.now(), tick = 0; const x = leyfall.x, s = leyfall.state
-      setInterval(() => { const now = performance.now(); leyfall.frame(Math.min(.1, (now - last) / 1000), w, h, s1, true); last = now
+      setInterval(() => { const now = performance.now(); leyfall.travel(x.wants_land(s)); leyfall.frame(Math.min(.1, (now - last) / 1000), w, h, s1, true); last = now
         const t = x.told(s, 5); if (t < tick) sums = {}; tick = t; if (x.told(s, 13)) sums[t] = x.hash_now(s) >>> 0 }, 16) }, [W, H, S])
   }
   await load()
@@ -99,6 +99,7 @@ try {
   console.log('Finding each other')
   await one.click(ID.ID_TITLE + 5, 'Find a match')
   expect(await one.at() === AT.AT_SEEK, 'the page for finding a match')
+  await one.click(ID.ID_SEEK + 1, 'the Cinder Crown')
   await one.click(ID.ID_SEEK + 5, 'the large button')
   await one.until(async () => await one.hall(T.seeks) === 1, 'the first one looks')
   await one.until(async () => await one.hall(T.alone) === 1, 'after thirty seconds alone the page says so', 20)
@@ -113,6 +114,8 @@ try {
   for (const p of [one, two]) await p.shot('choose')
   await one.click(ID.ID_CARD + 11, 'Ready'); await two.click(ID.ID_CARD + 11, 'Ready')
   for (const p of [one, two]) await p.until(async () => await p.told(5) > 60, 'the match runs', 20)
+  const land = p => p.page.evaluate(() => leyfall.x.wants_land(leyfall.state))
+  expect(await land(one) === 1 && await land(two) === 1, 'in the land that the first one wished for')
   await one.give(O.O_MOVE, 0, -1, 40, 50); await two.give(O.O_MOVE, 0, -1, 60, 30)
   // a slow computer does not draw every tick: wait until both have looked at the same hundred
   let a = {}, b = {}, both = []
