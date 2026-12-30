@@ -89,6 +89,8 @@ tools/build.sh && tools/live.sh      # puts the new build into live/, then commi
 
 [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) has the details, and how to host it on a server of your own.
 
+There, and only there, people can also sign in (a code by e-mail, Google or Discord), keep a name, a rank and a record, see who is online, mark friends and find a match with strangers. Nothing has to be set up for that; what it can do for now, what a real opening needs (a domain and one line in `wrangler.jsonc`), what is kept about people and what it costs is in [docs/ACCOUNTS.md](docs/ACCOUNTS.md).
+
 ## Build and change
 
 ```sh
@@ -109,6 +111,7 @@ Pictures and browser tests need Node and Playwright; the game does not.
 | [docs/TOUCH.md](docs/TOUCH.md) | how it is played with fingers, and what a phone gets instead |
 | [docs/EFFECTS.md](docs/EFFECTS.md), [LIGHT](docs/LIGHT.md), [SCULPTING](docs/SCULPTING.md), [GLASS](docs/GLASS.md), [SOUND](docs/SOUND.md) | magic, light, models, interface, sound |
 | [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) | hosting, and how all see the same world |
+| [docs/ACCOUNTS.md](docs/ACCOUNTS.md) | signing in, who is online, finding a match, ranks; what the owner does |
 
 ## What is not known yet
 

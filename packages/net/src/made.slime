@@ -1,0 +1,158 @@
+//! Matches that the Hall made, tried without a wire: people who are announced, choose or do not, come late, go, and say how it ended.
+use kit.*
+use sim.*
+use crate.bytes.*
+use crate.lobby.*
+use crate.room.*
+
+struct Made { r: Room, log: Vec<u32>, mail: Vec<u8>, now: f64 }
+fn made(people: i32) -> Made { let mut m = Made { r: new_room(), log: Vec.new(), mail: Vec.new(), now: 0.0f64 }
+    for _ in 0..40000 { m.log.push(0u32) }
+    open_room(mut m.r, 5, 3u32, 1, 1.0f64, 0.0f64)
+    make(mut m.r, 3, 2, 0.0f64)
+    // one on each side in turn
+    for i in 0..people { let seat = i / 2 + i % 2 * 5
+        assert admit(mut m.r, seat, [9u32, 1u32 + i.to_u32()], name_of("Wren"), true, 0.0f64) == seat }
+    m }
+impl Made {
+    fn run(mut self, seconds: i32) { for _ in 0..seconds * 4 { self.now = self.now + 250.0f64
+        let at = self.now
+        self.mail.clear()
+        turn_room(mut self.r, at, mut self.log.as_mut_slice(), mut self.mail)
+        // those who are here say that they follow
+        for i in 0usize..16usize { if self.r.lobby.members[i].here == GONE || self.r.lobby.phase != PHASE_PLAY { continue }
+            let mut b: Vec<u8> = Vec.new()
+            put8(mut b, C_ACK)
+            put32(mut b, self.r.ticks.to_u32())
+            put32(mut b, self.r.log_n.to_u32())
+            hear(mut self.r, i.to_i32(), b.as_slice(), at, mut self.mail) } } }
+    fn come(mut self, i: i32) -> i32 { let at = self.now
+        enter(mut self.r, [9u32, 1u32 + i.to_u32()], [0u32, 0u32], at) }
+    fn say(mut self, who: i32, b: [u8]) { let at = self.now
+        hear(mut self.r, who, b, at, mut self.mail) }
+    fn follow(mut self, who: i32) { let mut b: Vec<u8> = Vec.new()
+        put8(mut b, C_RESUME)
+        put32(mut b, self.r.lobby.match_id)
+        put32(mut b, self.r.ticks.to_u32())
+        put32(mut b, self.r.log_n.to_u32())
+        self.say(who, b.as_slice()) }
+    fn tell(mut self, who: i32, winner: i32, kills: i32) { let mut t = no_tally()
+        t.winner = winner
+        t.seats[3usize] = [kills, 2, 7, 12, 9000, 400000]
+        let mut b: Vec<u8> = Vec.new()
+        put8(mut b, C_TALLY)
+        put_tally(mut b, t)
+        self.say(who, b.as_slice())
+        self.say(who, [C_OVER.to_u8(), winner.to_u8()]) }
+}
+
+test "a made match shows everybody before they come, has no host, and begins when all are ready" {
+    let mut m = made(4)
+    assert m.r.lobby.made && m.r.lobby.host == -1 && m.r.lobby.chairs[0usize].owner == 0 && m.r.lobby.chairs[5usize].owner == 1 && m.r.lobby.chairs[6usize].owner == 3
+    assert m.r.lobby.members[2usize].here == AWAY && m.r.lobby.members[2usize].name.n == 4 && m.r.lobby.chairs[9usize].bot == 2 && m.r.lobby.chairs[9usize].champ >= 0
+    for i in 0..4 { assert m.come(i) == i && m.r.lobby.members[i.to_usize()].seat == i / 2 + i % 2 * 5 }
+    assert m.r.lobby.host == -1 && m.r.crew_n == 4
+    // nobody can start it, move about, take another name or throw somebody out
+    m.say(0, [C_START.to_u8()])
+    m.say(0, [C_SIT.to_u8(), 3u8])
+    m.say(0, [C_KICK.to_u8(), 1u8])
+    m.say(0, [C_BOT.to_u8(), 9u8, 0u8])
+    m.say(0, [C_NAME.to_u8(), 2u8, 65u8, 66u8])
+    assert m.r.lobby.phase == PHASE_LOBBY && m.r.lobby.members[0usize].seat == 0 && m.r.lobby.members[1usize].here == HERE && m.r.lobby.chairs[9usize].bot == 2 && m.r.lobby.members[0usize].name.n == 4
+    m.run(5)
+    for i in 0..4 { m.say(i, [C_CHAMP.to_u8(), (i / 2 + i % 2 * 5).to_u8(), (i + 1).to_u8()])
+        m.say(i, [C_READY.to_u8(), 1u8]) }
+    m.run(1)
+    assert m.r.lobby.phase == PHASE_PLAY && m.r.lobby.setup.champs[6usize] == 4 && m.r.lobby.setup.bots[6usize] == 0 && m.r.lobby.setup.bots[7usize] == 2
+    // whoever only knows the five letters watches
+    let at = m.now
+    let w = enter(mut m.r, [5u32, 5u32], [0u32, 0u32], at)
+    assert w == 4 && m.r.lobby.members[4usize].seat == -1
+    m.say(4, [C_SIT.to_u8(), 4u8])
+    assert m.r.lobby.members[4usize].seat == -1
+}
+test "nobody holds a made match up: it begins after 45 seconds, and who never comes gives the seat to a bot, or to somebody else" {
+    let mut m = made(2)
+    let _ = m.come(0)
+    m.run(44)
+    assert m.r.lobby.phase == PHASE_LOBBY && m.r.lobby.chairs[0usize].champ == -1
+    m.run(2)
+    assert m.r.lobby.phase == PHASE_PLAY && m.r.lobby.setup.champs[0usize] >= 0
+    m.follow(0)
+    m.run(8)
+    assert !m.r.lobby.chairs[0usize].held && m.r.lobby.chairs[5usize].owner == -1 && m.r.lobby.chairs[5usize].bot == 3 && m.r.crew_n == 1
+    // somebody from the queue takes over a bot on the other side
+    let at = m.now
+    assert admit(mut m.r, -3, [9u32, 3u32], name_of("Rowan"), false, at) == 5 && m.r.lobby.chairs[5usize].held
+    assert m.come(2) == 1 && m.r.lobby.members[1usize].seat == 5 && m.r.crew_n == 2 && m.r.crew[1usize].came > 0
+    m.follow(1)
+    m.run(2)
+    assert !m.r.lobby.chairs[5usize].held
+    // both say the same about the end
+    m.tell(0, 1, 4)
+    m.tell(1, 1, 4)
+    m.run(1)
+    let (t, votes) = agreed(m.r)
+    assert m.r.lobby.phase == PHASE_OVER && settled(m.r, m.now) && votes == 2 && t.winner == 1 && t.seats[3usize][5usize] == 400000 && m.r.crew[0usize].away == -1
+    m.say(0, [C_AGAIN.to_u8()])
+    assert m.r.lobby.phase == PHASE_OVER
+}
+test "two who disagree are believed neither, and three against one are" {
+    let mut m = made(2)
+    for i in 0..2 { let _ = m.come(i)
+        m.say(i, [C_READY.to_u8(), 1u8]) }
+    m.run(46)
+    m.follow(0)
+    m.follow(1)
+    m.run(3)
+    m.tell(0, 0, 1)
+    m.tell(1, 0, 2)
+    m.run(1)
+    let (t, votes) = agreed(m.r)
+    assert votes == 2 && t.winner == -1
+    let mut n = made(4)
+    for i in 0..4 { let _ = n.come(i) }
+    n.run(46)
+    for i in 0..4 { n.follow(i) }
+    n.run(3)
+    for i in 0..4 { n.tell(i, if i == 2 { 1 } else { 0 }, 5) }
+    n.run(1)
+    let (u, all) = agreed(n.r)
+    assert all == 4 && u.winner == 0 && u.seats[3usize][0usize] == 5
+}
+test "the book knows who went, and who went last" {
+    let mut m = made(3)
+    for i in 0..3 { let _ = m.come(i) }
+    m.run(46)
+    for i in 0..3 { m.follow(i) }
+    m.run(10)
+    // one says goodbye, one closes the page, the last one goes when nobody is left
+    m.say(1, [C_LEAVE.to_u8()])
+    assert m.r.crew[1usize].gone && m.r.crew[1usize].away > 200 && !m.r.crew[1usize].last && m.r.lobby.chairs[5usize].bot == 3
+    m.run(5)
+    let at = m.now
+    cut(mut m.r, 2, at)
+    assert !m.r.crew[2usize].gone && m.r.crew[2usize].away > 300 && !m.r.crew[2usize].last
+    m.say(0, [C_LEAVE.to_u8()])
+    assert m.r.crew[0usize].last && m.r.crew[0usize].gone
+    // and one comes back to the seat they had
+    assert m.come(1) >= 0 && m.r.crew[1usize].away == -1 && !m.r.crew[1usize].gone && m.r.lobby.chairs[5usize].owner >= 0
+}
+test "a tally survives the trip" (forall seed: u32) {
+    let mut d = dice(seed)
+    let mut t = no_tally()
+    t.winner = d.below(3) - 1
+    for s in 0usize..10usize { for i in 0usize..6usize { t.seats[s][i] = d.below(TALLY_MOST[i] + 1) } }
+    let mut v: Vec<u8> = Vec.new()
+    put_tally(mut v, t)
+    let mut f = finger(0usize)
+    let g = get_tally(mut f, v.as_slice())
+    assert !f.bad && f.at == v.len() && g.winner == t.winner
+    for s in 0usize..10usize { for i in 0usize..6usize { assert g.seats[s][i] == t.seats[s][i] } }
+    // changed anywhere it is refused or still within bounds
+    let at = d.below(v.len().to_i32()).to_usize()
+    v[at] = (d.bits() & 255u32).to_u8()
+    let mut h = finger(0usize)
+    let x = get_tally(mut h, v.as_slice())
+    for s in 0usize..10usize { for i in 0usize..6usize { assert x.seats[s][i] >= 0 && x.seats[s][i] <= TALLY_MOST[i] } }
+}

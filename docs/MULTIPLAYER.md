@@ -76,6 +76,8 @@ npx wrangler deploy                   # needs a login; not needed when the repos
 node tools/nettabs.mjs http://127.0.0.1:8787        # two pages meet there and must see the same world
 ```
 
+Beside the rooms stands one more Durable Object, the Hall: accounts, who is online, and matches for whoever has nobody to play with. It is in [ACCOUNTS.md](ACCOUNTS.md). Rooms of friends do not need it, and go on when it is away.
+
 Page and rooms must come from the same build, which `tools/live.sh` sees to; whoever still has an older page open is told to reload. When a new version goes live, rooms in play are cut off sooner or later, as with a relay that is started again. It has been tried in Cloudflare's own runtime on one computer, not yet across the internet.
 
 **A page elsewhere** can use a relay with `?relay=wss://play.example.org`. A page served by `https` can only reach `wss`.
@@ -118,7 +120,7 @@ If a new kind of `Order` is added to `sim`, or an `a` may be larger, say so in `
 
 ## For menus
 
-`play.Game.link` is a `net.Link`. Read its fields, call its functions; changes show up a moment later. All of it works the same in a room of one's own with no wire (`alone`), so one screen of choosing serves both.
+`play.Game.link` is a `net.Link`. `play.Game.hall` is the way to the Hall ([ACCOUNTS.md](ACCOUNTS.md)). Read the link's fields, call its functions; changes show up a moment later. All of it works the same in a room of one's own with no wire (`alone`), so one screen of choosing serves both.
 
 | Read | |
 | --- | --- |
@@ -130,6 +132,7 @@ If a new kind of `Order` is added to `sim`, or an `a` may be larger, say so in `
 | `lobby.members[0..15]` | `here` (`GONE`, `HERE`, `AWAY`), `seat` (-1 watches), `ping`, `name` |
 | `lobby.seat()`, `lobby.hosting()`, `lobby.free(champ, seat)`, `lobby.can_start()` | |
 | `lobby.count` | thousandths of a second until the first tick |
+| `lobby.made` | the Hall made this room: nobody is host, everybody chooses until the time is up, and it begins by itself |
 | `lobby.winner` | -1, 0 or 1 once the match is over |
 | `said[(said_n - 1) % 24]` | newest line of chat or news: `what` (`SAY_*`), `name`, `text`, `n`, `age` |
 | `rtt`, `delay`, `lead` | there and back; from an order to its tick; the cushion in ticks |
@@ -179,7 +182,7 @@ If a new kind of `Order` is added to `sim`, or an `a` may be larger, say so in `
 
 Ten people in one match cost the relay about 2% of one core and 3 MB.
 
-Nothing a player sends is trusted: every length and number is checked, orders are given for the player's own seat only, and what cannot be is dropped. What this design cannot stop: every page knows the whole world, so a changed page can show what should be hidden. It cannot do what the rules do not allow. The relay has no accounts, and whoever has the link can come in; the host can turn people out.
+Nothing a player sends is trusted: every length and number is checked, orders are given for the player's own seat only, and what cannot be is dropped. What this design cannot stop: every page knows the whole world, so a changed page can show what should be hidden. It cannot do what the rules do not allow. The relay has no accounts, and whoever has the link can come in; the host can turn people out. At Cloudflare people may have accounts ([ACCOUNTS.md](ACCOUNTS.md)): a room checks the token of whoever signed in, and what it writes down about a match is what most pages agree on.
 
 ## Checks
 

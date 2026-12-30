@@ -4,7 +4,7 @@ use sim.*
 use field.{LANDS}
 use crate.bytes.*
 
-pub const PROTOCOL: u32 = 1u32
+pub const PROTOCOL: u32 = 2u32
 pub const MEMBERS: i32 = 16        // ten players and six who watch
 pub const SPELLS: i32 = 4          // Mend, Rush, Barrier, Snare
 pub const LETTERS: i32 = 16        // in a name
@@ -36,7 +36,8 @@ pub struct Lobby {
     pub code: i32,                 // see `code_text`
     pub phase: i32, pub me: i32, pub host: i32,                // members; `me` is -1 outside a room
     pub fill: i32,                 // strength of the bots that take open places at the start
-    pub count: i32,                // thousandths of a second until the first tick
+    pub count: i32,                // thousandths of a second until the first tick; in a made match also how long one may still choose
+    pub made: bool,                // the Hall brought these people together (see `room.make`): nobody is the host, and the clock begins the match
     pub winner: i32, pub match_id: u32,
     pub land: i32,                 // where it will be played, a number of `field`; the host chooses
     pub setup: Setup,              // as the match began, for whoever joins later
@@ -45,7 +46,7 @@ pub struct Lobby {
 pub fn no_chair() -> Chair { Chair { owner: -1, champ: -1, spell: 0, bot: 0, ready: false, held: false } }
 pub fn no_member() -> Member { Member { here: GONE, seat: -1, ping: 0, name: no_name() } }
 pub fn no_lobby() -> Lobby {
-    Lobby { code: 0, phase: PHASE_LOBBY, me: -1, host: -1, fill: 2, count: 0, winner: -1, match_id: 0u32, land: 0, setup: setup(), chairs: [no_chair(); 10], members: [no_member(); 16] }
+    Lobby { code: 0, phase: PHASE_LOBBY, me: -1, host: -1, fill: 2, count: 0, made: false, winner: -1, match_id: 0u32, land: 0, setup: setup(), chairs: [no_chair(); 10], members: [no_member(); 16] }
 }
 impl Lobby {
     /// The seat I play, or -1.
@@ -63,7 +64,7 @@ impl Lobby {
         for i in 0usize..10usize { let c = self.chairs[i]
             if c.owner >= 0 { some = true
                 if !c.ready && c.owner != self.host && self.members[c.owner.to_usize()].here != AWAY { return false } } }
-        self.phase == PHASE_LOBBY && some
+        self.phase == PHASE_LOBBY && some && !self.made
     }
 }
 
@@ -128,7 +129,7 @@ pub fn put_lobby(mut out: Vec<u8>, l: Lobby, me: i32) {
     put8(mut out, l.phase.to_u32())
     put8(mut out, me.to_u32())
     put8(mut out, signed(l.host))
-    put8(mut out, l.fill.to_u32())
+    put8(mut out, l.fill.to_u32() | if l.made { 8u32 } else { 0u32 })
     put8(mut out, l.land.to_u32() | l.setup.land.to_u32() << 4u32)
     put16(mut out, min(max(l.count, 0), 60000).to_u32())
     put8(mut out, signed(l.winner))
@@ -157,11 +158,13 @@ pub fn get_lobby(mut f: Finger, b: [u8]) -> Lobby {
     l.phase = within(mut f, b, 3)
     l.me = within(mut f, b, MEMBERS)
     l.host = within(mut f, b, MEMBERS + 1) - 1
-    l.fill = within(mut f, b, 5)
+    let fill = within(mut f, b, 13)
+    l.fill = fill % 8
+    l.made = fill >= 8
     let lands = f.get8(b).to_i32()
     l.land = lands % 16
     l.setup.land = lands / 16
-    if l.land >= LANDS || l.setup.land >= LANDS { f.bad = true
+    if l.fill > 4 || l.land >= LANDS || l.setup.land >= LANDS { f.bad = true
         return no_lobby() }
     l.count = f.get16(b).to_i32()
     l.winner = within(mut f, b, 3) - 1
@@ -203,6 +206,7 @@ test "a room survives the trip" (forall seed: u32) {
     l.code = 1 + d.below(CODES)
     l.phase = d.below(3)
     l.host = d.below(17) - 1
+    l.made = d.luck(0.5)
     l.count = d.below(60000)
     l.winner = d.below(3) - 1
     l.match_id = d.bits()

@@ -1,10 +1,11 @@
-//! The title on a phone: the name at the left, the four things to do along the foot, where both thumbs are, and the land between them.
+//! The title on a phone: the name at the left, what there is to do along the foot, where both thumbs are, and the land between them.
 use kit.*
 use pane.*
 use net.*
 use crate.state.*
 use crate.bits.*
 use crate.slate.*
+use crate.badge.{corner, meet}
 
 pub fn title(mut f: Front, mut pen: Pen, mut l: Link) {
     let t = point(pen)
@@ -22,12 +23,14 @@ pub fn title(mut f: Front, mut pen: Pen, mut l: Link) {
     let face = if pen.grip == ID_TITLE + 1 { play.shift(0.0, 1.5) } else { play }
     pen.text_in(face, carved(32.0 * t, tint(0x2a1424u32, 1.0)).middle(), "Play")
     if go || f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { l.alone() }
-    let names = ["Play with friends", "How to play", "Settings"]
-    let signs = [SG_FLAG, SG_RUNE_STONE, SG_GEAR]
-    let step = min((s.right() - play.right() - 10.0 * t) / 3.0, 128.0 * t)
-    for i in 0..3 { let id = ID_TITLE + 2 + i
+    let names = ["Play with friends", "How to play", "Settings", "Find a match"]
+    let signs = [SG_FLAG, SG_RUNE_STONE, SG_GEAR, SG_CLASH]
+    let many = if f.hall.here() { 4 } else { 3 }
+    let step = min((s.right() - play.right() - 10.0 * t) / many.to_f32(), 128.0 * t)
+    for j in 0..many { let i = if many == 4 { (j + 3) % 4 } else { j }
+        let id = ID_TITLE + 2 + i
         let k = pen.heat(id, false)
-        let r = rect(play.right() + 10.0 * t + i.to_f32() * step, play.y - 2.0 * t, step - 6.0 * t, 62.0 * t)
+        let r = rect(play.right() + 10.0 * t + j.to_f32() * step, play.y - 2.0 * t, step - 6.0 * t, 62.0 * t)
         let x = r.mid_x()
         let y = r.y + 21.0 * t
         pen.glow(x, y, 74.0 * t, 74.0 * t, thin(tint(0xffb860u32, 1.0), 0.10 + 0.35 * k))
@@ -37,4 +40,6 @@ pub fn title(mut f: Front, mut pen: Pen, mut l: Link) {
     if pen.clicked == ID_TITLE + 2 { arrive(mut f, AT_FRIENDS) }
     if pen.clicked == ID_TITLE + 3 { f.sheet = SHEET_HOW }
     if pen.clicked == ID_TITLE + 4 { f.sheet = SHEET_WISHES }
+    if pen.clicked == ID_TITLE + 5 { meet(mut f) }
+    corner(mut f, mut pen)
 }

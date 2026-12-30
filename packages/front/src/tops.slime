@@ -1,0 +1,66 @@
+//! The best: the first hundred by rating with ten matches or more, and where one stands oneself.
+use kit.*
+use pane.*
+use lore.*
+use net.*
+use crate.state.*
+use crate.bits.*
+use crate.slate.{point, safe}
+use crate.tales.*
+use crate.badge.*
+use crate.souls.{leaves}
+
+pub fn tops(mut f: Front, mut pen: Pen) {
+    let r = hall_head(mut f, mut pen)
+    let phone = pen.phone
+    let u = if phone { point(pen) } else { scale(pen) }
+    if !f.hall.awake() { closed(mut pen, r, if phone { u * 0.75 } else { u })
+        return }
+    f.list_t = max(f.list_t - pen.dt, 0.0)
+    if f.list_t <= 0.0 && (f.hall.best_t < 0.0 || f.hall.best_t > 60.0) { f.list_t = 3.0
+        f.hall.ask_best() }
+    let n = f.hall.top_n
+    let foot = if phone { 44.0 * u } else { 100.0 * u }
+    let q = rect(r.x, r.y + if phone { 4.0 * u } else { 0.0 }, r.w, r.h - foot - if phone { 6.0 * u } else { 0.0 })
+    pen.panel(q, tint(0xffc870u32, 1.0))
+    let inside = q.inset(if phone { 9.0 * u } else { 22.0 * u })
+    let each = if phone { 5 } else { 10 }
+    let gap = if phone { 10.0 * u } else { 26.0 * u }
+    let w = (inside.w - gap) * 0.5
+    let step = inside.h / each.to_f32()
+    if f.hall.best_t < 0.0 { turning(mut pen, q.mid_x(), q.mid_y(), 22.0 * u) } else if n == 0 { let size = if phone { 15.0 * u } else { 25.0 * u }
+        pen.sign(around(q.mid_x(), q.mid_y() - size * 2.6, size * 3.4, size * 3.4), SG_CROWN, WHITE)
+        pen.text(q.mid_x(), q.mid_y() + size * 0.8, strong(size, CREAM).middle(), "Nobody stands here yet")
+        pen.text(q.mid_x(), q.mid_y() + size * 2.3, plain(size * 0.8, tint(0xc9c0dcu32, 1.0)).middle(), "Ten matches with other players lead onto this page. You could be the first.") }
+    for i in 0..each * 2 { let k = f.first + i
+        if k >= n { break }
+        let t = f.hall.tops[k.to_usize()]
+        let c = rect(inside.x + (i / each).to_f32() * (w + gap), inside.y + (i % each).to_f32() * step, w, step - 4.0 * u)
+        let me = t.pid == f.hall.pid && f.hall.signed
+        let first = k < 3
+        let ink = if me { tint(0xf2c878u32, 1.0) } else if first { tint(0xffd890u32, 1.0) } else { tint(0x8c7ad8u32, 1.0) }
+        pen.fill(c, 9.0, all_corners(C_CUT), thin(ink, if me { 0.24 } else if first { 0.13 } else { 0.07 }), thin(ink, 0.03))
+        if me { pen.frame(c, 9.0, all_corners(C_CUT), thin(GOLD_LIGHT, 0.75), 1.4) }
+        let y = c.mid_y()
+        let p = k + 1
+        let big = if phone { 17.0 * u } else { 27.0 * u }
+        pen.text(c.x + if phone { 20.0 * u } else { 38.0 * u }, y + big * CAP_HALF, if first { gilded(big * 1.15).middle() } else { strong(big * 0.82, QUIET).middle() }, "{p}")
+        badge(mut pen, c.x + if phone { 53.0 * u } else { 92.0 * u }, y, min(c.h * 1.02, 66.0 * u), t.rating, -1.0)
+        let x = c.x + if phone { 78.0 * u } else { 132.0 * u }
+        let l = strong(if phone { 14.5 * u } else { 22.0 * u }, if me { GOLD_LIGHT } else { CREAM })
+        let much = t.rating
+        let many = t.n
+        let share = part_of(t.won, t.n)
+        let end = c.right() - if phone { 10.0 * u } else { 20.0 * u }
+        soul_name(mut pen, x, if phone { y - 1.0 * u } else { y + 7.0 * u }, l, t.name, if phone { end - x - 50.0 * u } else { 210.0 * u })
+        let small = plain(if phone { 11.5 * u } else { 17.0 * u }, tint(0xb9b0ccu32, 1.0))
+        if phone { pen.text(x, y + 13.5 * u, small, "{many} matches, {share}% won") } else { pen.text(end - 92.0 * u, y + 6.0 * u, small.right(), "{many} matches, {share}% won") }
+        pen.text(end, y + 7.0 * u, strong(if phone { 18.0 * u } else { 25.0 * u }, mingle(rank_ink(rank_of(t.rating)), WHITE, 0.45)).right(), "{much}") }
+    leaves(mut f, mut pen, if phone { rect(r.x, r.foot() - 40.0 * u, 210.0 * u, 40.0 * u) } else { rect(r.x, r.foot() - 74.0 * u, 300.0 * u, 50.0 * u) }, n, each * 2, u)
+    let l = plain(if phone { 13.5 * u } else { 21.0 * u }, CREAM).right()
+    let y = r.foot() - if phone { 14.0 * u } else { 42.0 * u }
+    let place = f.hall.place
+    let left = 10 - f.hall.rated
+    let words = if !f.hall.signed { "Sign in and play ten matches with others to stand here.".to_string() } else if left > 0 { if left == 1 { "One more match with others, and you are on this page.".to_string() } else { "{left} more matches with others, and you are on this page." } } else if place > 0 { "You stand at place {place}." } else { "".to_string() }
+    pen.text(r.right(), y, l, words)
+}

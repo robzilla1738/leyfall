@@ -10,6 +10,7 @@ use net.*
 use crate.state.*
 use crate.bits.*
 use crate.slate.*
+use crate.badge.{say_call}
 
 /// Is anyone else there to talk to?
 pub fn together(l: Link) -> bool { l.lobby.me >= 0 && l.wire != WIRE_NONE }
@@ -39,10 +40,14 @@ pub fn listen(mut f: Front, mut pen: Pen, mut l: Link, mut d: Desk) {
                 if f.code.n == 5 { join(mut f, mut l) } }
             if pen.hand.takes(KY_ESC) { f.field = FIELD_NONE
                 home(mut f) } }
+        FIELD_CALL => { pen.hand.type_into(mut f.call);
+            if pen.hand.takes(KY_ENTER) && f.call.n >= 2 && !f.call_wait { say_call(mut f) }
+            if pen.hand.takes(KY_ESC) { f.naming = false
+                f.field = FIELD_NONE } }
         _ => { return }
     }
     // a click elsewhere puts the pen down
-    if f.field != FIELD_TALK && elsewhere(pen) { f.field = FIELD_NONE
+    if f.field != FIELD_TALK && f.field != FIELD_CALL && elsewhere(pen) { f.field = FIELD_NONE
         if f.name.n > 0 { l.name(my_name(f)) } }
     pen.hand.hush()
 }
