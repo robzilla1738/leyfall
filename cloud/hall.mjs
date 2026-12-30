@@ -61,7 +61,7 @@ export class Hall extends DurableObject {
     this.lines = new Map()       // socket -> what is known of it, see `greet`
     this.houses = new Map()      // address -> how much it may still say
     this.rooms = new Map()       // matches the Hall made, by number
-    this.told = 0; this.stirred = false; this.swept = 0; this.dealing = false
+    this.told = 0; this.stirred = false; this.swept = 0; this.rang = 0; this.dealing = false
     this.ctx.blockConcurrencyWhile(async () => {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS players(uid INTEGER PRIMARY KEY, sub TEXT UNIQUE NOT NULL, pid INTEGER UNIQUE NOT NULL, name TEXT NOT NULL, fold TEXT UNIQUE NOT NULL,
           named INTEGER NOT NULL, born INTEGER NOT NULL, seen INTEGER NOT NULL, rating INTEGER NOT NULL, rated INTEGER NOT NULL, book TEXT NOT NULL, kept TEXT NOT NULL);
@@ -412,9 +412,11 @@ export class Hall extends DurableObject {
     // when is there something to do again?
     let next = this.stirred ? this.told + COUNTED / this.pace : Infinity
     for (const g of this.groups()) for (const t of [WAIT, ALONE]) if (g.at + t / this.pace > Date.now()) next = Math.min(next, g.at + t / this.pace)
+    // An alarm may ring a moment early, and one that is set for the very millisecond that rings now is never heard of again: always a little later.
+    next = Math.max(Math.ceil(next), this.rang + 1, Date.now() + 5)
     if (next < Infinity && (!this.due || next < this.due - 50 || this.due < Date.now() - 1000)) { this.due = next; await this.ctx.storage.setAlarm(next) }
   }
-  async alarm() { this.due = 0; await this.work() }
+  async alarm() { this.rang = Math.ceil(this.due); this.due = 0; await this.work() }
   async pair() {
     for (let i = 0; i < 50; i++) {
       const now = Date.now()
