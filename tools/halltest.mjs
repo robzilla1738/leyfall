@@ -101,8 +101,8 @@ class Person {
   close() { this.drop(); this.ws.close() }
 }
 function lobby(b) {
-  const v = new DataView(b.buffer), l = {code:v.getUint32(1, true), phase:b[5], me:b[6], host:b[7] - 1, made:b[8] >= 8, count:v.getUint16(9, true), winner:b[11] - 1, match:v.getUint32(12, true), chairs:[], members:[]}
-  let at = 20
+  const v = new DataView(b.buffer), l = {code:v.getUint32(1, true), phase:b[5], me:b[6], host:b[7] - 1, made:b[8] >= 8, land:b[9] & 15, played:b[9] >> 4, count:v.getUint16(10, true), winner:b[12] - 1, match:v.getUint32(13, true), chairs:[], members:[]}
+  let at = 21
   for (let i = 0; i < 10; i++, at += 5) l.chairs.push({champ:b[at] % 32, owner:b[at + 2] - 1, wish:b[at + 3] - 1, bot:b[at + 4] >> 3 & 7, held:b[at + 4] >= 128})
   for (let i = 0; i < 16; i++) { const here = b[at++]; if (!here) { l.members.push(null); continue } const seat = b[at++] - 1; at += 2; let n = b[at++], t = ''; while (n--) { let c = 0, k = 0, x; do { x = b[at++]; c += (x & 127) * 128 ** k++ } while (x > 127); t += String.fromCodePoint(c) } l.members.push({here, seat, name:t}) }
   return {...l, seat:l.members[l.me].seat}
@@ -295,6 +295,7 @@ const parts = {
     const [a, b] = await people('quin', 'ravi')
     const from = Date.now(), f = await together([a, b], 2)
     is(f && f[0].code === f[1].code && f[0].land === 2 && !f[0].running, 'two find each other', f)
+    is(await until(() => a.room.seen?.land === 2), 'and the room is in the land that was found', a.room.seen?.land)
     is(Date.now() - from > 20000 / PACE - 100 && Date.now() - from < 20000 / PACE + 1500, 'after twenty seconds', Date.now() - from)
     is(a.room.seen.made && a.room.seen.host === -1 && (a.room.seen.seat < 5) !== (b.room.seen.seat < 5) && a.room.seen.count > 0, 'one on each side, and nobody hosts')
     is(a.room.seen.members[b.room.seen.me].name === b.hall.name, 'both see who the other is')
