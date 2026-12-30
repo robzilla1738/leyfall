@@ -48,3 +48,5 @@ Seen from high above nobody notices a stone that hangs a hand's breadth over a s
 3. Models and places in `land/src`, the ground's pictures in `forge/src`, its shader in `shaders/`.
 4. Light, sky, particles, words, as in the table above.
 5. `arena trials 16` plays whole matches in every land; `arena league SEED DRAWS SKILL LAND` weighs the champions there.
+
+At last the league: `node tools/league.mjs 300 from=5000 land=N why=1`. Who stands far off is evened out in `sim/src/footing.slime`, not in the champion's own file, which counts in every land. See BALANCE.md.

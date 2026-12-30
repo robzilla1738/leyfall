@@ -55,7 +55,54 @@ Murmur      49% ±  5.8    -0.2   1.8  2.9  8.2   13.1    537   1282    851    4
 400 matches in 1965 s: Dawn wins 50% ± 4.9, 0 without an end, 19:09 on average (15 to 27 min)
 ```
 
-@@LANDS@@
+### The two later lands
+
+The same champions, not the same worth: one road and stones close by favour those who strike many at once, long ways favour whoever is quick. `sim/src/footing.slime` evens that out: per land and champion, a share for the harm dealt and one for the harm taken, a few percent for most, ten at the most. The Veilwood has none. It is judged on seeds from 8000, which nobody tuned on.
+
+The Cinder Crown: `node tools/league.mjs 300 from=8000 land=1 why=1`
+
+```
+champion    wins          worth   k / d / a          lv   dealt  taken healed   gold  surges   top mid low wild
+Kessa       58% ±  6.3    +6.3   3.7  3.8  5.6   13.2   1135    960    148    449   27.6     50  70  57  64
+Mossgar     51% ±  6.7    +0.8   1.6  2.5  5.0   12.3    670   1283    118    347   14.9     49  50  42  53
+Ysmere      46% ±  6.3    -4.2   2.9  4.8  6.3   13.0    864    955     39    388   25.1     40  43  50  67
+Veyra       43% ±  6.8    -7.2   5.7  2.9  4.1   12.9    729   1160     84    422   15.0     50  44  58  43
+Kindle      46% ±  6.4    -3.1   3.9  2.3  2.4   13.9    921   1317    164    438   14.5     47   -  50  36
+Thimble     41% ±  6.4    -6.8   1.6  2.9  6.8   12.7    694   1143   1025    387   17.6     75   -  43  58
+Azhur       47% ±  6.6    -1.9   3.7  3.8  6.3   13.1   1139    998     44    403   31.5      0  46  41  75
+Tock        57% ±  6.7    +4.6   3.5  5.2  5.8   12.8   1064   1024     50    419   31.3     42  62  33  67
+Halvard     51% ±  6.7    +1.2   3.7  2.7  2.8   13.8    777   1350    220    435   11.4     51   -  50  55
+Oolo        53% ±  6.4    +3.8   2.4  2.1  5.5   13.0    638   1587    249    358   15.2     60  83  50  41
+Solenne     53% ±  6.5    +2.9   4.1  3.7  4.7   13.1    962   1043    119    461   19.3      -  50  52  75
+Vanda       47% ±  6.4    -2.6   3.7  3.5  4.7   12.8    526   1135    115    407   11.0     25  47  17  52
+Murmur      55% ±  6.8    +6.1   1.4  2.3  7.6   12.8    528   1229    874    397   13.2     33   -  34  38
+300 matches in 1520 s: Dawn wins 51% ± 5.6, 0 without an end, 18:57 on average (14 to 28 min)
+```
+
+The Pale Reach: `node tools/league.mjs 300 from=8000 land=2 why=1`
+
+```
+champion    wins          worth   k / d / a          lv   dealt  taken healed   gold  surges   top mid low wild
+Kessa       50% ±  6.5    +0.8   4.1  4.2  9.8   13.8   1620   1122    201    614   26.8     50  40  53  29
+Mossgar     49% ±  6.8    -1.7   2.4  2.7 11.1   13.9   1079   1748    303    517   18.1     48  50  54  49
+Ysmere      61% ±  6.0    +9.0   3.2  4.6 11.1   13.9   1314   1153    103    569   24.0     70  62  63  42
+Veyra       49% ±  7.1    +0.7   6.6  2.9  7.1   13.8   1046   1384    130    589   15.3      0  44  33  51
+Kindle      56% ±  6.4    +5.8   6.2  2.5  7.7   14.2   1331   1649    314    610   15.6     57   -  50  50
+Thimble     50% ±  6.9    -1.1   1.8  3.7 12.1   13.6    962   1347   1433    530   20.7     38   -  71  25
+Azhur       54% ±  6.5    +3.3   3.5  4.1 10.9   13.8   1650   1226    118    564   29.8     75  55  55  56
+Tock        42% ±  6.4    -7.9   3.0  5.5  9.7   13.2   1362   1246     99    553   25.4     58  37  57  58
+Halvard     44% ±  6.8    -5.6   4.8  3.0  7.9   13.9   1050   1607    273    576   11.8     42   -  25  53
+Oolo        48% ±  6.2    +0.2   2.5  3.5  9.8   13.9    847   2224    400    494   12.5     48  50  42  52
+Solenne     47% ±  6.8    -4.0   5.0  4.1  8.4   13.7   1315   1198    177    646   17.1      -  50  46  38
+Vanda       51% ±  6.5    +1.1   4.1  3.6  7.9   13.8    733   1395    177    548   10.3     75  42  58  52
+Murmur      50% ±  6.5    -0.6   1.2  3.9 12.5   13.5    678   1520   1286    535   13.8     50   -  44  44
+300 matches in 883 s: Dawn wins 49% ± 5.6, 0 without an end, 13:53 on average (8 to 33 min)
+```
+
+- With ± 6 to 7 on each of 26 numbers, two or three outside 44 to 56 are what chance gives. Ysmere in the Pale Reach (62 and 61 on two sets of draws) is not chance: she is the first to take down a little.
+- **The Pale Reach is quicker and more decided**: the side ahead in gold at ten minutes wins 83 of 100, in the Cinder Crown 65. Its towers bear 0.80 of what they bear elsewhere; at 0.66 a match took 13:18.
+- Before the footing, on seeds from 5000: Veyra 32 and Tock 62 in the Pale Reach, Oolo 41 and Ysmere 62 in the Cinder Crown.
+- Up to then the towers a land does not have stood in its very middle, unseen and with health. Bots feared them and minions went back for them. A trial now looks for that.
 
 Before all this (240 matches, seeds 1 to 120) the wins of the first ten were Tock 69, Thimble 65, Ysmere 64, Kessa 52, Mossgar 49, Oolo 45, Kindle 43, Halvard 43, Azhur 39, Veyra 32.
 
