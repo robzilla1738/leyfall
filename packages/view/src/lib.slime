@@ -276,7 +276,7 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     if low { s.post = s.air.lens.post(0.0) }
     let middle = if s.nobody { if s.light { OFF * 0.5 } else { OFF } } else if low { if s.light { 0.0 } else { LOW_MIDDLE } } else if s.light { 0.0 } else { NEVER }
     let far = if s.nobody { if s.light { FAR_OFF * 0.6 } else { FAR_OFF } } else if low { if s.light { LOW_FAR * 0.55 } else { LOW_FAR } } else { NEVER }
-    reap(mut s.yard, mut d, Outlook { view: s.air.view, shade: s.air.shade, reach: s.air.shade_reach, key: s.air.key, post: s.post, middle: middle, far: far, sink: if low { if s.light { vec2(20.0, 28.0) } else { vec2(34.0, 46.0) } } else { SINK }, wide: s.w.to_f32() / s.h.to_f32() }, w.land)
+    reap(mut s.yard, mut d, Outlook { view: s.air.view, shade: s.air.shade, reach: s.air.shade_reach, key: s.air.key, post: s.post, middle: middle, far: far, sink: if low { if s.light { vec2(20.0, 28.0) } else { vec2(34.0, 46.0) } } else { SINK }, wide: s.w.to_f32() / s.h.to_f32(), least: if !low { 0.0 } else if s.light { 0.030 } else { 0.016 } }, w.land)
     levels(mut s)
     let level = s.level
     fx.wyrm.follow(mut s.fx, s.troupe)
@@ -372,7 +372,14 @@ fn ghosts(t: Troupe, first: i32, level: [i32; 74], mut d: Deck) {
 /// The level each kind of creature is drawn at: in a match always the middle one. Where nobody plays it is chosen when the first of its kind
 /// comes into sight, and stays until `post` is set anew. As soon as anybody walks near the lens, whoever comes later is not coarse either.
 fn levels(mut s: Stage) {
-    if !s.nobody { s.level = [MIDDLE; 74]
+    if !s.nobody { let was = s.level
+        s.level = [MIDDLE; 74]
+        // over a shoulder: a kind is coarse while the nearest of it is far off
+        if s.air.low > 0.5 { let mut near = [NEVER; 74]
+            for i in 0usize..s.troupe.thing_n.to_usize() { let g = s.troupe.thing[i]
+                if g.seen { note(mut near, g.mesh, g.a.xyz - s.air.lens.eye()) } }
+            let off = if s.light { 15.0 } else { 28.0 }
+            for m in 0usize..KINDS.to_usize() { if near[m] > off + (if was[m] == FAR { -1.5 } else { 1.5 }) { s.level[m] = FAR } } }
         // one's own back is close by
         if s.air.low > 0.5 && !s.light && s.seat >= 0 { let b = s.troupe.body[s.seat.to_usize()]
             if b.kind == K_CHAMP { s.level[kind_of(b.mesh).to_usize()] = FINE } }
