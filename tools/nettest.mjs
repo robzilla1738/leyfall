@@ -78,7 +78,7 @@ class Player {
     this.boxes = boxes
     const x = this.x = new WebAssembly.Instance(module).exports
     const slice = n => { const at = x.__slime_bump_alloc(n * 4, 16), ref = x.__slime_bump_alloc(8, 8); new Uint32Array(x.memory.buffer, ref, 2).set([at, n]); return {at, n} }
-    this.state = x.__slime_bump_alloc(game.cpu_size_bytes, 16)
+    this.state = x.__slime_bump_alloc(game.cpu_size_bytes + (4 << 20), 16)       // room to spare: see tools/bundle.mjs
     this.keys = slice(1024); this.post = slice(65536); this.inbox = []
     x.boot(this.state, slice(16).at, 0, 1 + name.length)
     const href = `http://127.0.0.1/?relay=${encodeURIComponent(address)}`

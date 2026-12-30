@@ -27,15 +27,27 @@ pub fn off(c: Cut, p: vec2, q: vec2) -> f32 { let a = c.from()
     min(seg_dist(p, a, b), seg_dist(q, a, b)) }
 /// The room at `p` once passage `c` has been added to what gave `best`.
 pub fn reach(best: f32, c: Cut, p: vec2, q: vec2) -> f32 {
+    // Further away than this it changes nothing, and most passages are: a look at the box around it is enough to know.
+    let far = c.r - best + 1.51
+    let x = (c.ax + c.bx) * 0.5
+    let z = (c.az + c.bz) * 0.5
+    let w = abs(c.bx - c.ax) * 0.5 + far
+    let h = abs(c.bz - c.az) * 0.5 + far
+    let one = abs(p.x - x) < w && abs(p.y - z) < h
+    let two = abs(q.x - x) < w && abs(q.y - z) < h
+    if !one && !two { return best }
     let a = vec2(c.ax, c.az)
     let b = vec2(c.bx, c.bz)
+    if !two { return joins(best, c.r - seg_dist(p, a, b)) }
+    if !one { return joins(best, c.r - seg_dist(q, a, b)) }
     let d1 = seg_dist(p, a, b)
     let d2 = seg_dist(q, a, b)
-    let s = c.r - if d1 < d2 { d1 } else { d2 }
-    // round the corners where two passages meet
+    joins(best, c.r - if d1 < d2 { d1 } else { d2 })
+}
+/// Rounds the corners where two passages meet.
+fn joins(best: f32, s: f32) -> f32 {
     let h = sat(0.5 + (s - best) / 3.0)
-    let m = blend(best, s, h) + 0.75 * h * (1.0 - h)
-    m
+    blend(best, s, h) + 0.75 * h * (1.0 - h)
 }
 /// Edges wander a little so nothing is straight: the same on both halves.
 pub fn wander(p: vec2) -> f32 { (noise2(p.x * 0.31 + 40.0, p.y * 0.31 + 40.0, 71u32) + noise2(40.0 - p.x * 0.31, 40.0 - p.y * 0.31, 71u32) - 1.0) * 1.1 }
