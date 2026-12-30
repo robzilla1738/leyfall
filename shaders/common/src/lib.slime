@@ -13,9 +13,9 @@ pub struct Frame {
     pub key: vec4,         // direction toward the key light, one over shadow map size
     pub key_ink: vec4,     // its colour, shadow bias
     pub dawn: vec4,        // direction toward the dawn, how many pixels of the screen one pixel of the effects covers
-    pub dawn_ink: vec4,
-    pub moon: vec4,
-    pub moon_ink: vec4,
+    pub dawn_ink: vec4,    // and which land this is, a number of `field`
+    pub moon: vec4,        // and how far the burning lake has set, 0 molten .. 1 firm
+    pub moon_ink: vec4,    // and how near the lake is to breaking open, or how bright the northern lights are, 0..1
     pub air: vec4,         // colour of the mist, thickness
     pub focus: vec4,       // the point looked at, distance to it
     pub look: vec4,        // exposure, saturation, vignette, side of the viewer (0 Dawn, 1 Dusk)
@@ -79,7 +79,8 @@ pub fn field_uv(f: Frame, p: vec3) -> vec2 { p.xz * (0.5 / f.world.x) + vec2(0.5
 /// Light from all around at a surface facing `n`, on ground held `dawn` and `dusk` (0..1 each): the colour of shade.
 pub fn ambient(f: Frame, n: vec3, dawn: f32, dusk: f32) -> vec3 {
     let sky = 0.5 + 0.5 * n.y
-    let hush = mix3(vec3(0.088, 0.074, 0.142), vec3(0.176, 0.196, 0.318), sky)
+    // smoke and fire light the shade of the Cinder Crown, snow that of the Pale Reach
+    let hush = if f.dawn_ink.w > 1.5 { mix3(vec3(0.120, 0.150, 0.245), vec3(0.165, 0.235, 0.405), sky) } else if f.dawn_ink.w > 0.5 { mix3(vec3(0.205, 0.070, 0.058), vec3(0.190, 0.158, 0.205), sky) } else { mix3(vec3(0.088, 0.074, 0.142), vec3(0.176, 0.196, 0.318), sky) }
     let warm = mix3(vec3(0.270, 0.085, 0.120), vec3(0.290, 0.190, 0.285), sky)
     let cool = mix3(vec3(0.030, 0.088, 0.215), vec3(0.105, 0.180, 0.400), sky)
     (hush + (warm - hush) * dawn + (cool - hush) * dusk) * (1.0 - 0.22 * f.mood.y)
@@ -197,3 +198,50 @@ pub fn mist(f: Frame, c: vec3, p: vec3) -> vec3 {
     let t = 1.0 - exp2(0.0 - f.air.w * (max(l - f.focus.w, 0.0) * 0.040 + low * 0.085))
     mix3(c, f.air.xyz * (1.0 + 0.5 * low), sat(t))
 }
+
+// ---------------------------------------------------------------- what the grounds of all lands share
+/// Three pigments laid over one another by `t`, dark to light, with an edge as soft as a wet brush.
+pub fn wash(t: f32, dark: vec3, mid: vec3, light: vec3) -> vec3 { mix3(mix3(dark, mid, ramp(0.16, 0.46, t)), light, ramp(0.52, 0.86, t)) }
+/// A slow swell that travels along the ley lines: `s` is the way along them, `t` time.
+pub fn swell(s: f32, t: f32) -> f32 { let a = 0.5 + 0.5 * sin(s * 0.42 - t * 1.5)
+    let b = 0.5 + 0.5 * sin(s * 0.17 - t * 0.7 + 1.3)
+    a * a * a * (0.35 + 0.65 * b) }
+
+/// The middle of the nearer home, and how far `p` is from it. Its place is field.HEART.
+pub fn r_of(p: vec2) -> f32 { let q = p - vec2(46.0, -46.0) * sign(p.x - p.y)
+    sqrt(dot(q, q)) }
+/// Rings of dressed slabs round each Heartwell: height, a number of its own, how much of the ground is court, inlay.
+pub fn court(p: vec2, wild: vec4, cloud: f32) -> vec4 {
+    let q = p - vec2(46.0, -46.0) * sign(p.x - p.y)
+    let r = sqrt(dot(q, q))
+    let ring = step(4.7, r) + step(6.6, r) + step(8.8, r)
+    let low = if ring < 0.5 { 2.6 } else if ring < 1.5 { 4.7 } else if ring < 2.5 { 6.6 } else { 8.8 }
+    let high = if ring < 0.5 { 4.7 } else if ring < 1.5 { 6.6 } else if ring < 2.5 { 8.8 } else { 11.0 }
+    let many = if ring < 0.5 { 12.0 } else if ring < 1.5 { 20.0 } else if ring < 2.5 { 24.0 } else { 34.0 }
+    let u = (atan2(q.x, q.y) / 6.2831853 + 0.5) * many + ring * 0.5
+    let own = hash21(vec2(floor(u) + 3.0, ring * 7.0 + 1.0))
+    let side = min(fract(u), 1.0 - fract(u)) * 6.2831853 * r / many
+    let e = min(side, min(r - low, high - r)) + (wild.w - 0.5) * 0.05
+    // the outermost ring is broken: slab after slab has gone under
+    let there = ramp(10.6, 9.6, r + cloud * 2.0) * (1.0 - step(8.8, r) * step(0.55, own))
+    let inlay = (exp2(0.0 - sq((r - 4.7) * 13.0)) + exp2(0.0 - sq((r - 8.8) * 13.0)) + exp2(0.0 - sq(side * 16.0)) * step(6.6, r) * step(r, 8.8) * step(0.75, fract(floor(u) * 0.25 + 0.01))) * there
+    vec4(ramp(0.015, 0.15, e) * (0.86 + 0.14 * wild.z), 0.25 + 0.6 * own, there, inlay)
+}
+/// Ash and cinders, `tone` dark to light. Dawn blows on it until it glows like copper, Dusk turns it to the dust of night.
+pub fn ash_ink(tone: f32, patch: f32, dawn: f32, dusk: f32) -> vec3 {
+    let hush = wash(tone, vec3(0.062, 0.052, 0.058), vec3(0.142, 0.122, 0.124), vec3(0.300, 0.262, 0.250)) * (1.0 + 0.22 * patch)
+    let gold = mix3(wash(tone, vec3(0.150, 0.046, 0.022), vec3(0.420, 0.180, 0.050), vec3(0.860, 0.500, 0.170)), wash(tone, vec3(0.170, 0.030, 0.026), vec3(0.500, 0.115, 0.060), vec3(0.900, 0.330, 0.140)), patch)
+    let deep = mix3(wash(tone, vec3(0.012, 0.014, 0.060), vec3(0.040, 0.046, 0.172), vec3(0.120, 0.165, 0.430)), wash(tone, vec3(0.026, 0.010, 0.080), vec3(0.092, 0.040, 0.250), vec3(0.260, 0.150, 0.560)), patch)
+    hush + (gold - hush) * dawn + (deep - hush) * dusk }
+/// Snow under a long night, `tone` its hollows to its crests; the first sun lies on Dawn's, the northern lights on Dusk's.
+pub fn snow_ink(tone: f32, patch: f32, dawn: f32, dusk: f32) -> vec3 {
+    let hush = wash(tone, vec3(0.135, 0.180, 0.300), vec3(0.275, 0.345, 0.475), vec3(0.540, 0.620, 0.720))
+    let gold = mix3(wash(tone, vec3(0.330, 0.150, 0.170), vec3(0.640, 0.385, 0.300), vec3(0.980, 0.760, 0.540)), wash(tone, vec3(0.360, 0.150, 0.110), vec3(0.720, 0.420, 0.200), vec3(1.000, 0.800, 0.430)), patch)
+    let deep = mix3(wash(tone, vec3(0.022, 0.050, 0.170), vec3(0.055, 0.150, 0.330), vec3(0.150, 0.390, 0.580)), wash(tone, vec3(0.050, 0.030, 0.190), vec3(0.125, 0.105, 0.400), vec3(0.310, 0.300, 0.720)), patch)
+    hush + (gold - hush) * dawn + (deep - hush) * dusk }
+/// The northern lights as they lie on the ground: bands that wander, green to violet.
+pub fn aurora(p: vec2, time: f32) -> vec3 {
+    let a = p.x * 0.052 + p.y * 0.031 + sin(p.y * 0.071 + time * 0.11) * 1.4 + sin(p.x * 0.043 - time * 0.07) * 1.1
+    let b = 0.5 + 0.5 * sin(a * 2.2 + time * 0.16)
+    let c = 0.5 + 0.5 * sin(a * 5.1 - time * 0.23 + p.x * 0.05)
+    mix3(vec3(0.05, 0.62, 0.42), vec3(0.34, 0.16, 0.86), 0.5 + 0.5 * sin(a * 0.9 + 1.0)) * (b * b * b * (0.45 + 0.55 * c)) }

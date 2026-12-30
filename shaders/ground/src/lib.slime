@@ -3,6 +3,13 @@
 //! repeat: turf (strokes of grass), paving (flagstones), veil (veins, ripples, clouds, sparks).
 //! Who holds the land comes from the bloom field and changes everything: colour, light in the cracks, what glows.
 use common.*
+fn sunlit(f: Frame, p: vec3, depth: depth_texture2d, tap: comparison_sampler) -> f32 {
+    let c = (f.shade * vec4(p, 1.0)).xyz
+    let e = f.key.w * 1.3
+    let mut s = 0.0
+    for y in 0..3 { for x in 0..3 { s = s + depth.compare(tap, c.xy + vec2(x.to_f32() - 1.0, y.to_f32() - 1.0) * e, c.z - f.key_ink.w) } }
+    s / 9.0
+}
 @gpu(vertex)
 pub fn lie(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, @location(3) mat: vec4, @location(4) j: vec4u, @location(5) w: vec4,
     @location(6) a: vec4, @location(7) b: vec4, @location(8) tint: vec4, @location(9) fx: vec4, @binding(0, 0) @uniform f: Frame) -> Skin {
@@ -28,15 +35,9 @@ pub fn cast(@location(0) p: vec3, @location(1) n: vec4, @location(2) ink: vec4, 
     let c = f.shade * vec4(placed(p, a, b, f.eye.w), 1.0)
     Screen { clip: vec4(c.xyz * 2.0 - vec3(c.w), c.w), uv: vec2(0.0) }
 }
-fn sunlit(f: Frame, p: vec3, depth: depth_texture2d, tap: comparison_sampler) -> f32 {
-    let c = (f.shade * vec4(p, 1.0)).xyz
-    let e = f.key.w * 1.3
-    let mut s = 0.0
-    for y in 0..3 { for x in 0..3 { s = s + depth.compare(tap, c.xy + vec2(x.to_f32() - 1.0, y.to_f32() - 1.0) * e, c.z - f.key_ink.w) } }
-    s / 9.0
-}
-/// Three pigments laid over one another by `t`, dark to light, with an edge as soft as a wet brush.
-fn wash(t: f32, dark: vec3, mid: vec3, light: vec3) -> vec3 { mix3(mix3(dark, mid, ramp(0.16, 0.46, t)), light, ramp(0.52, 0.86, t)) }
+/// What gathers on stone and bark: moss, ash or snow, by the land.
+fn cover(f: Frame, tone: f32, patch: f32, leaf: f32, tip: f32, dawn: f32, dusk: f32) -> vec3 {
+    if f.dawn_ink.w > 1.5 { snow_ink(tone + 0.22, patch, dawn, dusk) } else if f.dawn_ink.w > 0.5 { ash_ink(tone, patch, dawn, dusk) } else { growth(tone, patch, leaf, tip, dawn, dusk) } }
 /// Grass and moss. `patch` is where its second plant grows, `leaf` where Dawn's stays green, `tip` light on the blades.
 fn growth(tone: f32, patch: f32, leaf: f32, tip: f32, dawn: f32, dusk: f32) -> vec3 {
     let hush = mix3(wash(tone, vec3(0.070, 0.105, 0.088), vec3(0.138, 0.190, 0.128), vec3(0.255, 0.315, 0.195)), wash(tone, vec3(0.110, 0.128, 0.102), vec3(0.200, 0.226, 0.165), vec3(0.360, 0.390, 0.285)), patch)
@@ -45,32 +46,6 @@ fn growth(tone: f32, patch: f32, leaf: f32, tip: f32, dawn: f32, dusk: f32) -> v
     let green = hush + (mix3(gold, wash(tone, vec3(0.085, 0.085, 0.040), vec3(0.215, 0.235, 0.060), vec3(0.480, 0.480, 0.130)), leaf) - hush) * dawn + (deep - hush) * dusk
     green + (vec3(0.22, 0.27, 0.19) + (vec3(0.75, 0.45, 0.14) - vec3(0.22, 0.27, 0.19)) * dawn + (vec3(0.06, 0.30, 0.42) - vec3(0.22, 0.27, 0.19)) * dusk) * (tip * (0.20 + 0.15 * patch))
 }
-/// A slow swell that travels along the ley lines: `s` is the way along them, `t` time.
-fn swell(s: f32, t: f32) -> f32 { let a = 0.5 + 0.5 * sin(s * 0.42 - t * 1.5)
-    let b = 0.5 + 0.5 * sin(s * 0.17 - t * 0.7 + 1.3)
-    a * a * a * (0.35 + 0.65 * b) }
-
-/// The middle of the nearer home, and how far `p` is from it. Its place is field.HEART.
-fn r_of(p: vec2) -> f32 { let q = p - vec2(46.0, -46.0) * sign(p.x - p.y)
-    sqrt(dot(q, q)) }
-/// Rings of dressed slabs round each Heartwell: height, a number of its own, how much of the ground is court, inlay.
-fn court(p: vec2, wild: vec4, cloud: f32) -> vec4 {
-    let q = p - vec2(46.0, -46.0) * sign(p.x - p.y)
-    let r = sqrt(dot(q, q))
-    let ring = step(4.7, r) + step(6.6, r) + step(8.8, r)
-    let low = if ring < 0.5 { 2.6 } else if ring < 1.5 { 4.7 } else if ring < 2.5 { 6.6 } else { 8.8 }
-    let high = if ring < 0.5 { 4.7 } else if ring < 1.5 { 6.6 } else if ring < 2.5 { 8.8 } else { 11.0 }
-    let many = if ring < 0.5 { 12.0 } else if ring < 1.5 { 20.0 } else if ring < 2.5 { 24.0 } else { 34.0 }
-    let u = (atan2(q.x, q.y) / 6.2831853 + 0.5) * many + ring * 0.5
-    let own = hash21(vec2(floor(u) + 3.0, ring * 7.0 + 1.0))
-    let side = min(fract(u), 1.0 - fract(u)) * 6.2831853 * r / many
-    let e = min(side, min(r - low, high - r)) + (wild.w - 0.5) * 0.05
-    // the outermost ring is broken: slab after slab has gone under
-    let there = ramp(10.6, 9.6, r + cloud * 2.0) * (1.0 - step(8.8, r) * step(0.55, own))
-    let inlay = (exp2(0.0 - sq((r - 4.7) * 13.0)) + exp2(0.0 - sq((r - 8.8) * 13.0)) + exp2(0.0 - sq(side * 16.0)) * step(6.6, r) * step(r, 8.8) * step(0.75, fract(floor(u) * 0.25 + 0.01))) * there
-    vec4(ramp(0.015, 0.15, e) * (0.86 + 0.14 * wild.z), 0.25 + 0.6 * own, there, inlay)
-}
-
 @gpu(fragment)
 pub fn soil(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler,
     @binding(0, 4) shade_map: depth_texture2d, @binding(0, 14) tap: comparison_sampler,
@@ -230,7 +205,7 @@ pub fn hewn(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: tex
         // moss on what looks up, hanging over the edges in tufts
         let moss = ramp(0.40, 0.56, v.mat.z + (grass.z - 0.42) * 0.42 + (wisp.z - 0.5) * 0.35)
         let tone = sat(grass.x * 0.7 + v.ink.w * 0.32 + n0.y * 0.10 - 0.22 + (wisp.z - 0.5) * 0.3)
-        c0 = mix3(c0, growth(tone, ramp(0.50, 0.68, wisp.z * 0.7 + grit.x * 0.3), 0.3, grass.y, dawn, dusk), moss)
+        c0 = mix3(c0, cover(f, tone, ramp(0.50, 0.68, wisp.z * 0.7 + grit.x * 0.3), 0.3, grass.y, dawn, dusk), moss)
         gloss = gloss * (1.0 - moss)
     } else if kind > 25.5 && kind < 26.5 || kind > 21.5 && kind < 22.5 {
         // signs cut into stone, filled with whatever holds the land; those of a home keep their own light
@@ -240,6 +215,19 @@ pub fn hewn(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: tex
         let pace = if gloss > 0.8 { 0.45 + 0.75 * sq(0.5 + 0.5 * sin(ripple + wisp.z * 5.0)) } else { 0.62 + 0.38 * sin(time * 1.1 + v.fx.w * 6.3 - v.rest.y * 1.6) }
         own = light * (v.mat.y * 2.4 * (0.35 + 0.65 * max(max(dawn, dusk), v.mat.z)) * pace)
         c0 = light * 0.5
+    } else if kind > 3.5 && kind < 4.5 {
+        // ice: deep blue in the thick of it, white where it cracked, a bright edge, the colour of whoever holds the land far inside
+        let edge = sq(1.0 - sat(dot(n, view)))
+        let held = vec3(0.10, 0.30, 0.46) + (vec3(0.95, 0.42, 0.16) - vec3(0.10, 0.30, 0.46)) * (dawn * 0.75) + (vec3(0.12, 0.42, 0.86) - vec3(0.10, 0.30, 0.46)) * dusk
+        let flaw = ramp(0.30, 0.06, slab.z) * 0.55 + ramp(0.55, 0.80, grit.x) * 0.25
+        let deep = mix3(held * 0.22, held * 0.80 + vec3(0.05, 0.10, 0.13), sat(v.ink.x * 0.9 + 0.35 * v.ink.w - 0.2))
+        c0 = mix3(deep, vec3(0.62, 0.76, 0.88), flaw)
+        n = unit(n0 + (across * (slab.x - 0.5) + vec3(0.0, slab.y - 0.5, 0.0)) * 0.6)
+        own = held * (sq(v.ink.x) * 0.34) + mix3(held, vec3(0.70, 0.90, 1.05), 0.6) * (edge * 0.34 * v.ink.w)
+        let cap = ramp(0.42, 0.62, v.mat.z + (grass.z - 0.42) * 0.30 + (wisp.z - 0.5) * 0.3)
+        c0 = mix3(c0, snow_ink(sat(grass.x * 0.5 + v.ink.w * 0.45), 0.0, dawn, dusk), cap)
+        own = own * (1.0 - cap)
+        gloss = 3.0 * (1.0 - cap)
     } else if kind > 7.5 && kind < 8.5 {
         let flick = 0.82 + 0.18 * sin(time * 9.0 + v.at.x * 13.0 + v.at.z * 17.0) * sin(time * 5.3 + v.at.x * 7.0)
         own = c0 * (v.mat.y * 3.2 * flick)

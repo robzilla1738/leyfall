@@ -202,6 +202,9 @@ fn weather(mut s: Stage, w: World, seat: i32, dt: f32) {
     s.blow = max(s.blow - dt * 1.6, 0.0)
     s.air.flash = s.blow * s.blow
     let deep = s.air.leyfall
+    let l = lake(w.map, w.clock)
+    s.air.firm = l.skin
+    s.air.stirs = max(l.crack, lights(w.map, w.clock).near * 0.7)
     s.air.daylight(deep, flare * 0.8)
 }
 /// Moves the camera of a match by what the hands do. Call it once before `draw`; whoever would rather place the lens
@@ -303,7 +306,7 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
         d.draw(P_FLORA, m, B_FLORA, s.yard.flora_at[i * 4usize], s.yard.flora_n[i * 4usize])
         d.draw(P_FLORA, level_whole(m, MIDDLE), B_FLORA, s.yard.flora_at[i * 4usize + 1usize], s.yard.flora_n[i * 4usize + 1usize]) }
     d.bare(P_SKY, 3, -1, 0, 1)
-    d.draw(P_WATER, MESH_WATER, B_FIGURES, still, 1)
+    d.draw(match s.place { 1 => P_LAVA, 2 => P_SEA, _ => P_WATER }, MESH_WATER, B_FIGURES, still, 1)
     // in the light picture the rings under feet need the pixels of the scene, or their edges look like stairs
     if s.light || s.bare & 1 != 0 { d.draw(P_FOOT, level_whole(MESH_DISC, MIDDLE), B_FIGURES, s.troupe.foot_first, s.troupe.foot_n) }
     ghosts(s.troupe, first, level, mut d)
@@ -378,6 +381,8 @@ fn levels(mut s: Stage) {
 }
 fn note(mut near: [f32; 74], mesh: i32, d: vec3) { let m = kind_of(mesh).to_usize()
     near[m] = min(near[m], sqrt(dot3(d, d))) }
+/// How the ground of each land is drawn.
+fn soil(map: i32) -> i32 { match map { 1 => P_BASALT, 2 => P_SNOW, _ => P_GROUND } }
 /// The ground from the first strip that is in the picture to the last, in one draw.
 fn ground(air: Air, mut d: Deck, at: i32) {
     let mut from = -1
@@ -386,7 +391,7 @@ fn ground(air: Air, mut d: Deck, at: i32) {
         if !air.frames(mid, vec3(TILE_X * 0.5 + 2.0, 5.0, TILE_Z * 0.5 + 2.0)) { continue }
         if from < 0 { from = t }
         last = t }
-    if from >= 0 { d.draw(P_GROUND, parts_of(MESH_GROUND, from, last), B_FIGURES, at, 1) }
+    if from >= 0 { d.draw(soil(air.map), parts_of(MESH_GROUND, from, last), B_FIGURES, at, 1) }
 }
 
 /// Draws one creature on a round of ground. The lens is `s.air.lens`; seen as steeply as in a match it gets the light of a match.
@@ -440,7 +445,7 @@ fn pose_alone(mut s: Stage, mut d: Deck, who: Sitter) {
     d.draw(P_FIGURE_SHADE, who.mesh, B_FIGURES, 0, 1)
     d.pass(S_SCENE, 3, vec4(0.02, 0.02, 0.04, 1.0))
     if whole { d.draw(P_FIGURE, who.mesh, B_FIGURES, 0, 1) }
-    d.draw(P_GROUND, MESH_DISC, B_FIGURES, 1, 1)
+    d.draw(soil(s.air.map), MESH_DISC, B_FIGURES, 1, 1)
     d.bare(P_SKY, 3, -1, 0, 1)
     if !wall { d.draw(P_FOOT, MESH_DISC, B_FIGURES, 2, 1) }
     d.draw(P_HOLLOW, who.mesh, B_FIGURES, 0, 1)

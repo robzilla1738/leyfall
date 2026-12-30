@@ -1,11 +1,85 @@
-//! Pictures of the Pale Reach: snow the wind has combed, ice, and the lights in it.
-//! They stand where `ground` puts the Veilwood's, and are read by the shaders of this land only.
+//! Pictures of the Pale Reach: snow the wind has combed, and the broken sheet of ice under it.
+//! They stand where `ground` puts the Veilwood's, and are read by the shaders of this land only (shaders/pale).
 use kit.*
 use wire.*
 use field.*
-use crate.ground.{turf as grass, paving as flags, veil as veins, chart as map_of}
+use crate.ground.{veil as veins, chart as map_of, fract_of}
+use crate.ashes.{woven}
 
-pub fn turf(mut words: [u32]) { grass(mut words) }
-pub fn paving(mut words: [u32]) { flags(mut words) }
+const N: i32 = 1024
+const MASK: i32 = 1023
+/// Snow as the wind leaves it: long tongues that lie along it, cut off steeply on the weather side. The wind blows from the north-west.
+fn comb(u: f32, v: f32) -> f32 {
+    let bend = (tile_noise(u * 4.0, v * 4.0, 4, 301u32) - 0.5) * 2.2 + (tile_noise(u * 9.0, v * 9.0, 9, 302u32) - 0.5) * 0.9
+    let along = (u + v) * 6.0 + (tile_noise(u * 7.0, v * 7.0, 7, 303u32) - 0.5) * 1.2
+    let across = (v - u) * 17.0 + bend
+    let tongue = woven(along, across, 6, 17, 304u32)
+    let thin = woven(along * 2.0, across * 2.0, 12, 34, 305u32)
+    let hair = woven(along * 3.0, across * 5.0, 18, 85, 306u32)
+    let soft_hill = tile_noise(u * 5.0, v * 5.0, 5, 307u32)
+    let ridge = 1.0 - abs(tongue * 2.0 - 1.0)
+    sat(ridge * 0.42 + thin * 0.24 + hair * 0.10 + soft_hill * 0.34 - 0.06)
+}
+/// r tone, g slope across the wind (0.5 is flat), b height, a nothing yet.
+pub fn turf(mut words: [u32]) {
+    let mut high: Vec<f32> = Vec.new()
+    for y in 0..N { for x in 0..N { high.push(comb(x.to_f32() / 1024.0, y.to_f32() / 1024.0)) } }
+    for y in 0..N { for x in 0..N { let i = (y * N + x).to_usize()
+        let far = high[(((y + 4) & MASK) * N + ((x - 4) & MASK)).to_usize()] - high[(((y - 4) & MASK) * N + ((x + 4) & MASK)).to_usize()]
+        let u = x.to_f32() / 1024.0
+        let v = y.to_f32() / 1024.0
+        let grain = tile_noise(u * 89.0, v * 89.0, 89, 308u32)
+        words[i] = pack4(sat(0.46 - far * 1.15 + (high[i] - 0.45) * 0.55 + (grain - 0.5) * 0.09), sat(0.5 + far * 1.5), high[i], 0.0) } }
+}
+
+/// Plates along one side of the tile of 15 units.
+const PLATES: i32 = 6
+fn seed_of(i: i32, j: i32) -> vec2 { let a = wrap_i(i, PLATES)
+    let b = wrap_i(j, PLATES)
+    vec2(i.to_f32() + 0.10 + 0.80 * hash2(a, b, 321u32), j.to_f32() + 0.10 + 0.80 * hash2(a, b, 322u32)) }
+/// Height 0..1 (0 in the cracks) and the plate's own number.
+fn plate(u: f32, v: f32) -> vec2 {
+    let wob = vec2(tile_noise(u * 13.0, v * 13.0, 13, 323u32) + 0.5 * tile_noise(u * 37.0, v * 37.0, 37, 325u32) - 0.75, tile_noise(u * 13.0, v * 13.0, 13, 324u32) + 0.5 * tile_noise(u * 37.0, v * 37.0, 37, 326u32) - 0.75) * 0.17
+    let p = vec2(u, v) * PLATES.to_f32() + wob
+    let ci = p.x.trunc_i32()
+    let cj = p.y.trunc_i32()
+    let mut best = 99.0
+    let mut bi = 0
+    let mut bj = 0
+    for j in cj - 2..cj + 3 { for i in ci - 2..ci + 3 { let d = dist_sq(p, seed_of(i, j))
+        if d < best { best = d
+            bi = i
+            bj = j } } }
+    let c = seed_of(bi, bj)
+    let mut edge = 9.0
+    for j in bj - 2..bj + 3 { for i in bi - 2..bi + 3 { if i == bi && j == bj { continue }
+        let q = seed_of(i, j)
+        edge = min(edge, dot2((q + c) * 0.5 - p, dir2(q - c))) } }
+    let a = wrap_i(bi, PLATES)
+    let b = wrap_i(bj, PLATES)
+    let id = hash2(a, b, 327u32)
+    let mut up = ramp(0.0, 0.15, edge)
+    // thin cracks run through most plates, straight, from a point where something hit
+    for k in 0..3 { if hash2(a * 3 + k, b, 328u32) > 0.62 { continue }
+        let n = from_heading(hash2(a * 3 + k, b, 329u32) * TAU)
+        let off = abs(dot2(p - c, n) + (hash2(a * 3 + k, b, 330u32) - 0.5) * 0.3 + (tile_noise(u * 31.0, v * 31.0, 31, 331u32) - 0.5) * 0.10)
+        up = min(up, 0.30 + 0.70 * ramp(0.004, 0.030, off)) }
+    vec2(up, sat(id))
+}
+/// r and g the slope, b height, a a number of its own.
+pub fn paving(mut words: [u32]) {
+    let mut high: Vec<f32> = Vec.new()
+    let mut own: Vec<f32> = Vec.new()
+    for y in 0..N { for x in 0..N { let f = plate(x.to_f32() / 1024.0, y.to_f32() / 1024.0)
+        high.push(f.x)
+        own.push(f.y) } }
+    for y in 0..N { for x in 0..N { let i = (y * N + x).to_usize()
+        let id = own[i]
+        let tx = (hash1((id * 4096.0).trunc_i32(), 5u32) - 0.5) * 0.10
+        let ty = (hash1((id * 4096.0).trunc_i32(), 6u32) - 0.5) * 0.10
+        let dx = high[(y * N + ((x + 1) & MASK)).to_usize()] - high[(y * N + ((x - 1) & MASK)).to_usize()]
+        let dy = high[(((y + 1) & MASK) * N + x).to_usize()] - high[(((y - 1) & MASK) * N + x).to_usize()]
+        words[i] = pack4(0.5 - dx * 2.6 + tx, 0.5 - dy * 2.6 + ty, high[i], id) } }
+}
 pub fn veil(mut words: [u32]) { veins(mut words) }
 pub fn chart(mut words: [u32]) { map_of(PALE, mut words) }

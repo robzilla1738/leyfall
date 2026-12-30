@@ -1,0 +1,156 @@
+//! The snow and ice of the Pale Reach, and the open sea at its edge.
+//! X_GROUND is baked as everywhere. The pictures that repeat are this land's own (packages/forge/src/snows.slime): turf is snow
+//! combed by the wind, paving the broken sheet of ice, veil a net of cracks, ripples, clouds and sparks.
+use common.*
+fn sunlit(f: Frame, p: vec3, depth: depth_texture2d, tap: comparison_sampler) -> f32 {
+    let c = (f.shade * vec4(p, 1.0)).xyz
+    let e = f.key.w * 1.3
+    let mut s = 0.0
+    for y in 0..3 { for x in 0..3 { s = s + depth.compare(tap, c.xy + vec2(x.to_f32() - 1.0, y.to_f32() - 1.0) * e, c.z - f.key_ink.w) } }
+    s / 9.0
+}
+
+@gpu(fragment)
+pub fn soil(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler,
+    @binding(0, 4) shade_map: depth_texture2d, @binding(0, 14) tap: comparison_sampler,
+    @binding(0, 7) turf: texture2d<f32>, @binding(0, 8) map: texture2d<f32>, @binding(0, 9) paving: texture2d<f32>, @binding(0, 10) veil: texture2d<f32>) -> @location(0) vec4 {
+    let time = f.eye.w
+    let xz = v.at.xz
+    let cloud = veil.sample(soft, xz * 0.0243)
+    let wisp = veil.sample(soft, xz * 0.0769 + vec2(0.31, 0.17))
+    let comb = turf.sample(soft, xz * 0.0833)
+    let wild = paving.sample(soft, xz * 0.0667)
+    let yard = court(xz, vec4(0.5, 0.5, 0.9, wild.w), wisp.z)
+    let sheet = mix(wild, vec4(0.5, 0.5, yard.x, yard.y), yard.z)
+    let shown = f.world.y > 0.5
+    let baked = map.sample(soft, xz * (1.0 / 124.0) + vec2(0.5))
+    let place = if shown { vec4(0.55, 0.0, 1.0, 0.0) } else { baked }
+    let room = (place.z - 0.5) * 4.0
+
+    // ---- who holds this spot
+    let tear = vec3(wisp.z - 0.5, 0.0, cloud.z - 0.5) * 3.0
+    let land = field.sample_level(soft, field_uv(f, v.at + tear), 0.0)
+    let hold = land.x - land.y
+    let ragged = hold + (((comb.z - 0.45) * 0.24 + (wisp.z - 0.5) * 0.46) * (1.15 - abs(hold)) + 0.03 * sin(time * 0.8 + wisp.z * 12.0 + xz.x * 0.4)) * ramp(0.02, 0.22, abs(hold))
+    let dawn = ramp(0.20, 0.32, ragged)
+    let dusk = ramp(0.20, 0.32, 0.0 - ragged)
+    let front = exp2(0.0 - sq((abs(ragged) - 0.24) * 17.0)) * (0.35 + 0.65 * sat(land.z + 0.35))
+
+    // ---- snow in long combs
+    let tone = sat(comb.x * 0.80 + (cloud.z - 0.5) * 0.42 + (wisp.z - 0.5) * 0.20 + 0.06)
+    let patch = ramp(0.50, 0.70, cloud.z * 0.6 + wisp.z * 0.4)
+    let mut c0 = snow_ink(tone, patch, dawn, dusk)
+
+    // ---- the ice of the sea beneath: swept bare on the roads, and here and there by the wind
+    let open = sat(place.x * 1.30 + ramp(0.60, 0.76, cloud.z + (wisp.z - 0.5) * 0.3) * 0.70 + ramp(0.20, 0.46, place.y))
+    let bare = max(ramp(0.30, 0.56, open - (comb.z - 0.35) * 0.55 - (wisp.z - 0.5) * 0.35), yard.z)
+    let depth = 0.5 + 0.5 * sin(sheet.w * 40.0)
+    let ice_hush = mix3(vec3(0.055, 0.125, 0.205), vec3(0.130, 0.245, 0.340), sheet.w)
+    let ice_gold = mix3(vec3(0.330, 0.170, 0.130), vec3(0.560, 0.350, 0.220), sheet.w)
+    let ice_deep = mix3(vec3(0.016, 0.060, 0.150), vec3(0.045, 0.105, 0.290), sheet.w)
+    let mut ice = (ice_hush + (ice_gold - ice_hush) * dawn + (ice_deep - ice_hush) * dusk) * (0.80 + 0.30 * depth + (cloud.z - 0.5) * 0.5)
+    // white where it cracked: along the plates, and in veils that hang deep inside
+    let view = unit(f.eye.xyz - v.at)
+    let deeper = xz - view.xz * (0.55 / max(view.y, 0.3))
+    let far_in = veil.sample(soft, deeper * 0.0769 + vec2(0.11, 0.43))
+    let flaw = ramp(0.55, 0.10, sheet.z) * 0.62 + ramp(0.78, 1.0, far_in.x) * 0.30 + ramp(0.55, 0.85, far_in.z) * 0.12
+    let frost = snow_ink(0.82, patch, dawn * 0.8, dusk)
+    ice = mix3(ice, frost, sat(flaw))
+    c0 = mix3(c0, ice, bare)
+
+    // ---- solid ground: cliffs of old ice, layer upon layer, a lip of snow on every one
+    let up = v.mat.z
+    let steep = ramp(0.10, 0.30, 1.0 - v.n.y)
+    let cliff = steep * ramp(0.02, 0.2, up) * ramp(0.76, 0.60, up + (comb.x - 0.5) * 0.5 + (wisp.z - 0.5) * 0.4)
+    let layer = v.at.y * 2.6 + (wisp.z - 0.5) * 2.2 + (cloud.z - 0.5) * 3.0
+    let band = hash21(vec2(floor(layer), 7.0))
+    let bed = ramp(0.0, 0.18, fract(layer))
+    let wall = (vec3(0.070, 0.185, 0.300) + (vec3(0.400, 0.185, 0.150) - vec3(0.070, 0.185, 0.300)) * dawn + (vec3(0.020, 0.085, 0.230) - vec3(0.070, 0.185, 0.300)) * dusk) * ((0.50 + 0.85 * band) * (0.55 + 0.45 * bed))
+    let within = ramp(0.05, -0.35, room)
+    c0 = c0 * (1.0 - within * (0.16 + 0.24 * v.mat.x))
+    c0 = mix3(c0, wall, cliff)
+    let lip = ramp(-0.42, -0.62, room + (comb.x - 0.5) * 0.3) * ramp(-1.25, -0.75, room)
+    c0 = c0 * (1.0 + lip * 0.35)
+    let foot = 1.0 - 0.42 * ramp(0.95, 0.0, room) * ramp(-0.35, -0.05, room)
+
+    // ---- where the ice ends: green light in its edge, then the dark
+    let shelf = ramp(0.34, 0.50, place.y)
+    c0 = mix3(c0, vec3(0.115, 0.420, 0.480) * (0.7 + 0.5 * comb.x), shelf * 0.75)
+    c0 = mix3(c0, vec3(0.010, 0.050, 0.080), ramp(0.50, 0.62, place.y))
+
+    // ---- shape and light
+    let lean = vec3(comb.y - 0.5, 0.0, 0.5 - comb.y) * (1.5 * (1.0 - bare)) + vec3(sheet.x - 0.5, 0.0, sheet.y - 0.5) * (1.2 * bare)
+    let n = unit(unit(v.n) + lean)
+    let lit = sunlit(f, v.at, shade_map, tap)
+    let k = sat(dot(n, f.key.xyz))
+    let hollow = foot * (0.86 + 0.14 * comb.z)
+    let mut c = c0 * (ambient(f, n, dawn, dusk) * hollow + f.key_ink.xyz * (k * (0.18 + 0.82 * lit) * (0.45 + 0.55 * foot)) + suns(f, n, 0.4) * foot + lamps(f, v.at, n))
+    // the sky lies on the ice, and so do the lights
+    let lights = aurora(xz - view.xz * 6.0, time)
+    let fres = 0.12 + 0.88 * sq(sq(1.0 - sat(dot(n, view))))
+    let gleam = sq(sq(sat(dot(unit(view + f.key.xyz), n))))
+    c = c + (vec3(0.10, 0.17, 0.30) + vec3(0.30, 0.10, -0.12) * dawn + lights * (1.1 + 1.4 * f.moon_ink.w)) * (fres * bare * (1.0 - sat(flaw)) * 1.3)
+    c = c + f.key_ink.xyz * (gleam * gleam * 0.42 * bare * lit)
+    c = c + c0 * lights * ((0.30 + 0.75 * f.moon_ink.w) * (1.0 - 0.75 * dawn) * (0.4 + 0.6 * foot))
+    // single crystals catch the light as one walks by
+    let spark = wisp.w * wisp.w * ramp(0.55, 0.95, fract(dot(view.xz, vec2(9.0, 7.0)) + wisp.z * 13.0 + hash21(floor(xz * 1.85)) * 3.0))
+    c = c + (vec3(0.75, 0.90, 1.10) + vec3(0.45, 0.05, -0.45) * dawn) * (spark * (1.0 - bare) * 0.55 * lit)
+
+    // ---- the ley shines up through the ice, wide and soft
+    let away = (1.0 - place.w) * 1.6 + (wisp.z - 0.5) * 0.16
+    let along = xz.x - xz.y + (cloud.z - 0.5) * 14.0
+    let core = exp2(0.0 - sq(away * 7.0)) * 0.75 + exp2(0.0 - away * 2.4) * 0.26
+    let seam = ramp(0.35, 0.05, sheet.z) * bare
+    let leak = core * (1.0 - 0.35 * sat(flaw)) + seam * exp2(0.0 - away * 1.7) * 0.8
+    let calm = 0.42 + 0.60 * swell(along, time * 0.6)
+    let flow_a = 0.45 + 1.7 * swell(along, time * 1.6)
+    let flow_b = 0.45 + 1.7 * swell(0.0 - along, time * 1.6)
+    let ley = vec3(0.16, 0.60, 0.66) * (calm * (1.0 - dawn) * (1.0 - dusk)) + vec3(1.35, 0.56, 0.10) * (flow_a * dawn) + vec3(0.28, 0.40, 1.50) * (flow_b * dusk)
+    c = c + ley * (leak * ramp(0.05, 0.35, place.w + place.x * 0.2) * (1.0 + 2.0 * f.mood.y) * ramp(-0.6, 0.1, room))
+    c = c + (vec3(1.25, 0.62, 0.15) * dawn + vec3(0.22, 0.55, 1.45) * dusk) * (yard.w * (0.35 + 0.65 * swell(r_of(xz) * 2.2, time * 2.0)))
+
+    // ---- the front
+    let lick = 0.45 + 0.55 * sin(time * 2.1 + wisp.z * 22.0 + (xz.x + xz.y) * 0.9)
+    c = c + (vec3(1.25, 0.46, 0.13) * ramp(0.0, 0.1, ragged) + vec3(0.20, 0.52, 1.35) * ramp(0.0, 0.1, 0.0 - ragged)) * (front * (0.30 + 0.34 * lick) * (0.35 + 0.65 * comb.z))
+
+    let rim = max(abs(xz.x), abs(xz.y))
+    vec4(mix3(mist(f, c, v.at), f.air.xyz, ramp(58.0, 74.0, rim + (cloud.z - 0.5) * 8.0)), 1.0)
+}
+
+/// The sea that did not freeze: black water, floes that turn on it, and the whole sky upside down.
+@gpu(fragment)
+pub fn sea(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler,
+    @binding(0, 7) turf: texture2d<f32>, @binding(0, 8) map: texture2d<f32>, @binding(0, 9) paving: texture2d<f32>, @binding(0, 10) veil: texture2d<f32>) -> @location(0) vec4 {
+    let time = f.eye.w
+    let xz = v.at.xz
+    let off = max(abs(xz.x), abs(xz.y))
+    let baked = map.sample(soft, xz * (1.0 / 124.0) + vec2(0.5))
+    let place_y = mix(baked.y, 1.0, ramp(60.5, 62.0, off))
+    let inside = ramp(0.485, 0.505, place_y)
+    let w1 = veil.sample(soft, xz * 0.071 + vec2(time * 0.010, time * 0.006))
+    let w2 = veil.sample(soft, xz * 0.039 + vec2(0.0 - time * 0.005, time * 0.008) + vec2(0.4, 0.1))
+    let ripple = vec2(w1.z - w2.z, w1.y - w2.y)
+    let view = unit(f.eye.xyz - v.at)
+    let n = unit(vec3(ripple.x * 0.50, 1.0, ripple.y * 0.36))
+    let fres = 0.10 + 0.90 * sq(sq(1.0 - sat(dot(view, n))))
+    let lights = aurora(xz + ripple * 9.0 - view.xz * 10.0, time)
+    let sky = vec3(0.045, 0.085, 0.165) + lights * (1.35 + 1.6 * f.moon_ink.w)
+    let gleam = sq(sq(sat(dot(unit(view + f.key.xyz), n))))
+    let mut c = vec3(0.006, 0.026, 0.048) + vec3(0.010, 0.085, 0.100) * ramp(0.66, 0.50, place_y) + sky * (0.18 + 0.75 * fres) + f.key_ink.xyz * (gleam * gleam * 0.35)
+    // floes: pieces of the same sheet, drifting out
+    let drift = xz + vec2(time * 0.045, time * 0.028) + vec2(sin(time * 0.10 + xz.y * 0.05), cos(time * 0.08 + xz.x * 0.05)) * 0.35
+    let piece = paving.sample(soft, drift * 0.0667)
+    let where_to = veil.sample(soft, drift * 0.021 + vec2(0.2, 0.6)).z
+    let many = ramp(1.0, 0.60, place_y) * 0.40 + where_to
+    let floe = ramp(0.46, 0.50, many - 0.55 * piece.w + 0.10) * ramp(0.30, 0.62, piece.z)
+    let halo = ramp(0.36, 0.50, many - 0.55 * piece.w + 0.10) * ramp(0.02, 0.40, piece.z)
+    let comb = turf.sample(soft, drift * 0.0833)
+    let top = snow_ink(sat(comb.x * 0.9 + 0.05), 0.0, 0.0, 0.0) * (ambient(f, vec3(0.0, 1.0, 0.0), 0.0, 0.0) + f.key_ink.xyz * 0.62 + lights * 0.35)
+    c = mix3(c, vec3(0.030, 0.230, 0.270), sat(halo - floe) * 0.75)
+    c = mix3(c, top, floe)
+    // brash along the edge of the ice
+    let breath = 0.008 * sin(time * 0.8 + w2.z * 9.0)
+    let foam = ramp(0.026, 0.003, abs(place_y + (w1.z - 0.5) * 0.04 - 0.515 - breath)) * (0.45 + 0.55 * ramp(0.35, 0.6, w1.z)) * step(off, 61.0)
+    c = c + vec3(0.40, 0.55, 0.62) * (foam * 0.55)
+    vec4(mix3(mist(f, c, v.at), f.air.xyz, ramp(62.0, 77.0, off)), inside)
+}

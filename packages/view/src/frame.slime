@@ -2,6 +2,7 @@
 use kit.*
 use wire.*
 use land.{Post}
+use field.{CROWN, PALE}
 
 pub const FRAME_WORDS: i32 = 292
 pub const LAMPS: usize = 24usize
@@ -32,6 +33,7 @@ pub struct Air {
     pub wind: vec2, pub gust: f32, pub full: f32, pub back: f32, pub stage: f32, pub side: f32,
     pub lamp_at: [vec4; 24], pub lamp_ink: [vec3; 24], pub lamp_n: i32,
     pub shade_size: f32, pub shade_reach: f32,
+    pub firm: f32, pub stirs: f32,              // how far the burning lake has set; how near it is to breaking open, or how bright the northern lights are
     pub coarse: f32,                            // how many pixels of the screen one pixel of the effects covers
 }
 pub fn air_new() -> Air {
@@ -43,7 +45,7 @@ pub fn air_new() -> Air {
         mist: vec3(0.115, 0.125, 0.185), mist_much: 1.0,
         exposure: 1.0, colourful: 1.0, vignette: 0.35, viewer: 0.0, hurt: 0.0, leyfall: 0.0, flash: 0.0, grey: 0.0,
         wind: vec2(0.8, 0.6), gust: 0.08, full: 0.0, back: 0.0, stage: 0.0, side: 0.0,
-        lamp_at: [vec4(0.0); 24], lamp_ink: [vec3(0.0); 24], lamp_n: 0, shade_size: 2048.0, shade_reach: 24.0, coarse: 1.0 }
+        lamp_at: [vec4(0.0); 24], lamp_ink: [vec3(0.0); 24], lamp_n: 0, shade_size: 2048.0, shade_reach: 24.0, firm: 0.0, stirs: 0.0, coarse: 1.0 }
 }
 impl Air {
     pub fn lamp(mut self, at: vec3, reach: f32, ink: vec3) { if self.lamp_n < 24 { self.lamp_at[self.lamp_n.to_usize()] = vec4(at.x, at.y, at.z, reach)
@@ -62,7 +64,24 @@ impl Air {
         self.mist = blend3(vec3(0.115, 0.125, 0.185), vec3(0.135, 0.070, 0.215), leyfall)
         self.mist_much = 1.0 + 0.5 * leyfall
         self.wind = vec2(0.8, 0.6)
-        self.gust = 0.08 + 0.10 * leyfall }
+        self.gust = 0.08 + 0.10 * leyfall
+        if self.map == CROWN {
+            // a low red sun that hangs in the smoke of the mountain
+            self.key = dir3(vec3(-0.64, 0.68, -0.36))
+            self.key_ink = blend3(vec3(1.36, 0.98, 0.72), vec3(0.98, 0.62, 0.72), leyfall) + vec3(0.62, 0.60, 0.95) * crackle
+            self.dawn_ink = vec3(0.95, 0.38, 0.13) * (1.0 + 0.7 * leyfall)
+            self.moon_ink = vec3(0.20, 0.20, 0.62) * (1.0 + 0.8 * leyfall)
+            self.mist = blend3(vec3(0.150, 0.070, 0.066), vec3(0.150, 0.045, 0.150), leyfall)
+            self.mist_much = 1.15 + 0.5 * leyfall }
+        if self.map == PALE {
+            // the moon stands high over the snow, the sun only ever looks over the edge
+            self.key = dir3(vec3(-0.56, 0.76, -0.34))
+            self.key_ink = blend3(vec3(0.98, 1.06, 1.18), vec3(0.72, 0.82, 1.16), leyfall) + vec3(0.62, 0.75, 1.15) * crackle
+            self.dawn_ink = vec3(0.86, 0.40, 0.24) * (1.0 + 0.7 * leyfall)
+            self.moon_ink = vec3(0.10, 0.36, 0.60) * (1.0 + 0.8 * leyfall)
+            self.mist = blend3(vec3(0.090, 0.140, 0.225), vec3(0.075, 0.085, 0.250), leyfall)
+            self.mist_much = 1.10 + 0.5 * leyfall
+            self.gust = 0.14 + 0.10 * leyfall } }
     /// The light a creature poses in: a warm lamp from the front left, the sky from the front right, and both low suns behind its shoulders.
     pub fn studio(mut self, land: f32) {
         self.key = dir3(vec3(-0.62, 0.66, 0.52))
@@ -136,9 +155,9 @@ impl Air {
         // larger texels need to stand farther off, or surfaces shade themselves in stripes
         d.put4(at + 56, on(self.key_ink, 2.4576 / self.shade_size))
         d.put4(at + 60, on(self.dawn, self.coarse))
-        d.put4(at + 64, on(self.dawn_ink, 0.0))
-        d.put4(at + 68, on(self.moon, 0.0))
-        d.put4(at + 72, on(self.moon_ink, 0.0))
+        d.put4(at + 64, on(self.dawn_ink, self.map.to_f32()))
+        d.put4(at + 68, on(self.moon, self.firm))
+        d.put4(at + 72, on(self.moon_ink, self.stirs))
         d.put4(at + 76, on(self.mist, self.mist_much))
         d.put4(at + 80, on(self.lens.focus, self.lens.away))
         d.put4(at + 84, vec4(self.exposure, self.colourful, self.vignette, self.viewer))

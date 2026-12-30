@@ -1,0 +1,169 @@
+//! The ground of the Cinder Crown and the lake that burns in it.
+//! X_GROUND is baked as everywhere. The pictures that repeat are this land's own (packages/forge/src/ashes.slime): turf is ash
+//! combed by the wind with cinders in it, paving the heads of basalt columns, veil a net of cracks, ripples, clouds and sparks.
+use common.*
+fn sunlit(f: Frame, p: vec3, depth: depth_texture2d, tap: comparison_sampler) -> f32 {
+    let c = (f.shade * vec4(p, 1.0)).xyz
+    let e = f.key.w * 1.3
+    let mut s = 0.0
+    for y in 0..3 { for x in 0..3 { s = s + depth.compare(tap, c.xy + vec2(x.to_f32() - 1.0, y.to_f32() - 1.0) * e, c.z - f.key_ink.w) } }
+    s / 9.0
+}
+
+/// How hot something is, `t` from 0 to 1: a dull red, orange, nearly white. Dawn's fire is gold, Dusk's burns blue.
+fn heat(t: f32, dawn: f32, dusk: f32) -> vec3 {
+    let red = mix3(mix3(vec3(0.26, 0.012, 0.004), vec3(1.55, 0.30, 0.030), ramp(0.0, 0.55, t)), vec3(3.10, 1.55, 0.42), ramp(0.50, 1.0, t))
+    let gold = mix3(mix3(vec3(0.42, 0.070, 0.006), vec3(1.75, 0.62, 0.080), ramp(0.0, 0.55, t)), vec3(3.30, 2.20, 0.80), ramp(0.50, 1.0, t))
+    let blue = mix3(mix3(vec3(0.050, 0.010, 0.240), vec3(0.240, 0.200, 1.450), ramp(0.0, 0.55, t)), vec3(0.95, 1.75, 3.20), ramp(0.50, 1.0, t))
+    red + (gold - red) * dawn + (blue - red) * dusk }
+
+@gpu(fragment)
+pub fn soil(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler,
+    @binding(0, 4) shade_map: depth_texture2d, @binding(0, 14) tap: comparison_sampler,
+    @binding(0, 7) turf: texture2d<f32>, @binding(0, 8) map: texture2d<f32>, @binding(0, 9) paving: texture2d<f32>, @binding(0, 10) veil: texture2d<f32>) -> @location(0) vec4 {
+    let time = f.eye.w
+    let xz = v.at.xz
+    let cloud = veil.sample(soft, xz * 0.0243)
+    let wisp = veil.sample(soft, xz * 0.0769 + vec2(0.31, 0.17))
+    let ash = turf.sample(soft, xz * 0.125)
+    let wild = paving.sample(soft, xz * 0.1)
+    let yard = court(xz, wild, wisp.z)
+    let head = mix(wild, vec4(mix(vec2(0.5), wild.xy, 0.25), yard.x, yard.y), yard.z)
+    let shown = f.world.y > 0.5
+    let baked = map.sample(soft, xz * (1.0 / 124.0) + vec2(0.5))
+    let place = if shown { vec4(0.55, 0.0, 1.0, 0.0) } else { baked }
+    let room = (place.z - 0.5) * 4.0
+
+    // ---- who holds this spot
+    let tear = vec3(wisp.z - 0.5, 0.0, cloud.z - 0.5) * 3.0
+    let land = field.sample_level(soft, field_uv(f, v.at + tear), 0.0)
+    let hold = land.x - land.y
+    let ragged = hold + (((ash.z - 0.45) * 0.20 + (wisp.z - 0.5) * 0.46) * (1.15 - abs(hold)) + 0.03 * sin(time * 0.8 + wisp.z * 12.0 + xz.x * 0.4)) * ramp(0.02, 0.22, abs(hold))
+    let dawn = ramp(0.20, 0.32, ragged)
+    let dusk = ramp(0.20, 0.32, 0.0 - ragged)
+    let front = exp2(0.0 - sq((abs(ragged) - 0.24) * 17.0)) * (0.35 + 0.65 * sat(land.z + 0.35))
+    // near the lake everything is warm from below
+    let shore = ramp(0.10, 0.50, place.y) * (1.0 - 0.75 * f.moon.w)
+
+    // ---- ash, blown into drifts
+    let tone = sat(ash.x * 0.72 + (cloud.z - 0.5) * 0.60 + (wisp.z - 0.5) * 0.30 + 0.10)
+    let patch = ramp(0.50, 0.68, cloud.z * 0.55 + wisp.z * 0.45 + (ash.x - 0.5) * 0.12)
+    let mut c0 = ash_ink(tone, patch, dawn, dusk)
+    c0 = c0 * (1.0 - 0.62 * ash.w)
+
+    // ---- the heads of the basalt columns: bare where feet have swept them, or the wind
+    let open = sat(place.x * 1.25 + ramp(0.56, 0.74, cloud.z + (wisp.z - 0.5) * 0.35) * 0.62 + shore * 0.7)
+    let bare = max(ramp(0.18, 0.46, open - (1.0 - head.w) * 0.34 - (ash.z - 0.4) * 0.35), yard.z)
+    let stone = bare * ramp(0.12, 0.45, head.z)
+    let brush = turf.sample(soft, xz.yx * vec2(0.043, 0.071) + vec2(0.3, 0.6))
+    let worn = 0.62 + 0.55 * head.w + (brush.x - 0.5) * 0.45 + (head.z - 0.8) * 0.5
+    let slab_hush = mix3(vec3(0.088, 0.076, 0.086), vec3(0.150, 0.128, 0.128), head.w)
+    let slab_gold = mix3(vec3(0.260, 0.110, 0.055), vec3(0.440, 0.245, 0.100), head.w)
+    let slab_deep = mix3(vec3(0.024, 0.030, 0.105), vec3(0.070, 0.062, 0.220), head.w)
+    let slab = (slab_hush + (slab_gold - slab_hush) * dawn + (slab_deep - slab_hush) * dusk) * worn
+    c0 = mix3(c0, slab, stone * 0.95)
+    c0 = mix3(c0, slab_hush * 0.30, bare * (1.0 - stone) * 0.9)
+
+    // ---- solid ground: columns stand in the walls
+    let up = v.mat.z
+    let steep = ramp(0.10, 0.30, 1.0 - v.n.y)
+    let cliff = steep * ramp(0.02, 0.2, up) * ramp(0.78, 0.62, up + (ash.x - 0.5) * 0.5 + (wisp.z - 0.5) * 0.4)
+    let across = unit(vec3(v.n.z, 0.0, 0.0 - v.n.x))
+    let pipe = dot(v.at, across) * 1.55 + (cloud.z - 0.5) * 3.0
+    let own = hash21(vec2(floor(pipe), 3.0))
+    let rib = sat(abs(fract(pipe) - 0.5) * 2.0)
+    let joint = ramp(0.06, 0.0, abs(fract(v.at.y * 0.9 + own * 5.0) - 0.5))
+    let rock = (vec3(0.060, 0.052, 0.060) + (vec3(0.185, 0.078, 0.042) - vec3(0.060, 0.052, 0.060)) * dawn + (vec3(0.018, 0.022, 0.078) - vec3(0.060, 0.052, 0.060)) * dusk) * ((0.60 + 0.9 * own) * (1.15 - 0.95 * rib * rib) * (1.0 - 0.5 * joint))
+    let within = ramp(0.05, -0.35, room)
+    c0 = c0 * (1.0 - within * (0.30 + 0.28 * v.mat.x))
+    c0 = mix3(c0, rock, cliff)
+    let lip = ramp(-0.42, -0.62, room + (ash.x - 0.5) * 0.3) * ramp(-1.25, -0.75, room)
+    c0 = c0 * (1.0 + lip * 0.65)
+    let foot = 1.0 - 0.52 * ramp(0.95, 0.0, room) * ramp(-0.35, -0.05, room)
+
+    // ---- shape and light
+    let lean = vec3(head.x - 0.5, 0.0, head.y - 0.5) * (2.6 * stone)
+    let n = unit(unit(v.n) + lean)
+    let view = unit(f.eye.xyz - v.at)
+    let lit = sunlit(f, v.at, shade_map, tap)
+    let k = sat(dot(n, f.key.xyz))
+    let hollow = foot * (0.78 + 0.22 * ramp(0.10, 0.55, ash.z + stone)) * (1.0 - 0.5 * (1.0 - head.z) * bare)
+    let mut c = c0 * (ambient(f, n, dawn, dusk) * hollow + f.key_ink.xyz * (k * (0.15 + 0.85 * lit) * (0.45 + 0.55 * foot)) + suns(f, n, 0.4) * foot + lamps(f, v.at, n))
+    // black glass where the night has the ground, a dull gleam elsewhere
+    let gleam = sq(sq(sat(dot(unit(view + f.key.xyz), n))))
+    c = c + f.key_ink.xyz * (gleam * gleam * stone * (0.05 + 0.34 * dusk) * lit) + vec3(0.05, 0.09, 0.30) * (sq(1.0 - sat(dot(n, view))) * stone * dusk)
+
+    // ---- the mountain's own fire: in the joints of the lanes, in cracks through the ash, along the lake
+    let away = (1.0 - place.w) * 1.6 + (wisp.z - 0.5) * 0.12
+    let along = xz.x - xz.y + (cloud.z - 0.5) * 14.0
+    let seam = sq(sat(1.0 - head.z * 1.30)) * bare
+    let core = exp2(0.0 - sq(away * 9.0)) + exp2(0.0 - away * 3.0) * 0.20
+    let pulse = 0.40 + 0.60 * sq(0.5 + 0.5 * sin(time * 0.55 - wisp.z * 11.0 + xz.x * 0.11 - xz.y * 0.07))
+    let flow = 0.40 + 0.60 * swell(if dusk > 0.5 { 0.0 - along } else { along }, time * 1.6)
+    let on_ground = ramp(-0.6, 0.1, room)
+    let crack = ramp(0.80, 0.98, cloud.x + (wisp.z - 0.5) * 0.10) * ramp(0.35, 0.60, wisp.z + (cloud.z - 0.5) * 0.6) * (1.0 - yard.z)
+    let fine = ramp(0.84, 1.0, wisp.x) * ramp(0.46, 0.66, cloud.z)
+    let hot = sat(core * ramp(0.05, 0.35, place.w + place.x * 0.2) * (0.55 + 0.45 * flow + 0.6 * f.mood.y) * on_ground)
+        + seam * exp2(0.0 - away * 1.5) * (0.45 + 0.40 * flow) * on_ground
+        + seam * shore * 0.75
+        + (crack * 0.62 + fine * 0.20) * pulse * (1.0 - cliff)
+        + (1.0 - rib) * 0.0
+    let glow = sat(hot)
+    c = c + heat(glow, dawn, dusk) * (glow * (0.55 + 0.45 * glow))
+    // the warmth around it
+    c = c + heat(0.45, dawn, dusk) * (c0 * (crack * 0.5 + shore * shore * 0.9 + exp2(0.0 - away * 2.0) * 0.45 * place.x))
+
+    // metal and crystal laid into the courts of the two homes
+    c = c + (vec3(1.25, 0.62, 0.15) * dawn + vec3(0.22, 0.55, 1.45) * dusk) * (yard.w * (0.35 + 0.65 * swell(r_of(xz) * 2.2, time * 2.0)))
+    // cinders that will not go out
+    let star = max(wisp.w * (0.45 + 0.55 * sin(time * 1.7 + floor(xz.x * 1.8) * 2.4 + floor(xz.y * 1.8) * 1.7)), 0.0)
+    c = c + heat(0.55, dawn, dusk) * (star * (1.0 - stone) * (0.34 + 0.35 * dawn + 0.35 * dusk))
+
+    // ---- the front
+    let lick = 0.45 + 0.55 * sin(time * 2.1 + wisp.z * 22.0 + (xz.x + xz.y) * 0.9)
+    c = c + (vec3(1.25, 0.46, 0.13) * ramp(0.0, 0.1, ragged) + vec3(0.20, 0.52, 1.35) * ramp(0.0, 0.1, 0.0 - ragged)) * (front * (0.30 + 0.34 * lick) * (0.35 + 0.65 * ash.z))
+
+    let rim = max(abs(xz.x), abs(xz.y))
+    vec4(mix3(mist(f, c, v.at), f.air.xyz, ramp(58.0, 74.0, rim + (cloud.z - 0.5) * 8.0)), 1.0)
+}
+
+/// The burning lake: plates of crust that drift on what is molten. From time to time it sets firm enough to walk on;
+/// the plates grow together, their edges go dull, and before it opens again light runs through every crack.
+@gpu(fragment)
+pub fn molten(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: texture2d<f32>, @binding(0, 13) soft: sampler,
+    @binding(0, 8) map: texture2d<f32>, @binding(0, 9) paving: texture2d<f32>, @binding(0, 10) veil: texture2d<f32>) -> @location(0) vec4 {
+    let time = f.eye.w
+    let firm = f.moon.w
+    let breaks = f.moon_ink.w
+    let xz = v.at.xz
+    let place = map.sample(soft, xz * (1.0 / 124.0) + vec2(0.5))
+    let inside = ramp(0.478, 0.505, place.y)
+    let go = time * (1.0 - firm)
+    let slow = veil.sample(soft, xz * 0.021 + vec2(go * 0.0021, 0.0 - go * 0.0014))
+    let warp = vec2(slow.z - 0.5, slow.y - 0.3) * 0.22
+    let big = veil.sample(soft, xz * 0.044 + warp + vec2(go * 0.0052, go * 0.0031))
+    let small = veil.sample(soft, xz * 0.105 - warp * 0.7 + vec2(0.0 - go * 0.0064, go * 0.0049) + vec2(0.4, 0.1))
+    let head = paving.sample(soft, xz * 0.1)
+    let land = field.sample_level(soft, field_uv(f, v.at + vec3(warp.x, 0.0, warp.y) * 14.0), 0.0)
+    let dawn = ramp(0.22, 0.42, land.x)
+    let dusk = ramp(0.22, 0.42, land.y)
+    // how far this spot is from the middle of its plate, 1 at the edge
+    let rim = max(big.x, small.x * 0.78)
+    let bank = ramp(0.62, 0.50, place.y)
+    let pool = ramp(0.50, 0.74, slow.z + (big.z - 0.5) * 0.4)
+    let live = 0.86 + 0.14 * sin(time * 1.3 + slow.z * 17.0 + small.z * 6.0)
+    let wide = 0.50 + 0.34 * firm - 0.22 * pool * (1.0 - firm) - 0.10 * bank * (1.0 - firm)
+    let melt = ramp(wide, wide + 0.26, rim + (small.z - 0.5) * 0.10)
+    let t = sat(melt * (0.62 + 0.48 * pool + 0.30 * bank) * live)
+    // when it is about to open light climbs out of the cracks
+    let hurry = breaks * (0.55 + 0.45 * sin(time * 9.0 + big.z * 20.0))
+    let shine = sat(t * (1.0 - 0.80 * firm) + ramp(0.66, 0.96, rim) * (0.16 + 0.84 * hurry) * firm + hurry * 0.18)
+    // crust: black skin, wrinkled, ashen where it is old
+    let skin = 0.5 + 0.9 * (small.y - 0.2) + (big.z - 0.5) * 0.9
+    let old = mix3(vec3(0.030, 0.020, 0.022), vec3(0.115, 0.090, 0.090), sat(skin * 0.7 + 0.42 * firm * head.z))
+    let crust = old * (0.55 + 0.75 * firm) * (1.0 - 0.55 * firm * ramp(0.35, 0.05, head.z)) + heat(0.18, dawn, dusk) * (0.24 * (1.0 - firm) * (0.4 + 0.6 * ramp(0.15, 0.6, rim)))
+    let light = heat(shine, dawn, dusk) * (0.20 + 0.95 * shine)
+    let c = mix3(crust * (ambient(f, vec3(0.0, 1.0, 0.0), dawn, dusk) * 1.5 + f.key_ink.xyz * 0.7 + lamps(f, v.at, vec3(0.0, 1.0, 0.0))), light, ramp(0.02, 0.30, shine))
+    let line = exp2(0.0 - sq((place.y - 0.507) * 70.0)) * (1.0 - 0.7 * firm)
+    vec4(mist(f, c + heat(0.72, dawn, dusk) * (line * 0.8), v.at) , inside)
+}
