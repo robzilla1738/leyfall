@@ -36,7 +36,7 @@ else if (what === 'all') { for (const a of [1, 2, 3, 4, 5, 6, 8]) for (let i = 0
 else { const a = typeof what === 'number' ? what : ACTS[what]; if (a === undefined) throw Error('Unknown sheet ' + what); for (let i = 0; i < 12; i++) cell(a, i / 11) }
 const wide = o.wide ?? (what === 'wall' ? 1.9 : 1), W = Math.round(o.cell * wide), H = o.cell
 const cols = Math.min(o.cols, cells.length)
-const g = await open({width:W, height:H, query:'only=' + (heads ? '0,1,2,3,4,5,6,7,8,9' : mesh) + ',61,64'})
+const g = await open({width:W, height:H, query:'only=' + (heads ? '0,1,2,3,4,5,6,7,8,9,160,163,166' : mesh) + ',61,64'})
 await g.page.evaluate(([w, h]) => { const c = globalThis.sheet = document.createElement('canvas'); c.width = w; c.height = h; globalThis.pen = c.getContext('2d') }, [W * cols, H * Math.ceil(cells.length / cols)])
 for (const [i, c] of cells.entries()) {
   await g.call('sit', mesh, c.act, c.t, c.n, c.time, c.yaw, o.pitch, o.away, o.high, c.team, c.land, c.pace, c.whirl)
