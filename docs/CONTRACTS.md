@@ -31,6 +31,8 @@ Look at the pictures you make. Software rendering here is slow (about a second f
 
 The finished game is built with the newest Slime (the branch `v0.1.0/integration`, which calls itself 0.0.10). It plays the same match as a build with 0.0.9, bit for bit, about a tenth faster and a sixth larger. While working, 0.0.9 is quicker: `check packages/play` takes it 3 seconds and the newest one 50. The code must please both. What the newest one asks for beyond 0.0.9: a `pub fn` that prints or reads the clock says so (`uses { Console }`), and nothing may keep a whole `World` in a `Vec` where it is built with `--target native`: a helper would take it by value and clang needs minutes. `packages/arena` does (see `place.slime`), so it is built with 0.0.9.
 
+Shaders are the exception. Since 30 December 2026 (`6194d74f`) that branch makes the arithmetic of shaders exact to the last bit: every sum and product becomes a call of a function. The page grows from 13 to 25 MB and its own notes put sines at 2 to 60 times the cost, which no phone can pay. The way out, `@within(ulps)`, exists inside the compiler but cannot be written in a `.slime` file yet. Until it can, the shaders are made with the state before it, `cddde599`: `SLIME=…/newest SHADE=…/cddde599 tools/build.sh`. `tools/shaders.sh` stops when it finds exact arithmetic.
+
 ## Packages
 
 | Package | What it owns | May use |

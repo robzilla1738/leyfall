@@ -14,7 +14,7 @@ Spells sound like fire, ice, lightning, roots, stars and shadow. Only the soundt
 
 1. As soon as the page opens, one worker (two on machines with more than six cores) runs `bake` for every sound, most wanted
    first (`jobs` in `packages/speaker`): interface, the instruments that begin the music, the match. All of it
-   is sixteen seconds of work for one core and 100 MB of memory. A sound that is not ready yet is silent.
+   is about twenty seconds of work for one core and 139 MB of memory, 86 on phones. A sound that is not ready yet is silent.
 2. The first key or click opens the audio device (`wake`). Browsers allow nothing sooner. What was made so far is waiting.
 3. The game orders sounds with `Deck.sound` and tells how things stand with `Deck.mood`. The desk (`desk.slime`) mixes up to
    112 voices, 128 samples at a time, with two rooms and a limiter that sees peaks coming.
@@ -29,7 +29,8 @@ is: duller, and more of the place around it. The numbers are in `packages/audio/
 
 | numbers | names | |
 | --- | --- | --- |
-| 1-6 | `N_MUSIC_LEVEL` `N_EFFECTS_LEVEL` `N_ALL_LEVEL` `N_PLACE` `N_WEATHER` `N_HUSH` | orders to the desk, no sounds |
+| 1-7 | `N_MUSIC_LEVEL` `N_EFFECTS_LEVEL` `N_ALL_LEVEL` `N_PLACE` `N_WEATHER` `N_HUSH` `N_COUNTRY` | orders to the desk, no sounds; the last says which land it is |
+| 688-695 | `N_LANDS` + 4 for each later land | what stands there in for the river and the leaves, and the strays of both (`afar.slime`). A new sound beyond the last needs a larger `SHELF` in `desk.slime` and `KINDS` in `view/src/ear.slime`; a test and `listen.mjs bank` say so |
 | 16-34 | `N_HOVER` `N_CLICK` `N_REFUSE` `N_BUY` ... | the interface |
 | 40-57 | `N_GOLD` `N_LEVEL_UP` `N_BLINK` `N_HOME` ... | a champion's life |
 | 64-93 | `N_HIT_BODY` `N_CRIT`, `N_HIT_OF` `N_PRIME` `N_SURGE` + magic | blows and magic |

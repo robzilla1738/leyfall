@@ -115,8 +115,23 @@ pub fn glide(mut w: World, i: i32) {
     if how & D_FORCED == 0 { look(mut w, i, v) }
     if w.units[i].dash_t <= 0.0001 { w.units[i].dash_t = 0.0
         w.units[i].dash_kind = w.units[i].dash_kind | D_DONE
-        if how & D_OVER != 0 { q = fit(w, q, r) } }
+        if how & D_OVER != 0 { q = fit(w, q, r) }
+        w.units[i].pos = q
+        climb_out(mut w, i) }
     w.units[i].pos = q
+}
+/// Whoever was pushed out of a leap over a wall may come to rest inside the rock, and would stand there: it slides on to the closest free place.
+/// False when it stands well.
+pub fn climb_out(mut w: World, i: i32) -> bool {
+    let p = w.units[i].pos
+    if room_at(w, p) > min(w.units[i].radius, 0.95) - 0.6 { return false }
+    let d = open_spot(w, p, girth(w, i)) - p
+    let l = len2(d)
+    if l < 0.05 { return false }
+    let met = w.units[i].dash_kind & D_WALL
+    let secs = clamp(l / 12.0, DT * 2.0, 0.5)
+    fling(mut w, i, d * (1.0 / secs), secs, D_FORCED + D_OVER + met)
+    true
 }
 
 // ---------------------------------------------------------------- not standing in each other

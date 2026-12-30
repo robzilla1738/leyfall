@@ -74,7 +74,7 @@ export async function sound(bundle) {
     box.onstatechange = () => { if (!hidden && box.state !== 'running' && box.state !== 'closed') box.resume().catch(() => {}) }
     // Not a blob: a page opened from a folder may not load one here.
     await box.audioWorklet.addModule('data:text/javascript,' + encodeURIComponent(player))
-    const desk = new AudioWorkletNode(box, 'desk', {numberOfInputs:0, outputChannelCount:[2], processorOptions:{program, seed:Math.random() * 2 ** 31 | 0, share:bundle.light ? .66 : 1}})
+    const desk = new AudioWorkletNode(box, 'desk', {numberOfInputs:0, outputChannelCount:[2], processorOptions:{program, seed:Math.random() * 2 ** 31 | 0, share:bundle.light ? .62 : 1}})
     desk.onprocessorerror = e => { console.warn('The sound stopped:', e.message ?? e); port = null }
     gate = new GainNode(box, {gain:hidden ? 0 : 1})
     desk.connect(gate).connect(box.destination)

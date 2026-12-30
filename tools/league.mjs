@@ -1,6 +1,6 @@
 // How even are the champions? Plays many matches between bots, every draw twice with the sides swapped, and says how sure the answer is.
 // Build first:  $SLIME build packages/arena --target native --release --opt speed -o build/native
-//   node tools/league.mjs [matches=96] [from=1] [jobs=3] [skill=3] [save=NAME] [vs=NAME] [arena=PATH]
+//   node tools/league.mjs [matches=96] [from=1] [jobs=3] [skill=3] [land=0] [save=NAME] [vs=NAME] [arena=PATH]
 // save=NAME keeps the matches in build/league/NAME.jsonl as they end, so a run that is cut off still counts; running it again goes on where it stopped.
 // vs=NAME compares with the same draws of an earlier run: that needs far fewer matches than two tables side by side.
 // why=1 adds where harm comes from, what hits, how people fall, short and long matches, and how often the side that leads early wins (packages/arena/src/why.slime).
@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 process.chdir(path.join(import.meta.dirname, '..'))
 const NAMES = ['Kessa', 'Mossgar', 'Ysmere', 'Veyra', 'Kindle', 'Thimble', 'Azhur', 'Tock', 'Halvard', 'Oolo', 'Solenne', 'Vanda', 'Murmur'], N = NAMES.length
-const o = {matches: 96, from: 1, jobs: 3, skill: 3, arena: 'build/native/arena'}
+const o = {matches: 96, from: 1, jobs: 3, skill: 3, land: 0, arena: 'build/native/arena'}
 for (const a of process.argv.slice(2)) { const [k, v] = a.split('='); if (v === undefined) o.matches = +k; else o[k] = isNaN(v) ? v : +v }
 const file = n => `build/league/${n}.jsonl`
 const read = n => fs.existsSync(file(n)) ? fs.readFileSync(file(n), 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []
@@ -28,7 +28,7 @@ function take(line) {
 const draws = []; for (let s = o.from; s < o.from + Math.ceil(o.matches / 2); s++) if (!got.has(s + '/0') || !got.has(s + '/1')) draws.push(s)
 const t0 = Date.now()
 await Promise.all(Array.from({length: o.jobs}, async () => { while (draws.length) { const s = draws.shift()
-  await new Promise((done, fail) => { const p = spawn('nice', ['-n', '5', o.arena, 'league', s, 1, o.skill]); let rest = ''
+  await new Promise((done, fail) => { const p = spawn('nice', ['-n', '5', o.arena, 'league', s, 1, o.skill, o.land]); let rest = ''
     p.stdout.on('data', d => { const l = (rest + d).split('\n'); rest = l.pop(); l.forEach(take) }); p.stderr.on('data', d => process.stderr.write(d))
     p.on('error', fail); p.on('close', c => { if (c) faults.push(`draw ${s} ended with ${c}`); done() }) }) } }))
 const all = [...got.values()].filter(m => m.seed >= o.from && m.seed < o.from + Math.ceil(o.matches / 2))

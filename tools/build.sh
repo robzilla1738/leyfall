@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Builds Slimefall into one file, dist/index.html. Usage: tools/build.sh [fast]
-#   SLIME=path/to/slime   the Slime 0.0.9 compiler (default: slime on the PATH)
+#   SLIME=path/to/slime   the Slime compiler, 0.0.9 or newer (default: slime on the PATH)
+#   SHADE=path/to/slime   another compiler for the shaders (docs/CONTRACTS.md, "Which Slime")
 #   fast                  only rebuild what changed since the last build
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SLIME="${SLIME:-slime}"; export SLIME
-command -v "$SLIME" >/dev/null || { echo "Set SLIME to a Slime 0.0.9 compiler." >&2; exit 1; }
+command -v "$SLIME" >/dev/null || { echo "Set SLIME to a Slime compiler, 0.0.9 or newer." >&2; exit 1; }
 mkdir -p build dist
 # Is $1 older than any source in the other arguments?
 stale() { local out=$1; shift; [[ ! -e $out ]] || [[ -n $(find "$@" -newer "$out" -type f \( -name '*.slime' -o -name '*.toml' -o -name '*.json' \) -print -quit) ]]; }
@@ -24,7 +25,7 @@ wasm play & pids+=($!)
 wasm forge & pids+=($!)
 wasm net & pids+=($!)
 if [[ -d packages/speaker ]]; then wasm speaker & pids+=($!); fi
-if [[ ${FAST:-} != 1 ]] || stale build/shade/figure/figure.manifest.json shaders; then tools/shaders.sh & pids+=($!); fi
+if [[ ${FAST:-} != 1 ]] || stale build/shade/figure/figure.manifest.json shaders; then SLIME="${SHADE:-$SLIME}" tools/shaders.sh & pids+=($!); fi
 bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done
 [[ $bad == 0 ]] || exit 1
 "$SLIME" inspect layout packages/play --type Game --target web --json >build/game.json
