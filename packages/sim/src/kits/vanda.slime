@@ -1,23 +1,362 @@
-//! Vanda, the Orchid Blade. Not made yet: Veyra underneath.
+//! Vanda, the Orchid Blade. Assassin, Shade with Wild: she plants herself, and the garden does the hunting.
+//! Looks: 110 the blossom of Lure (zone: open until its fuse is over, then shut), 111 its seed (bolt), 112 the first cut of Twin Scythes and 113 the second (zones),
+//! 114 Spring is given back (zone), 115 she struck out of the flower (zone, where it was struck), 116 the scythes of Carry Off shut (zone).
+//! own 0-3: how far she is folded into the flower 0..1; how fresh the ambush still is 1..0; she cleans her blade 1..0; she carries somebody 1..0.
 use kit.*
+use field.*
 use crate.types.*
+use crate.magic.*
+use crate.body.*
+use crate.state.*
+use crate.fight.*
+use crate.bloom.*
 use crate.verbs.*
-use crate.kits.veyra.{base as old_base, ability as old_ability, able as old_able, tally as old_tally, stretch as old_stretch, cast as old_cast, again as old_again, tick as old_tick, swing as old_swing, landed as old_landed, bolt as old_bolt, zone as old_zone, hit as old_hit, hurt as old_hurt, takedown as old_takedown, fall as old_fall, urge as old_urge}
+use crate.walk.{halt}
+use crate.ground.{clear, open_spot}
 
-pub fn base() -> Base { old_base() }
-pub fn ability(slot: i32, rank: i32) -> Ability { old_ability(slot, rank) }
-pub fn able(w: World, me: i32, slot: i32, mut a: Ability) { old_able(w, me, slot, mut a) }
-pub fn tally(w: World, me: i32, mut n: Numbers) { old_tally(w, me, mut n) }
-pub fn stretch(w: World, me: i32, foe: i32) -> f32 { old_stretch(w, me, foe) }
-pub fn cast(mut w: World, me: i32, c: Cast) { old_cast(mut w, me, c) }
-pub fn again(mut w: World, me: i32, c: Cast) { old_again(mut w, me, c) }
-pub fn tick(mut w: World, me: i32) { old_tick(mut w, me) }
-pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) { old_swing(mut w, me, foe, mut b) }
-pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) { old_landed(mut w, me, foe, b) }
-pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) { old_bolt(mut w, me, k, foe) }
-pub fn zone(mut w: World, me: i32, k: i32, n: i32) { old_zone(mut w, me, k, n) }
-pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) { old_hit(mut w, me, foe, amount, slot) }
-pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) { old_hurt(mut w, me, by, amount, slot) }
-pub fn takedown(mut w: World, me: i32, foe: i32) { old_takedown(mut w, me, foe) }
-pub fn fall(mut w: World, me: i32) -> bool { old_fall(mut w, me) }
-pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge { old_urge(w, me, slot, foe) }
+const FOLDS: f32 = 2.0         // seconds she has to stand still, untouched
+const FOLDS_HOME: f32 = 1.0    // the same on her own Bloom
+const CLOSES: f32 = 0.6        // of those, how long the petals take to come up
+const OPENS: f32 = 0.16        // and to fall open
+pub const FOUND: f32 = 3.5     // whoever is closer sees her
+const FRESH: f32 = 1.5         // seconds her first strike out of the flower may take
+const HURRY: f32 = 0.35        // how much faster she leaves it
+const BETWEEN: f32 = 0.26      // seconds between the two cuts
+const BLEEDS: f32 = 3.0
+const SEED: f32 = 0.30         // seconds the seed is in the air
+const MOUTH: f32 = 1.5         // of the blossom: whoever is in there when it shuts is held
+const SCENT: f32 = 3.6         // how far champions feel it
+const DRIFT: f32 = 0.9         // units a second they lean towards it
+const BESIDE: f32 = 2.6        // close enough to the blossom for Spring
+const GIVES: f32 = 0.5         // share of the wait that Spring gets back
+const FLIGHT: f32 = 0.52       // seconds of Carry Off in the air, however far
+const HEIGHT: f32 = 2.3
+const GRIP: f32 = 0.95         // how far in front of her she carries it
+const DEEPER: f32 = 0.8        // Carry Off: so much more on one that has lost everything
+// the rest of `own`: 4 seconds she has stood still, 5 seconds the ambush is still fresh, 6 seconds to the second cut, 7 and 8 its direction, 9 its harm, 10 the harm of Carry Off, 11 what a wound costs in each bite;
+// tag 0 whom she carries, plus one, 1 she is all flower, 2 the zone of the first cut, 3 the tick of the last ambush
+pub fn base() -> Base { Base { hp: 605.0, hp_up: 97.0, mana: 320.0, mana_up: 34.0, attack: 60.0, attack_up: 3.5, armor: 27.0, armor_up: 3.9, ward: 28.0, ward_up: 1.4, rate: 0.66, rate_up: 0.024,
+    regen: 1.1, regen_up: 0.12, mana_regen: 1.8, mana_regen_up: 0.12, reach: 1.9, speed: 4.1, radius: 0.5 } }
+pub fn ability(slot: i32, rank: i32) -> Ability {
+    match slot {
+        0 => { let mut a = ability_new(aim(AIM_FAN, 2.9, 1.05), 35.0, per(rank, 7.0, -0.6), 0.12)
+            a.walk = true
+            a.base = per(rank, 22.0, 13.0)      // each of two cuts
+            a.by_attack = 0.30
+            a.by_magic = 0.25
+            a.a = per(rank, 20.0, 11.0)         // the bleeding, all of it
+            a.b = 0.25                          // and the share of her attack in it
+            a.show = 0.48
+            a }
+        1 => { let mut a = ability_new(aim(AIM_SPOT, 6.5, MOUTH), 60.0, per(rank, 15.0, -1.2), 0.15)
+            a.aim.delay = SEED
+            a.aim.holds = true
+            a.base = per(rank, 60.0, 30.0)
+            a.by_attack = 0.20
+            a.by_magic = 0.50
+            a.a = 2.5                           // seconds it is open
+            a.b = 0.9                           // seconds it holds
+            a.c = 0.35                          // slower on the way out
+            a }
+        2 => { let mut a = ability_new(aim(AIM_DASH, 5.2, 0.9), 45.0, per(rank, 12.0, -1.0), 0.08)
+            a.aim.moves = true
+            a.aim.harm = false
+            a.aim.blow = BLOW_END
+            a.a = GIVES
+            a.show = 0.62
+            a }
+        _ => { let mut a = ability_new(aim(AIM_DASH, 6.0, 2.6), 100.0, per(rank, 95.0, -14.0), 0.28)
+            a.aim.moves = true
+            a.aim.blow = BLOW_FOOT
+            a.base = per(rank, 100.0, 75.0)
+            a.by_attack = 0.50
+            a.by_magic = 0.45
+            a.a = DEEPER
+            a.b = 0.4                           // share of it that heals her
+            a.show = 1.12
+            a }
+    }
+}
+pub fn able(w: World, me: i32, slot: i32, mut a: Ability) {}
+pub fn tally(w: World, me: i32, mut n: Numbers) {}
+pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
+
+pub fn cast(mut w: World, me: i32, c: Cast) {
+    // the seed leaves the flower without waking it
+    if c.slot != W { wake(mut w, me) }
+    match c.slot {
+        0 => { w.units[me].own[9] = c.harm
+            w.units[me].own[11] = (c.a.a + c.a.b * w.units[me].attack) / (BLEEDS * 2.0)
+            w.units[me].own[6] = BETWEEN
+            w.units[me].own[7] = c.dir.x
+            w.units[me].own[8] = c.dir.y
+            w.units[me].tag[2] = sweep(mut w, me, 112, c.dir, -1) }
+        1 => { let to = open_spot(w, c.at, 0.5)
+            let k = lob(mut w, me, W, 111, to, SEED)
+            w.bolts[k].a = c.harm }
+        2 => { let _ = dash_to(mut w, me, c.at, c.a.aim.range, 12.5, D_OVER + D_LEAP) }
+        _ => { let foe = caught(w, me, c.at, c.a.aim.width)
+            // nobody there any more: then nothing is lost but a moment
+            if foe < 0 { w.units[me].mana += c.a.cost
+                w.seats[me].cool[R] = 1.5
+                return }
+            w.units[me].own[10] = c.harm
+            w.units[me].tag[0] = foe + 1
+            // whoever stands firm is not carried, only cut
+            if !movable(w, foe) { stand(mut w, me, 0.3)
+                shut(mut w, me)
+                return }
+            let far = clamp(dist(c.at, w.units[me].pos), 1.5, c.a.aim.range)
+            let speed = far / FLIGHT
+            let t = dash(mut w, me, c.dir, far, speed, D_OVER + D_LEAP)
+            // the same time in the air however short the way is
+            w.units[me].dash_v = c.dir * (speed * t / FLIGHT)
+            w.units[me].dash_t = FLIGHT
+            w.units[me].air = FLIGHT
+            face(mut w, me, c.dir)
+            toss(mut w, me, foe, FLIGHT, HEIGHT) }
+    }
+}
+/// Whom the scythes close on: the one she points at, or else the closest.
+fn caught(w: World, me: i32, at: vec2, r: f32) -> i32 {
+    let mine = w.units[me].team
+    let f = seen_near(w, mine, w.units[me].pos, r)
+    let mut best = -1
+    let mut low = 99.0
+    for k in 0..f.n { let j = f.id[k]
+        let d = dist(w.units[j].pos, w.units[me].pos) - (if dist(w.units[j].pos, at) < 1.0 { 9.0 } else { 0.0 })
+        if d < low { low = d
+            best = j } }
+    best
+}
+/// One cut from where she is now. Whoever `first` has met already bleeds. Returns the zone that remembers whom it met.
+fn sweep(mut w: World, me: i32, look: i32, dir: vec2, first: i32) -> i32 {
+    let p = w.units[me].pos
+    let a = ability(Q, rank_of(w, me, Q)).aim
+    let f = in_fan(w, me, p, dir, a.range, a.width)
+    let k = lay(mut w, me, ASIDE, look, p, a.range, 0.0, 0.5, 0.0)
+    w.zones[k].dir = dir
+    for i in 0..f.n { let j = f.id[i]
+        mark(mut w.zones[k].hit, j)
+        if first >= 0 && w.zones[first].look == 112 && w.zones[first].owner == me && marked(w.zones[first].hit, j) { let bite = w.units[me].own[11]
+            give(mut w, j, S_MARK, BLEEDS + 0.05, bite, me) } }
+    let x = w.units[me].own[9]
+    let _ = strike(mut w, me, f, x, H_BODY, Q)
+    k
+}
+pub fn again(mut w: World, me: i32, c: Cast) {}
+pub fn tick(mut w: World, me: i32) {
+    bide(mut w, me)
+    scent(mut w, me)
+    if w.tick % 15 == 7 { bleed(mut w, me) }
+    w.units[me].own[2] = max(w.units[me].own[2] - DT / 1.7, 0.0)
+    if w.units[me].own[6] > 0.0 { w.units[me].own[6] -= DT
+        if held(w, me) { w.units[me].own[6] = 0.0 } else if w.units[me].own[6] <= 0.12 && w.units[me].own[6] + DT > 0.12 { w.units[me].act_n += 1
+            let len = ability(Q, 1).show
+            show(mut w, me, A_Q, len) }
+        else if w.units[me].own[6] <= 0.001 { w.units[me].own[6] = 0.0
+            let d = vec2(w.units[me].own[7], w.units[me].own[8])
+            let first = w.units[me].tag[2]
+            let _ = sweep(mut w, me, 113, d, first) } }
+    // down from Spring: the garden lends her a hand
+    if w.units[me].tag[0] == 0 && w.units[me].act == A_E && landed_now(w, me) && !held(w, me) && (own_ground(w, me) || blossom_near(w, me, w.units[me].pos, BESIDE) >= 0) { hasten(mut w, me, E, GIVES)
+        let p = w.units[me].pos
+        let z = lay(mut w, me, ASIDE, 114, p, 0.8, 0.0, 0.3, 0.0)
+        w.zones[z].follow = me }
+    fly_off(mut w, me)
+}
+
+// ---------------------------------------------------------------- Still Life
+/// She has moved or struck: the petals fall open, and her first strike cuts deeper.
+fn wake(mut w: World, me: i32) {
+    w.units[me].own[4] = 0.0
+    if w.units[me].tag[1] != 1 { return }
+    w.units[me].tag[1] = 0
+    w.units[me].own[5] = FRESH
+    give(mut w, me, S_HASTE, FRESH, HURRY, me)
+    seen_again(mut w, me)
+}
+fn seen_again(mut w: World, me: i32) { if has(w, me, S_UNSEEN) && w.units[me].source[S_UNSEEN] == me { lose(mut w, me, S_UNSEEN) } }
+fn bide(mut w: World, me: i32) {
+    w.units[me].own[5] = max(w.units[me].own[5] - DT, 0.0)
+    w.units[me].own[1] = w.units[me].own[5] / FRESH
+    let went = dist(w.units[me].pos, w.units[me].old)
+    let busy = went > 0.012 || w.units[me].dash_t > 0.0 || w.units[me].wind > 0.0 || held(w, me) || w.units[me].tag[0] > 0 || w.units[me].job >= 0 && w.units[me].job != W
+    if busy { wake(mut w, me) } else { w.units[me].own[4] += DT }
+    let long = if own_ground(w, me) { FOLDS_HOME } else { FOLDS }
+    // once shut the flower stays shut, whatever happens to the Bloom under it
+    let shuts = w.units[me].tag[1] == 1 || w.units[me].own[4] >= long - CLOSES
+    w.units[me].own[0] = clamp(w.units[me].own[0] + (if shuts { DT / CLOSES } else { 0.0 - DT / OPENS }), 0.0, 1.0)
+    if w.units[me].own[0] >= 1.0 { w.units[me].tag[1] = 1 }
+    if w.units[me].tag[1] != 1 { return }
+    // foes close by look right at her: then all of them know
+    let p = w.units[me].pos
+    let near = foes(w, w.units[me].team, p, FOUND, F_CHAMP + F_MINION + F_CHILD + F_EYE).n
+    if near > 0 { seen_again(mut w, me) } else { give(mut w, me, S_UNSEEN, DT * 3.0, 1.0, me) }
+    // patience: she follows with her eyes whoever comes by, and strikes when she is told to
+    if w.units[me].want == W_NONE || w.units[me].want == W_HOLD { w.units[me].cool = max(w.units[me].cool, DT * 2.0) }
+}
+/// What the first strike out of the flower adds.
+fn from_the_flower(w: World, me: i32) -> f32 { 22.0 + 8.0 * w.seats[me].level.to_f32() + 0.45 * w.units[me].attack + 0.35 * w.units[me].magic }
+fn spring_on(mut w: World, me: i32, foe: i32) {
+    if w.units[me].own[5] <= 0.0 && w.units[me].tag[3] != w.tick || stone(w, foe) { return }
+    w.units[me].own[5] = 0.0
+    w.units[me].own[1] = 0.0
+    w.units[me].tag[3] = w.tick
+    let x = from_the_flower(w, me)
+    let at = w.units[foe].pos
+    let _ = lay(mut w, me, ASIDE, 115, at, 0.8, 0.0, 0.3, 0.0)
+    harm(mut w, me, foe, x, H_BODY, ASIDE, 0) }
+
+// ---------------------------------------------------------------- the blossom
+/// Her open blossom no further than `r` from `p`, or -1.
+pub fn blossom_near(w: World, me: i32, p: vec2, r: f32) -> i32 {
+    for k in 0..ZONES { if w.zones[k].live && w.zones[k].look == L_LURE && w.zones[k].owner == me && !w.zones[k].done && dist(p, w.zones[k].pos) <= r { return k } }
+    -1
+}
+/// While it is open champions lean towards it, and get away from it slowly.
+fn scent(mut w: World, me: i32) {
+    for k in 0..ZONES { if !w.zones[k].live || w.zones[k].look != L_LURE || w.zones[k].owner != me || w.zones[k].done { continue }
+        let at = w.zones[k].pos
+        let slow = w.zones[k].b
+        let f = champs_near(w, 1 - w.units[me].team, at, SCENT)
+        for i in 0..f.n { let j = f.id[i]
+            let p = w.units[j].pos
+            let v = at - p
+            let l = len2(v)
+            if dot2(p - w.units[j].old, v) < -0.0001 && w.units[j].dash_t <= 0.0 { give(mut w, j, S_SLOW, 0.15, slow, me) }
+            let q = p + v * (DRIFT * DT / max(l, 0.1))
+            if l > 0.3 && w.units[j].dash_t <= 0.0 && clear(w, p, q, w.units[j].radius * 0.8) { keep_at(mut w, j, q) } } }
+}
+pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
+    let at = w.bolts[k].pos
+    let a = ability(W, rank_of(w, me, W))
+    let x = w.bolts[k].a
+    let z = lay(mut w, me, W, L_LURE, at, MOUTH, a.a, a.a + a.b + 0.5, x)
+    w.zones[z].a = a.b
+    w.zones[z].b = a.c }
+pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
+    if w.zones[k].look != L_LURE || n != 0 { return }
+    let secs = w.zones[k].a
+    let f = foes_in(w, k)
+    give_all(mut w, me, f, S_STUN, secs, 1.0)
+}
+
+// ---------------------------------------------------------------- blood
+fn bleed(mut w: World, me: i32) {
+    for j in 0..UNITS { if w.units[j].kind == K_NONE || w.units[j].state[S_MARK] <= 0.0 || w.units[j].source[S_MARK] != me { continue }
+        let x = w.units[j].amount[S_MARK]
+        harm(mut w, me, j, x, H_BODY, ASIDE, 0) } }
+
+// ---------------------------------------------------------------- Carry Off
+fn fly_off(mut w: World, me: i32) {
+    let foe = w.units[me].tag[0] - 1
+    w.units[me].own[3] = if foe < 0 { max(w.units[me].own[3] - DT * 5.0, 0.0) } else { 1.0 }
+    if foe < 0 { return }
+    if !live(w, foe) || held(w, me) { w.units[me].tag[0] = 0
+        if live(w, foe) { set_down(mut w, foe, w.units[foe].pos) }
+        return }
+    let on = from_heading(w.units[me].face)
+    let to = w.units[me].pos + on * GRIP
+    if w.units[me].dash_t > 0.0 { let x = 1.0 - w.units[me].dash_t / FLIGHT
+        w.units[me].lift = 4.0 * HEIGHT * x * (1.0 - x)
+        // out of wherever it stood into her scythes
+        let q = w.units[foe].pos + (to - w.units[foe].pos) * 0.4
+        keep_at(mut w, foe, q)
+        return }
+    set_down(mut w, foe, to)
+    stand(mut w, me, 0.12)
+    shut(mut w, me)
+}
+/// Never into rock.
+fn set_down(mut w: World, foe: i32, at: vec2) { let q = open_spot(w, at, w.units[foe].radius)
+    keep_at(mut w, foe, q)
+    lose(mut w, foe, S_TOSS)
+    halt(mut w, foe)
+    regrid(mut w) }
+fn shut(mut w: World, me: i32) {
+    let foe = w.units[me].tag[0] - 1
+    w.units[me].tag[0] = 0
+    let at = w.units[foe].pos
+    let _ = lay(mut w, me, ASIDE, 116, at, 1.0, 0.0, 0.4, 0.0)
+    let x = w.units[me].own[10] * (1.0 + DEEPER * (1.0 - w.units[foe].hp / w.units[foe].hp_max))
+    let did = harm(mut w, me, foe, x, H_BODY, R, 0)
+    let share = ability(R, 1).b
+    heal(mut w, me, me, did * share)
+    fresh_attack(mut w, me)
+}
+pub fn swing(mut w: World, me: i32, foe: i32, mut b: Blow) {}
+pub fn landed(mut w: World, me: i32, foe: i32, b: Blow) { spring_on(mut w, me, foe) }
+pub fn hit(mut w: World, me: i32, foe: i32, amount: f32, slot: i32) { if slot == Q || slot == R { spring_on(mut w, me, foe) } }
+/// Found and struck first, she has nothing of it.
+pub fn hurt(mut w: World, me: i32, by: i32, amount: f32, slot: i32) {
+    w.units[me].own[4] = 0.0
+    if w.units[me].tag[1] == 1 { w.units[me].tag[1] = 0
+        seen_again(mut w, me) } }
+pub fn takedown(mut w: World, me: i32, foe: i32) { w.units[me].own[2] = 1.0 }
+pub fn fall(mut w: World, me: i32) -> bool {
+    let foe = w.units[me].tag[0] - 1
+    if foe >= 0 && live(w, foe) { set_down(mut w, foe, w.units[foe].pos) }
+    for k in 0..12 { w.units[me].own[k] = 0.0 }
+    w.units[me].tag[0] = 0
+    w.units[me].tag[1] = 0
+    false }
+/// When bots should use this ability; `foe` is the champion they fight, or -1. See `Urge`.
+/// The seed goes where he is about to walk; out of the flower with a leap; both cuts whenever he is near enough; and the wounded are carried off,
+/// into the open blossom if there is one, or else to where he has no friends. With too many of them about, she leaves by the same leap.
+pub fn urge(w: World, me: i32, slot: i32, foe: i32) -> Urge {
+    let p = w.units[me].pos
+    let mine = w.units[me].team
+    let part = w.units[me].hp / w.units[me].hp_max
+    let against = seen_near(w, mine, p, 7.0).n
+    let beside = friends(w, mine, p, 7.0, F_CHAMP).n
+    let pressed = w.units[me].struck < 0.8 && (part < 0.35 || part < 0.6 && against > beside || against > beside + 1)
+    if foe < 0 || !shown(w, foe, mine) { return if slot == E && pressed && against > 0 { now_at(way_out(w, me), -1) } else if slot == Q || slot == W { as_usual() } else { not_now() } }
+    let q = w.units[foe].pos
+    let d = dist(p, q)
+    let step = q - w.units[foe].old
+    let whole = w.units[foe].hp / w.units[foe].hp_max
+    let edge = w.units[foe].radius
+    let even = beside >= against && part > 0.4
+    match slot {
+        0 => { if d < 2.7 + edge { now_at(q + step * 6.0, foe) } else { not_now() } }
+        1 => { let at = q + step * (if pressed { 6.0 } else { 24.0 })
+            if d < 7.2 && dist(at, p) < 7.5 && (pressed && d < 5.0 || even && (whole < 0.85 || beside > 1)) { now_at(at, foe) } else { not_now() } }
+        2 => { if pressed && whole > 0.2 { return now_at(way_out(w, me), -1) }
+            if d < 2.6 + edge || d > 6.6 || stones(w, mine, q) && whole > 0.2 { return not_now() }
+            let garden = blossom_near(w, me, q, BESIDE + 1.0) >= 0
+            // the closer he is to falling, the less she minds his friends
+            if whole < 0.28 && part > 0.25 || even && (w.units[me].tag[1] == 1 || garden || whole < 0.65) { now_at(q + dir2(p - q) * 0.9, foe) } else { not_now() } }
+        _ => { if d > 2.3 + edge { return not_now() }
+            let a = ability(R, rank_of(w, me, R))
+            let x = power(w, me, a) * (1.0 + DEEPER * (1.0 - whole)) * through(w.units[foe].armor)
+            let late = if type_of(w.seats[foe].champ) == T_TANK { 0.35 } else { 0.55 }
+            let z = blossom_near(w, me, p, 6.5)
+            // so that they come down in it just before it shuts
+            if z >= 0 && whole < 0.8 && movable(w, foe) { let left = w.zones[z].fuse - w.zones[z].age
+                if left > 0.85 && left < 1.7 && dist(w.zones[z].pos, p) > 1.0 { return now_at(w.zones[z].pos, foe) } }
+            if whole > 0.1 && (whole < late || w.units[foe].hp < x) { now_at(to_us(w, me, foe), foe) } else { not_now() } }
+    }
+}
+/// Away from all of them.
+fn way_out(w: World, me: i32) -> vec2 { let p = w.units[me].pos
+    let f = seen_near(w, w.units[me].team, p, 7.5)
+    let home = dir2(seat(SPRING, w.units[me].team) - p)
+    let mut d = home * 0.6
+    for k in 0..f.n { d = d + dir2(p - w.units[f.id[k]].pos) }
+    p + (if len2(d) > 0.1 { dir2(d) } else { home }) * 5.2 }
+/// Where a caught one has the fewest friends: our tower, our own, or simply home.
+fn to_us(w: World, me: i32, foe: i32) -> vec2 { let p = w.units[me].pos
+    let mine = w.units[me].team
+    let mut d = dir2(seat(SPRING, mine) - p) * 0.5
+    for k in 0..8 { let t = tower_unit(mine, k)
+        if w.units[t].hp > 0.0 && dist(w.units[t].pos, p) < 12.0 { d = d + dir2(w.units[t].pos - p) * 1.5 } }
+    let f = seen_near(w, mine, p, 9.0)
+    for k in 0..f.n { if f.id[k] != foe { d = d + dir2(p - w.units[f.id[k]].pos) * 0.7 } }
+    let g = friends(w, mine, p, 9.0, F_CHAMP)
+    for k in 0..g.n { if g.id[k] != me { d = d + dir2(w.units[g.id[k]].pos - p) * 0.7 } }
+    p + dir2(d) * 6.0 }
+/// Does a tower of theirs watch over this place?
+fn stones(w: World, team: i32, at: vec2) -> bool { for k in 0..8 { let t = tower_unit(1 - team, k)
+        if w.units[t].hp > 0.0 && dist(w.units[t].pos, at) < 8.2 { return true } }
+    false }

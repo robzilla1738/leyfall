@@ -1,7 +1,312 @@
-//! Vanda. Nothing to try yet.
+//! Does Vanda do what the bible says?
 use kit.*
+use field.*
 use sim.*
-use crate.bench.*
+use sim.body.*
+use sim.ground.*
+use sim.bloom.*
+use sim.state.*
+use sim.fight.*
+use sim.walk.*
+use sim.verbs.*
+use sim.growth.*
+use sim.shop.*
+use crate.bench.{LATE, Tally, before_wall, bid, close_to, expect, grown, halt_all, put, quiet_with, step_on, wait, well_placed}
 
-pub fn trial(mut w: World, mut t: Tally) uses { Console } { quiet(mut w)
-    wait(mut w, 0.1) }
+const ME: i32 = 1
+const PAL: i32 = 3
+const FOE: i32 = 7
+const OTHER: i32 = 8
+pub fn trial(mut w: World, mut t: Tally) uses { Console } {
+    quiet_with(mut w, LATE)
+    for i in [ME, PAL, FOE, OTHER] { grown(mut w, i, 9) }
+    flower(mut w, mut t)
+    scythes(mut w, mut t)
+    lure(mut w, mut t)
+    spring(mut w, mut t)
+    carry_off(mut w, mut t)
+}
+/// Everything ready, nobody hurt, held, marked or primed, all others far away.
+fn fresh(mut w: World) {
+    halt_all(mut w)
+    for i in 0..SEATS { if i != ME { let away = seat(SPRING, i / 5) + vec2((i % 5).to_f32() * 1.5, 0.0)
+            put(mut w, i, away) }
+        for s in 0..S_KINDS { lose(mut w, i, s) }
+        w.units[i].hp = w.units[i].hp_max
+        w.units[i].mana = w.units[i].mana_max
+        w.units[i].prime = -1
+        w.units[i].surge_rest = 99.0
+        w.units[i].quiet = 99.0 }
+    for k in 0..ZONES { w.zones[k].live = false }
+    for i in OTHERS..UNITS { if w.units[i].kind == K_MINION { w.units[i].kind = K_NONE } }
+    for k in 0..12 { w.units[ME].own[k] = 0.0 }
+    w.units[ME].tag[1] = 0
+}
+/// No Bloom anywhere, or all of it hers.
+fn sown(mut w: World, much: f32) { for c in 0..LAND * LAND { w.land[c] = much } }
+/// Seconds until the foe sees her no more.
+fn hides(mut w: World, much: f32) -> f32 {
+    fresh(mut w)
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, FOE, vec2(5.0, 0.0))
+    give(mut w, FOE, S_STUN, 1.0, 1.0, OTHER)
+    wait(mut w, 0.5)
+    w.units[ME].own[4] = 0.0
+    let mut n = 0
+    while w.units[ME].seen[1] && n < 120 { sown(mut w, much)
+        give(mut w, FOE, S_STUN, 0.2, 1.0, OTHER)
+        step_on(mut w)
+        n += 1 }
+    n.to_f32() / 30.0 }
+
+fn flower(mut w: World, mut t: Tally) uses { Console } {
+    let plain = hides(mut w, 0.0)
+    let home = hides(mut w, 1.0)
+    expect(mut t, close_to(plain, 2.0, 0.15), "after two seconds of standing still nobody sees her ({plain})")
+    expect(mut t, close_to(home, 1.0, 0.15), "after one on her own Bloom ({home})")
+    expect(mut t, w.units[ME].own[0] >= 1.0, "she is all flower then")
+    // closer than 3.5 one sees her, further away not
+    put(mut w, FOE, vec2(4.4, 0.0))
+    wait(mut w, 0.2)
+    let far = w.units[ME].seen[1]
+    put(mut w, FOE, vec2(3.3, 0.0))
+    wait(mut w, 0.2)
+    let near = w.units[ME].seen[1]
+    put(mut w, FOE, vec2(5.0, 0.0))
+    wait(mut w, 0.2)
+    expect(mut t, !far && near && !w.units[ME].seen[1], "one sees her from close by only ({far}, {near})")
+    // she does not strike by herself
+    put(mut w, FOE, vec2(2.0, 0.0))
+    let whole = w.units[FOE].hp
+    for _k in 0..45 { give(mut w, FOE, S_STUN, 0.2, 1.0, OTHER)
+        step_on(mut w) }
+    expect(mut t, w.units[FOE].hp >= whole - 0.1 && w.units[ME].tag[1] == 1, "she waits until she is told to strike")
+    // the first strike is cut deeper and she is quick
+    let first = blow(mut w)
+    expect(mut t, has(w, ME, S_HASTE), "she leaves the flower running")
+    let second = blow(mut w)
+    expect(mut t, first > second * 1.6, "her first strike out of the flower cuts deeper ({first:.0} and {second:.0})")
+    // walking wakes her
+    let _ = hides(mut w, 0.0)
+    bid(mut w, ME, O_MOVE, 0, -1, vec2(0.0, 6.0))
+    wait(mut w, 0.3)
+    expect(mut t, w.units[ME].seen[1] && w.units[ME].own[0] <= 0.0, "walking opens the flower")
+    // struck first, she has nothing of it
+    let _ = hides(mut w, 0.0)
+    give(mut w, ME, S_BURN, 0.7, 10.0, FOE)
+    wait(mut w, 0.8)
+    expect(mut t, w.units[ME].seen[1] && w.units[ME].tag[1] == 0 && w.units[ME].own[5] <= 0.0 && !has(w, ME, S_HASTE), "whoever finds her and strikes first spoils it")
+}
+/// What one attack takes.
+fn blow(mut w: World) -> f32 {
+    put(mut w, FOE, vec2(2.0, 0.0))
+    w.units[ME].cool = 0.0
+    let was = w.units[FOE].hp
+    bid(mut w, ME, O_HIT, 0, FOE, vec2(0.0, 0.0))
+    let mut n = 0
+    while w.units[FOE].hp >= was - 1.0 && n < 60 { give(mut w, FOE, S_STUN, 0.2, 1.0, OTHER)
+        step_on(mut w)
+        n += 1 }
+    let took = was - w.units[FOE].hp
+    halt_all(mut w)
+    took }
+fn scythes(mut w: World, mut t: Tally) uses { Console } {
+    fresh(mut w)
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, FOE, vec2(2.4, 0.0))
+    put(mut w, OTHER, vec2(1.2, 2.2))
+    for i in [FOE, OTHER] { give(mut w, i, S_STUN, 9.0, 1.0, PAL) }
+    wait(mut w, 0.1)
+    bid(mut w, ME, O_CAST, Q, -1, vec2(3.0, 0.6))
+    let mut n = 0
+    for _k in 0..18 { step_on(mut w)
+        for e in 0..w.event_n { if w.events[e].kind == E_HIT && w.events[e].a == Q && w.events[e].target == FOE { n += 1 } }
+        // the other one is gone after the first
+        if n == 1 { put(mut w, OTHER, vec2(8.0, 0.0)) } }
+    expect(mut t, n == 2, "Twin Scythes cut twice ({n})")
+    expect(mut t, has(w, FOE, S_MARK) && !has(w, OTHER, S_MARK), "only whoever both blades met bleeds")
+    put(mut w, ME, vec2(-6.0, 0.0))
+    let was = w.units[FOE].hp
+    wait(mut w, 3.2)
+    let a = ability_of(w, ME, Q)
+    let all = (a.a + a.b * w.units[ME].attack) * through(w.units[FOE].armor)
+    expect(mut t, close_to((was - w.units[FOE].hp + w.units[FOE].regen * 3.2) / all, 1.0, 0.1), "the wound bleeds as much as it says ({was - w.units[FOE].hp:.0} of {all:.0})")
+    // she can walk through both
+    fresh(mut w)
+    put(mut w, ME, vec2(0.0, 0.0))
+    bid(mut w, ME, O_MOVE, 0, -1, vec2(6.0, 0.0))
+    bid(mut w, ME, O_CAST, Q, -1, vec2(3.0, 0.0))
+    wait(mut w, 0.5)
+    expect(mut t, w.units[ME].pos.x > 1.7, "she walks while she cuts ({w.units[ME].pos.x:.1})")
+}
+fn lure(mut w: World, mut t: Tally) uses { Console } {
+    fresh(mut w)
+    put(mut w, ME, vec2(-5.0, 0.0))
+    put(mut w, FOE, vec2(2.2, -2.2))
+    put(mut w, OTHER, vec2(0.6, 0.0))
+    let folk = rune(mut w, 1, vec2(2.5, 4.5))
+    wait(mut w, 0.2)
+    bid(mut w, ME, O_CAST, W, -1, vec2(0.0, 0.0))
+    wait(mut w, 0.6)
+    let k = blossom(w)
+    expect(mut t, k >= 0, "Lure opens a blossom where the seed falls")
+    let from = len2(w.units[FOE].pos)
+    wait(mut w, 1.0)
+    let drifted = from - len2(w.units[FOE].pos)
+    expect(mut t, drifted > 0.7 && drifted < 1.2, "whoever stands near it leans towards it ({drifted:.2} in a second)")
+    expect(mut t, dist(w.units[folk].pos, vec2(0.0, 0.0)) < 2.2, "their runelings leave the road for it ({dist(w.units[folk].pos, vec2(0.0, 0.0)):.1} away)")
+    // away from it one walks slowly, towards it not
+    bid(mut w, FOE, O_MOVE, 0, -1, vec2(6.0, -6.0))
+    wait(mut w, 0.3)
+    let away = has(w, FOE, S_SLOW)
+    bid(mut w, FOE, O_MOVE, 0, -1, vec2(1.6, -1.6))
+    wait(mut w, 0.4)
+    expect(mut t, away && !has(w, FOE, S_SLOW), "one walks away from it slowly, not towards it")
+    put(mut w, FOE, vec2(2.6, 0.0))
+    put(mut w, OTHER, vec2(0.6, 0.0))
+    let whole = w.units[OTHER].hp
+    while blossom(w) >= 0 { step_on(mut w) }
+    step_on(mut w)
+    expect(mut t, held(w, OTHER) && !held(w, FOE) && w.units[OTHER].hp < whole - 50.0, "when it shuts it holds whoever is in its middle, nobody else")
+    let mut n = 1
+    while held(w, OTHER) && n < 90 { step_on(mut w)
+        n += 1 }
+    expect(mut t, close_to(n.to_f32() / 30.0, 0.9, 0.08), "for nine tenths of a second ({n.to_f32() / 30.0:.2})")
+    // her own do not care
+    fresh(mut w)
+    put(mut w, ME, vec2(-9.0, 0.0))
+    let own = rune(mut w, 0, vec2(-3.5, -2.0))
+    let side = vec2(-3.5, 2.5)
+    let _ = lay(mut w, ME, W, L_LURE, side, 1.5, 2.5, 3.5, 0.0)
+    wait(mut w, 1.5)
+    expect(mut t, dist(w.units[own].pos, side) > 2.5, "her own runelings do not care ({dist(w.units[own].pos, side):.1} away)")
+    // the seed does not wake the flower
+    let _ = hides(mut w, 0.0)
+    bid(mut w, ME, O_CAST, W, -1, vec2(5.0, 0.0))
+    wait(mut w, 0.8)
+    expect(mut t, blossom(w) >= 0 && !w.units[ME].seen[1], "she throws it without leaving the flower")
+}
+fn blossom(w: World) -> i32 {
+    for k in 0..ZONES { if w.zones[k].live && w.zones[k].look == L_LURE && !w.zones[k].done { return k } }
+    -1
+}
+fn rune(mut w: World, team: i32, at: vec2) -> i32 {
+    let mut u = unit_new()
+    u.kind = K_MINION
+    u.form = 0
+    u.team = team
+    u.lane = 1
+    u.step = 2
+    u.pos = at
+    u.old = at
+    u.radius = 0.42
+    u.reach = 1.25
+    u.rate = 0.85
+    u.speed = 3.3
+    u.hp = 900.0
+    u.hp_max = 900.0
+    u.attack = 1.0
+    let i = bring(mut w, u)
+    regrid(mut w)
+    i }
+fn spring(mut w: World, mut t: Tally) uses { Console } {
+    let plain = leap(mut w, 0.0, false)
+    expect(mut t, close_to(w.units[ME].pos.x, 5.2, 0.4), "Spring carries her up to 5.2 ({w.units[ME].pos.x:.1})")
+    let home = leap(mut w, 1.0, false)
+    let beside = leap(mut w, 0.0, true)
+    expect(mut t, home < plain * 0.62 && beside < plain * 0.62 && home > 0.0, "on her own Bloom or beside her blossom half of the wait is given back ({plain:.1}, {home:.1} and {beside:.1} s)")
+    // over walls
+    let mut d = dice(5u32)
+    let way = before_wall(w, mut d, 2.0)
+    fresh(mut w)
+    put(mut w, ME, way[0])
+    let mut wrong = 0
+    for k in 0..12 { let from = before_wall(w, mut d, 1.6)
+        fresh(mut w)
+        put(mut w, ME, from[0])
+        bid(mut w, ME, O_CAST, E, -1, from[0] + from[1] * 5.2)
+        wait(mut w, 0.8)
+        if !well_placed(w, ME) { wrong += 1 } }
+    expect(mut t, wrong == 0, "she never comes down in rock ({wrong} times)")
+}
+fn leap(mut w: World, much: f32, garden: bool) -> f32 {
+    fresh(mut w)
+    put(mut w, ME, vec2(0.0, 0.0))
+    if garden { let k = lay(mut w, ME, W, L_LURE, vec2(5.5, 1.5), 1.5, 2.5, 3.5, 0.0) }
+    bid(mut w, ME, O_CAST, E, -1, vec2(9.0, 0.0))
+    for _k in 0..20 { sown(mut w, much)
+        step_on(mut w) }
+    w.seats[ME].cool[E] }
+fn carry_off(mut w: World, mut t: Tally) uses { Console } {
+    // behind her, away from its friends
+    fresh(mut w)
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, FOE, vec2(2.0, 0.0))
+    wait(mut w, 0.2)
+    w.units[ME].hp = w.units[ME].hp_max * 0.4
+    let whole = w.units[FOE].hp
+    bid(mut w, ME, O_CAST, R, -1, vec2(-8.0, 0.0))
+    let mut healed = 0.0
+    let mut high = 0.0
+    let mut warned = 0
+    for _k in 0..36 { if !held(w, FOE) && w.units[FOE].hp >= whole - 0.1 { warned += 1 }
+        let mine = w.units[ME].hp
+        step_on(mut w)
+        healed = max(healed, w.units[ME].hp - mine)
+        high = max(high, min(w.units[ME].lift, w.units[FOE].lift)) }
+    expect(mut t, warned >= 7, "one sees it coming ({warned} ticks)")
+    expect(mut t, high > 1.8, "both rise ({high:.1})")
+    expect(mut t, close_to(w.units[ME].pos.x, -6.0, 0.4) && w.units[FOE].pos.x < -5.0, "Carry Off takes a champion along to where she points ({w.units[ME].pos.x:.1} and {w.units[FOE].pos.x:.1})")
+    expect(mut t, w.units[FOE].hp < whole - 80.0 && !held(w, FOE), "and cuts it when they come down ({whole - w.units[FOE].hp:.0})")
+    expect(mut t, close_to(healed / (whole - w.units[FOE].hp), ability_of(w, ME, R).b, 0.08), "a share of it heals her ({healed:.0})")
+    let healthy = shears(mut w, 1.0)
+    let wounded = shears(mut w, 0.4)
+    expect(mut t, wounded > healthy * 1.4, "the more it has lost the deeper ({healthy:.0} and {wounded:.0})")
+    // nobody there, nothing lost
+    fresh(mut w)
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, FOE, vec2(6.0, 0.0))
+    let mana = w.units[ME].mana
+    bid(mut w, ME, O_CAST, R, -1, vec2(6.0, 0.0))
+    wait(mut w, 0.6)
+    expect(mut t, w.seats[ME].cool[R] < 2.0 && w.units[ME].mana >= mana - 0.1 && abs(w.units[ME].pos.x) < 0.3, "with nobody in reach she keeps it")
+    // whoever stands firm is cut, not carried
+    fresh(mut w)
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, FOE, vec2(2.0, 0.0))
+    give(mut w, FOE, S_STEADY, 3.0, 1.0, FOE)
+    let firm = w.units[FOE].hp
+    bid(mut w, ME, O_CAST, R, -1, vec2(-8.0, 0.0))
+    wait(mut w, 1.0)
+    expect(mut t, w.units[FOE].hp < firm - 80.0 && close_to(w.units[FOE].pos.x, 2.0, 0.3), "one who stands firm is cut on the spot")
+    // held in the air she lets go
+    fresh(mut w)
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, FOE, vec2(2.0, 0.0))
+    let free_one = w.units[FOE].hp
+    bid(mut w, ME, O_CAST, R, -1, vec2(-8.0, 0.0))
+    wait(mut w, 0.5)
+    give(mut w, ME, S_STUN, 1.0, 1.0, OTHER)
+    wait(mut w, 0.7)
+    expect(mut t, w.units[FOE].hp >= free_one - 0.1 && !held(w, FOE) && well_placed(w, FOE) && well_placed(w, ME), "stunned in the air she lets go of it")
+    // over walls, and never into rock
+    let mut d = dice(11u32)
+    let mut wrong = 0
+    for k in 0..16 { let from = before_wall(w, mut d, 1.6)
+        fresh(mut w)
+        put(mut w, ME, from[0])
+        put(mut w, FOE, from[0] - from[1] * 1.5)
+        bid(mut w, ME, O_CAST, R, -1, from[0] + from[1] * 6.0)
+        wait(mut w, 1.1)
+        if !well_placed(w, ME) || !well_placed(w, FOE) || dist(w.units[ME].pos, w.units[FOE].pos) > 3.5 { wrong += 1 } }
+    expect(mut t, wrong == 0, "nobody ends in the rock ({wrong} times)")
+}
+fn shears(mut w: World, share: f32) -> f32 {
+    fresh(mut w)
+    put(mut w, ME, vec2(0.0, 0.0))
+    put(mut w, FOE, vec2(2.0, 0.0))
+    w.units[FOE].hp = w.units[FOE].hp_max * share
+    let was = w.units[FOE].hp
+    bid(mut w, ME, O_CAST, R, -1, vec2(-8.0, 0.0))
+    wait(mut w, 1.0)
+    was - w.units[FOE].hp }
