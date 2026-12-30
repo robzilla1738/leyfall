@@ -27,7 +27,7 @@ async function sheet() {
   if (rows.some(r => r[0] === KINDS.wyrm)) Object.assign(o, {x:o.x + 45.5, z:o.z - .5})
   // the stage starts its effect in the fourth tick
   const start = 0.1
-  const g = await open({width:o.cell, height:o.cell, file:o.file ?? 'dist/index.html', query:o.full ? '' : 'only=0,1,2,3,4,5,6,7,8,9,20,21,30,31,32,33,34,35,36,37,38,39,40,41,42,43,46,47,48,49,50,51,56,57,58,59,60,61,62,63,64,65,66,67,68,69'})
+  const g = await open({width:o.cell, height:o.cell, file:o.file ?? 'dist/index.html', query:o.full ? '' : 'only=0,1,2,3,4,5,6,7,8,9,20,21,30,31,32,33,34,35,36,37,38,39,40,41,42,43,46,47,48,49,50,51,56,57,58,59,60,61,62,63,64,65,66,67,68,69,160,161,162,163,164,165,166,167,168'})
   await g.page.evaluate(([w, h]) => { const c = globalThis.sheet = document.createElement('canvas'); c.width = w; c.height = h; globalThis.pen = c.getContext('2d') }, [o.cell * times.length, o.cell * rows.length])
   const most = [0, 0, 0, 0]
   for (const [j, [what, a, b]] of rows.entries()) {

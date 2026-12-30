@@ -98,7 +98,7 @@ fn stand(mut w: World, i: usize, kind: i32, form: i32, team: i32, p: vec2) {
     if kind == K_MINION { u.radius = 0.4 }
     w.units[i] = u
 }
-fn reach_of(champ: i32) -> f32 { match champ { 0 | 2 | 5 | 6 | 7 => 5.5, _ => 1.7 } }
+fn reach_of(champ: i32) -> f32 { match champ { 0 | 2 | 5 | 6 | 7 | 12 => 5.5, _ => 1.7 } }
 
 /// One tick: what the rules would have done.
 pub fn play_show(mut x: Fx, mut w: World, mut s: Show) {
@@ -339,6 +339,31 @@ fn cast_show(mut w: World, champ: i32, slot: i32, t: i32) {
             w.units[ME].own[1] = if t < 105 { 1.0 } else { 0.0 }
             w.units[ME].own[10] = max(3.5 - t.to_f32() * DT, 0.0)
             if t == 105 { tell(mut w, E_KIT, 0, -1, 2, 0, 0.0, me) } }
+        120 => { if t == 6 { place(mut w, 122, 0, foe, 1.9, 0.0, 0.6, 1.1, 0) }
+            if t == 24 { tell(mut w, E_HIT, 0, 5, 0, 2, 90.0, foe) }
+            if t >= 24 && t < 47 { let k = (t - 24).to_f32() / 23.0
+                w.units[FOE].lift = 6.8 * k * (1.0 - k) } }
+        121 => { if t == 4 { place(mut w, 123, 1, me, 2.5, 0.0, 0.0, 4.1, 0)
+                for i in 0usize..128usize { if w.zones[i].live { w.zones[i].follow = 0 } } }
+            if t > 4 && t < 124 && t % 15 == 4 { tell(mut w, E_KIT, 0, -1, 3, 0, 0.0, me) } }
+        122 => { if t == 0 { act(mut w, ME, A_E, 1.2) }
+            if t == 3 { place(mut w, 124, 2, me, 1.6, 0.0, 0.0, 0.6, 0)
+                place(mut w, 125, 2, me + ALONG * 4.6, 2.0, 0.0, 0.5, 1.1, 0)
+                w.units[ME].state[S_SAFE.to_usize()] = 0.5 }
+            w.units[ME].own[1] = if t >= 4 && t < 18 { 1.0 } else { 0.0 }
+            dash(mut w, t, 3, ALONG, 4.6, 0.5, 0.0) }
+        123 => { if t == 0 { act(mut w, ME, A_R, 1.3) }
+            if t == 9 { place(mut w, 126, 3, me, 2.2, 16.0, 0.8, 3.05, 0) }
+            if t == 34 { tell(mut w, E_KIT, 0, -1, 5, 0, 0.0, me) }
+            if t == 52 { tell(mut w, E_KIT, 0, -1, 4, 0, 0.0, foe)
+                tell(mut w, E_HIT, 0, 5, 3, 0, 200.0, foe) }
+            if t >= 52 && t < 86 { w.units[FOE].pos = foe + ALONG * (7.27 * DT) } }
+        // a krill comes, and one swims to somebody
+        124 => { if t == 0 { act(mut w, ME, A_IDLE, 0.0)
+                tell(mut w, E_KIT, 0, -1, 0, 0, 0.0, me) }
+            if t == 8 { tell(mut w, E_KIT, 0, -1, 1, 0, 0.0, me)
+                loose(mut w, 121, -2, me, ALONG, 15.0, 4.6) }
+            if t == 18 { tell(mut w, E_KIT, 0, -1, 2, 0, 0.0, foe) } }
         _ => {}
     }
 }

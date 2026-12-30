@@ -2,7 +2,8 @@
 //! Looks: 120 attack (a ring of its song), 121 a krill on its way to a friend, 122 Spout (zone, struck after its fuse), 123 Green Rain (zone, moves with
 //! who it follows, beats every half second), 124 where it dives in and 125 where it comes up (zones), 126 Mother of Mist (a lane; she sets off when its
 //! fuse has burnt, see `nose`).
-//! For the animation, own 0-3: the krill round it, 0 none .. 1 all eight; 1 while it is under the ground; 1 while its mother is on her way; none.
+//! For the animation, own 0-3: the krill round it, 0 none .. 1 all eight; 1 while it is under the ground; 1 while its mother is on her way; 1
+//! always, so that the pose knows it is in a match and may count the krill.
 //! Told (E_KIT): 0 a krill has come, 1 one has left for a friend, 2 one has reached him, 3 a drop of the rain has healed, 4 she takes a foe along,
 //! 5 she mends a friend.
 use kit.*
@@ -47,7 +48,7 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.aim.heal = true
             a.aim.harm = false
             a.walk = true
-            a.base = per(rank, 9.0, 4.0)    // each half second
+            a.base = per(rank, 8.0, 3.5)    // each half second
             a.by_magic = 0.06
             a.a = 4.0                       // seconds
             a.b = 0.25                      // how much it slows
@@ -60,7 +61,7 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.base = per(rank, 60.0, 34.0)
             a.by_magic = 0.45
             a.a = 2.0                       // how far it throws foes aside
-            a.b = per(rank, 45.0, 28.0)     // the shield
+            a.b = per(rank, 40.0, 22.0)     // the shield
             a.c = 0.30                      // and this share of its magic
             a.d = 2.5                       // for so long
             a }
@@ -71,7 +72,7 @@ pub fn ability(slot: i32, rank: i32) -> Ability {
             a.aim.heal = true
             a.base = per(rank, 140.0, 90.0)
             a.by_magic = 0.55
-            a.a = per(rank, 110.0, 70.0)    // what she mends
+            a.a = per(rank, 90.0, 60.0)     // what she mends
             a.b = 0.50                      // and this share of its magic
             a.c = 0.30                      // how much faster friends are
             a.d = 2.5                       // for so long
@@ -85,7 +86,7 @@ pub fn stretch(w: World, me: i32, foe: i32) -> f32 { 0.0 }
 /// How far down the lane her nose is, `since` seconds after she set off.
 pub fn nose(since: f32) -> f32 { since * (LANE / PASS) }
 /// What one krill takes of a blow.
-pub fn krill_guard(level: i32, magic: f32) -> f32 { 10.0 + 3.5 * level.to_f32() + 0.08 * magic }
+pub fn krill_guard(level: i32, magic: f32) -> f32 { 8.0 + 2.5 * level.to_f32() + 0.06 * magic }
 
 pub fn cast(mut w: World, me: i32, c: Cast) {
     let p = w.units[me].pos
@@ -127,6 +128,7 @@ pub fn tick(mut w: World, me: i32) {
     w.units[me].own[0] = w.units[me].own[4] / KRILL
     w.units[me].own[1] = flag(has(w, me, S_SAFE) && w.units[me].dash_t > 0.0)
     w.units[me].own[2] = flag(w.units[me].own[11] > 0.0)
+    w.units[me].own[3] = 1.0
 }
 /// More krill gather.
 fn stir(mut w: World, me: i32, n: f32) {

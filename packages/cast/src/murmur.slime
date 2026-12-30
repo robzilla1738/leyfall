@@ -1,13 +1,760 @@
-//! Murmur, the Sky Whale. Not made yet: Thimble underneath.
+//! 12 · Murmur, the Sky Whale. A young whale that swims through the air: round blue head, a pale pleated belly with light behind it, fins like
+//! wings. On its back lies a garden of moss with three wind-bent pines, and somebody once left a lantern there. Glowing krill keep it company.
 use kit.*
 use wire.*
 use sculpt.*
 use crate.rig.*
-use crate.thimble.{rig as old_rig, body as old_body, other as old_other, pose as old_pose, TALL as OLD_TALL, FACE_AT as OLD_FACE_AT}
 
-pub fn rig() -> Rig { old_rig() }
-pub fn body(mut s: Shape) { old_body(mut s) }
-pub fn other(k: i32, mut s: Shape) { old_other(k, mut s) }
-pub fn pose(c: Cue, mut p: Pose) { old_pose(c, mut p) }
-pub const TALL: f32 = OLD_TALL
-pub const FACE_AT: vec3 = OLD_FACE_AT
+// singles
+const ROOT: i32 = 0
+const CHEST: i32 = 1     // the middle of the body: everything turns about it
+const HEAD: i32 = 2
+const JAW: i32 = 3
+const SPINE: i32 = 4     // four down to the fluke
+const TAIL: i32 = 7      // the last of them
+const PINE: i32 = 8      // two joints of the great pine, then one each of the small ones
+const LAMP: i32 = 12
+const REEDS: i32 = 13    // the anemones
+const KRILL: i32 = 14    // eight
+// pairs, left first
+const FIN: i32 = 22      // three joints each
+const FLUKE: i32 = 28    // two
+const EYE: i32 = 32
+const LID: i32 = 34
+const LOW: i32 = 36      // the lower lid
+
+const MID: f32 = 1.25                            // how high it swims
+const NOSE: f32 = 1.15                           // from there to the root of the fluke
+const LONG: f32 = 2.30
+const EYE_AT: vec3 = vec3(0.462, 1.345, 0.815)
+const EYE_TO: vec3 = vec3(0.835, 0.110, 0.540)   // where the left one looks at rest
+const A_DEATH: i32 = 8                            // sim
+const LAMP_AT: vec3 = vec3(0.15, 2.135, 0.60)
+
+pub const TALL: f32 = 2.55
+pub const FACE_AT: vec3 = vec3(0.505, 0.335, 0.46)
+
+pub fn rig() -> Rig { let mut r = rig_new()
+    r.joint(-1, 0.0, 0.0, 0.0)
+    r.joint(ROOT, 0.0, MID, 0.05)
+    r.joint(CHEST, 0.0, MID, 0.46)
+    r.joint(HEAD, 0.0, MID - 0.02, 0.52)
+    r.joint(CHEST, 0.0, MID + 0.02, -0.10)
+    r.joint(SPINE, 0.0, MID + 0.05, -0.42)
+    r.joint(SPINE + 1, 0.0, MID + 0.09, -0.72)
+    r.joint(SPINE + 2, 0.0, MID + 0.13, -0.98)
+    r.joint(CHEST, -0.06, 1.74, 0.02)
+    r.joint(PINE, -0.08, 2.04, -0.10)
+    r.joint(CHEST, 0.24, 1.68, 0.20)
+    r.joint(SPINE, 0.12, 1.66, -0.32)
+    r.joint(CHEST, LAMP_AT.x, LAMP_AT.y, LAMP_AT.z)
+    r.joint(CHEST, 0.0, 1.68, 0.20)
+    for i in 0..8 { let q = swims(i)
+        r.joint(CHEST, q.x, q.y, q.z) }
+    r.strings(CHEST, [vec4(0.46, 1.08, 0.40, 0.0), vec4(0.86, 1.00, 0.30, 0.0), vec4(1.20, 0.93, 0.08, 0.0), vec4(1.46, 0.90, -0.24, 0.0)], 3)
+    r.strings(TAIL, [vec4(0.05, MID + 0.13, -1.14, 0.0), vec4(0.42, MID + 0.14, -1.36, 0.0), vec4(0.82, MID + 0.16, -1.70, 0.0)], 2)
+    r.pair(HEAD, EYE_AT.x, EYE_AT.y, EYE_AT.z)
+    r.pair(HEAD, EYE_AT.x, EYE_AT.y, EYE_AT.z)
+    r.pair(HEAD, EYE_AT.x, EYE_AT.y, EYE_AT.z)
+    r }
+/// Where the krill hang while they are sculpted.
+fn swims(i: i32) -> vec3 { let a = i.to_f32() / 8.0 * TAU
+    vec3(sine(a) * 0.95, MID + 0.2 * sine(a * 2.0), cosine(a) * 1.35) }
+
+const NIGHT: u32 = 0x10306eu32    // the ridge of its back
+const SEA: u32 = 0x1f66acu32
+const SHOAL: u32 = 0x49b1cfu32    // where the back meets the belly
+const CREAM: u32 = 0xeee0cau32
+const FOLD: u32 = 0x4fa3b8u32
+const INSIDE: u32 = 0x62ecd6u32   // the light in its belly
+const STAR: u32 = 0xe6fbffu32
+const GOLD: u32 = 0xf0b545u32
+const MOSS: u32 = 0x3f8a3cu32
+const LIME: u32 = 0xb5e25au32
+
+// ---------------------------------------------------------------- the skin
+/// Half its width, how high the back is, how deep the belly, and the height of the line between them, at `u` from nose to tail.
+fn girth(u: f32) -> vec4 {
+    let q = curve([vec4(0.50, 0.32, 0.42, -0.115), vec4(0.55, 0.37, 0.46, -0.065), vec4(0.585, 0.41, 0.49, -0.015), vec4(0.60, 0.44, 0.51, 0.0), vec4(0.585, 0.45, 0.49, 0.0), vec4(0.53, 0.43, 0.43, 0.01),
+        vec4(0.44, 0.37, 0.34, 0.03), vec4(0.33, 0.29, 0.25, 0.055), vec4(0.225, 0.21, 0.175, 0.085), vec4(0.14, 0.145, 0.12, 0.115), vec4(0.085, 0.09, 0.08, 0.135)], u)
+    // the nose is round, higher up it slopes further back
+    let round = |at: f32| { let t = max(1.0 - u / at, 0.0)
+        sqrt(max(1.0 - t * t, 0.0)) }
+    vec4(q.x * round(0.24), q.y * round(0.34), q.z * round(0.22), MID + q.w) }
+/// A place on the skin: `a` runs from the ridge of the back (0) down the left side to the middle of the belly (PI).
+fn skin(u: f32, a: f32) -> vec3 { let g = girth(u)
+    let c = cosine(a)
+    vec3(sine(a) * g.x, g.w + c * (if c > 0.0 { g.y } else { g.z }), NOSE - LONG * u) }
+fn outward(u: f32, a: f32) -> vec3 { let v = clamp(u, 0.003, 0.997)
+    dir3(cross3(skin(v, a + 0.02) - skin(v, a - 0.02), skin(v + 0.003, a) - skin(v - 0.003, a))) }
+fn hide(u: f32, a: f32, out: f32) -> vec3 { skin(u, a) + outward(u, a) * out }
+/// Where the blue ends: along the mouth, with its corner drawn up below the eye, and then in a long bow under the flank.
+fn border(u: f32) -> f32 { curve([vec4(1.571), vec4(1.710), vec4(1.690), vec4(1.430), vec4(1.530), vec4(1.690), vec4(1.780), vec4(1.850), vec4(1.920), vec4(2.000), vec4(2.100), vec4(2.230), vec4(2.380), vec4(2.530), vec4(2.670), vec4(2.770), vec4(2.850)], u / 0.8).x }
+/// 1 along the mouth, 0 from its corner on.
+fn mouth(u: f32) -> f32 { ramp(0.195, 0.165, u) }
+
+/// Which bones carry a place at `z`; below the line of the mouth it is the jaw's.
+const KNOTS: [f32; 6] = [0.72, 0.18, -0.26, -0.57, -0.85, -1.08]
+fn held_by(z: f32, below: bool) -> Carry {
+    let mut k = 0
+    while k < 5 && z < KNOTS[(k + 1).to_usize()] { k += 1 }
+    let bone = |i: i32| (if i == 0 { HEAD } else if i == 1 { CHEST } else { SPINE + i - 2 }).to_f32()
+    let a = KNOTS[k.to_usize()]
+    let t = if k >= 5 { 0.0 } else { ease((a - z) / (a - KNOTS[(k + 1).to_usize()])) }
+    let j = if below { ramp(0.40, 0.84, z) } else { 0.0 }
+    let first = if k == 0 { 1.0 - t } else { 0.0 }
+    Carry { bones: vec4(bone(k), bone(min(k + 1, 5)), JAW.to_f32(), 0.0), shares: vec4((1.0 - t) - first * j, t, first * j, 0.0) } }
+
+/// The bone that holds the most of it.
+fn chief(c: Carry) -> i32 { (if c.shares.x > 0.5 { c.bones.x } else { c.bones.y }).trunc_i32() }
+
+/// The colour of the back: night on the ridge, sea on the flank, and light water where it ends.
+fn blue(u: f32, a: f32) -> vec3 { let k = a / border(u)
+    let p = skin(u, a)
+    let cloud = noise3(p * 4.2, 9u32) - 0.5
+    let deep = blend3(ink3(NIGHT), ink3(SEA), ramp(0.12, 0.72, k + cloud * 0.35))
+    blend3(deep, ink3(SHOAL), ramp(0.70, 1.0, k + cloud * 0.22) * 0.85) }
+/// Rows from nose to tail: close together where the head is round.
+fn row(j: i32, n: i32) -> f32 { let v = j.to_f32() / n.to_f32()
+    let k = v / 0.30
+    if k < 1.0 { 0.16 * pow(k, 1.55) } else { 0.16 + 0.84 * (v - 0.30) / 0.70 } }
+
+/// The left half of the skin; the mirror gives the other. `n` rows, `m` across the back, `pleats` along the belly.
+fn half_skin(mut s: Shape, n: i32, m: i32, pleats: i32, back: Look, belly: Look, light: Look) {
+    let first = s.count()
+    for j in 0..n + 1 { let u = row(j, n)
+        for i in 0..m + 1 { let k = i.to_f32() / m.to_f32()
+            let a = border(u) * k
+            // the lip rolls in
+            let lip = mouth(u)
+            let out = if i == m { -0.045 * lip } else if i == m - 1 { 0.014 * lip } else { 0.0 }
+            let p = hide(u, a, out)
+            let way = outward(u, a) + (if i == m { skin(u, a + 0.1) - skin(u, a) } else { vec3(0.0) }) * (6.0 * lip)
+            let c = held_by(p.z, false)
+            s.stand(p, dir3(way), Look { ink: blend3(blue(u, a), ink3(0x0c1c40u32), if i == m { 0.9 * lip } else { 0.0 }) * back.ink, ..back }, if i == m { 1.0 - 0.75 * lip } else { 1.0 }, 0.0, c.bones, c.shares) } }
+    for j in 0..n { for i in 0..m { let q = first + j * (m + 1) + i
+        if j == 0 { s.face(q, q + m + 2, q + m + 1) } else { s.quad(q, q + 1, q + m + 2, q + m + 1) } } }
+    for l in 0..pleats { pleat(mut s, n, l, pleats, belly, light) } }
+/// One fold of the belly from the chin to where the belly narrows, and the lit gap below it.
+fn pleat(mut s: Shape, n: i32, l: i32, pleats: i32, belly: Look, light: Look) {
+    let first = s.count()
+    let gap = 0.21
+    for j in 0..n + 1 { let u = row(j, n)
+        let b = border(u)
+        let pitch = (PI - b) / (pleats.to_f32() - 0.5 * gap)
+        let deep = ramp(0.01, 0.07, u) * ramp(0.74, 0.60, u)
+        let a0 = b + pitch * l.to_f32()
+        for i in 0..5 { let a = a0 + pitch * [0.0, 0.5 * (1.0 - gap), 1.0 - gap, 1.0 - gap, 1.0][i.to_usize()]
+            let edge = i != 1
+            let lip = if l == 0 && i == 0 { mouth(u) } else { 0.0 }
+            let p = hide(u, min(a, PI), if edge { -0.026 * deep * (if l == 0 && i == 0 { 0.4 } else { 1.0 }) - 0.045 * lip } else { 0.014 * deep })
+            let lean = (skin(u, a + 0.05) - skin(u, a - 0.05)) * (match i { 0 => -5.0, 2 => 5.0, _ => 0.0 } * deep)
+            let c = held_by(p.z, true)
+            // creamy on the crest, and the light shines through the thin skin at the bottom of the folds
+            let k = if i > 2 { Look { ink: blend3(belly.ink, light.ink, deep), glow: blend(belly.glow, light.glow, deep), ..light } } else {
+                Look { ink: blend3(blend3(belly.ink, ink3(FOLD), if edge { 0.62 * deep } else { 0.0 }), ink3(0x0c1c40u32), 0.7 * lip), glow: (belly.glow + 0.10 * flag(edge) * deep) * (1.0 - lip), ..belly } }
+            s.stand(p, dir3(outward(u, min(a, PI)) + lean), k, if i > 2 { 1.0 } else if edge { 0.85 - 0.60 * lip } else { 1.0 }, 0.0, c.bones, c.shares) } }
+    for j in 0..n { let q = first + j * 5
+        for i in [0, 1, 3] { if j == 0 { s.face(q + i, q + i + 6, q + i + 5) } else { s.quad(q + i, q + i + 1, q + i + 6, q + i + 5) } } } }
+
+/// A fin or a fluke: skin between a leading and a trailing edge, round in front and thin behind. `v` runs from the root to the tip.
+fn flap(mut s: Shape, lead: fn(f32) -> vec3, trail: fn(f32) -> vec3, up: vec3, thick: f32, nv: i32, nu: i32, hung: Glaze, coat: fn(bool, f32, f32) -> Look) {
+    for f in 0..2 { let o = 1.0 - 2.0 * f.to_f32()
+        let first = s.count()
+        let at = |w: f32, v: f32| { let k = w * w
+            lead(v) + (trail(v) - lead(v)) * k + up * (o * thick * (1.0 - 0.72 * v) * 2.6 * w * (1.0 - k)) }
+        for j in 0..nv + 1 { let v = j.to_f32() / nv.to_f32()
+            let c = hung.carry(v)
+            for i in 0..nu + 1 { let w = i.to_f32() / nu.to_f32()
+                let du = at(min(w + 0.04, 1.0), v) - at(max(w - 0.04, 0.0), v)
+                let dv = at(w, min(v + 0.04, 1.0)) - at(w, max(v - 0.04, 0.0))
+                let n = dir3(cross3(dv, du) * o)
+                s.stand(at(w, v), n, coat(f == 0, w, v), 1.0, hung.sway * v * v, c.bones, c.shares) } }
+        for j in 0..nv { for i in 0..nu { let q = first + j * (nu + 1) + i
+            if f == 0 { s.quad(q, q + nu + 1, q + nu + 2, q + 1) } else { s.quad(q, q + 1, q + nu + 2, q + nu + 1) } } } } }
+fn fin_lead(v: f32) -> vec3 { curve([vec4(0.40, 1.10, 0.62, 0.0), vec4(0.74, 1.05, 0.60, 0.0), vec4(1.06, 0.98, 0.44, 0.0), vec4(1.32, 0.92, 0.16, 0.0), vec4(1.46, 0.90, -0.22, 0.0)], v).xyz }
+fn fin_trail(v: f32) -> vec3 { let q = curve([vec4(0.40, 1.04, 0.16, 0.0), vec4(0.70, 1.00, 0.07, 0.0), vec4(0.98, 0.94, -0.06, 0.0), vec4(1.24, 0.90, -0.20, 0.0), vec4(1.45, 0.895, -0.25, 0.0)], v).xyz
+    q + vec3(0.0, 0.0, 0.030 * sine(v * 19.0) * sine(v * PI)) }
+fn tail_lead(v: f32) -> vec3 { curve([vec4(-0.01, MID + 0.135, -1.02, 0.0), vec4(0.28, MID + 0.14, -1.13, 0.0), vec4(0.58, MID + 0.15, -1.36, 0.0), vec4(0.84, MID + 0.16, -1.74, 0.0)], v).xyz }
+fn tail_trail(v: f32) -> vec3 { let q = curve([vec4(-0.01, MID + 0.135, -1.40, 0.0), vec4(0.20, MID + 0.14, -1.56, 0.0), vec4(0.48, MID + 0.15, -1.62, 0.0), vec4(0.83, MID + 0.16, -1.77, 0.0)], v).xyz
+    q + vec3(0.0, 0.0, 0.022 * sine(v * 22.0) * sine(v * PI)) }
+
+pub fn body(mut s: Shape) {
+    let left = s.mark()
+    half_skin(mut s, 36, 11, 7, Look { ink: vec3(1.0), gloss: 0.52, glow: 0.0, thin: 0.0, mat: M_PLAIN }, Look { ink: ink3(CREAM), gloss: 0.35, glow: 0.05, thin: 0.5, mat: M_PLAIN },
+        Look { ink: ink3(INSIDE), gloss: 0.0, glow: 0.75, thin: 0.6, mat: M_JELLY })
+    fins(mut s)
+    eye(mut s)
+    s.mirror(left, FIN)
+    gape(mut s)
+    hump(mut s)
+    stars(mut s)
+    barnacles(mut s)
+    garden(mut s)
+    for i in 0..8 { krill(mut s, swims(i), KRILL + i) }
+}
+fn fins(mut s: Shape) {
+    let hung = glaze(SEA, M_PORCELAIN, FIN).chained(3, 2)
+    flap(mut s, fin_lead, fin_trail, vec3(0.02, 0.98, 0.0), 0.075, 10, 6, hung, |top, w, v| {
+        let vein = 0.5 + 0.5 * cosine(w * 26.0 + v * 2.0)
+        if top { Look { ink: blend3(blend3(ink3(NIGHT), ink3(SEA), ramp(0.0, 0.7, w + 0.35 * v)), ink3(SHOAL), ramp(0.80, 1.0, w) * 0.9 + 0.10 * vein + 0.55 * ramp(0.80, 1.0, v)), gloss: 0.45, glow: 0.0, thin: 0.3 * w, mat: M_PLAIN } }
+        else { Look { ink: blend3(ink3(CREAM), ink3(SHOAL), 0.25 * vein * w + 0.75 * ramp(0.86, 1.0, w)), gloss: 0.35, glow: 0.05, thin: 0.5, mat: M_PLAIN } } })
+    // knobs along the leading edge, each with a cap of gold
+    for i in 0..7 { let v = 0.20 + 0.115 * i.to_f32()
+        let q = fin_lead(v)
+        let t = dir3(fin_lead(v + 0.02) - fin_lead(v - 0.02))
+        let n = dir3(vec3(0.0 - t.z, 0.25, t.x))
+        let r = 0.058 - 0.0040 * i.to_f32()
+        let c = hung.carry(v)
+        let bone = chief(c)
+        s.turned(q - n * (r * 0.5), n, [vec2(r * 1.05, 0.0), vec2(r * 0.98, r * 0.75)], 6, glaze(SEA, M_PLAIN, bone))
+        s.stud(q + n * (r * 0.30), n, r * 0.96, r * 1.05, glaze(GOLD, M_GOLD, bone), 6) }
+    let tail = glaze(SEA, M_PORCELAIN, FLUKE).chained(2, 2)
+    flap(mut s, tail_lead, tail_trail, vec3(0.0, 1.0, 0.0), 0.060, 7, 5, tail, |top, w, v| {
+        let rim = max(ramp(0.72, 0.98, w), ramp(0.80, 1.0, v))
+        if top { Look { ink: blend3(blend3(ink3(NIGHT), ink3(SEA), ramp(0.1, 0.8, w)), ink3(SHOAL), rim), gloss: 0.45, glow: 0.0, thin: 0.4 * w, mat: M_PLAIN } }
+        else { Look { ink: blend3(blend3(ink3(CREAM), ink3(SHOAL), 0.35), ink3(SEA), rim * 0.8), gloss: 0.35, glow: 0.05, thin: 0.5, mat: M_PLAIN } } }) }
+
+/// The left eye: a large dark ball with a narrow ring of old gold, bedded in a fold of the skin, and its two lids.
+fn eye(mut s: Shape) {
+    let to = dir3(EYE_TO)
+    let r = 0.094
+    let at = EYE_AT
+    let round = |a: f32, k: f32| vec2(sine(a) * r * k, 0.0 - cosine(a) * r * k)
+    // from the back to the pupil
+    s.turned(at, to, [round(1.2, 1.0), round(1.7, 1.0), round(2.08, 1.0)], 12, glaze(0x1b1232u32, M_PORCELAIN, EYE).glossy(0.9))
+    s.turned(at, to, [round(2.08, 1.0), round(2.28, 1.0), round(2.46, 1.0)], 12, glaze(0xb5641eu32, M_PORCELAIN, EYE).fade(0xffcf6eu32, 0.0, 1.0).lit(0.25).glossy(0.9))
+    s.turned(at, to, [round(2.46, 1.0), round(2.80, 1.0), round(PI, 1.0)], 12, glaze(0x0c0820u32, M_PORCELAIN, EYE).glossy(1.0))
+    s.stud(at + dir3(to + vec3(0.0, 0.34, 0.16)) * (r * 0.985), dir3(to + vec3(0.0, 0.34, 0.16)), 0.022, 0.006, glaze(0xffffffu32, M_RUNE, EYE).lit(1.0), 6)
+    s.stud(at + dir3(to + vec3(0.06, -0.26, -0.14)) * (r * 0.985), dir3(to + vec3(0.06, -0.26, -0.14)), 0.011, 0.004, glaze(0x8fe0ffu32, M_RUNE, EYE).lit(0.7), 5)
+    // the fold it lies in
+    s.turned(at - to * 0.012, to, [vec2(0.180, -0.055), vec2(0.150, 0.004), vec2(0.123, 0.028), vec2(0.102, 0.018), vec2(0.090, -0.01)], 14, glaze(0x2a78bau32, M_PLAIN, HEAD).glossy(0.5))
+    lid(mut s, LID, 0.62, 2.60, 0.110, glaze(GOLD, M_GOLD, LID).glossy(0.8))
+    lid(mut s, LOW, -2.75, -0.98, 0.107, glaze(SHOAL, M_PLAIN, LOW).glossy(0.5)) }
+/// A lid is a piece of a ball round the eye, hinged at its corners. `from` and `till` are angles above where it looks.
+fn lid(mut s: Shape, bone: i32, from: f32, till: f32, r: f32, g: Glaze) {
+    let to = dir3(EYE_TO)
+    let x = hinge()
+    let up = cross3(to, x)
+    let first = s.count()
+    for j in 0..6 { let a = from + (till - from) * j.to_f32() / 5.0
+        let d = to * cosine(a) + up * sine(a)
+        for i in 0..9 { let b = (i.to_f32() / 8.0 * 2.0 - 1.0) * 1.50
+            let n = x * sine(b) + d * cosine(b)
+            s.stand(EYE_AT + n * r, n, look_of(g), 1.0, 0.0, vec4(bone.to_f32(), 0.0, 0.0, 0.0), vec4(1.0, 0.0, 0.0, 0.0)) } }
+    for j in 0..5 { for i in 0..8 { let q = first + j * 9 + i
+        s.quad(q, q + 1, q + 10, q + 9) } }
+    // its rim, so that one sees how thick it is
+    let edge = if bone == LID { from } else { till }
+    let d = to * cosine(edge) + up * sine(edge)
+    let bead = |b: f32, k: f32| { let n = x * sine(b) + d * cosine(b)
+        let q = EYE_AT + n * (r * 0.99)
+        vec4(q.x, q.y, q.z, 0.0125 * k) }
+    s.rod([bead(-1.5, 0.5), bead(-0.8, 0.9), bead(0.0, 1.1), bead(0.8, 0.9), bead(1.5, 0.5)], g, 4, 8) }
+/// The line through the corners of the left eye.
+fn hinge() -> vec3 { dir3(cross3(vec3(0.10, 1.0, 0.0), EYE_TO)) }
+
+const COMB: i32 = 41         // folds of the fringe in its mouth, always odd
+/// Inside the mouth: a rosy roof and floor, and the fringe it sieves the air with.
+fn gape(mut s: Shape) {
+    let inner = |u: f32, k: f32| { let e = skin(u, border(u))
+        vec3(e.x * k, e.y, e.z) }
+    for f in 0..2 { let first = s.count()
+        let bone = if f == 0 { HEAD } else { JAW }
+        let o = if f == 0 { -1.0 } else { 1.0 }
+        for j in 0..7 { let u = 0.004 + 0.166 * pow(j.to_f32() / 6.0, 1.5)
+            for i in 0..5 { let k = i.to_f32() / 2.0 - 1.0
+                let p = inner(u, k * 0.97) + vec3(0.0, 0.0 - o * 0.10 * (1.0 - k * k) * ramp(0.0, 0.05, u), 0.0)
+                s.stand(p, vec3(0.0, o, 0.0), Look { ink: blend3(vec3(0.86, 0.40, 0.46), vec3(0.36, 0.10, 0.26), ramp(0.05, 0.17, u)), gloss: 0.5, glow: 0.05, thin: 0.2, mat: M_PORCELAIN }, 0.9, 0.0, vec4(bone.to_f32(), 0.0, 0.0, 0.0), vec4(1.0, 0.0, 0.0, 0.0)) } }
+        for j in 0..6 { for i in 0..4 { let q = first + j * 5 + i
+            if f == 0 { s.quad(q, q + 5, q + 6, q + 1) } else { s.quad(q, q + 1, q + 6, q + 5) } } } }
+    // the fringe hangs as one curtain in fine folds, blunt below: a comb, not teeth
+    for side in 0..2 { let first = s.count()
+        let out = if side == 0 { 1.0 } else { -1.0 }
+        for i in 0..COMB { let k = (i.to_f32() * 2.0 / (COMB - 1).to_f32()) - 1.0
+            let u = 0.010 + 0.128 * k * k
+            let e = skin(u, border(u))
+            let fold = if i % 2 == 0 { 1.0 } else { 0.0 }
+            let n = dir3(vec3(k * 1.3, 0.0, 1.0 - 0.9 * k * k)) * out
+            let x = (if k < 0.0 { -1.0 } else { 1.0 }) * e.x * (0.92 - 0.03 * fold)
+            let long = 0.088 * (1.0 - 0.45 * k * k * k * k) + 0.012 * fold
+            for q in 0..2 { let d = q.to_f32()
+                let ink = blend3(blend3(ink3(0x8f6f58u32), ink3(0xc8a883u32), fold), ink3(0xe9d6b0u32), d * (0.35 + 0.45 * fold))
+                s.stand(vec3(x * (1.0 - 0.04 * d), e.y + 0.022 - long * d, e.z - 0.030 - 0.010 * fold - 0.012 * d), n, Look { ink: ink, gloss: 0.15, glow: 0.0, thin: 0.5, mat: M_BONE }, 1.0 - 0.35 * (1.0 - d), 0.0, vec4(HEAD.to_f32(), 0.0, 0.0, 0.0), vec4(1.0, 0.0, 0.0, 0.0)) } }
+        for i in 0..COMB - 1 { let q = first + i * 2
+            if side == 0 { s.quad(q, q + 1, q + 3, q + 2) } else { s.quad(q, q + 2, q + 3, q + 1) } } } }
+
+/// The small hooked fin far down the back, two blowholes, and the bumps on its snout.
+fn hump(mut s: Shape) {
+    let u = 0.70
+    let root = skin(u, 0.0)
+    let c = held_by(root.z, false)
+    let bone = chief(c)
+    flap(mut s, |v| root + vec3(0.0, -0.03 + 0.20 * v, 0.17 - 0.30 * v * v * v - 0.12 * v), |v| root + vec3(0.0, -0.05 + 0.245 * v, -0.14 - 0.135 * v * v), vec3(-1.0, 0.0, 0.0), 0.045, 4, 3, glaze(NIGHT, M_PORCELAIN, bone),
+        |_top, w, v| Look { ink: blend3(ink3(NIGHT), ink3(SHOAL), ramp(0.5, 1.0, w) * 0.6 + 0.3 * v), gloss: 0.45, glow: 0.0, thin: 0.3, mat: M_PLAIN })
+    let hole = glaze(SHOAL, M_PLAIN, HEAD)
+    for e in 0..2 { let a = 0.13 * (1.0 - 2.0 * e.to_f32())
+        let n = dir3(outward(0.235, abs(a)) * vec3(1.0 - 2.0 * e.to_f32(), 1.0, 1.0))
+        let q = skin(0.235, a)
+        s.turned(q - n * 0.012, n, [vec2(0.056, 0.0), vec2(0.044, 0.030), vec2(0.024, 0.030)], 8, hole)
+        s.turned(q - n * 0.012, n, [vec2(0.026, 0.028), vec2(0.0, 0.012)], 8, glaze(0x0b1a3au32, M_PLAIN, HEAD)) }
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        for i in 0..7 { let u = [0.022, 0.050, 0.085, 0.040, 0.085, 0.130, 0.180][i.to_usize()]
+            let a = [1.12, 1.24, 1.32, 0.62, 0.72, 0.62, 0.42][i.to_usize()]
+            let p = skin(u, a)
+            let n = outward(u, a)
+            s.stud(vec3(p.x * x, p.y, p.z), vec3(n.x * x, n.y, n.z), 0.026 + 0.006 * hash1(i, 3u32), 0.022, glaze(SHOAL, M_PLAIN, HEAD).inked(0x4f9fd2u32), 5) } } }
+
+// ---------------------------------------------------------------- light on the skin
+/// A star of eight points that lies on the skin.
+fn star(mut s: Shape, u: f32, a: f32, r: f32, g: Glaze) { let x = if a < 0.0 { -1.0 } else { 1.0 }
+    let b = abs(a)
+    let m = vec3(x, 1.0, 1.0)
+    let n = outward(u, b) * m
+    let at = skin(u, b) * m + n * 0.007
+    let c = held_by(at.z, false)
+    let q = facing(n, vec3(0.0, 0.3, 1.0))
+    let mid = s.stand(at + n * 0.006, n, look_of(g), 1.0, 0.0, c.bones, c.shares)
+    for i in 0..8 { let t = i.to_f32() / 8.0 * TAU
+        let w = r * [1.0, 0.36][(i % 2).to_usize()]
+        s.stand(at + qrot(q, vec3(sine(t) * w, cosine(t) * w, 0.0)), n, look_of(g), 1.0, 0.0, c.bones, c.shares) }
+    for i in 0..8 { s.face(mid, mid + 1 + (i + 1) % 8, mid + 1 + i) } }
+/// A thin line of light from one star to the next.
+fn thread(mut s: Shape, from: vec2, to: vec2, g: Glaze) {
+    let first = s.count()
+    let n = 4
+    for j in 0..n + 1 { let k = 0.10 + 0.80 * j.to_f32() / n.to_f32()
+        let q = from + (to - from) * k
+        let x = if q.y < 0.0 { -1.0 } else { 1.0 }
+        let m = vec3(x, 1.0, 1.0)
+        let out = outward(q.x, abs(q.y)) * m
+        let at = skin(q.x, abs(q.y)) * m + out * 0.007
+        let t = skin(to.x, abs(to.y)) * (if to.y < 0.0 { vec3(-1.0, 1.0, 1.0) } else { vec3(1.0) }) - skin(from.x, abs(from.y)) * (if from.y < 0.0 { vec3(-1.0, 1.0, 1.0) } else { vec3(1.0) })
+        let side = dir3(cross3(out, t)) * 0.0048
+        let c = held_by(at.z, false)
+        s.stand(at - side, out, look_of(g), 1.0, 0.0, c.bones, c.shares)
+        s.stand(at + side, out, look_of(g), 1.0, 0.0, c.bones, c.shares) }
+    for j in 0..n { let q = first + j * 2
+        s.quad(q, q + 2, q + 3, q + 1) } }
+/// Threads between the stars of a figure: `links` names them two by two.
+fn threads(mut s: Shape, figure: [vec4], links: [i32], g: Glaze) {
+    for l in 0usize..links.len() / 2usize { let a = figure[links[l * 2usize].to_usize()]
+        let b = figure[links[l * 2usize + 1usize].to_usize()]
+        thread(mut s, vec2(a.x, a.y), vec2(b.x, b.y), g) } }
+/// Two figures of the sky: a hare on the left flank, a ship on the right, and loose stars round both. The great ones burn in its team's light.
+const HARE: [vec4; 9] = [vec4(0.40, 1.42, 0.050, 1.0), vec4(0.48, 1.20, 0.034, 0.0), vec4(0.58, 1.30, 0.046, 1.0), vec4(0.67, 1.10, 0.034, 0.0), vec4(0.77, 1.02, 0.042, 1.0), vec4(0.62, 1.78, 0.034, 0.0), vec4(0.73, 1.62, 0.036, 0.0), vec4(0.84, 1.30, 0.032, 0.0), vec4(0.50, 1.70, 0.030, 0.0)]
+const SHIP: [vec4; 9] = [vec4(0.39, -1.32, 0.046, 1.0), vec4(0.49, -1.62, 0.034, 0.0), vec4(0.60, -1.52, 0.046, 1.0), vec4(0.68, -1.12, 0.034, 0.0), vec4(0.55, -1.08, 0.036, 0.0), vec4(0.78, -1.26, 0.042, 1.0), vec4(0.86, -0.96, 0.032, 0.0), vec4(0.64, -1.88, 0.032, 0.0), vec4(0.46, -1.10, 0.030, 0.0)]
+fn stars(mut s: Shape) {
+    let pale = glaze(STAR, M_RUNE, 0).lit(0.95)
+    let ours = glaze(0xffffffu32, M_CORE, 0).lit(0.95)
+    let line = glaze(0x9fe4ffu32, M_RUNE, 0).lit(0.30)
+    for i in 0usize..9usize { let q = HARE[i]
+        let r = SHIP[i]
+        star(mut s, q.x, q.y, q.z, if q.w > 0.5 { ours } else { pale })
+        star(mut s, r.x, r.y, r.z, if r.w > 0.5 { ours } else { pale }) }
+    threads(mut s, HARE, [0, 1, 1, 2, 2, 3, 3, 4, 2, 5, 5, 6, 4, 7], line)
+    threads(mut s, SHIP, [0, 1, 1, 2, 2, 3, 3, 4, 4, 0, 2, 5, 5, 6], line)
+    // a scatter of small ones over the head and the back
+    for i in 0..22 { let a = (hash1(i, 21u32) * 2.0 - 1.0) * 1.25
+        let u = 0.05 + 0.88 * hash1(i, 22u32)
+        if abs(a) < 0.95 && u > 0.26 && u < 0.66 || u < 0.24 && u > 0.09 && abs(a) > 0.75 { continue }
+        star(mut s, u, a, 0.016 + 0.012 * hash1(i, 23u32), pale) } }
+/// Barnacles of ice, in small companies.
+fn barnacles(mut s: Shape) {
+    let ice = glaze(0xbfeaffu32, M_ICE, HEAD).glossy(0.8).lit(0.12)
+    let places = [vec4(0.062, 1.98, 0.050, 1.0), vec4(0.085, 2.16, 0.036, 1.0), vec4(0.048, 2.24, 0.030, 1.0), vec4(0.205, -0.92, 0.050, 0.0), vec4(0.225, -1.08, 0.034, 0.0), vec4(0.185, -1.05, 0.028, 0.0),
+        vec4(0.075, -2.06, 0.044, 1.0), vec4(0.055, -2.26, 0.030, 1.0), vec4(0.250, 0.78, 0.040, 0.0), vec4(0.268, 0.90, 0.028, 0.0)]
+    for i in 0..10 { let q = places[i.to_usize()]
+        let x = if q.y < 0.0 { -1.0 } else { 1.0 }
+        let m = vec3(x, 1.0, 1.0)
+        let n = outward(q.x, abs(q.y)) * m
+        let r = q.z
+        let g = ice.on(if q.w > 0.5 { JAW } else { HEAD })
+        s.turned(skin(q.x, abs(q.y)) * m - n * 0.012, n, [vec2(r, 0.0), vec2(r * 0.58, r * 1.05), vec2(r * 0.36, r * 1.0), vec2(r * 0.22, r * 0.5)], 6, g.fade(0xf4fdffu32, 0.2, 1.0)) } }
+
+// ---------------------------------------------------------------- the garden
+const BED: vec2 = vec2(0.275, 0.665)      // from where to where it lies along the back
+/// How wide the moss lies at `u`, as an angle from the ridge. Its edge is ragged.
+fn brim(u: f32, left: bool) -> f32 { let t = (u - BED.x) / (BED.y - BED.x) * 2.0 - 1.0
+    let rag = noise2(u * 26.0, if left { 3.0 } else { 11.0 }, 5u32) - 0.5
+    max(1.02 * pow(max(1.0 - t * t, 0.0), 0.42) + 0.42 * rag * (1.0 - t * t), 0.02) }
+/// How thick it lies: an island with a low hill in the middle.
+fn soil(u: f32, k: f32) -> f32 { let t = (u - BED.x) / (BED.y - BED.x) * 2.0 - 1.0
+    let round = sqrt(max(1.0 - k * k, 0.0)) * sqrt(max(1.0 - t * t, 0.0))
+    -0.012 + round * (0.075 + 0.080 * (noise2(u * 15.0, k * 2.6 + 7.0, 8u32) - 0.25)) }
+/// The top of the moss at `u` and angle `a`, for what grows there.
+fn ground(u: f32, a: f32) -> vec3 { let m = vec3(if a < 0.0 { -1.0 } else { 1.0 }, 1.0, 1.0)
+    hide(u, abs(a), soil(u, a / brim(u, a > 0.0)) - 0.02) * m }
+fn garden(mut s: Shape) {
+    let first = s.count()
+    let nu = 16
+    let na = 14
+    let at = |u: f32, k: f32| { let a = k * brim(u, k > 0.0)
+        hide(u, abs(a), soil(u, k)) * vec3(if a < 0.0 { -1.0 } else { 1.0 }, 1.0, 1.0) }
+    for j in 0..nu + 1 { let u = BED.x + (BED.y - BED.x) * (0.004 + 0.992 * j.to_f32() / nu.to_f32())
+        for i in 0..na + 1 { let k = i.to_f32() / na.to_f32() * 2.0 - 1.0
+            let p = at(u, k)
+            let n = dir3(cross3(at(u, min(k + 0.06, 1.0)) - at(u, max(k - 0.06, -1.0)), at(min(u + 0.012, BED.y - 0.001), k) - at(max(u - 0.012, BED.x + 0.001), k)))
+            let c = held_by(p.z, false)
+            let h = noise3(p * 9.0, 12u32)
+            let ink = blend3(blend3(ink3(0x1f5a3au32), ink3(MOSS), ramp(0.15, 0.5, h)), ink3(LIME), ramp(0.45, 0.85, h) * ramp(0.95, 0.5, abs(k)) * 0.8)
+            s.stand(p, n, Look { ink: ink, gloss: 0.1, glow: 0.0, thin: 0.3, mat: M_MOSS }, 0.70 + 0.30 * ramp(1.0, 0.6, abs(k)), 0.0, c.bones, c.shares) } }
+    for j in 0..nu { for i in 0..na { let q = first + j * (na + 1) + i
+        s.quad(q, q + 1, q + na + 2, q + na + 1) } }
+    // moss that hangs over its brim
+    for i in 0..22 { let u = BED.x + 0.02 + (BED.y - BED.x - 0.04) * (i / 2).to_f32() / 10.0
+        let left = i % 2 == 0
+        let m = vec3(if left { 1.0 } else { -1.0 }, 1.0, 1.0)
+        let b = brim(u, left)
+        let h = hash1(i, 31u32)
+        let n = outward(u, b) * m
+        let down = (skin(u, b + 0.2) - skin(u, b)) * m
+        let c = held_by(skin(u, b).z, false)
+        let bone = chief(c)
+        s.vane(V_TONGUE, hide(u, max(b - 0.10, 0.0), 0.020) * m, down + n * 0.03 + vec3(0.0, -0.03, (h - 0.5) * 0.08), n, 0.15 + 0.13 * h, 0.085, -0.04, glaze(MOSS, M_MOSS, bone).fade(LIME, 0.3, 1.0).swaying(0.25), 2) }
+    // the great pine, bent by a wind that always came from ahead
+    let bark = glaze(0x6b4632u32, M_WOOD, PINE)
+    let foot = ground(0.49, -0.14)
+    s.rod([vec4(foot.x, foot.y - 0.02, foot.z, 0.062), vec4(foot.x - 0.03, foot.y + 0.15, foot.z + 0.05, 0.046), vec4(-0.10, 2.06, -0.03, 0.036), vec4(-0.03, 2.22, -0.16, 0.026), vec4(-0.05, 2.36, -0.32, 0.014)], bark.chained(2, 1), 6, 8)
+    s.rod([vec4(-0.10, 2.02, -0.02, 0.026), vec4(-0.22, 2.08, -0.05, 0.020), vec4(-0.34, 2.11, -0.14, 0.010)], bark.on(PINE + 1), 4, 3)
+    s.rod([vec4(-0.05, 2.18, -0.12, 0.022), vec4(0.07, 2.20, -0.22, 0.016), vec4(0.17, 2.20, -0.36, 0.008)], bark.on(PINE + 1), 4, 3)
+    pad(mut s, vec3(-0.05, 2.41, -0.30), 0.225, PINE + 1, 1u32)
+    pad(mut s, vec3(-0.36, 2.15, -0.15), 0.180, PINE + 1, 2u32)
+    pad(mut s, vec3(0.19, 2.24, -0.38), 0.165, PINE + 1, 3u32)
+    // two small ones in its lee
+    let b = ground(0.42, 0.46)
+    s.rod([vec4(b.x, b.y, b.z, 0.036), vec4(b.x + 0.05, b.y + 0.13, b.z + 0.02, 0.026), vec4(b.x + 0.04, b.y + 0.26, b.z - 0.08, 0.012)], bark.on(PINE + 2), 5, 4)
+    pad(mut s, b + vec3(0.04, 0.29, -0.10), 0.150, PINE + 2, 4u32)
+    pad(mut s, b + vec3(0.13, 0.16, 0.0), 0.095, PINE + 2, 5u32)
+    let d = ground(0.605, 0.26)
+    s.rod([vec4(d.x, d.y, d.z, 0.030), vec4(d.x + 0.02, d.y + 0.10, d.z - 0.01, 0.022), vec4(d.x - 0.01, d.y + 0.19, d.z - 0.10, 0.010)], bark.on(PINE + 3), 5, 3)
+    pad(mut s, d + vec3(-0.01, 0.21, -0.11), 0.135, PINE + 3, 6u32)
+    // anemones that never missed the sea
+    reeds(mut s, ground(0.335, -0.42), outward(0.335, 0.42) * vec3(-1.0, 1.0, 1.0), 0.150, 0xff7a9cu32)
+    reeds(mut s, ground(0.385, -0.66), outward(0.385, 0.66) * vec3(-1.0, 1.0, 1.0), 0.115, 0xffa86eu32)
+    reeds(mut s, ground(0.345, 0.55), outward(0.345, 0.55), 0.120, 0xc58bffu32)
+    reeds(mut s, ground(0.560, -0.52), outward(0.560, 0.52) * vec3(-1.0, 1.0, 1.0), 0.125, 0xff7a9cu32)
+    lantern(mut s) }
+/// A cushion of needles, flat below and full above: one great clump and three small ones, all combed back by the wind.
+fn pad(mut s: Shape, at: vec3, r: f32, bone: i32, seed: u32) {
+    let g = glaze(0x1c6b4cu32, M_MOSS, bone).swaying(0.12)
+    let from = s.mark()
+    ball(mut s, at, vec3(r * 0.74, r * 0.40, r * 0.80), g, 8, 4)
+    let turn0 = hash1(3, seed) * TAU
+    for i in 0..3 { let a = turn0 + i.to_f32() * 2.1
+        let k = 0.44 + 0.12 * hash1(i, seed + 5u32)
+        ball(mut s, at + vec3(sine(a) * r * 0.60, r * (-0.08 + 0.10 * hash1(i, seed + 6u32)), cosine(a) * r * 0.62 - 0.04 * r), vec3(r * k, r * 0.30, r * k), g, 7, 4) }
+    for i in 0..17 { let a = i.to_f32() * 2.39996 + turn0
+        let k = sqrt((i.to_f32() + 0.5) / 17.0)
+        let o = vec3(sine(a), 0.0, cosine(a))
+        s.vane(V_LEAF, at + vec3(o.x * k * r * 0.84, r * 0.36 * sqrt(max(1.0 - 0.80 * k * k, 0.0)) - 0.03 * r, o.z * k * r * 0.88), o * (0.25 + 0.75 * k) + vec3(0.0, 0.95 - 0.75 * k, -0.50), vec3(0.0, 1.0, 0.0) + o * 0.6, r * (0.46 + 0.16 * hash1(i, seed + 9u32)), r * 0.38, 0.12, g, 1) }
+    s.brush(from, |d| { let k = ramp(-0.45, 0.95, (d.at.y - at.y) / (r * 0.60) + 0.35 * d.n.y)
+        Dab { look: Look { ink: blend3(blend3(ink3(0x0f3f43u32), ink3(0x23805cu32), ramp(0.0, 0.55, k)), ink3(0x9fdc84u32), ramp(0.55, 1.0, k) * 0.80), ..d.look }, shade: 0.55 + 0.45 * ramp(0.0, 0.5, k), ..d } }) }
+/// An anemone: a stout foot and a ring of arms with light in their tips.
+fn reeds(mut s: Shape, at: vec3, n: vec3, r: f32, ink: u32) {
+    let up = dir3(n + vec3(0.0, 0.5, 0.0))
+    s.turned(at, up, [vec2(r * 0.42, 0.0), vec2(r * 0.34, r * 0.40), vec2(r * 0.44, r * 0.62), vec2(0.0, r * 0.66)], 7, glaze(ink, M_JELLY, REEDS).lit(0.20).glossy(0.6))
+    let q = facing(up, vec3(0.0, 0.2, 1.0))
+    for i in 0..9 { let a = i.to_f32() / 9.0 * TAU
+        let inner = i % 3 == 0
+        let o = qrot(q, vec3(sine(a), cosine(a), 0.0))
+        s.vane(V_FEATHER, at + up * (r * 0.58) + o * (r * 0.24), up * (if inner { 1.6 } else { 0.9 }) + o * 0.8, o * -1.0 + up * 0.7, r * (if inner { 1.05 } else { 0.90 }), r * 0.26, if inner { 0.1 } else { 0.28 }, glaze(ink, M_JELLY, REEDS).fade(0xfff6e0u32, 0.35, 1.0).lit(0.55).swaying(0.5), 2) } }
+/// A crook stuck in the moss and the small brass lantern on it. A strip of its team's cloth is knotted round the crook.
+fn lantern(mut s: Shape) {
+    let b = ground(0.325, 0.22)
+    let wood = glaze(0x8a5f3cu32, M_WOOD, CHEST)
+    let top = LAMP_AT + vec3(0.0, 0.02, 0.0)
+    s.rod([vec4(b.x, b.y, b.z, 0.022), vec4(b.x - 0.01, b.y + 0.24, b.z - 0.03, 0.019), vec4(b.x - 0.01, top.y + 0.02, b.z + 0.01, 0.017), vec4(top.x, top.y + 0.075, top.z - 0.09, 0.014), vec4(top.x, top.y, top.z, 0.009)], wood, 5, 9)
+    let brass = glaze(0xd89a3cu32, M_BRASS, LAMP).glossy(0.7)
+    let at = LAMP_AT + vec3(0.0, -0.155, 0.0)
+    s.turned(at, vec3(0.0, 1.0, 0.0), [vec2(0.0, -0.062), vec2(0.056, -0.060), vec2(0.060, -0.040), vec2(0.046, -0.036)], 6, brass)
+    s.turned(at, vec3(0.0, 1.0, 0.0), [vec2(0.044, -0.036), vec2(0.052, 0.0), vec2(0.042, 0.046)], 6, glaze(0xffd070u32, M_RUNE, LAMP).lit(1.0))
+    s.turned(at, vec3(0.0, 1.0, 0.0), [vec2(0.058, 0.040), vec2(0.062, 0.050), vec2(0.030, 0.092), vec2(0.012, 0.100), vec2(0.012, 0.150), vec2(0.0, 0.152)], 6, brass)
+    for i in 0..3 { let a = i.to_f32() / 3.0 * TAU + 0.5
+        let o = vec3(sine(a) * 0.055, 0.0, cosine(a) * 0.055)
+        s.rod([on(at + o + vec3(0.0, -0.045, 0.0), 0.007), on(at + o + vec3(0.0, 0.05, 0.0), 0.007)], brass, 4, 1) }
+    let knot = vec3(b.x - 0.01, top.y - 0.08, b.z - 0.03)
+    s.turned(knot - vec3(0.0, 0.022, 0.0), vec3(0.0, 1.0, 0.0), [vec2(0.024, 0.0), vec2(0.034, 0.022), vec2(0.024, 0.044)], 6, glaze(0xffffffu32, M_TEAM, CHEST))
+    for i in 0..2 { let x = i.to_f32()
+        s.sheet(1, 5, |u, v| knot + vec3(0.03 * sine(v * 5.0 + x * 1.6) + (0.02 + 0.05 * x) * v, (u - 0.5) * (0.075 - 0.02 * v) - (0.03 + 0.05 * x) * v * v + 0.02 * sine(v * 6.0), -0.02 - (0.34 - 0.10 * x) * v), 0.006, glaze(0xffffffu32, M_TEAM, CHEST).swaying(0.8), glaze(0xffffffu32, M_TEAM, CHEST).swaying(0.8), 1) } }
+fn on(v: vec3, w: f32) -> vec4 { vec4(v.x, v.y, v.z, w) }
+
+/// One krill: a curl of rosy light with a bright head and a fan for a tail. It swims toward +z.
+fn krill(mut s: Shape, at: vec3, bone: i32) {
+    let g = glaze(0xff6f8fu32, M_JELLY, bone).lit(0.85).fade(0xffe6b8u32, 0.35, 1.0)
+    s.rod([on(at + vec3(0.0, -0.028, -0.075), 0.006), on(at + vec3(0.0, 0.010, -0.035), 0.018), on(at + vec3(0.0, 0.020, 0.020), 0.026), on(at + vec3(0.0, 0.004, 0.066), 0.014), on(at + vec3(0.0, -0.006, 0.085), 0.0)], g, 5, 6)
+    s.vane(V_PETAL, at + vec3(0.0, -0.022, -0.065), vec3(0.0, -0.75, -0.6), vec3(0.0, 0.5, -0.8), 0.050, 0.060, 0.0, glaze(0xffb0a0u32, M_JELLY, bone).lit(0.7), 2)
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        s.vane(V_TONGUE, at + vec3(0.008 * x, 0.006, 0.070), vec3(0.5 * x, 0.5, 0.8), vec3(0.0, 1.0, -0.4), 0.090, 0.010, 0.4, glaze(0xffe6b8u32, M_JELLY, bone).lit(0.8), 1)
+        s.vane(V_TONGUE, at + vec3(0.008 * x, -0.006, 0.020), vec3(0.4 * x, -1.0, -0.3), vec3(0.0, 0.2, 1.0), 0.045, 0.030, 0.2, glaze(0xff9a9au32, M_JELLY, bone).lit(0.6), 1) } }
+/// 0: the little cloud that rains green, its underside at 0. 1: its mother, on the bones of her child.
+pub fn other(k: i32, mut s: Shape) {
+    if k == 0 { cloud(mut s) }
+    if k == 1 { mother(mut s) } }
+fn cloud(mut s: Shape) {
+    let g = glaze(0xe8f6eeu32, M_CLOUD, 0)
+    let from = s.mark()
+    let mut c = clay(0.050, -1)
+    c.add(egg(vec3(0.0, 0.14, 0.0), vec3(0.92, 0.20, 0.66)).pebbled(0.24, 0.06, 3u32), g)
+    let heads = [vec4(-0.12, 0.38, -0.04, 0.38), vec4(0.28, 0.32, 0.06, 0.31), vec4(-0.50, 0.26, 0.06, 0.26), vec4(0.58, 0.22, -0.06, 0.22), vec4(0.04, 0.30, 0.30, 0.26), vec4(0.08, 0.30, -0.34, 0.25), vec4(-0.34, 0.22, 0.32, 0.20)]
+    for i in 0..7 { let q = heads[i.to_usize()]
+        c.add(orb(q.xyz, q.w).pebbled(0.10 + 0.32 * q.w, 0.02 + 0.08 * q.w, 4u32 + i.to_u32()).melt(0.05), g) }
+    c.cut(brick(vec3(0.0, -0.60, 0.0), vec3(2.0, 0.62, 2.0), 0.03).lumpy(0.40, 0.05, 11u32).melt(0.03))
+    c.fire(mut s, 1700)
+    s.brush(from, |d| { let y = d.n.y + 0.5 * (d.at.y - 0.3)
+        Dab { look: Look { ink: blend3(blend3(ink3(0x4f9a86u32), ink3(0xa8dcc6u32), ramp(-0.8, 0.1, y)), ink3(0xfafff2u32), ramp(0.0, 0.9, y)), ..d.look }, ..d } }) }
+/// The same shape as her child, grown. She is made of mist and starlight, and a whole wood stands on her back.
+fn mother(mut s: Shape) {
+    let left = s.mark()
+    half_skin(mut s, 18, 7, 4, Look { ink: vec3(1.25), gloss: 0.3, glow: 0.10, thin: 0.3, mat: M_PLAIN }, Look { ink: ink3(0xcfeef6u32), gloss: 0.2, glow: 0.20, thin: 0.3, mat: M_PLAIN },
+        Look { ink: ink3(INSIDE), gloss: 0.0, glow: 1.0, thin: 0.4, mat: M_RUNE })
+    let hung = glaze(SEA, M_PLAIN, FIN).chained(3, 2)
+    flap(mut s, |v| fin_lead(v) + vec3(0.10, 0.0, 0.05) * v, |v| fin_trail(v) + vec3(0.10, 0.0, -0.05) * v, vec3(0.02, 0.98, 0.0), 0.070, 8, 4, hung, |top, w, v| {
+        Look { ink: blend3(if top { ink3(SEA) } else { ink3(0xcfeef6u32) }, ink3(0xaef0ffu32), ramp(0.55, 1.0, w) * 0.8 + 0.2 * v), gloss: 0.2, glow: 0.10 + 0.25 * ramp(0.6, 1.0, w), thin: 0.3, mat: M_PLAIN } })
+    let tail = glaze(SEA, M_PLAIN, FLUKE).chained(2, 2)
+    flap(mut s, tail_lead, tail_trail, vec3(0.0, 1.0, 0.0), 0.055, 6, 4, tail, |_top, w, v| Look { ink: blend3(ink3(SEA), ink3(0xaef0ffu32), max(ramp(0.5, 1.0, w), v * v) * 0.8), gloss: 0.2, glow: 0.10 + 0.25 * w * w, thin: 0.3, mat: M_PLAIN })
+    // her eye is a star
+    let to = dir3(EYE_TO)
+    s.stud(EYE_AT, to, 0.075, 0.045, glaze(0xffe2a0u32, M_RUNE, HEAD).lit(1.0), 8)
+    s.mirror(left, FIN)
+    let pale = glaze(STAR, M_RUNE, 0).lit(1.0)
+    for i in 0usize..9usize { let q = HARE[i]
+        let r = SHIP[i]
+        star(mut s, q.x, q.y, q.z * 1.3, pale)
+        star(mut s, r.x, r.y, r.z * 1.3, pale) }
+    let line = pale.lit(0.6)
+    threads(mut s, HARE, [0, 1, 1, 2, 2, 3, 3, 4, 2, 5, 5, 6], line)
+    threads(mut s, SHIP, [0, 1, 1, 2, 2, 3, 3, 4, 2, 5, 5, 6], line)
+    for i in 0..12 { let u = 0.05 + 0.88 * hash1(i, 42u32)
+        star(mut s, u, (hash1(i, 41u32) * 2.0 - 1.0) * 1.2, 0.028 + 0.02 * hash1(i, 43u32), pale) }
+    // the wood: tiers of mist on thin stems
+    for i in 0..5 { let u = 0.32 + 0.075 * i.to_f32()
+        let a = [0.10, -0.34, 0.30, -0.06, 0.16][i.to_usize()]
+        let h = [0.30, 0.26, 0.40, 0.46, 0.28][i.to_usize()]
+        let b = skin(u, abs(a)) * vec3(if a < 0.0 { -1.0 } else { 1.0 }, 1.0, 1.0)
+        let c = held_by(b.z, false)
+        let bone = chief(c)
+        let g = glaze(0x3f9fa8u32, M_PLAIN, bone).fade(0xc8fff0u32, 0.0, 1.0).lit(0.18)
+        for k in 0..3 { let r = h * (0.36 - 0.09 * k.to_f32())
+            s.turned(b + vec3(0.0, h * (0.10 + 0.30 * k.to_f32()), -0.10 * h * k.to_f32()), vec3(0.0, 1.0, -0.22), [vec2(r, 0.0), vec2(r * 0.55, h * 0.16), vec2(0.0, h * 0.42)], 6, g) } } }
+
+// ---------------------------------------------------------------- movement
+/// The strings of a whale. All turns are (pitch, yaw, roll).
+@copy
+struct Whale {
+    off: vec3, turn: vec3,       // the whole body, about its middle
+    back: vec3,                  // how the back half bends, all four joints together: tail up, aside, rolled
+    head: vec3, jaw: f32,
+    fin: vec3, far: f32,         // both fins: raised, swept back, turned with the front edge up; and how much further their outer half is raised
+    skew: vec3,                  // so much more of it for the left fin, so much less for the right one
+    fluke: f32,
+    shut: f32, smile: f32,       // the upper lid down, the lower one up
+    wave: f32,                   // how strongly the stroke runs through it
+    swarm: vec3,                 // the krill: further out, higher up, how much of each is there
+}
+impl Whale {
+    fn toward(self, b: Whale, k: f32) -> Whale {
+        if k <= 0.0 { return self }
+        if k >= 1.0 { return b }
+        let a = self
+        Whale { off: blend3(a.off, b.off, k), turn: blend3(a.turn, b.turn, k), back: blend3(a.back, b.back, k), head: blend3(a.head, b.head, k), jaw: blend(a.jaw, b.jaw, k), fin: blend3(a.fin, b.fin, k), far: blend(a.far, b.far, k),
+            skew: blend3(a.skew, b.skew, k), fluke: blend(a.fluke, b.fluke, k), shut: blend(a.shut, b.shut, k), smile: blend(a.smile, b.smile, k), wave: blend(a.wave, b.wave, k), swarm: blend3(a.swarm, b.swarm, k) } }
+    /// Wind-up, strike and settle, with the weights of `beats`.
+    fn play(self, wound: Whale, struck: Whale, w: vec3) -> Whale { self.toward(wound, w.x).toward(struck, w.y) } }
+
+/// How far its stroke has come: slowly by itself, and once for every two units it swims.
+fn stroke(c: Cue) -> f32 { (c.time * 0.24 + c.seed + c.stride * TALL / 2.1) * TAU }
+
+pub fn pose(c: Cue, mut p: Pose) { let r = rig()
+    let base = afloat(c)
+    let mut a = base
+    let mut ahead = 0.0       // how far round the krill have hurried
+    let t = c.t
+    match c.act {
+        2 => { a = if c.n % 2 == 0 { call(base, t) } else { answer(base, t) } }
+        3 => { a = slap(base, t) }
+        4 => { a = lullaby(base, t)
+            ahead = 0.8 * pulse(t, 0.4) }
+        5 => { a = breach(base, t)
+            ahead = TAU * ease(t) }
+        6 => { a = to_mother(base, c)
+            ahead = TAU * ease(t) }
+        7 => { let k = ease(c.since * 5.0)
+            let s = c.since
+            let limp = Whale { off: base.off + vec3(0.0, 0.05, 0.0), turn: vec3(-0.16 + 0.06 * sine(s * 5.0), 0.10 * sine(s * 3.1), 0.42 + 0.12 * sine(s * 4.0)), back: vec3(-0.55, 0.45 * sine(s * 4.4), 0.2), head: vec3(0.20, 0.0, 0.15 * sine(s * 4.0 + 1.0)), jaw: 0.35,
+                fin: vec3(-0.75 + 0.12 * sine(s * 7.0), 0.30, 0.2), far: -0.45, skew: vec3(0.35, 0.0, 0.0), fluke: -0.5, shut: 0.30 + 0.10 * sine(s * 9.0), smile: 0.7, wave: 0.5, swarm: vec3(0.35, 0.15 * sine(s * 3.0), 1.0) }
+            a = base.toward(limp, k)
+            ahead = k * s * 2.2 }
+        8 => { a = sinking(base, t) }
+        9 => { let k = ease(c.since / 0.9)
+            let s = c.since
+            let up = Whale { off: vec3(0.0, 0.22 + 0.08 * sine(s * 1.6), 0.0), turn: vec3(-1.10, 0.0, 0.10 * sine(s * 1.1)), back: vec3(-0.80 + 0.10 * sine(s * 1.6 + 1.0), 0.0, 0.0), head: vec3(0.30 + 0.06 * sine(s * 1.6), 0.0, 0.0), jaw: 0.26 + 0.12 * sine(s * 3.2),
+                fin: vec3(-0.72 + 0.10 * sine(s * 1.6), 0.55, 0.3), far: -0.45, skew: vec3(0.0), fluke: -0.35, shut: 1.0, smile: 0.4, wave: 0.6, swarm: vec3(-0.12, 0.10, 1.0) }
+            a = base.toward(up, k)
+            p.bend(ROOT, 0.0, k * s * 0.55, 0.0)
+            ahead = k * s * 1.6 }
+        10 => { a = delight(base, c)
+            ahead = c.since * 1.2 }
+        11 => { let k = 1.0 - ease_out(t)
+            a = Whale { off: base.off + vec3(0.0, -2.9 * (1.0 - ease_out(t * 1.7)) + 0.55 * pulse(t, 0.55), 0.0), turn: base.turn + vec3(-1.15 * k, 0.0, 0.0), back: vec3(-0.5 * k + 0.4 * pulse(t, 0.7), 0.0, 0.0), fin: base.fin + vec3(0.8 * pulse(t, 0.5), 0.6 * k, 0.0), jaw: 0.5 * pulse(t, 0.6), swarm: vec3(-0.5 * k, 0.0, ease(t * 1.6)), ..base } }
+        12 => { let k = pulse(t, 0.35)
+            a = Whale { turn: base.turn + vec3(0.0, 0.0, TAU * ease(t)), fin: base.fin + vec3(-0.5, 0.8, 0.0) * k, back: base.back + vec3(0.3 * k, 0.0, 0.0), shut: blend(base.shut, 0.9, k), swarm: base.swarm - vec3(0.4 * k, 0.0, 0.0), ..base }
+            p.swell(ROOT, vec3(1.0 - 0.12 * k, 1.0 - 0.12 * k, 1.0 + 0.16 * k)) }
+        _ => {} }
+    if c.act != A_DEATH && c.flinch > 0.0 { let f = c.flinch
+        a.turn = a.turn + vec3(-0.10, 0.05, 0.12) * f
+        a.back = a.back + vec3(0.30, 0.0, 0.0) * f
+        a.fin = a.fin + vec3(-0.25, 0.15, 0.0) * f
+        a.shut = max(a.shut, 0.8 * f)
+        a.off = a.off + vec3(0.0, -0.05, -0.06) * f }
+    settle(r, c, a, ahead, mut p)
+}
+
+/// Afloat: never quite still. When it swims the stroke grows, the fins pull it along, and it leans into its turns.
+fn afloat(c: Cue) -> Whale {
+    let h = hover(c, 0.055, 0.0)
+    let k = min(c.pace, 1.3)
+    let w = stroke(c)
+    let look = glance(c, 3.4)
+    let tired = ramp(0.35, 0.10, c.hp)
+    let turning = clamp(c.whirl.y * 0.16, -0.5, 0.5)
+    let slip = clamp(c.drift[1].x / 3.9, -1.2, 1.2)
+    // the fins sweep down with the tail's beat and are drawn forward again edge first
+    let pull = sine(w)
+    let follow = sine(w - 1.0)
+    let gaze = vec2(clamp(c.look.x * 0.5, -0.35, 0.35), clamp(c.look.y, -0.3, 0.3))
+    Whale { off: h.at + vec3(0.0, (0.030 + 0.050 * k) * sine(w + 0.9) - 0.10 * tired, 0.0), turn: vec3(0.05 * k + 0.10 * tired, 0.0, h.turn.z - turning * 0.8 - 0.22 * slip), back: vec3(0.10 - 0.16 * tired, 0.0 - turning * 1.3, 0.0),
+        head: vec3(-0.02 - gaze.y * 0.3 + 0.03 * look.y, (gaze.x + 0.10 * look.x) * (1.0 - 0.7 * k) + turning * 0.5, 0.05 * look.x * (1.0 - k)), jaw: 0.015 + 0.02 * breath(c, 0.21),
+        fin: vec3(-0.14 - 0.10 * tired + (0.11 + 0.25 * k) * pull, 0.10 + 0.22 * k - (0.05 + 0.16 * k) * cosine(w), (0.10 + 0.22 * k) * cosine(w)), far: -0.10 + (0.10 + 0.24 * k) * follow, skew: vec3(0.0 - turning * 0.5, 0.0, 0.0),
+        fluke: 0.0, shut: max(0.24 + 0.34 * tired, blinking(c)), smile: 0.18, wave: 1.0 + 1.7 * k, swarm: vec3(0.10 * k, 0.0, 1.0) } }
+
+/// It draws breath, and sings one ring of light out over its lip.
+fn call(base: Whale, t: f32) -> Whale {
+    let wound = Whale { off: base.off + vec3(0.0, 0.07, -0.20), turn: base.turn + vec3(-0.24, 0.0, 0.0), back: base.back + vec3(-0.38, 0.0, 0.0), head: base.head + vec3(-0.16, 0.0, 0.0), jaw: 0.12, fin: base.fin + vec3(0.55, -0.10, 0.2), far: 0.35, shut: 0.55, fluke: -0.3, ..base }
+    let struck = Whale { off: base.off + vec3(0.0, -0.03, 0.26), turn: base.turn + vec3(0.10, 0.0, 0.0), back: base.back + vec3(0.45, 0.0, 0.0), head: base.head + vec3(-0.12, 0.0, 0.0), jaw: 0.85, fin: base.fin + vec3(-0.28, 0.65, -0.2), far: -0.30, shut: 0.05, smile: 0.5, fluke: 0.4, ..base }
+    base.play(wound, struck, beats(t, HIT, 0.16)) }
+/// The second verse comes over its shoulder: it rolls aside and swings its head through.
+fn answer(base: Whale, t: f32) -> Whale {
+    let wound = Whale { off: base.off + vec3(0.10, 0.04, -0.14), turn: base.turn + vec3(-0.06, -0.34, -0.36), back: base.back + vec3(-0.10, 0.45, 0.0), head: base.head + vec3(0.10, -0.24, 0.0), jaw: 0.08, fin: base.fin + vec3(0.20, 0.0, 0.0), far: 0.15, skew: vec3(0.55, 0.0, 0.0), shut: 0.50, ..base }
+    let struck = Whale { off: base.off + vec3(-0.05, 0.0, 0.24), turn: base.turn + vec3(0.02, 0.16, 0.24), back: base.back + vec3(0.15, -0.50, 0.0), head: base.head + vec3(-0.16, 0.12, 0.0), jaw: 0.80, fin: base.fin + vec3(-0.15, 0.50, 0.0), far: -0.20, skew: vec3(-0.50, 0.0, 0.0), shut: 0.05, smile: 0.5, ..base }
+    base.play(wound, struck, beats(t, HIT, 0.16)) }
+/// Spout: both fins go up as high as they can, and slap down on the air. What they strike bursts out of the ground elsewhere.
+fn slap(base: Whale, t: f32) -> Whale {
+    let wound = Whale { off: base.off + vec3(0.0, 0.26, -0.06), turn: base.turn + vec3(-0.34, 0.0, 0.0), back: base.back + vec3(-0.55, 0.0, 0.0), head: base.head + vec3(0.10, 0.0, 0.0), jaw: 0.10, fin: vec3(0.95, 0.05, 0.25), far: 0.55, fluke: -0.4, shut: 0.10, ..base }
+    let struck = Whale { off: base.off + vec3(0.0, -0.22, 0.05), turn: base.turn + vec3(0.20, 0.0, 0.0), back: base.back + vec3(0.80, 0.0, 0.0), head: base.head + vec3(-0.10, 0.0, 0.0), jaw: 0.02, fin: vec3(-0.85, 0.10, -0.15), far: -0.55, fluke: 0.6, shut: 0.65, smile: 0.6, ..base }
+    base.play(wound, struck, beats(t, 0.33, 0.20)) }
+/// Green Rain: it breathes a small cloud out through the top of its head, and waves it on its way with one fin.
+fn lullaby(base: Whale, t: f32) -> Whale {
+    let wound = Whale { off: base.off + vec3(0.0, -0.10, 0.0), turn: base.turn + vec3(0.26, 0.0, -0.10), back: base.back + vec3(0.30, 0.0, 0.0), head: base.head + vec3(0.14, 0.0, 0.0), jaw: 0.0, fin: base.fin + vec3(-0.25, 0.15, 0.0), far: -0.2, shut: 1.0, smile: 0.6, ..base }
+    let struck = Whale { off: base.off + vec3(0.0, 0.12, 0.05), turn: base.turn + vec3(-0.16, 0.0, 0.26), back: base.back + vec3(-0.20, 0.10, 0.0), head: base.head + vec3(-0.06, 0.10, 0.08), jaw: 0.34, fin: vec3(0.10, -0.05, 0.0), far: 0.20, skew: vec3(0.70, -0.20, 0.0), shut: 0.30, smile: 0.8, ..base }
+    base.play(wound, struck, beats(t, 0.26, 0.30)) }
+
+/// Breach, in seconds: it rears (to 0.12), goes down head first, swims below until 0.60, comes up out of the ground and falls back into the air.
+fn breach(base: Whale, t: f32) -> Whale { let s = t * 1.20
+    let rear = ease(s / 0.11) * (1.0 - ramp(0.11, 0.19, s))
+    let down = ramp(0.10, 0.22, s) * (1.0 - ramp(0.40, 0.50, s))
+    let under = ramp(0.14, 0.27, s) * (1.0 - ease_out((s - 0.50) / 0.17))
+    let up = ramp(0.40, 0.50, s) * (1.0 - ramp(0.66, 0.90, s))
+    let high = pulse((s - 0.56) / 0.52, 0.34)
+    let flop = pulse((s - 0.84) / 0.34, 0.40)
+    let wide = ramp(0.58, 0.72, s) * (1.0 - ramp(0.78, 0.92, s))
+    let fold = ramp(0.10, 0.18, s) * (1.0 - ramp(0.56, 0.66, s))
+    let home = ramp(0.86, 1.18, s)
+    let calm = 1.0 - ease(s / 0.08) * (1.0 - home)
+    Whale { off: base.off + vec3(0.0, 0.24 * rear - 3.35 * under + 1.05 * high - 0.16 * flop, -0.12 * rear + 0.30 * down), turn: base.turn * calm + vec3(-0.45 * rear + 1.40 * down - 1.30 * up + 0.42 * pulse((s - 0.72) / 0.40, 0.45), 0.0, 0.30 * high),
+        back: base.back * calm + vec3(-0.55 * rear - 0.50 * down + 0.75 * up + 0.75 * flop, 0.0, 0.0), head: base.head * calm + vec3(0.20 * rear + 0.25 * down - 0.20 * up, 0.0, 0.0), jaw: base.jaw + 0.75 * wide,
+        fin: base.fin * calm + vec3(0.75 * rear - 0.25 * fold + 0.75 * wide - 0.75 * flop, 1.10 * fold - 0.15 * wide, 0.0), far: base.far * calm + 0.5 * rear + 0.35 * wide - 0.5 * flop, skew: base.skew * calm, fluke: 0.6 * down - 0.5 * up + 0.5 * flop,
+        shut: max(base.shut, 0.9 * fold), smile: base.smile + 0.6 * wide, wave: base.wave, swarm: vec3(-0.45 * fold + 0.55 * wide, 0.25 * wide, 1.0) } }
+
+/// Mother of Mist: it lets its head sink, then rises with wide fins and sings upward, long and trembling, until she answers; and bows.
+fn to_mother(base: Whale, c: Cue) -> Whale { let t = c.t
+    let s = c.since
+    let wound = Whale { off: base.off + vec3(0.0, -0.18, -0.10), turn: base.turn + vec3(0.34, 0.0, 0.0), back: base.back + vec3(-0.70, 0.0, 0.0), head: base.head + vec3(0.24, 0.0, 0.0), jaw: 0.0, fin: vec3(-0.80, 0.55, 0.2), far: -0.5, shut: 1.0, fluke: -0.4, swarm: vec3(-0.25, -0.10, 1.0), ..base }
+    let sings = Whale { off: base.off + vec3(0.0, 0.42 + 0.04 * sine(s * 7.0), 0.0), turn: base.turn * 0.3 + vec3(-0.78 + 0.03 * sine(s * 14.0), 0.0, 0.0), back: vec3(-0.55 + 0.10 * sine(s * 5.0), 0.0, 0.0), head: vec3(-0.22 + 0.04 * sine(s * 14.0 + 1.0), 0.0, 0.0), jaw: 0.90 + 0.10 * sine(s * 14.0),
+        fin: vec3(0.42 + 0.10 * sine(s * 5.0), -0.12, 0.10), far: 0.28 + 0.08 * sine(s * 5.0 - 1.0), skew: vec3(0.0), fluke: -0.3, shut: 0.65, smile: 0.9, wave: 0.7, swarm: vec3(0.55, 0.55, 1.0) }
+    let bow = Whale { turn: base.turn + vec3(0.24, 0.0, 0.0), head: base.head + vec3(0.12, 0.0, 0.0), fin: base.fin + vec3(-0.35, 0.35, 0.0), shut: 0.9, smile: 0.7, ..base }
+    base.toward(wound, ease(t / 0.15) * (1.0 - ramp(0.15, 0.25, t))).toward(sings, ramp(0.15, 0.27, t) * (1.0 - ramp(0.62, 0.78, t))).toward(bow, pulse((t - 0.66) / 0.34, 0.42)) }
+
+/// It gives up its breath, sinks like a ship, lies over on one side, and the krill swim up and away.
+fn sinking(base: Whale, t: f32) -> Whale {
+    let pain = pulse(t / 0.32, 0.30)
+    let k = ease((t - 0.10) / 0.62)
+    let rest = Whale { off: vec3(0.05, -0.70, 0.0), turn: vec3(0.05, 0.12, 0.46), back: vec3(-0.34, 0.20, 0.10), head: vec3(0.16, 0.0, 0.0), jaw: 0.10, fin: vec3(-0.36, 0.55, 0.0), far: -0.10, skew: vec3(0.52, 0.0, 0.0), fluke: -0.25, shut: 1.0, smile: 0.1, wave: 0.0, swarm: vec3(0.60 * k, 1.5 * ease_in(t), 1.0 - ramp(0.55, 0.95, t)) }
+    let mut a = base.toward(rest, k)
+    a.turn = a.turn + vec3(-0.42 * pain, 0.0, 0.0)
+    a.jaw = a.jaw + 0.65 * pain
+    a.fin = a.fin + vec3(0.6 * pain, 0.0, 0.0)
+    // it touches the ground softly, twice
+    a.off = a.off + vec3(0.0, 0.09 * pulse((t - 0.68) / 0.20, 0.45), 0.0)
+    a }
+
+/// Joy: a loop in the air, and then it claps its fins.
+fn delight(base: Whale, c: Cue) -> Whale {
+    let s = c.since - floor(c.since / 3.4) * 3.4
+    let go = ease((s - 0.25) / 1.25)
+    let round = go * TAU
+    let dip = pulse(s / 0.55, 0.45)
+    let open = ramp(0.2, 0.5, s) * (1.0 - ramp(2.9, 3.3, s))
+    let clap = ramp(1.6, 1.8, s) * (1.0 - ramp(2.9, 3.3, s))
+    let beat = sine((s - 1.6) * 9.0)
+    Whale { off: base.off + vec3(0.0, 0.62 * (1.0 - cosine(round)) - 0.16 * dip, 0.62 * sine(round)), turn: base.turn + vec3(0.25 * dip - round, 0.0, 0.10 * beat * clap), back: base.back + vec3(0.35 * dip - 0.55 * pulse(go, 0.5) + 0.20 * beat * clap, 0.0, 0.0), jaw: base.jaw + 0.55 * open,
+        fin: base.fin + vec3(0.40 * open - 0.65 * clap * beat - 0.35 * clap, 0.35 * pulse(go, 0.5), 0.0), far: base.far - 0.45 * clap * beat, smile: blend(base.smile, 1.0, open), shut: blend(base.shut, 0.45, open), swarm: vec3(0.30 * open, 0.20 * open, 1.0), ..base } }
+
+/// Hangs the whale on its strings.
+fn settle(r: Rig, c: Cue, a: Whale, ahead: f32, mut p: Pose) {
+    let w = stroke(c)
+    let amp = 0.065 * a.wave
+    p.slide(CHEST, a.off)
+    p.bend(CHEST, a.turn.x - 0.45 * amp * cosine(w + 0.5), a.turn.y, a.turn.z)
+    p.bend(HEAD, a.head.x + 0.45 * amp * cosine(w + 1.5), a.head.y, a.head.z)
+    p.bend(JAW, a.jaw * 0.62, 0.0, 0.0)
+    // the stroke runs from the chest to the fluke and grows on its way
+    for i in 0..4 { let k = i.to_f32()
+        p.bend(SPINE + i, a.back.x * [0.18, 0.24, 0.28, 0.30][i.to_usize()] + amp * (0.7 + 0.55 * k) * cosine(w - 0.75 * (k + 1.0)), a.back.y * 0.25, a.back.z * 0.25) }
+    for e in 0..2 { let x = 1.0 - 2.0 * e.to_f32()
+        let up = a.fin.x + a.skew.x * x
+        let swept = a.fin.y + a.skew.y * x
+        p.bend(FIN + e, 0.0 - a.fin.z, swept * x, up * x)
+        p.bend(FIN + 2 + e, 0.0 - a.fin.z * 0.4, swept * 0.25 * x, a.far * 0.6 * x)
+        p.bend(FIN + 4 + e, 0.0, swept * 0.25 * x, a.far * 0.8 * x)
+        let flip = a.fluke + amp * 2.6 * cosine(w - 3.9)
+        p.bend(FLUKE + e, flip * 0.55, 0.0, 0.06 * x + 0.10 * amp * sine(w - 4.4) * x)
+        p.bend(FLUKE + 2 + e, flip * 0.75, 0.0, (0.05 + amp * 1.6 * cosine(w - 4.8)) * x)
+        // the eyes follow what it looks at; the lids turn about the corners of each eye
+        let y = clamp(c.look.x * x * 0.5, -0.20, 0.30)
+        p.bend(EYE + e, clamp(0.0 - c.look.y, -0.25, 0.25) * 0.6, 0.0 - y * x * 0.5, 0.0)
+        let h = hinge() * (if e == 0 { vec3(1.0) } else { vec3(1.0, -1.0, -1.0) })
+        p.turn[(LID + e).to_usize()] = turn(h, blend(-0.34, 1.14, sat(a.shut)))
+        p.turn[(LOW + e).to_usize()] = turn(h, 0.0 - blend(0.0, 0.55, sat(a.smile * 0.6 + 0.5 * ramp(0.6, 1.0, a.shut)))) }
+    // what grows on it lags behind
+    let lag = amp * 1.5 * cosine(w - 1.9)
+    p.bend(PINE, lag, 0.0, 0.0 - a.turn.z * 0.12)
+    r.trail(mut p, c, PINE, 2, 1, 0.22)
+    p.bend(PINE + 1, lag * 1.2, 0.0, 0.02 * sine(c.time * 1.7))
+    p.bend(PINE + 2, lag * 1.3, 0.0, 0.03 * sine(c.time * 1.9 + 1.0))
+    p.bend(PINE + 3, lag * 1.6 - amp * 0.8 * cosine(w - 0.8), 0.0, 0.03 * sine(c.time * 2.1 + 2.0))
+    // the lantern hangs straight down whatever its bearer does
+    let d = c.drift[1]
+    r.face(mut p, LAMP, euler(clamp(d.z * 0.07, -0.5, 0.5) + 0.07 * sine(c.time * 2.3) + lag, 0.0, 0.07 * sine(c.time * 1.9 + 0.7) - clamp(d.x * 0.07, -0.5, 0.5)))
+    // the krill, on two slow rings that tilt against each other
+    let mid = r.stand(p, CHEST).at
+    // a match says how many there are; anywhere else all of them came
+    let many = if c.charge[3] > 0.5 { c.charge[0] * 8.0 } else { 8.0 }
+    for i in 0..8 { let f = i.to_f32()
+        let ring = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let b = f * TAU / 8.0 + c.time * 0.42 + ahead
+        let o = 1.0 + a.swarm.x
+        let q = vec3(sine(b) * 1.02 * o, 0.30 * ring * sine(b + 0.6) + 0.10 * sine(c.time * 1.4 + f * 2.1) + a.swarm.y, cosine(b) * 1.42 * o)
+        r.put(mut p, KRILL + i, mid + q)
+        r.face(mut p, KRILL + i, euler(0.25 * sine(c.time * 5.0 + f), atan2(cosine(b) * 1.02, 0.0 - sine(b) * 1.42), 0.3 * ring))
+        let here = a.swarm.z * sat(many - f + 0.02)
+        p.grow[(KRILL + i).to_usize()] = vec3(max(if here > 0.5 { here } else { here * here * 2.0 }, 0.001)) } }
+
+/// Its mother, `s` seconds after she set out: one long slow stroke, fins like the wings of a great bird, singing.
+pub fn mother_pose(s: f32, mut p: Pose) { let r = rig()
+    let mut c = cue()
+    c.time = 2.0 + s * 2.2
+    let base = afloat(c)
+    let w = stroke(c)
+    let a = Whale { off: vec3(0.0, 0.05 * sine(w), 0.0), turn: vec3(0.02, 0.0, 0.04 * sine(s * 1.3)), back: vec3(0.10, 0.0, 0.0), head: vec3(-0.04, 0.0, 0.0), jaw: 0.10 + 0.25 * pulse(s / 1.6, 0.4), fin: vec3(-0.02 + 0.36 * sine(w), 0.12, 0.15 * cosine(w)), far: 0.02 + 0.28 * sine(w - 1.0), wave: 1.9, ..base }
+    settle(r, c, a, 0.0, mut p) }
