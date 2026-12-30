@@ -2,12 +2,15 @@
 // come back after a reload, invite a third, and one deletes everything. The Worker runs in Cloudflare's own runtime on this computer (tools/dev.mjs),
 // a stand-in takes Clerk's place (tools/clerkstand.mjs). Every click goes where the page shows what is clicked. Needs Playwright. About four minutes.
 //   tools/build.sh && tools/live.sh && WRANGLER=path/to/wrangler node tools/halltabs.mjs [shots]
+// REAL=pk_test_... signs in at the real Clerk of that key instead, as ada+clerk_test@example.com and bo+clerk_test@example.com, which must exist there (code
+// 424242, no letter is sent). They are made beforehand, because Clerk lets no program sign itself up. Behind a proxy: NODE_USE_ENV_PROXY=1.
 // With `shots` the first page is a desktop of 1600 by 900 and the second a phone, and both save pictures as shots/hall-*.png. LOUD=1 shows every message.
 import {createRequire} from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
 import {clerk} from './clerkstand.mjs'
 import {worker} from './dev.mjs'
+import {place} from '../cloud/token.mjs'
 import {HELD} from './harness.mjs'
 const {chromium} = createRequire(import.meta.url)('playwright')
 process.chdir(path.join(import.meta.dirname, '..'))
@@ -21,14 +24,16 @@ const T = {door:0, key:1, signed:2, rating:3, rated:4, online:5, looking:6, seek
 
 // Three times as fast as life, matches too: more than that and a computer that has other things to do falls behind. The four minutes from which on a match
 // counts take eighty seconds.
-const PACE = shots ? 1.5 : 3, c = await clerk(), w = await worker({key:c.key, pace:PACE, loud:!!process.env.LOUD})
-const browser = await chromium.launch({args:['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']})
+const PACE = shots ? 1.5 : 3, c = process.env.REAL ? {key:process.env.REAL, stop() {}} : await clerk(), 
+  w = await worker({key:c.key, pace:PACE, loud:!!process.env.LOUD, keys:process.env.REAL ? await (await fetch(place(c.key).issuer + '/.well-known/jwks.json')).json() : null})
+const browser = await chromium.launch({args:['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  proxy:process.env.REAL && process.env.HTTPS_PROXY ? {server:process.env.HTTPS_PROXY, bypass:'127.0.0.1,localhost'} : undefined})
 async function open(name, held) {
   const [w0, h0, S, edges] = held ? HELD[held] : shots ? [1600, 900, 1] : [1280, 720, 1], W = w0 * S, H = h0 * S
   const page = await (await browser.newContext({viewport:{width:W, height:H}})).newPage()
   page.on('pageerror', e => { console.error('page:', e); bad++ })
   // while the Worker is started anew, nobody answers for a moment
-  page.on('console', m => { if (m.type() === 'error' && !/ERR_CONNECTION_REFUSED/.test(m.text())) { console.error('page:', m.text()); bad++ } })
+  page.on('console', m => { if (m.type() === 'error' && !(process.env.REAL ? /ERR_CONNECTION_REFUSED|ERR_TUNNEL/ : /ERR_CONNECTION_REFUSED/).test(m.text())) { console.error('page:', m.text()); bad++ } })
   if (process.env.LOUD) page.on('websocket', s => { if (/hall$/.test(s.url())) for (const [e, way] of [['framereceived', '<'], ['framesent', '>']]) s.on(e, f => typeof f.payload !== 'string' && console.log('  ' + ((Date.now() - began) / 1000).toFixed(1), way, [...f.payload].slice(0, 14).join(' '))) })
   const load = async () => {
     await page.goto(w.url + '/?harness=1' + (shots ? '' : '&only=none') + (held ? '&touch=1' : ''))
@@ -71,10 +76,15 @@ async function open(name, held) {
 }
 const enter = async (p, who, name) => {
   await p.click(ID.ID_HALL + 11, 'Sign in')
-  await p.page.waitForSelector('#stand-in-who', {timeout:15000})
+  await p.page.waitForSelector(process.env.REAL ? '.cl-modalContent input[name=identifier]' : '#stand-in-who', {timeout:40000})
   expect(await p.page.evaluate(() => leyfall.hall.open()), 'while the window is open the game takes no keys')
-  await p.page.fill('#stand-in-who', who)
-  await p.page.getByText('Go').click()
+  if (process.env.REAL) { await wait(1200); await p.page.screenshot({path:`shots/clerk-1-${who}.png`})
+    await p.page.fill('.cl-modalContent input[name=identifier]', `${who}+clerk_test@example.com`)
+    await p.page.click('.cl-formButtonPrimary')
+    await p.page.waitForSelector('.cl-otpCodeFieldInput, .cl-otpCodeFieldInputs, input[autocomplete="one-time-code"]', {timeout:20000}); await wait(1200)
+    await p.page.screenshot({path:`shots/clerk-2-${who}.png`})
+    await p.page.keyboard.type('424242', {delay:90}) }
+  else { await p.page.fill('#stand-in-who', who); await p.page.getByText('Go').click() }
   await p.until(async () => await p.hall(T.signed) === 1, `${who} is signed in`)
   // a new account asks what the others should call it
   await p.until(async () => await p.page.evaluate(id => leyfall.x.spot_at(leyfall.state, id, 0), ID.ID_HALL + 41) > 0, 'a new account asks for a name')

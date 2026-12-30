@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process'
 
 const root = path.join(import.meta.dirname, '..')
 const free = () => new Promise(go => { const s = net.createServer().listen(0, '127.0.0.1', () => { const {port} = s.address(); s.close(() => go(port)) }) })
-export async function worker({key = '', pace = 1, loud = false} = {}) {
+export async function worker({key = '', pace = 1, loud = false, keys = null} = {}) {
   const store = fs.mkdtempSync(path.join(os.tmpdir(), 'leyfall-')), port = await free(), url = `http://127.0.0.1:${port}`, said = []
   let child = null
   async function start() {
@@ -27,5 +27,14 @@ export async function worker({key = '', pace = 1, loud = false} = {}) {
   process.once('exit', () => { try { process.kill(-child.pid, 'SIGKILL') } catch {} })
   for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => process.exit(1))
   await start()
+  // Cloudflare's runtime does not go through a proxy, so behind one it cannot ask Clerk for its public keys: `keys`, a jwks, is put where the Hall keeps them
+  if (keys) { const {DatabaseSync} = await import('node:sqlite'), s = new WebSocket(url.replace('http', 'ws') + '/hall', {headers:{Origin:url}})
+    await new Promise(go => { s.onopen = () => setTimeout(go, 800); s.onerror = go; setTimeout(go, 8000) }); s.close(); await end()
+    let put = 0
+    for (const f of fs.readdirSync(store, {recursive:true})) if (String(f).endsWith('.sqlite')) { const db = new DatabaseSync(path.join(store, String(f)))
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'keys'").get()) for (const k of keys.keys) { db.prepare('INSERT OR REPLACE INTO keys VALUES(?, ?, ?)').run(k.kid, JSON.stringify({kty:'RSA', n:k.n, e:k.e, alg:'RS256', ext:true}), Date.now()); put++ }
+      db.close() }
+    if (!put) throw Error('The Hall has no place for keys')
+    await start() }
   return {url, said:() => said.join(''), async again() { await end(); await start() }, async stop() { await end(); fs.rmSync(store, {recursive:true, force:true}) }}
 }
