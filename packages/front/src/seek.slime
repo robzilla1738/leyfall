@@ -1,0 +1,242 @@
+//! Finding a match: the land, one's party, the waiting. Then the moment in which both sides learn who they are, and the clock over the choosing.
+use kit.*
+use wire.*
+use sim.*
+use pane.*
+use lore.*
+use net.*
+use hud.{clock_text}
+use crate.state.*
+use crate.bits.*
+use crate.slate.{point, safe}
+use crate.tales.*
+use crate.badge.*
+
+const LONG: f32 = 4.4              // seconds the faces are shown before one chooses
+
+fn land_sign(n: i32) -> i32 { match n { 0 => SG_MAGIC + 3, 1 => SG_MAGIC, 2 => SG_MAGIC + 1, _ => SG_MAGIC + 4 } }
+fn land_ink(n: i32) -> vec4 { match n { 0 => tint(0x8fe35au32, 1.0), 1 => tint(0xff8a48u32, 1.0), 2 => tint(0x9fe8ffu32, 1.0), _ => tint(0xc89cffu32, 1.0) } }
+
+/// What the main button says and whether it may be pressed; pressing it is handled here for both layouts.
+fn go(mut f: Front, mut pen: Pen, r: Rect) {
+    let leads = f.hall.leads()
+    if pen.button(ID_SEEK + 5, r, if leads { "Find a match" } else { "Your friend leads" }, B_MAIN, leads && f.hall.awake()) || leads && f.hall.awake() && f.sheet == SHEET_NONE && f.field == FIELD_NONE && !f.naming && pen.hand.takes(KY_ENTER) { let w = f.seek_land
+        f.trouble = 0
+        // nobody plays against somebody without a name
+        if !f.hall.signed && f.name.n == 0 { begin_call(mut f, pen.touch) } else { f.hall.look(w) } }
+}
+fn crowd(f: Front) -> String { let a = f.hall.looking
+    let b = f.hall.online
+    if b < 2 { return "Nobody else is here just now.".to_string() }
+    if a == 0 { "Nobody is looking just now, {b} are here." } else if a == 1 { "One is looking just now, {b} are here." } else { "{a} are looking just now, {b} are here." } }
+fn land_card(mut f: Front, mut pen: Pen, c: Rect, i: i32, u: f32, words: bool) {
+    let on = f.seek_land == i
+    let ink = land_ink(i)
+    let k = pen.card(ID_SEEK + i, c, on, ink)
+    let j = pen.warm(ID_SEEK + 20 + i, on, 10.0)
+    let big = c.h * if words { 0.40 } else { 0.50 }
+    let y = c.y + c.h * if words { 0.33 } else { 0.38 }
+    pen.glow(c.mid_x(), y, big * 1.9, big * 1.9, thin(ink, 0.20 + 0.16 * j + 0.10 * k))
+    if i == ANY_LAND { for q in 0..3 { let a = q.to_f32() * 2.094 - 1.571 + pen.time * 0.12
+            pen.sign(around(c.mid_x() + cosine(a) * big * 0.30, y + sine(a) * big * 0.30, big * 0.44, big * 0.44), land_sign(q), WHITE) } } else { pen.sign(around(c.mid_x(), y, big * (0.86 + 0.06 * j), big * (0.86 + 0.06 * j)), land_sign(i), WHITE) }
+    pen.tight(c.mid_x(), c.y + c.h * if words { 0.68 } else { 0.86 }, carved(if words { 26.0 * u } else { 17.5 * u }, mingle(CREAM, GOLD_LIGHT, max(j, k))).middle(), land_name(i), c.w - 20.0 * u);
+    if words { let l = plain(17.0 * u, tint(0xc9c0dcu32, 1.0))
+        pen.prose(c.x + 26.0 * u, c.y + c.h * 0.72, c.w - 52.0 * u, l.middle(), land_words(i)); }
+    if pen.clicked == ID_SEEK + i { f.seek_land = i }
+}
+pub fn seek(mut f: Front, mut pen: Pen) {
+    let r = hall_head(mut f, mut pen)
+    let phone = pen.phone
+    let u = if phone { point(pen) } else { scale(pen) }
+    if !f.hall.awake() && !f.hall.seeks { closed(mut pen, r, if phone { u * 0.75 } else { u })
+        return }
+    if f.hall.seeks { looking(mut f, mut pen, r, u)
+        return }
+    if f.trouble != 0 { let l = plain(if phone { 13.0 * u } else { 18.0 * u }, HOLD_INK)
+        pen.text(r.mid_x(), r.y + if phone { 6.0 * u } else { 2.0 * u }, l.middle(), "The last match fell apart. Look again.") }
+    if phone { let gap = 8.0 * u
+        let w = (r.w - gap * 3.0) / 4.0
+        let foot = 96.0 * u
+        for i in 0..4 { land_card(mut f, mut pen, rect(r.x + i.to_f32() * (w + gap), r.y + 12.0 * u, w, r.h - foot - 22.0 * u), i, u, false) }
+        let y = r.foot() - foot * 0.5 + 4.0 * u
+        pen.note(rect(r.x, r.foot() - foot, r.w - 250.0 * u, foot), tint(0x60d0ffu32, 1.0))
+        if party_row(mut f, mut pen, r.x + 12.0 * u, y - 9.0 * u, 44.0 * u, 18.0 * u, u * 0.78, true) { arrive(mut f, AT_PLAYERS)
+            return }
+        pen.tight(r.right(), r.foot() - foot + 18.0 * u, plain(13.0 * u, tint(0xd8d0e8u32, 1.0)).right(), crowd(f), 236.0 * u);
+        go(mut f, mut pen, rect(r.right() - 236.0 * u, r.foot() - 56.0 * u, 236.0 * u, 54.0 * u))
+        return }
+    let gap = 20.0 * u
+    let w = (r.w - gap * 3.0) / 4.0
+    let foot = 196.0 * u
+    let high = min(r.h - foot - 62.0 * u, 390.0 * u)
+    let top = r.y + (r.h - high - foot - 62.0 * u) * 0.35
+    pen.text(r.x + 4.0 * u, top + 16.0 * u, strong(20.0 * u, tint(0xd8d0e8u32, 1.0)).lit(vec4(0.03, 0.02, 0.07, 0.8)), "Where would you like to play?")
+    for i in 0..4 { land_card(mut f, mut pen, rect(r.x + i.to_f32() * (w + gap), top + 34.0 * u, w, high), i, u, true) }
+    let b = rect(r.x, top + high + 62.0 * u, r.w, foot)
+    let p = rect(b.x, b.y, w * 2.0 + gap, b.h)
+    pen.panel(p, tint(0x60d0ffu32, 1.0))
+    pen.text(p.x + 30.0 * u, p.y + 40.0 * u, strong(21.0 * u, CREAM), "Your party")
+    let ph = tall(pen, 36.0 * u)
+    if f.hall.together() && pen.button(ID_SEEK + 8, rect(p.right() - 170.0 * u, p.y + 16.0 * u, 146.0 * u, ph), "Leave it", B_QUIET, true) { f.hall.part() }
+    if !f.hall.together() { pen.text(p.right() - 28.0 * u, p.y + 40.0 * u, plain(17.0 * u, tint(0xc9c0dcu32, 1.0)).right(), "Friends you invite stay on your side") }
+    let d = 76.0 * u
+    if party_row(mut f, mut pen, p.x + 34.0 * u, p.y + 104.0 * u, d, (p.w - 68.0 * u - d * 5.0) / 4.0, u, true) { arrive(mut f, AT_PLAYERS)
+        return }
+    let q = rect(p.right() + gap, b.y, b.right() - p.right() - gap, b.h)
+    pen.gloom(q.mid_x(), q.mid_y(), q.w * 1.2, q.h * 1.3, 0.5)
+    go(mut f, mut pen, rect(q.x, q.y + 26.0 * u, q.w, 100.0 * u))
+    pen.text(q.mid_x(), q.y + 166.0 * u, plain(20.0 * u, tint(0xd8d0e8u32, 1.0)).middle().lit(vec4(0.03, 0.02, 0.07, 0.8)), crowd(f))
+}
+/// The waiting: how long already, how many look, and after a while a way to begin all the same.
+fn looking(mut f: Front, mut pen: Pen, r: Rect, u: f32) {
+    let phone = pen.phone
+    let ink = land_ink(f.hall.wish)
+    let lone = pen.warm(ID_SEEK + 30, f.hall.alone, 5.0)
+    let size = if phone { 118.0 * u } else { 268.0 * u }
+    let x = if phone { r.x + 120.0 * u + r.w * 0.06 } else { r.mid_x() }
+    let y = if phone { r.y + r.h * 0.42 } else { r.y + size * 0.62 + 20.0 * u }
+    pen.gloom(x, y, size * 3.4, size * 2.4, 0.55)
+    let beat = 0.24 + 0.08 * sine(pen.time * 1.6)
+    pen.glow(x, y, size * 2.0, size * 2.0, thin(ink, beat))
+    // two lights run round the clock and never meet
+    pen.hoop(x, y, size * 0.5, 2.0 * max(u, 0.8), 0.0, 1.0, thin(GOLD, 0.45), thin(GOLD, 0.45), CLEAR, CLEAR)
+    for i in 0..2 { let from = fract(pen.time * 0.11 + i.to_f32() * 0.5)
+        let c = side_ink(i)
+        pen.hoop(x, y, size * 0.5, size * 0.026, from, 0.22, thin(c, 0.0), c, CLEAR, thin(c, 0.4))
+        let a = (from + 0.22) * TAU
+        pen.gem(x + sine(a) * size * 0.5, y - cosine(a) * size * 0.5, size * 0.075, size * 0.095, 1.0, WHITE, side_deep(i), GOLD_LIGHT, thin(c, 0.8)) }
+    pen.sign(around(x, y - size * 0.23, size * 0.20, size * 0.20), land_sign(f.hall.wish), WHITE)
+    let time = clock_text(f.hall.waited)
+    pen.text(x, y + size * 0.13, gilded(size * 0.27).middle(), time)
+    pen.tight(x, y + size * 0.27, plain(max(size * 0.066, if phone { 11.5 * u } else { 0.0 }), tint(0xc9c0dcu32, 1.0)).middle(), land_name(f.hall.wish), size * 0.74);
+    let n = max(f.hall.looking, 1)
+    let head = "Looking for a match"
+    let words = if n == 1 { "You are the only one so far.".to_string() } else { "{n} are looking. Sides are made as fair as they can be." }
+    let tx = if phone { r.x + r.w * 0.06 + 212.0 * u } else { r.mid_x() }
+    let ty = if phone { r.y + 30.0 * u } else { y + size * 0.5 + 66.0 * u }
+    let l = carved(if phone { 24.0 * u } else { 40.0 * u }, CREAM)
+    let s = plain(if phone { 14.0 * u } else { 21.0 * u }, tint(0xd8d0e8u32, 1.0)).lit(vec4(0.03, 0.02, 0.07, 0.8))
+    let wide = if phone { r.right() - tx } else { r.w }
+    if phone { pen.text(tx, ty, l, head)
+        pen.tight(tx, ty + 21.0 * u, s, words, wide); } else { pen.text(tx, ty, l.middle(), head)
+        pen.text(tx, ty + 36.0 * u, s.middle(), words) }
+    let stay = f.hall.leads()
+    if lone > 0.02 { pen.fade = lone
+        let b = if phone { rect(tx, ty + 36.0 * u, wide, 92.0 * u) } else { around(r.mid_x(), ty + 122.0 * u, 820.0 * u, 108.0 * u) }
+        pen.note(b, tint(0xffc870u32, 1.0))
+        let bw = if phone { 132.0 * u } else { 236.0 * u }
+        let bh = if phone { 46.0 * u } else { 58.0 * u }
+        let words = "Nobody else is looking right now. Start with bots, and whoever comes joins you."
+        let t = plain(if phone { 13.5 * u } else { 19.0 * u }, CREAM)
+        let pw = b.w - bw - if phone { 38.0 * u } else { 84.0 * u }
+        let ph = pen.prose_high(pw, t, words)
+        pen.prose(b.x + if phone { 14.0 * u } else { 30.0 * u }, b.mid_y() - ph * 0.5, pw, t, words);
+        if pen.button(ID_SEEK + 7, rect(b.right() - bw - if phone { 10.0 * u } else { 24.0 * u }, b.mid_y() - bh * 0.5, bw, bh), "Start with bots", B_MAIN, stay && f.hall.alone) { f.hall.with_bots() }
+        pen.fade = 1.0 }
+    let c = if phone { rect(r.right() - 150.0 * u, r.foot() - 50.0 * u, 150.0 * u, 48.0 * u) } else { rect(r.mid_x() - 110.0 * u, r.foot() - 64.0 * u, 220.0 * u, 56.0 * u) }
+    if pen.button(ID_SEEK + 6, c, "Cancel", B_QUIET, true) { f.hall.stop() }
+    if phone { pen.text(r.x, r.foot() - 18.0 * u, plain(12.5 * u, QUIET), "You may look at the other pages meanwhile.") } else { pen.text(r.mid_x(), r.foot() + 18.0 * u, plain(16.0 * u, QUIET).middle(), "You may look at the other pages meanwhile. Whoever closes the game is out.") }
+}
+
+// ---------------------------------------------------------------- the match is found
+/// How long the faces stay.
+pub fn met_long(f: Front) -> f32 { if f.hall.running { 2.6 } else { LONG } }
+/// Both sides, one opposite the other, with names, ranks and what they have chosen last. One's own side stands at the left.
+pub fn found(mut f: Front, mut pen: Pen, l: Link) {
+    let phone = pen.phone
+    let u = if phone { point(pen) } else { scale(pen) }
+    let s = if phone { safe(pen) } else { rect(60.0 * u, 40.0 * u, pen.w - 120.0 * u, pen.h - 80.0 * u) }
+    let k = ease_out(sat(f.t / 0.35))
+    shade(mut pen, 0.74 * k, 0)
+    let inside = l.lobby.me >= 0
+    let seat = if inside { l.lobby.seat() } else { -1 }
+    let own = max(seat, 0) / 5
+    let mid = s.mid_x()
+    // light breaks out behind the words
+    let burst = ease_out(sat(f.t / 0.9))
+    pen.glow(mid, s.y + 40.0 * u, 1500.0 * u * burst, 420.0 * u * burst, thin(tint(0xffc870u32, 1.0), 0.34 * (1.0 - 0.6 * sat(f.t - 0.6))))
+    pen.fade = k
+    let big = (if phone { 32.0 } else { 80.0 }) * u * (1.0 + 0.25 * (1.0 - ease_out(sat(f.t / 0.4))))
+    pen.text(mid, s.y + if phone { 30.0 * u } else { 78.0 * u }, gilded(big).middle(), if f.hall.running { "A place in a match" } else { "A match is found" })
+    let where_ = land_name(f.hall.found_land)
+    pen.text(mid, s.y + if phone { 49.0 * u } else { 116.0 * u }, plain(if phone { 13.5 * u } else { 23.0 * u }, tint(0xd8d0e8u32, 1.0)).middle(), where_)
+    let top = s.y + if phone { 60.0 * u } else { 160.0 * u }
+    let foot = s.foot() - if phone { 26.0 * u } else { 70.0 * u }
+    let wide = if phone { (s.w - 70.0 * u) * 0.5 } else { min((s.w - 160.0 * u) * 0.5, 610.0 * u) }
+    let row = min((foot - top) / 5.0, 104.0 * u)
+    let from = top + (foot - top - row * 5.0) * 0.5
+    let gap = if phone { 35.0 * u } else { 80.0 * u }
+    for t in 0..2 { let team = if t == 0 { own } else { 1 - own }
+        for j in 0..5 { let i = team * 5 + j
+            let late = ease_over(sat((f.t - 0.25 - 0.09 * j.to_f32() - 0.05 * t.to_f32()) / 0.42))
+            if late <= 0.0 { continue }
+            pen.fade = sat(late)
+            let slide = (1.0 - late) * 220.0 * u
+            let x = if t == 0 { mid - gap - wide - slide } else { mid + gap + slide }
+            plate(mut pen, f, l, rect(x, from + j.to_f32() * row, wide, row - if phone { 4.0 * u } else { 10.0 * u }), i, i == seat, t == 1, u) } }
+    pen.fade = k
+    if !phone { for t in 0..2 { let team = if t == 0 { own } else { 1 - own }
+            let e = if t == 0 { -1.0 } else { 1.0 }
+            let l = carved(27.0 * u, mingle(side_ink(team), WHITE, 0.35))
+            let x = mid + e * (gap + wide * 0.5)
+            let w = pen.wide(l, side_name(team))
+            pen.sign(around(x - w * 0.5 - 8.0 * u, from - 27.0 * u, 36.0 * u, 36.0 * u), SG_DAWN + team, WHITE)
+            pen.text(x + 18.0 * u, from - 18.0 * u, l.middle(), side_name(team)) } }
+    // the line between them
+    let h = (foot - top) * 0.5 * ease_out(sat((f.t - 0.2) / 0.6))
+    pen.rule(mid, from + row * 2.5, mid, from + row * 2.5 - h, 2.0, GOLD_LIGHT, thin(GOLD, 0.0))
+    pen.rule(mid, from + row * 2.5, mid, from + row * 2.5 + h, 2.0, GOLD_LIGHT, thin(GOLD, 0.0))
+    pen.sign(around(mid, from + row * 2.5, if phone { 40.0 * u } else { 78.0 * u }, if phone { 40.0 * u } else { 78.0 * u }), SG_CLASH, WHITE)
+    pen.text(mid, s.foot() - if phone { 6.0 * u } else { 18.0 * u }, plain(if phone { 13.0 * u } else { 20.0 * u }, tint(0xd8d0e8u32, 1.0)).middle(), if f.hall.running { "It runs already. You take over from a bot." } else if inside { "Now choose who you want to be. You have 45 seconds." } else { "On the way there" })
+    pen.fade = 1.0
+}
+fn plate(mut pen: Pen, f: Front, l: Link, r: Rect, i: i32, me: bool, right: bool, u: f32) {
+    let phone = pen.phone
+    let c = side_ink(i / 5)
+    let m = f.hall.seats[i.to_usize()]
+    let mut e = enamel()
+    e.radius = r.h * 0.2
+    e.look = all_corners(C_CUT)
+    e.head = mingle(tint(0x332a5cu32, 0.95), thin(side_deep(i / 5), 0.95), 0.28)
+    e.foot = tint(0x120e25u32, 0.95)
+    e.line = if me { GOLD_LIGHT } else { mingle(thin(GOLD, 0.8), c, 0.3) }
+    e.wide = if me { 2.2 } else { 1.3 }
+    if me { pen.shine(r, e.radius, e.look, 22.0, thin(tint(0xffc870u32, 1.0), 0.40)) }
+    pen.plate(r, e)
+    let d = r.h * 0.86
+    let chair = l.lobby.chairs[i.to_usize()]
+    let champ = if l.lobby.me >= 0 && chair.champ >= 0 && m.kind > 0 { chair.champ } else { -1 }
+    let hx = if right { r.right() - r.h * 0.5 - 4.0 * u } else { r.x + r.h * 0.5 + 4.0 * u }
+    if m.kind == 0 { medal(mut pen, hx, r.mid_y(), d * 0.44, -1, thin(GOLD, 0.8), GOLD_DEEP, 0.0, 0.0, 0.0)
+        pen.sign(around(hx, r.mid_y(), d * 0.50, d * 0.50), SG_GEAR, thin(WHITE, 0.75)) } else if champ >= 0 { medal(mut pen, hx, r.mid_y(), d * 0.46, champ, mingle(c, WHITE, 0.2), side_deep(i / 5), 0.0, 0.0, 0.0) } else { badge(mut pen, hx, r.mid_y(), d, m.rating, -1.0) }
+    let tx = if right { hx - r.h * 0.5 - 12.0 * u } else { hx + r.h * 0.5 + 12.0 * u }
+    let room = r.w - r.h - 40.0 * u
+    let a = strong(if phone { 16.5 * u } else { 28.0 * u }, if me { GOLD_LIGHT } else if m.kind == 0 { QUIET } else { CREAM })
+    let b = plain(if phone { 12.0 * u } else { 18.0 * u }, tint(0xc9c0dcu32, 1.0))
+    let two = r.h > if phone { 32.0 * u } else { 56.0 * u }
+    let y = if two && m.kind > 0 { r.mid_y() - 1.0 * u } else { r.mid_y() + a.size * CAP_HALF }
+    let rank = rank_name(rank_of(m.rating))
+    let words = if champ >= 0 { champ_name(champ) } else if m.kind == 2 { let n = m.rating
+        "{rank}, {n}" } else { "A guest".to_string() }
+    if right { if m.kind == 0 { pen.tight(tx, y, a.right(), "A bot", room); } else { soul_name(mut pen, tx, y, a.right(), m.name, room); }
+        if two && m.kind > 0 { pen.tight(tx, r.mid_y() + b.size * 1.12, b.right(), words, room); } } else { if m.kind == 0 { pen.tight(tx, y, a, "A bot", room); } else { soul_name(mut pen, tx, y, a, m.name, room); }
+        if two && m.kind > 0 { pen.tight(tx, r.mid_y() + b.size * 1.12, b, words, room); } }
+}
+/// Over the page where one chooses, in a match the Hall has made: how long is left. There is no host to wait for.
+pub fn clock(mut pen: Pen, l: Link) {
+    if !l.lobby.made || l.lobby.phase != PHASE_LOBBY { return }
+    let phone = pen.phone
+    let u = if phone { point(pen) } else { scale(pen) }
+    let left = l.lobby.count.to_f32() / 1000.0
+    let secs = (left + 0.99).trunc_i32()
+    let d = if phone { 40.0 * u } else { 74.0 * u }
+    let x = pen.w * 0.5
+    let y = if phone { safe(pen).y + d * 0.5 } else { 14.0 * u + d * 0.5 }
+    let hurry = left < 10.0
+    let ink = if hurry { mingle(BAD, WHITE, 0.25 * (0.5 + 0.5 * sine(pen.time * 9.0))) } else { GOLD_LIGHT }
+    pen.gloom(x, y, d * 2.6, d * 2.0, 0.7)
+    if hurry { pen.glow(x, y, d * 2.0, d * 2.0, thin(BAD, 0.3)) }
+    pen.fill(around(x, y, d, d), d * 0.5, all_corners(C_ROUND), ENAMEL, ENAMEL_PIT)
+    pen.hoop(x, y, d * 0.5, max(d * 0.055, 2.0), 0.0, sat(left / 45.0), ink, ink, thin(FAINT, 0.4), CLEAR)
+    pen.text(x, y + d * 0.42 * CAP_HALF, strong(d * 0.42, ink).middle(), "{secs}")
+}

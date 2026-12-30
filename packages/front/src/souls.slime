@@ -1,0 +1,146 @@
+//! Who is here: friends first, what everybody does, and what one can do with them. Ten names at a time on a desk, five on a phone.
+use kit.*
+use pane.*
+use lore.*
+use net.*
+use crate.state.*
+use crate.bits.*
+use crate.slate.{point, safe}
+use crate.tales.*
+use crate.badge.*
+
+const FRESH: f32 = 8.0             // seconds after which the list is asked for again while one looks at it
+
+/// Asks for the piece of the list that is shown, when there is none yet or it is old.
+fn fetch(mut f: Front, rows: i32) {
+    let piece = f.first / ROWS * ROWS
+    let have = f.hall.list_t >= 0.0 && f.hall.from == piece
+    if !f.hall.awake() || f.list_t > 0.0 || have && f.hall.list_t < FRESH { return }
+    f.list_t = 2.0
+    f.hall.ask_list(piece)
+    if f.first >= max(f.hall.total, rows) { f.first = 0 } }
+pub fn souls(mut f: Front, mut pen: Pen, l: Link) {
+    let r = hall_head(mut f, mut pen)
+    let phone = pen.phone
+    let u = if phone { point(pen) } else { scale(pen) }
+    if !f.hall.awake() { closed(mut pen, r, if phone { u * 0.75 } else { u })
+        return }
+    let rows = if phone { 5 } else { 10 }
+    f.list_t = max(f.list_t - pen.dt, 0.0)
+    fetch(mut f, rows)
+    let foot = if phone { 44.0 * u } else { 104.0 * u }
+    let n = f.hall.online
+    let q = if phone { rect(r.x, r.y + 4.0 * u, r.w, r.h - foot - 6.0 * u) } else { rect(r.x, r.y, r.w, r.h - foot) }
+    pen.panel(q, tint(0xa890ffu32, 1.0))
+    let head = if phone { 0.0 } else { 52.0 * u }
+    if !phone { let c = plain(17.0 * u, tint(0xb5abc9u32, 1.0))
+        pen.text(q.x + 36.0 * u, q.y + 36.0 * u, strong(20.0 * u, CREAM), if n == 1 { "You are the only one here".to_string() } else { "{n} people are here" })
+        pen.text(q.right() - 36.0 * u, q.y + 36.0 * u, c.right(), "The star marks a friend. You both see it when both of you have done it.") }
+    let inside = rect(q.x + if phone { 8.0 * u } else { 20.0 * u }, q.y + head + if phone { 8.0 * u } else { 4.0 * u }, q.w - if phone { 16.0 * u } else { 40.0 * u }, q.h - head - if phone { 16.0 * u } else { 20.0 * u })
+    let step = inside.h / rows.to_f32()
+    let from = f.first - f.hall.from
+    let mut shown = 0
+    if f.hall.list_t >= 0.0 && from >= 0 { for i in 0..rows { let k = from + i
+            if k >= f.hall.soul_n { break }
+            row(mut f, mut pen, l, rect(inside.x, inside.y + i.to_f32() * step, inside.w, step - 4.0 * u), k, u)
+            shown += 1 } }
+    if shown == 0 { if f.hall.list_t < 0.0 || f.first > 0 { turning(mut pen, inside.mid_x(), inside.mid_y(), 20.0 * u) } else { let size = if phone { 15.0 * u } else { 23.0 * u }
+        pen.sign(around(inside.mid_x(), inside.mid_y() - size * 2.4, size * 2.6, size * 2.6), SG_DOOR, WHITE)
+        pen.text(inside.mid_x(), inside.mid_y() + size * 0.6, strong(size, CREAM).middle(), "Nobody else is here just now")
+        pen.text(inside.mid_x(), inside.mid_y() + size * 2.1, plain(size * 0.82, tint(0xc9c0dcu32, 1.0)).middle(), "Send somebody the address of this page, and you will see them here.") } }
+    let all = f.hall.total
+    leaves(mut f, mut pen, if phone { rect(r.x, r.foot() - 40.0 * u, 210.0 * u, 40.0 * u) } else { rect(r.x, r.foot() - 74.0 * u, 300.0 * u, 50.0 * u) }, all, rows, u)
+    // one's party stands below, so that one sees them come
+    let d = if phone { 34.0 * u } else { 58.0 * u }
+    let gap = if phone { 7.0 * u } else { 26.0 * u }
+    let px = r.right() - if phone { 188.0 * u } else { 250.0 * u } - d * 5.0 - gap * 4.0
+    pen.text(px - 14.0 * u, r.foot() - if phone { 15.0 * u } else { 44.0 * u }, strong(if phone { 13.0 * u } else { 19.0 * u }, CREAM).right(), "Your party")
+    if party_row(mut f, mut pen, px, r.foot() - if phone { 20.0 * u } else { 50.0 * u }, d, gap, u, false) { f.hall.no_what = H_ANSWER
+        f.hall.no_why = 0 }
+    let b = if phone { rect(r.right() - 176.0 * u, r.foot() - 42.0 * u, 176.0 * u, 42.0 * u) } else { rect(r.right() - 220.0 * u, r.foot() - 78.0 * u, 220.0 * u, 58.0 * u) }
+    if pen.button(ID_SOUL + 460, b, "Find a match", B_MAIN, true) { arrive(mut f, AT_SEEK) }
+}
+/// Back and on through a list that is longer than the page.
+pub fn leaves(mut f: Front, mut pen: Pen, r: Rect, total: i32, rows: i32, u: f32) {
+    if total <= rows { return }
+    let last = (total - 1) / rows * rows
+    for i in 0..2 { let id = ID_SOUL + 470 + i
+        let can = if i == 0 { f.first > 0 } else { f.first < last }
+        let c = if i == 0 { rect(r.x, r.y, r.h * 1.3, r.h) } else { rect(r.right() - r.h * 1.3, r.y, r.h * 1.3, r.h) }
+        if pen.button(id, c, "", B_QUIET, can) || pen.wheel != 0 && can && (pen.wheel > 0) == (i == 1) && f.sheet == SHEET_NONE { f.first = max(0, min(last, f.first + if i == 0 { 0 - rows } else { rows })) }
+        let e = if i == 0 { -1.0 } else { 1.0 }
+        let s = r.h * 0.17
+        let ink = if can { GOLD_LIGHT } else { thin(FAINT, 0.6) }
+        for q in 0..2 { let h = if q == 0 { 0.0 - s } else { s }
+            pen.wire(c.mid_x() + e * s * 0.6, c.mid_y(), c.mid_x(), c.mid_y() + h * 0.55, c.mid_x() - e * s * 0.6, c.mid_y() + h, r.h * 0.065, ink, ink, 0.2, 1.0) } }
+    let a = f.first + 1
+    let b = min(f.first + rows, total)
+    let phone = pen.phone
+    pen.text(r.mid_x(), r.mid_y() + 5.0 * u, plain(if phone { 13.0 * u } else { 18.0 * u }, tint(0xc9c0dcu32, 1.0)).middle(), "{a} to {b} of {total}")
+}
+/// One name: the star, the badge, what they do, and up to two things to do about it.
+fn row(mut f: Front, mut pen: Pen, l: Link, r: Rect, k: i32, u: f32) {
+    let phone = pen.phone
+    let s = f.hall.souls[k.to_usize()]
+    let id = ID_SOUL + (k % 50) * 8
+    let away = (s.bits & SOUL_AWAY) != 0
+    let guest = (s.bits & SOUL_GUEST) != 0
+    let hushed = (s.bits & SOUL_HUSHED) != 0
+    let both = (s.bits & (SOUL_MINE | SOUL_THEIRS)) == (SOUL_MINE | SOUL_THEIRS)
+    let warm = if both { 0.16 } else { 0.07 }
+    let ink = if both { tint(0xf2c878u32, 1.0) } else { tint(0x8c7ad8u32, 1.0) }
+    pen.fill(r, 9.0, all_corners(C_CUT), thin(ink, warm), thin(ink, warm * 0.4))
+    let y = r.mid_y()
+    let dim = if away { 0.50 } else { 1.0 }
+    // the star
+    let sx = r.x + if phone { 21.0 * u } else { 30.0 * u }
+    if !guest && f.hall.signed { let mine = (s.bits & SOUL_MINE) != 0
+        let h = pen.heat(id, false)
+        let on = pen.warm(id + 1000000, mine, 12.0)
+        let size = if phone { 11.0 * u } else { 13.0 * u }
+        if on > 0.02 || h > 0.02 { pen.glow(sx, y, size * 5.0, size * 5.0, thin(tint(0xffc860u32, 1.0), 0.32 * max(on, h * 0.6))) }
+        star(mut pen, sx, y, size * (1.0 + 0.12 * h), mingle(thin(QUIET, 0.75), tint(0xffd76au32, 1.0), max(on, h * 0.5)), on)
+        pen.spot(id, around(sx, y, if phone { 42.0 * u } else { 52.0 * u }, r.h))
+        if pen.clicked == id { f.hall.star(s.pid, !mine) } } else if (s.bits & SOUL_THEIRS) != 0 { star(mut pen, sx, y, 11.0 * u, thin(QUIET, 0.6), 0.0) }
+    pen.fade = dim
+    let bx = r.x + if phone { 60.0 * u } else { 88.0 * u }
+    if guest { medal(mut pen, bx, y, min(r.h, 60.0 * u) * 0.32, -1, thin(GOLD, 0.7), GOLD_DEEP, 0.0, 0.0, 0.0)
+        pen.gem(bx, y, r.h * 0.20, r.h * 0.26, 0.4, tint(0xb9aee0u32, 1.0), tint(0x3a2f70u32, 1.0), CLEAR, CLEAR) } else { badge(mut pen, bx, y, min(r.h * 1.02, 62.0 * u), s.rating, -1.0) }
+    let nx = r.x + if phone { 90.0 * u } else { 132.0 * u }
+    let name = strong(if phone { 15.0 * u } else { 22.0 * u }, if both { GOLD_LIGHT } else { CREAM })
+    let small = plain(if phone { 11.5 * u } else { 18.0 * u }, tint(0xb9b0ccu32, 1.0))
+    let what = if hushed { "You hear nothing from them".to_string() } else { doing_words(s) }
+    if phone { soul_name(mut pen, nx, y - 1.0 * u, name, s.name, 190.0 * u)
+        pen.tight(nx, y + 14.0 * u, small, what, 210.0 * u); } else { soul_name(mut pen, nx, y + 7.0 * u, name, s.name, 240.0 * u)
+        if !guest { let rank = rank_name(rank_of(s.rating))
+            let v = s.rating
+            pen.text(nx + 256.0 * u, y + 6.0 * u, plain(18.0 * u, mingle(rank_ink(rank_of(s.rating)), CREAM, 0.35)), "{rank}, {v}") } else { pen.text(nx + 256.0 * u, y + 6.0 * u, small, "Guest") }
+        pen.tight(nx + 440.0 * u, y + 6.0 * u, small, what, 270.0 * u); }
+    pen.fade = 1.0
+    if away { return }
+    let bh = min(r.h - 4.0 * u, if phone { 38.0 * u } else { 42.0 * u })
+    let bw = if phone { 78.0 * u } else { 124.0 * u }
+    let mut x = r.right() - 8.0 * u - bw
+    if hushed { if pen.button(id + 1, rect(x - bw * 0.4, y - bh * 0.5, bw * 1.4, bh), "Hear them again", B_QUIET, true) { f.hall.hush(s.pid, false) }
+        return }
+    let room = l.lobby.me >= 0 && l.wire != WIRE_NONE && !l.lobby.made
+    let asked = f.invited == s.pid && f.invited_t > 0.0
+    if pen.button(id + 1, rect(x, y - bh * 0.5, bw, bh), if asked { "Asked" } else { "Invite" }, B_QUIET, !asked) { f.hall.invite(s.pid, !room)
+        f.invited = s.pid
+        f.invited_t = 12.0 }
+    x -= bw + 8.0 * u
+    let join = (s.bits & SOUL_JOIN) != 0
+    if (join || (s.bits & SOUL_WATCH) != 0) && pen.button(id + 2, rect(x, y - bh * 0.5, bw, bh), if join { "Join them" } else { "Watch" }, B_QUIET, true) { f.hall.watch(s.pid) }
+}
+/// A star of five points. `full`: how much of it is filled.
+fn star(mut pen: Pen, x: f32, y: f32, r: f32, c: vec4, full: f32) {
+    let mut px = x
+    let mut py = y - r
+    for i in 1..11 { let a = i.to_f32() * 0.62832
+        let d = if i % 2 == 0 { r } else { r * 0.42 }
+        let nx = x + sine(a) * d
+        let ny = y - cosine(a) * d
+        if full > 0.02 { pen.wire(x, y, (x + nx) * 0.5, (y + ny) * 0.5, nx, ny, r * 0.62, thin(c, full), thin(c, full), 0.0, if i % 2 == 0 { 0.9 } else { 0.0 }) }
+        pen.rule(px, py, nx, ny, max(r * 0.16, 1.4), c, c)
+        px = nx
+        py = ny } }

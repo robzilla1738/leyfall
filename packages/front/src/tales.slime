@@ -1,0 +1,50 @@
+//! What the pages of the Hall say: ranks, lands, what somebody does, how a match counted, and why something cannot be.
+use sim.*
+use net.*
+use hud.{clock_text}
+
+pub fn rank_name(r: i32) -> str { match r { 0 => "Ember", 1 => "Spark", 2 => "Lantern", 3 => "Beacon", 4 => "Bloom", 5 => "Starfall", _ => "Heartwell" } }
+/// THE NAMES OF THE LANDS, by number: 0 to 2, and 3 for any of them.
+pub fn land_name(n: i32) -> str { match n { 0 => "The Veilwood", 1 => "The Cinder Crown", 2 => "The Pale Reach", _ => "Any land" } }
+pub fn land_words(n: i32) -> str { match n { 0 => "Old trees, soft light, and deep grass.", 1 => "Warm ash, and rivers that glow.", 2 => "Snow, still air, and pale ice.", _ => "Wherever a match is found first." } }
+
+/// How long something took, in words.
+pub fn span(secs: i32) -> String { let m = secs / 60
+    let h = m / 60
+    let r = m % 60
+    if m < 1 { return "less than a minute".to_string() }
+    if h < 1 { "{m} min" } else if h < 100 { "{h} h {r} min" } else { "{h} h" } }
+pub fn ago(minutes: i32) -> String { let h = minutes / 60
+    let d = h / 24
+    if minutes < 2 { return "just now".to_string() }
+    if h < 1 { "{minutes} min ago" } else if h < 24 { "{h} h ago" } else if d == 1 { "yesterday".to_string() } else { "{d} days ago" } }
+pub fn part_of(a: i32, b: i32) -> i32 { if b <= 0 { 0 } else { (a.to_f32() / b.to_f32() * 100.0 + 0.5).trunc_i32() } }
+/// What somebody in the list does.
+pub fn doing_words(s: Soul) -> String { let m = s.minutes
+    if (s.bits & SOUL_AWAY) != 0 { return "Not here now".to_string() }
+    match s.doing { DO_LOOKING => "Looking for a match".to_string(), DO_CHOOSING => "In a room, choosing".to_string(), DO_PLAYING => if m < 1 { "In a match that has just begun".to_string() } else { "In a match for {m} min" },
+        DO_WATCHING => "Watching a match".to_string(), DO_ALONE => "Playing against bots".to_string(), _ => "In the menus".to_string() } }
+
+pub fn rated_head(how: i32) -> str { match how { RATED_YES => "", RATED_LEFT => "Lost by leaving", RATED_GUEST => "Your rank could begin here", _ => "Your rank stays as it is" } }
+pub fn rated_words(how: i32) -> str { match how { RATED_SHORT => "The match was too short to count.", RATED_ONE_SIDE => "There was nobody but bots on one side.", RATED_QUARREL => "The players did not agree how it ended.",
+    RATED_FRIENDS => "Rooms among friends are for fun. It is in your book.", RATED_GUEST => "Sign in, and your matches count from now on.", _ => "" } }
+
+/// Why the Hall said no, in words for whoever asked.
+pub fn nay_words(what: i32, why: i32) -> str { match why {
+    NAY_FAST => "That was a little fast. Wait a moment.",
+    NAY_TAKEN => "Somebody has that name already.",
+    NAY_FORBIDDEN => "That name is not to be had.",
+    NAY_LETTERS => "A name has 2 to 16 letters.",
+    NAY_WAIT => "A name can be changed once an hour.",
+    NAY_ACCOUNT => "For that you both need to be signed in.",
+    NAY_AWAY => if what == H_ANSWER { "That invitation is over." } else { "They have just gone." },
+    NAY_NOT_NOW => match what { H_LOOK => "Not everybody in your party is back from the last match.", H_WATCH => "That match cannot be watched.", H_INVITE => "Open a room first, then invite them into it.", _ => "Not just now. Try again in a moment." },
+    NAY_TOKEN => "Your sign-in was not accepted. Sign in again.",
+    NAY_FULL => if what == H_STAR { "You have as many friends as the book can hold." } else { "A party has room for five." },
+    _ => "They play a newer or older build than you. Load the page again." } }
+
+test "spans and shares read well" {
+    assert span(59) == "less than a minute" && span(3599) == "59 min" && span(7260) == "2 h 1 min"
+    assert ago(1) == "just now" && ago(59) == "59 min ago" && ago(1500) == "yesterday" && ago(5000) == "3 days ago"
+    assert part_of(1, 3) == 33 && part_of(2, 3) == 67 && part_of(5, 0) == 0
+}

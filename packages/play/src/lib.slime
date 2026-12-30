@@ -9,7 +9,7 @@ use sim.ground.{room_at, seek}
 use view.*
 use pane.*
 use hud.*
-use net.{Link, Lobby, WIRE_NONE, PHASE_OVER}
+use net.{Link, Lobby, Hall, tally_of, WIRE_NONE, PHASE_OVER}
 use front.*
 use audio.names.{N_OPEN, N_CLOSE}
 pub mod gallery
@@ -105,6 +105,11 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
 }
 fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
     g.link.hear(post)
+    g.front.hall.hear(post)
+    g.front.hall.pass(dt)
+    if g.front.hall.kept_n > 0 { let kept = g.front.hall.take_kept()
+        recall_wishes(mut g.desk, kept.as_slice())
+        recall(mut g.front, kept.as_slice()) }
     let alone = g.link.wire == WIRE_NONE
     listen(mut g.front, mut g.pen, mut g.link, mut g.desk)
     let playing = g.front.page == AT_MATCH
@@ -129,13 +134,13 @@ fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
         g.front.past.note(g.world)
         if !g.link.hurry { notice(mut g.stage, g.world, g.seat, mut g.deck)
             hear_of(mut g.desk, g.world, g.seat) } }
-    g.link.over(g.world.winner)
+    if g.world.winner >= 0 { g.link.over_with(tally_of(g.world)) }
     if g.link.lobby.phase == PHASE_OVER { afterwards(mut g, dt) }
     follow(mut g.front, mut g.link, g.world, g.frozen, dt)
     let mut k = dress(mut g.front, g.link, mut g.world, mut g.stage, mut g.deck, dt)
     if g.front.page == AT_LOAD { curtain(mut g.stage, mut g.deck, wide, high)
         show(mut g.front, mut g.pen, mut g.link, mut g.desk, mut g.stage.ear, g.world, mut g.deck)
-        mail(mut g.link, mut g.deck)
+        mail(mut g.link, mut g.front.hall, mut g.deck)
         pointer(g.desk, g.world, mut g.pen, g.seat, mut g.deck)
         g.pen.send(mut g.deck)
         return }
@@ -150,6 +155,7 @@ fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
     veil(g.front, mut g.pen)
     if g.front.page == AT_MATCH { glass(mut g.desk, g.world, g.stage, mut g.pen, mut g.deck, g.seat, k, alone)
         overlay(mut g.front, mut g.pen, g.link, g.world, !covered(g.desk))
+        callers(mut g.front, mut g.pen)
         if g.desk.asking { g.desk.asking = false
             g.front.sheet = SHEET_HOW }
         sheets(mut g.front, mut g.pen, mut g.desk, mut g.deck)
@@ -157,7 +163,7 @@ fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
         if g.desk.leaving { g.desk.leaving = false
             sound_hush(mut g.deck)
             quit(mut g.front, mut g.link) } } else { show(mut g.front, mut g.pen, mut g.link, mut g.desk, mut g.stage.ear, g.world, mut g.deck) }
-    mail(mut g.link, mut g.deck)
+    mail(mut g.link, mut g.front.hall, mut g.deck)
     pointer(g.desk, g.world, mut g.pen, g.seat, mut g.deck)
     if g.stage.bare & 4 == 0 { g.pen.send(mut g.deck) }
     glass_heard(mut g.stage.ear, g.pen.hot, g.pen.clicked, mut g.deck)
@@ -182,8 +188,8 @@ fn afterwards(mut g: Game, dt: f32) {
         step(mut g.world, none)
         notice(mut g.stage, g.world, g.seat, mut g.deck) } }
 
-/// Hands to the page what the link wants to say to it and through it.
-fn mail(mut l: Link, mut d: Deck) {
+/// Hands to the page what the link and the Hall want to say to it and through it.
+fn mail(mut l: Link, mut h: Hall, mut d: Deck) {
     let mut i = 0
     while i < l.out_n { let n = l.out[i.to_usize()].to_i32()
         let at = d.room(n)
@@ -192,6 +198,14 @@ fn mail(mut l: Link, mut d: Deck) {
         i += n + 1 }
     for k in 0..l.ask_n / 2 { d.ask(l.asks[(k * 2).to_usize()], l.asks[(k * 2 + 1).to_usize()]) }
     l.sent()
+    i = 0
+    while i < h.out_n { let n = h.out[i.to_usize()].to_i32()
+        let at = d.room(n)
+        if at >= 0 { for k in 0..n { d.word(at + k, h.out[(i + 1 + k).to_usize()]) }
+            d.post(at, n) }
+        i += n + 1 }
+    for k in 0..h.ask_n / 2 { d.ask(h.asks[(k * 2).to_usize()], h.asks[(k * 2 + 1).to_usize()]) }
+    h.sent()
 }
 
 // ---------------------------------------------------------------- for tools/nettest.mjs

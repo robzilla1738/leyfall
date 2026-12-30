@@ -4,15 +4,15 @@
 //   page served by the relay, or ?relay=wss://...   a WebSocket to the relay
 //   page opened as a file or inside another page, or ?relay=tabs   other tabs of this browser; the page that opens the room keeps it, in a worker
 //   ?room=BCDFG                                     joins at once; ?room=new opens a room at once
-const PROTOCOL = 1
-const TO = {HELLO:1, BEAT:16}, FROM = {ROOM:1, NO:5, BEAT:6, WIRE:8}
+const PROTOCOL = 2
+const TO = {HELLO:1, BEAT:16, TOKEN:18}, FROM = {ROOM:1, NO:5, BEAT:6, WIRE:8}
 const WIRE = {ALONE:0, CALLING:1, ROOM:2, LOST:3}
 const NO = {ROOM:1, READY:7, CLOSED:8, RELAY:9, LINE:10}
 const SIGNS = 'BCDFGHJKLMNPQRSTVWXZ'
 export const roomText = code => { let v = code - 1, t = ''; for (let i = 0; i < 5; i++) { t = SIGNS[v % 20] + t; v = Math.floor(v / 20) } return t }
 export const roomNumber = text => /^[bcdfghjklmnpqrstvwxz]{5}$/i.test(text) ? [...text.toUpperCase()].reduce((v, c) => v * 20 + SIGNS.indexOf(c), 0) + 1 : 0
 
-export function room({deliver, page = globalThis.location, program = id => bytes(id), boxes = globalThis}) {
+export function room({deliver, page = globalThis.location, program = id => bytes(id), boxes = globalThis, token = null}) {
   const query = new URLSearchParams(page.search)
   let state = WIRE.ALONE, want = null, line = null, tries = 0, since = 0, again = 0, quiet = 0, words = 0, rtt = 0, build = 0
 
@@ -42,6 +42,8 @@ export function room({deliver, page = globalThis.location, program = id => bytes
         b.setUint8(0, TO.HELLO); b.setUint8(1, PROTOCOL)
         ;[mark(), me[0], me[1], old[0], old[1], want.code].forEach((v, i) => b.setUint32(2 + i * 4, v, true))
         mine.send(new Uint8Array(b.buffer))
+        // whoever is signed in shows it to a room of the game's own Worker and to no other
+        if (token && relay() === page.origin.replace(/^http/, 'ws') + '/ws') token().then(t => { if (t && line === mine) mine.send(Uint8Array.from([TO.TOKEN, ...new TextEncoder().encode(t)])) })
       },
       hear(b) { if (line === mine) hear(b) },
       closed(why) { if (line === mine) broke(why) },
@@ -170,6 +172,8 @@ export function room({deliver, page = globalThis.location, program = id => bytes
   if (start) setTimeout(() => start === 'new' ? api.join(0, true) : api.join(roomNumber(start)))
   const api = {
     state:() => state,
+    /// For web/hall.mjs: the secret of this page, and which game this is.
+    me:() => me, mark,
     /// Who can meet here: 0 everyone over a relay, 1 only tabs of this browser, 2 nobody.
     lonely:() => relay() ? 0 : sealed() ? 2 : 1,
     send(b) { if (state === WIRE.ROOM) line?.send(b) },

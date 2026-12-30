@@ -1,0 +1,61 @@
+//! Between the pages and the Hall: what it wants of this page is done here, and it is told what the player does.
+use sim.*
+use net.*
+use crate.state.*
+use crate.badge.{begin_call}
+
+/// Call it once a picture, after the page has been found.
+pub fn attend(mut f: Front, mut l: Link, w: World, dt: f32) {
+    f.rose += dt
+    f.invited_t = max(f.invited_t - dt, 0.0)
+    if w.winner < 0 { f.solo_told = false }
+    if !f.hall.here() { return }
+    let inside = l.lobby.me >= 0
+    let away = l.wire != WIRE_NONE
+    // an account has its name in the Hall, and it is the same wherever it is shown
+    if f.hall.awake() && f.hall.signed && f.hall.name.n > 0 && !same_name(my_name(f), f.hall.name) { let n = f.hall.name
+        f.name.n = 0
+        for i in 0usize..n.n.to_usize() { let _ = f.name.takes(n.c[i]) }
+        if inside && away { l.name(n) }
+        f.save = true }
+    if f.naming && f.call_wait && f.hall.no_what != H_NAME && f.hall.name.n == f.call.n && !f.hall.unnamed { let mut same = true
+        for i in 0usize..f.hall.name.n.to_usize() { if f.hall.name.c[i] != f.call.c[i] { same = false } }
+        if same { f.naming = false
+            f.field = FIELD_NONE } }
+    // on the page for friends an account's name is changed the same way
+    if f.field == FIELD_NAME && f.hall.signed && f.hall.awake() && f.page == AT_FRIENDS { begin_call(mut f, f.touch) }
+    // somebody new is asked once what the others should call them
+    if f.hall.awake() && f.hall.signed && f.hall.unnamed && f.asked_pid != f.hall.pid && outside(f.page) && f.t > 0.4 && f.hall.key != KEY_ASKING { f.asked_pid = f.hall.pid
+        begin_call(mut f, f.touch) }
+    // whoever goes into a room or plays alone looks no more
+    if f.hall.seeks && inside && f.hall.leads() { f.hall.stop() }
+    if f.hall.found != 0 { let room = f.hall.found
+        f.hall.found = 0
+        f.next_room = 0
+        if inside || away { quit(mut f, mut l) }
+        f.trouble = 0
+        l.join(room)
+        arrive(mut f, AT_FOUND) }
+    if f.hall.go != 0 { let room = f.hall.go
+        f.hall.go = 0
+        // a place in a match with others is not left for it: the way there is kept for later
+        let busy = inside && away && l.lobby.phase == PHASE_PLAY && l.lobby.seat() >= 0
+        if busy { f.next_room = room } else if !(inside && l.lobby.code == room) { visit(mut f, mut l, room) } }
+    // a match against bots goes into the book, once
+    if inside && !away && w.winner >= 0 && !f.solo_told { f.solo_told = true
+        let i = max(l.lobby.seat(), 0)
+        let s = w.seats[i.to_usize()]
+        // THE LAND of a match alone, once `Setup` has one
+        f.hall.solo_over(s.champ, 0, w.winner == i / 5, w.clock.trunc_i32(), s.kills, s.deaths, s.assists) }
+    let what = if f.page == AT_FOUND { DO_CHOOSING } else if !inside { DO_MENU } else if !away { DO_ALONE } else if l.lobby.phase == PHASE_LOBBY { DO_CHOOSING } else if l.lobby.phase == PHASE_PLAY { if l.lobby.seat() < 0 { DO_WATCHING } else { DO_PLAYING } } else if l.lobby.made { DO_MENU } else { DO_CHOOSING }
+    if f.page != AT_FOUND || inside { f.hall.does(what, if what == DO_MENU || what == DO_ALONE { 0 } else { l.lobby.code }) }
+    let name = my_name(f)
+    f.hall.called(name)
+}
+/// Into the room of somebody else, from wherever one is.
+pub fn visit(mut f: Front, mut l: Link, room: i32) {
+    if l.lobby.me >= 0 || l.wire != WIRE_NONE { quit(mut f, mut l) }
+    f.next_room = 0
+    f.trouble = 0
+    l.join(room)
+    arrive(mut f, AT_FRIENDS) }

@@ -27,6 +27,13 @@ mod results
 mod learn
 mod phone
 mod slate
+pub mod tales
+mod badge
+mod seek
+mod souls
+mod tops
+mod you
+mod gate
 use bits.{shade, ID_WISHES, ID_BLOCK}
 
 const LAST_LOOK: f32 = 5.5         // seconds one watches the Heartwell break
@@ -38,16 +45,20 @@ pub fn follow(mut f: Front, mut l: Link, w: World, held: bool, dt: f32) {
     let inside = l.lobby.me >= 0
     let over = w.winner >= 0 && l.playing || inside && l.lobby.phase == PHASE_OVER
     f.over_t = if f.page == AT_MATCH && over && !held { f.over_t + dt } else { 0.0 }
-    if inside && f.hall != l.lobby.code { f.hall = l.lobby.code
+    if inside && f.last_room != l.lobby.code { f.last_room = l.lobby.code
         enter(mut f, mut l) }
-    if !inside { f.hall = 0 }
+    if inside { f.made = l.lobby.made } else { f.last_room = 0 }
+    // a match was found: its faces stay a moment, also while the way there is still being found
+    let meets = f.page == AT_FOUND && f.t < seek.met_long(f)
+    let lost = l.trouble != 0 || l.wire == WIRE_LOST
     let mut to = f.page
     if held { to = AT_MATCH } else if f.ready < 1.0 { to = AT_LOAD } else if inside {
         let phase = l.lobby.phase
-        if phase == PHASE_LOBBY { if f.page != AT_RESULT || !f.reading { to = AT_CHOOSE } } else if phase == PHASE_PLAY && l.have == 0 && l.lobby.count > 0 { to = AT_FACES } else if f.page != AT_RESULT { to = if f.over_t > LAST_LOOK { AT_RESULT } else { AT_MATCH } } } else if l.wire == WIRE_CALLING { to = AT_FRIENDS } else if f.page != AT_TITLE && f.page != AT_FRIENDS { to = if l.trouble != 0 || l.wire == WIRE_LOST || f.page == AT_LOAD && f.trouble != 0 { AT_FRIENDS } else { AT_TITLE } }
+        if meets && !(phase == PHASE_PLAY && l.lobby.count > 0) { to = AT_FOUND } else if phase == PHASE_LOBBY { if f.page != AT_RESULT || !f.reading { to = AT_CHOOSE } } else if phase == PHASE_PLAY && l.have == 0 && l.lobby.count > 0 { to = AT_FACES } else if f.page != AT_RESULT { to = if f.over_t > LAST_LOOK { AT_RESULT } else { AT_MATCH } } } else if f.page == AT_FOUND { if lost || l.wire == WIRE_NONE && f.t > 1.5 { to = AT_SEEK } } else if l.wire == WIRE_CALLING { to = AT_FRIENDS } else if !outside(f.page) { to = if l.trouble != 0 || l.wire == WIRE_LOST || f.page == AT_LOAD && f.trouble != 0 { AT_FRIENDS } else { AT_TITLE } }
     if to != f.page { arrive(mut f, to) }
     if l.trouble != 0 && f.page != AT_MATCH { f.trouble = l.trouble
         l.trouble = 0 }
+    if !held && f.page != AT_LOAD { gate.attend(mut f, mut l, w, dt) }
 }
 /// Into a room just now: say who one is and what one would like to play.
 fn enter(mut f: Front, mut l: Link) {
@@ -66,12 +77,23 @@ pub fn show(mut f: Front, mut pen: Pen, mut l: Link, mut d: Desk, mut ear: Ear, 
         AT_CHOOSE => { if pen.phone { phone.choose.choose(mut f, mut pen, mut l, mut deck) } else { choose.choose(mut f, mut pen, mut l, mut deck) } }
         AT_FACES => { faces.versus(mut f, mut pen, l, mut deck) }
         AT_RESULT => { if pen.phone { phone.results.results(mut f, mut pen, mut l, w) } else { results.results(mut f, mut pen, mut l, w) } }
+        AT_SEEK => { seek.seek(mut f, mut pen) }
+        AT_PLAYERS => { souls.souls(mut f, mut pen, l) }
+        AT_YOU => { you.you(mut f, mut pen) }
+        AT_BEST => { tops.tops(mut f, mut pen) }
+        AT_FOUND => { seek.found(mut f, mut pen, l) }
         _ => {}
     }
-    if f.page != AT_LOAD { score_menu(mut ear, if f.page == AT_CHOOSE || f.page == AT_FACES { 1 } else { 0 }, pen.dt, mut deck) }
+    if f.page != AT_LOAD && f.hall.here() { if f.page == AT_CHOOSE { seek.clock(mut pen, l) }
+        badge.waiting(mut f, mut pen)
+        badge.callers(mut f, mut pen, false)
+        badge.ask_call(mut f, mut pen) }
+    if f.page != AT_LOAD { score_menu(mut ear, if f.page == AT_CHOOSE || f.page == AT_FACES || f.page == AT_FOUND { 1 } else { 0 }, pen.dt, mut deck) }
     sheets(mut f, mut pen, mut d, mut deck)
     keep(mut f, mut deck)
 }
+/// An invitation reaches one in a match too.
+pub fn callers(mut f: Front, mut pen: Pen) { if f.hall.here() { badge.callers(mut f, mut pen, true) } }
 /// How to play and the settings lie over whatever is open, the match too.
 pub fn sheets(mut f: Front, mut pen: Pen, mut d: Desk, mut deck: Deck) {
     let sw = pen.w

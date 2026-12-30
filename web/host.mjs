@@ -150,7 +150,7 @@ const hold = {
   /// Looks at the page anew: how large the picture is in points, and how much of each side (left, top, right, bottom) a notch or a bar takes.
   look() {
     const r = edge.getBoundingClientRect(), c = getComputedStyle(edge), [l, t, right, b] = ['Left', 'Top', 'Right', 'Bottom'].map(s => parseFloat(c['padding' + s]) || 0)
-    if (performance.now() < hold.still && r.width === hold.wide) return
+    if ((performance.now() < hold.still || api.hall?.open()) && r.width === hold.wide) return
     hold.wide = r.width
     hold.lies = inHand && hold.touch && r.height > r.width
     // what the page itself writes lies the same way
@@ -256,6 +256,7 @@ function input() {
     rolled -= n
   }, {passive:false})
   addEventListener('keydown', e => {
+    if (api.hall?.open()) return      // Clerk's window has the keys
     if ((e.ctrlKey || e.metaKey) && e.keyCode !== 17) {
       // Ctrl with Q W E R raises an ability (browsers keep Ctrl+W for themselves; Shift does the same). The rest is the browser's.
       if (e.ctrlKey && [81, 87, 69, 82].includes(e.keyCode)) { if (!e.repeat) put(1, e.keyCode); e.preventDefault() }
@@ -266,8 +267,8 @@ function input() {
     if ([8, 9, 18, 32, 37, 38, 39, 40, 112, 114, 191].includes(e.keyCode)) e.preventDefault()
     api.touched?.()
   })
-  addEventListener('paste', e => { for (const c of (e.clipboardData?.getData('text') ?? '').slice(0, 120)) put(6, c.codePointAt(0)) })
-  addEventListener('keyup', e => put(2, e.keyCode))
+  addEventListener('paste', e => { if (!api.hall?.open()) for (const c of (e.clipboardData?.getData('text') ?? '').slice(0, 120)) put(6, c.codePointAt(0)) })
+  addEventListener('keyup', e => { if (!api.hall?.open()) put(2, e.keyCode) })
   // A page around this one may take the focus while a thumb walks: that thumb is still there.
   addEventListener('blur', () => { if (busy() && !document.hidden) return; put(7, 0); drop() })
   // The picture now has `k` pixels where it had one: what lies in pixels moves along.
@@ -414,14 +415,16 @@ async function launch() {
   x.boot(state, kept.at, past.length, seed)
   const audio = await sound(bundle).catch(e => { console.warn('No sound:', e); return null })
   api.touched = () => audio?.wake()
-  const net = room({deliver:words => inbox.push(words)})
+  const net = room({deliver:words => inbox.push(words), token:() => door.token()})
+  const door = api.hall = hall({deliver:words => inbox.push(words), room:net, store, touch:() => hold.touch, focus:() => view.focus({preventScroll:true}), quiet:() => dispatchEvent(new Event('blur'))})
+  door.begin()
   function other(op, i, tape, f, slab) {
     switch (op) {
       case 20: audio?.play(tape[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4]); return i + 5
       case 21: audio?.mood(f.slice(i, i + 8)); return i + 8
-      case 22: net.send(slab(tape[i], tape[i + 1])); return i + 2
+      case 22: { const b = slab(tape[i], tape[i + 1]); (b[0] < 64 ? net : door).send(b); return i + 2 }
       case 23: { const c = ['default', 'pointer', 'none'][tape[i]] ?? 'default'; if (view.style.cursor !== c) view.style.cursor = c; return i + 1 }
-      case 24: { const b = slab(tape[i + 1], tape[i + 2]).slice(); store.write(tape[i], new Uint32Array(b.buffer)); return i + 3 }
+      case 24: { const b = slab(tape[i + 1], tape[i + 2]).slice(); const w = new Uint32Array(b.buffer); store.write(tape[i], w); door.kept(tape[i], w); return i + 3 }
       case 25: ask(tape[i], tape[i + 1] | 0); return i + 2
       case 26: write.tell(tape[i], ...f.slice(i + 1, i + 5)); return i + 5
     }
@@ -435,6 +438,7 @@ async function launch() {
     else if (what === 6) view.requestPointerLock?.()
     else if (what === 7) document.exitPointerLock?.()
     else if (what === 8) pace.show(a === 1)
+    else if (what >= 9 && what <= 12) door.ask(what)
   }
   // One frame. `size` is the picture in pixels, `scale` how large the interface should be.
   function frame(dt, w, h, scale, dry) {
@@ -460,7 +464,7 @@ async function launch() {
     gpu.play(pool(), tape(), tn, other, dry)
     write.done()
   }
-  Object.assign(api, {x, state, slice, gpu, hand, hold, frame, net, audio})
+  Object.assign(api, {x, state, slice, gpu, hand, hold, frame, net, audio, post:words => inbox.push(words)})
   if (harness) { // `only=none` makes nothing at all, for tools that never look at a picture
     if (query.get('only') === 'none') gpu.early = true; else await forge(gpu, v => { ready = v })
     begun(); ready = 1; api.ready = true; return

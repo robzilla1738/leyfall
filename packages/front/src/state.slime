@@ -1,7 +1,7 @@
 //! What the pages round a match remember, and how one gets from page to page.
 use kit.*
 use wire.*
-use sim.{World}
+use sim.{World, CHAMPS}
 use view.{Lens}
 use pane.*
 use net.*
@@ -15,6 +15,13 @@ pub const AT_CHOOSE: i32 = 3
 pub const AT_FACES: i32 = 4        // both sides face to face while the relay counts down
 pub const AT_MATCH: i32 = 5
 pub const AT_RESULT: i32 = 6
+pub const AT_SEEK: i32 = 7         // the Hall, see net.Hall: finding a match and waiting for it
+pub const AT_PLAYERS: i32 = 8      // who is here
+pub const AT_YOU: i32 = 9          // one's rank, one's matches, one's account
+pub const AT_BEST: i32 = 10
+pub const AT_FOUND: i32 = 11       // a match is found: who plays with whom
+/// Pages one can be on without being in a room.
+pub fn outside(page: i32) -> bool { page == AT_TITLE || page == AT_FRIENDS || page >= AT_SEEK && page <= AT_BEST }
 
 pub const SHEET_NONE: i32 = 0      // a page that lies over any other
 pub const SHEET_HOW: i32 = 1
@@ -24,6 +31,7 @@ pub const FIELD_NONE: i32 = 0      // where letters go
 pub const FIELD_NAME: i32 = 1
 pub const FIELD_CODE: i32 = 2
 pub const FIELD_TALK: i32 = 3
+pub const FIELD_CALL: i32 = 4      // the name of an account
 
 const KEPT_NAME: i32 = 2           // what the page keeps, see hud.keep_wishes
 const KEPT_CHOICE: i32 = 3
@@ -46,7 +54,7 @@ pub struct Front {
     pub trouble: i32, pub copied: f32, pub tip: i32, pub tip_wait: f32,
     pub over_t: f32, pub reading: bool, pub chart: i32,
     pub past: Past,
-    pub save: bool, pub counted: i32, pub hall: i32,        // the room one was last in, to say who one is once
+    pub save: bool, pub counted: i32, pub last_room: i32,   // the room one was last in, to say who one is once
     pub sat: i32,                               // the chair one was last on
     pub sure: f32,                              // seconds left in which a second click leaves the friends in the room
     pub behind: i32,                            // the tick from which a match is being caught up with, -1 when it is not
@@ -54,6 +62,17 @@ pub struct Front {
     pub read: i32,                              // what was tapped to read about it: a finger cannot rest on anything
     pub mates: bool, pub chats: bool,           // on a phone: both sides, or the talk, lie over the champions
     pub leaf: i32, pub board: i32,              // the page of How to play, and what the results show
+    pub hall: Hall,                             // the others: who is here, who one is, finding a match
+    pub made: bool,                             // the room one is or was last in was made by the Hall
+    pub next_room: i32, pub next_name: Name,    // where one wants to go after this match, 0 nowhere
+    pub naming: bool, pub call: Entry, pub call_sent: bool, pub call_wait: bool,       // the question what an account is called
+    pub first: i32, pub tale: i32,              // the first row that a list shows; whether one's book shows people (0) or bots (1)
+    pub erase_t: f32, pub erased_t: f32,        // seconds left in which a second click deletes everything; and since it is done
+    pub solo_told: bool, pub list_t: f32,
+    pub asked_pid: u32,                         // the account that has been asked what it is called
+    pub invited: u32, pub invited_t: f32,       // whom one has just invited
+    pub seek_land: i32,                         // the land one would like to play on, 3 any
+    pub rose: f32,                              // seconds since the results show what the match did to the rank
     pub paper: [vec4; 4], pub paper_on: [bool; 4], pub paper_n: i32,    // the fields of this picture, see `bits.paper`
 }
 pub fn open_front(mut f: Front, kept: [u32], seed: u32) {
@@ -71,15 +90,23 @@ pub fn open_front(mut f: Front, kept: [u32], seed: u32) {
     f.copied = 99.0
     f.spoke_t = 99.0
     f.tip = (seed % 12u32).to_i32()
+    f.hall.open()
+    f.call.most = 16
+    f.erased_t = 99.0
+    f.seek_land = ANY_LAND
+    recall(mut f, kept)
+}
+/// Takes what was kept, by this page or by the account.
+pub fn recall(mut f: Front, kept: [u32]) {
     let mut i = 0usize
     while i + 1usize < kept.len() { let key = kept[i].to_i32()
         let n = kept[i + 1usize].to_usize()
         let a = i + 2usize
-        if a + n > kept.len() { break }
-        if key == KEPT_NAME { for k in 0usize..n { let _ = f.name.takes(kept[a + k]) } }
-        if key == KEPT_CHOICE && n >= 3usize { f.pick = min(kept[a].to_i32(), 9)
-            f.bots = clamp(kept[a + 1usize].to_f32(), 1.0, 4.0).trunc_i32()
-            f.spell = min(kept[a + 2usize].to_i32(), 3) }
+        if n > kept.len() - a { break }
+        if key == KEPT_NAME && f.name.n == 0 { for k in 0usize..n { let _ = f.name.takes(kept[a + k]) } }
+        if key == KEPT_CHOICE && n >= 3usize { f.pick = min(min(kept[a], 99u32).to_i32(), CHAMPS - 1)
+            f.bots = clamp(min(kept[a + 1usize], 9u32).to_f32(), 1.0, 4.0).trunc_i32()
+            f.spell = min(kept[a + 2usize], 3u32).to_i32() }
         i = a + n }
 }
 /// Hands to the page what should be there next time.
@@ -116,6 +143,11 @@ pub fn arrive(mut f: Front, to: i32) {
     f.chats = false
     f.over_t = 0.0
     f.sure = 0.0
+    f.naming = false
+    f.erase_t = 0.0
+    f.first = 0
+    f.list_t = 0.0
+    f.rose = 0.0
     if to == AT_RESULT { f.reading = true
         f.chart = 0
         f.board = 0 }

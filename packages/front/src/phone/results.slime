@@ -10,6 +10,8 @@ use crate.bits.*
 use crate.slate.*
 use crate.results.{bests, chart}
 use crate.talk.{lines, bubble, chats}
+use crate.badge.{verdict, another}
+use crate.gate.{visit}
 
 pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
     let t = point(pen)
@@ -51,11 +53,18 @@ pub fn results(mut f: Front, mut pen: Pen, mut l: Link, w: World) {
     }
     let y = s.foot() - 48.0 * t
     let free = f.field == FIELD_NONE && f.sheet == SHEET_NONE && !f.chats
-    if pen.button(ID_RESULT + 1, rect(s.right() - 220.0 * t, y, 220.0 * t, 46.0 * t), if l.wire == WIRE_NONE { "Play again" } else if l.lobby.phase == PHASE_LOBBY { "Back to the others" } else { "Again with these friends" }, B_MAIN, true) || free && pen.hand.takes(KY_ENTER) { f.reading = false
+    if pen.button(ID_RESULT + 1, rect(s.right() - 220.0 * t, y, 220.0 * t, 46.0 * t), if l.wire == WIRE_NONE { "Play again" } else if l.lobby.made { "Find another" } else if l.lobby.phase == PHASE_LOBBY { "Back to the others" } else { "Again with these friends" }, B_MAIN, true) || free && pen.hand.takes(KY_ENTER) { f.reading = false
+        if l.lobby.made { another(mut f, mut l)
+            return }
         if l.lobby.phase == PHASE_OVER { l.again() } else if l.lobby.phase == PHASE_LOBBY { arrive(mut f, AT_CHOOSE) } }
     if l.wire != WIRE_NONE { bubble(mut pen, ID_SHEET + 2, rect(s.x + 182.0 * t, y + 2.0 * t, 42.0 * t, 42.0 * t), l.said_n > 0 && l.said[((l.said_n - 1) % 24).to_usize()].age < 8.0)
         if pen.clicked == ID_SHEET + 2 { f.chats = true }
         if !f.chats { lines(mut f, mut pen, l, rect(s.x + 234.0 * t, y - 4.0 * t, s.w - 464.0 * t, 52.0 * t), 12.5 * t, false) } }
+    // between the two buttons: how it counted, as long as nobody has something to say
+    if f.hall.here() && l.wire != WIRE_NONE && !f.chats { let fresh = l.said_n > 0 && l.said[((l.said_n - 1) % 24).to_usize()].age < 6.0
+        let c = rect(s.x + 234.0 * t, y - 2.0 * t, s.w - 464.0 * t, 48.0 * t)
+        if f.next_room != 0 { let to = f.next_room
+            if pen.button(ID_RESULT + 4, rect(c.right() - 130.0 * t, y, 130.0 * t, 46.0 * t), "To their room", B_QUIET, true) { visit(mut f, mut l, to) } } else if !fresh { verdict(mut f, mut pen, c, t * 0.74) } }
     let leave = pen.button(ID_RESULT + 2, rect(s.x, y, 172.0 * t, 46.0 * t), "Back to the title", B_QUIET, true)
     // a line begun while the Heartwell broke may still be ended here
     if f.chats || f.field == FIELD_TALK { chats(mut f, mut pen, l) }

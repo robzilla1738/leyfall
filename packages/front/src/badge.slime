@@ -1,0 +1,342 @@
+//! What the pages of the Hall share, and what the Hall lays over other pages: the badge of a rank, the head of a page, one's party, the corner on
+//! the title, the time one waits, invitations, and short words that go by themselves.
+use kit.*
+use pane.*
+use lore.*
+use net.*
+use hud.{clock_text}
+use crate.state.*
+use crate.bits.*
+use crate.slate.{point, safe, slate, way_back}
+use crate.tales.*
+
+pub const ID_HALL: i32 = 6000        // + page: the tabs. From 10 on the corner, 20 the time one waits, 30 answers, 40 the name, 50 the party
+pub const ID_SEEK: i32 = 6100
+pub const ID_YOU: i32 = 6200
+pub const ID_SOUL: i32 = 6300        // + row * 8 + what
+pub const ID_TOP: i32 = 6800
+
+pub fn rank_ink(r: i32) -> vec4 { match r { 0 => tint(0xe8743au32, 1.0), 1 => tint(0xffd24au32, 1.0), 2 => tint(0xffb25cu32, 1.0), 3 => tint(0x8fd8ffu32, 1.0), 4 => tint(0x9ae86au32, 1.0), 5 => tint(0xb79cffu32, 1.0), _ => tint(0xff9ad8u32, 1.0) } }
+fn rank_sign(r: i32) -> i32 { match r { 0 => SG_RUNE_EMBER, 1 => SG_MAGIC + 2, 2 => SG_MAGIC, 3 => SG_SPIRE, 4 => SG_MAGIC + 3, 5 => SG_MAGIC + 4, _ => SG_CROWN } }
+/// The sign of a rank about `(x, y)`, `s` high: a ring that fills on the way to the next one, and a stone above it for each rank below. `way` under 0: no ring.
+pub fn badge(mut pen: Pen, x: f32, y: f32, s: f32, rating: i32, much: f32) {
+    let r = rank_of(rating)
+    let c = rank_ink(r)
+    let b = s * 0.36
+    let cy = y + s * 0.05
+    pen.glow(x, cy, s * (1.5 + 0.10 * r.to_f32()), s * (1.5 + 0.10 * r.to_f32()), thin(c, 0.26 + 0.03 * r.to_f32()))
+    // two leaves of gold under it, wider with every rank
+    for i in 0..2 { let e = if i == 0 { -1.0 } else { 1.0 }
+        let far = b * (1.02 + 0.07 * r.to_f32())
+        pen.wire(x + e * b * 0.30, cy + b * 1.16, x + e * far * 0.94, cy + b * 0.90, x + e * far * 1.13, cy + b * 0.10, s * 0.070, GOLD_LIGHT, GOLD_DEEP, 0.4, 1.0) }
+    pen.fill(around(x, cy, b * 2.0, b * 2.0), b, all_corners(C_ROUND), mingle(deepen(c, 0.42), ENAMEL, 0.35), ENAMEL_PIT)
+    pen.glow(x, cy, b * 2.0, b * 2.0, thin(c, 0.40))
+    pen.sign(around(x, cy, b * 1.36, b * 1.36), rank_sign(r), WHITE)
+    pen.hoop(x, cy, b, max(s * 0.055, 1.6), 0.0, 1.0, GOLD_LIGHT, GOLD_DEEP, CLEAR, CLEAR)
+    if much >= 0.0 && s > 50.0 { pen.hoop(x, cy, b + s * 0.055, max(s * 0.030, 1.4), 0.0, rank_way(rating) * much, mingle(c, WHITE, 0.4), c, thin(FAINT, 0.35), CLEAR) }
+    if s > 26.0 { for i in 0..r { let a = (i.to_f32() - (r - 1).to_f32() * 0.5) * 0.42
+        let d = b + s * 0.115
+        pen.gem(x + sine(a) * d, cy - cosine(a) * d, s * 0.085, s * 0.115, 1.0, mingle(c, WHITE, 0.55), deepen(c, 0.7), GOLD_LIGHT, CLEAR) } }
+}
+/// How large things are on a page of the Hall: units to a hundredth of what they are on a screen of 1600 by 900.
+pub fn scale(pen: Pen) -> f32 { clamp(min(pen.h / 900.0, pen.w / 1600.0), 0.72, 1.4) }
+/// As high as a finger needs it, if it is a finger.
+pub fn tall(pen: Pen, h: f32) -> f32 { if pen.touch { max(h, 42.0 * pen.thumb) } else { h } }
+const NAMES: [str; 4] = ["Find a match", "Players", "You", "The best"]
+const PAGES: [i32; 4] = [AT_SEEK, AT_PLAYERS, AT_YOU, AT_BEST]
+/// The head of a page of the Hall: the way back, and the others beside it. Gives what is left for the page.
+pub fn hall_head(mut f: Front, mut pen: Pen) -> Rect {
+    shade(mut pen, 0.62, 0)
+    let free = f.field == FIELD_NONE && f.sheet == SHEET_NONE && !f.naming && f.erase_t <= 0.0
+    if pen.phone { let t = point(pen)
+        let s = safe(pen)
+        let out = way_back(mut pen, ID_HALL, "Back", free)
+        let from = s.x + 104.0 * t
+        let w = min((s.right() - from) / 4.0, 118.0 * t)
+        for i in 0..4 { let c = rect(s.right() - (4 - i).to_f32() * w, s.y, w - 4.0 * t, 40.0 * t)
+            hall_tab(mut f, mut pen, c, i, 16.0 * t) }
+        if out { arrive(mut f, AT_TITLE) }
+        return rect(s.x, s.y + 50.0 * t, s.w, s.h - 50.0 * t) }
+    let u = scale(pen)
+    let mid = pen.w * 0.5
+    let wide = 1240.0 * u
+    let out = back(mut pen, ID_HALL, "Back", free)
+    let w = 220.0 * u
+    let high = tall(pen, 54.0 * u)
+    pen.gloom(mid, 66.0 * u, 1200.0 * u, 190.0 * u, 0.6)
+    for i in 0..4 { hall_tab(mut f, mut pen, rect(mid + (i - 2).to_f32() * w + 6.0 * u, 42.0 * u, w - 12.0 * u, high), i, 25.0 * u) }
+    if out { arrive(mut f, AT_TITLE) }
+    let top = 42.0 * u + high + 32.0 * u
+    rect(mid - wide * 0.5, top, wide, pen.h - top - 40.0 * u)
+}
+fn hall_tab(mut f: Front, mut pen: Pen, r: Rect, i: i32, size: f32) { let to = PAGES[i.to_usize()]
+    let h = min(size / 0.42, r.h)
+    // while one looks for a match, the way back to it tells how long already
+    let looks = i == 0 && f.hall.seeks && f.page != AT_SEEK
+    let time = clock_text(f.hall.waited)
+    if looks { let beat = 0.16 + 0.10 * sine(pen.time * 3.0)
+        pen.glow(r.mid_x(), r.foot() - h * 0.5, r.w * 1.2, h * 1.7, thin(tint(0x60d0ffu32, 1.0), beat)) }
+    if pen.tab(ID_HALL + 1 + i, rect(r.x, r.foot() - h, r.w, h), if looks { "Looking, {time}" } else { NAMES[i.to_usize()].to_string() }, f.page == to) && f.page != to { arrive(mut f, to) }
+    pen.spot(ID_HALL + 1 + i, r) }
+
+/// Somebody's name, or what one is called who has none.
+pub fn soul_name(mut pen: Pen, x: f32, y: f32, l: Look, n: Name, w: f32) -> f32 { if n.n > 0 { write_name(mut pen, x, y, l, n, w) } else { pen.tight(x, y, l, "A guest", w) } }
+/// The Hall does not answer.
+pub fn closed(mut pen: Pen, r: Rect, u: f32) {
+    let c = around(r.mid_x(), r.y + r.h * 0.42, min(610.0 * u, r.w), 150.0 * u)
+    pen.note(c, tint(0x8fb8ffu32, 1.0))
+    turning(mut pen, c.x + 66.0 * u, c.mid_y(), 26.0 * u)
+    pen.text(c.x + 120.0 * u, c.mid_y() - 8.0 * u, strong(23.0 * u, CREAM), "The hall is closed for a moment")
+    pen.tight(c.x + 120.0 * u, c.mid_y() + 24.0 * u, plain(17.5 * u, tint(0xc9c0dcu32, 1.0)), "It opens again by itself. Bots are always up for a match.", c.w - 140.0 * u);
+}
+/// The five places of a party in a row that begins at `x`, `d` across each. True when one of the free ones was pressed.
+pub fn party_row(mut f: Front, mut pen: Pen, x: f32, y: f32, d: f32, gap: f32, u: f32, names: bool) -> bool {
+    let mut more = false
+    for i in 0..PARTY { let cx = x + d * 0.5 + i.to_f32() * (d + gap)
+        let k = i.to_usize()
+        let have = i < max(f.hall.mate_n, 1)
+        if have { let me = f.hall.mate_n < 1
+            let m = f.hall.mates[k]
+            badge(mut pen, cx, y, d, if me { f.hall.rating } else { m.rating }, -1.0)
+            if m.lead && !me { pen.sign(around(cx, y - d * 0.60, d * 0.34, d * 0.34), SG_FLAG, WHITE) }
+            if names { let l = strong(16.5 * u, if me || m.pid == f.hall.pid { GOLD_LIGHT } else { CREAM }).middle()
+                if me { let own = my_name(f)
+                    if own.n > 0 { write_name(mut pen, cx, y + d * 0.5 + 20.0 * u, l, own, d + gap - 6.0); } else { pen.text(cx, y + d * 0.5 + 20.0 * u, l, "You") } } else { soul_name(mut pen, cx, y + d * 0.5 + 20.0 * u, l, m.name, d + gap - 6.0); } } } else { let id = ID_HALL + 50 + i
+            let h = pen.heat(id, false)
+            let r = d * 0.34
+            pen.hoop(cx, y, r, 1.8, 0.0, 1.0, thin(GOLD, 0.55 + 0.45 * h), thin(GOLD, 0.35 + 0.65 * h), CLEAR, CLEAR)
+            if h > 0.02 { pen.glow(cx, y, d * 1.4, d * 1.4, thin(tint(0xffb860u32, 1.0), 0.30 * h)) }
+            let e = r * 0.42
+            let c = mingle(QUIET, GOLD_LIGHT, h)
+            pen.rule(cx - e, y, cx + e, y, 2.6 * max(u, 0.8), c, c)
+            pen.rule(cx, y - e, cx, y + e, 2.6 * max(u, 0.8), c, c)
+            if names { pen.text(cx, y + d * 0.5 + 20.0 * u, plain(15.5 * u, QUIET).middle(), "Invite") }
+            pen.spot(id, rect(cx - (d + gap) * 0.5, y - d * 0.5, d + gap, d + if names { 26.0 * u } else { 0.0 }))
+            if pen.clicked == id { more = true } } }
+    more
+}
+
+// ---------------------------------------------------------------- over other pages
+/// Who one is and who else is here, at the top right of the title.
+pub fn corner(mut f: Front, mut pen: Pen) {
+    if !f.hall.here() { return }
+    let phone = pen.phone
+    let u = if phone { point(pen) * 0.80 } else { scale(pen) }
+    let wide = if phone { 262.0 * u } else { 396.0 * u }
+    let high = if phone { 116.0 * u } else { 146.0 * u }
+    let s = if phone { safe(pen) } else { rect(0.0, 28.0 * u, pen.w - 34.0 * u, pen.h) }
+    let r = rect(s.right() - wide, s.y, wide, high)
+    let up = pen.warm(ID_HALL + 19, f.hall.door != DOOR_CALLING || f.hall.met > 0, 6.0)
+    if up < 0.02 { return }
+    pen.fade = up
+    pen.note(r, tint(0xa890ffu32, 1.0))
+    let line = if phone { 58.0 * u } else { 88.0 * u }
+    let a = rect(r.x, r.y, r.w, line)
+    let foot = rect(r.x, a.foot(), r.w, r.h - line)
+    pen.divide(r.x + 14.0 * u, a.foot(), r.w - 28.0 * u)
+    if f.hall.door == DOOR_SHUT || f.hall.door == DOOR_CALLING { turning(mut pen, a.x + 46.0 * u, a.mid_y(), 15.0 * u)
+        pen.tight(a.x + 78.0 * u, a.mid_y() + 6.0 * u, plain(if phone { 15.5 * u } else { 18.0 * u }, CREAM), if f.hall.door == DOOR_SHUT { "The hall is closed for a moment" } else { "Looking for the others" }, a.w - 92.0 * u);
+        pen.fade = 1.0
+        return }
+    if f.hall.signed { let id = ID_HALL + 10
+        let k = pen.heat(id, false)
+        if k > 0.02 { pen.glow(a.x + 50.0 * u, a.mid_y(), 130.0 * u, 110.0 * u, thin(tint(0xffb860u32, 1.0), 0.30 * k)) }
+        badge(mut pen, a.x + if phone { 36.0 } else { 52.0 } * u, a.mid_y(), if phone { 46.0 * u } else { 68.0 * u }, f.hall.rating, 1.0)
+        let x = a.x + if phone { 68.0 * u } else { 98.0 * u }
+        write_name(mut pen, x, a.mid_y() - if phone { 3.0 } else { 5.0 } * u, strong(if phone { 19.0 * u } else { 25.0 * u }, mingle(CREAM, GOLD_LIGHT, k)), f.hall.name, a.right() - x - 14.0 * u);
+        let rank = rank_name(rank_of(f.hall.rating))
+        let n = f.hall.rating
+        let l = plain(if phone { 15.5 * u } else { 18.0 * u }, mingle(rank_ink(rank_of(n)), CREAM, 0.35))
+        pen.write(x, a.mid_y() + if phone { 17.0 } else { 23.0 } * u, l, "{rank}, {n}");
+        pen.spot(id, a) } else { let busy = f.hall.key == KEY_BUSY || f.hall.key == KEY_ASKING || f.hall.key == KEY_IN
+        let bh = if phone { 44.0 * u } else { tall(pen, 50.0 * u) }
+        if pen.button(ID_HALL + 11, rect(a.x + 14.0 * u, a.mid_y() - bh * 0.5, a.w - 28.0 * u, bh), if f.hall.key == KEY_BUSY { "One moment" } else if f.hall.key == KEY_ASKING { "In the other window" } else if f.hall.key == KEY_IN { "Signing you in" } else { "Sign in" }, B_QUIET, !busy) { f.hall.sign_in() } }
+    // how many are here, and the best of them
+    let n = f.hall.online
+    let m = foot.mid_y() + 6.0 * u
+    let l = strong(if phone { 16.0 * u } else { 18.5 * u }, CREAM)
+    for i in 0..2 { let id = ID_HALL + 12 + i
+        let c = if i == 0 { rect(foot.x, foot.y, foot.w * 0.5, foot.h) } else { rect(foot.mid_x(), foot.y, foot.w * 0.5, foot.h) }
+        let k = pen.heat(id, false)
+        let look = strong(l.size, mingle(CREAM, GOLD_LIGHT, k)).middle()
+        if i == 0 { let beat = 0.6 + 0.4 * sine(pen.time * 2.2)
+            let tw = pen.wide(l, "{n} online")
+            pen.gem(c.mid_x() - tw * 0.5 - 6.0 * u, foot.mid_y(), 9.0 * u, 11.0 * u, beat, GOOD, deepen(GOOD, 0.4), CLEAR, thin(GOOD, 0.5))
+            pen.text(c.mid_x() + 8.0 * u, m, look, "{n} online") } else { pen.text(c.mid_x(), m, look, "The best") }
+        pen.spot(id, c) }
+    if pen.clicked == ID_HALL + 10 { arrive(mut f, AT_YOU) }
+    if pen.clicked == ID_HALL + 12 { arrive(mut f, AT_PLAYERS) }
+    if pen.clicked == ID_HALL + 13 { arrive(mut f, AT_BEST) }
+    pen.fade = 1.0
+}
+/// One looks for a match and does something else meanwhile: how long already, and the way back to it.
+pub fn waiting(mut f: Front, mut pen: Pen) {
+    let on = f.hall.seeks && (f.page == AT_TITLE || f.page == AT_FRIENDS)
+    let up = pen.warm(ID_HALL + 29, on, 9.0)
+    if up < 0.02 { return }
+    let u = if pen.phone { point(pen) * 0.80 } else { scale(pen) }
+    let r = rect(pen.w * 0.5 - 170.0 * u, (if pen.phone { safe(pen).foot() - 130.0 * u } else { 22.0 * u }) - 14.0 * (1.0 - up), 340.0 * u, 58.0 * u)
+    pen.fade = up
+    pen.note(r, tint(0x60d0ffu32, 1.0))
+    turning(mut pen, r.x + 36.0 * u, r.mid_y(), 14.0 * u)
+    let time = clock_text(f.hall.waited)
+    pen.text(r.x + 66.0 * u, r.mid_y() + 7.0 * u, strong(19.0 * u, CREAM), "Looking for a match")
+    pen.text(r.right() - 22.0 * u, r.mid_y() + 7.0 * u, strong(20.0 * u, GOLD_LIGHT).right(), time)
+    pen.spot(ID_HALL + 20, r)
+    if on && pen.clicked == ID_HALL + 20 { arrive(mut f, AT_SEEK) }
+    pen.fade = 1.0
+}
+/// An invitation, over whatever is open, and below it words that go by themselves. `match_on`: a match runs, and nothing may lie in its middle.
+pub fn callers(mut f: Front, mut pen: Pen, match_on: bool) {
+    let u = if pen.phone { point(pen) * 0.86 } else { scale(pen) }
+    let on = f.hall.asked_n > 0
+    let up = pen.warm(ID_HALL + 39, on, 12.0)
+    let mid = pen.w * 0.5
+    let mut y = if pen.phone { safe(pen).y + 2.0 * u } else if match_on { 96.0 * u } else { 20.0 * u }
+    if on && up > 0.02 { let q = f.hall.asked[0usize]
+        let bh = tall(pen, 44.0 * u)
+        let r = rect(mid - 270.0 * u, y - 20.0 * (1.0 - up), 540.0 * u, 82.0 * u + bh)
+        pen.fade = up
+        let beat = 0.20 + 0.10 * sine(pen.time * 4.0)
+        pen.shine(r, 13.0, all_corners(C_CUT), 34.0, thin(tint(0xffc870u32, 1.0), beat))
+        pen.note(r, tint(0xffb860u32, 1.0))
+        pen.spot(ID_BLOCK, r)
+        pen.sign(around(r.x + 42.0 * u, r.y + 36.0 * u, 42.0 * u, 42.0 * u), if q.kind == 0 { SG_DOOR } else { SG_FLAG }, WHITE)
+        soul_name(mut pen, r.x + 76.0 * u, r.y + 31.0 * u, strong(20.0 * u, GOLD_LIGHT), q.name, r.w - 96.0 * u);
+        let l = plain(17.0 * u, CREAM)
+        pen.tight(r.x + 76.0 * u, r.y + 53.0 * u, l, if q.kind == 0 { if match_on { "asks you into their room, after this match" } else { "asks you into their room" } } else { "asks you into their party, to look for matches together" }, r.w - 96.0 * u);
+        let by = r.foot() - bh - 12.0 * u
+        let w = (r.w - 44.0 * u) / 3.0
+        let mut how = -1
+        if pen.button(ID_HALL + 30, rect(r.x + 14.0 * u, by, w, bh), "Accept", B_MAIN, true) { how = 1 }
+        if pen.button(ID_HALL + 31, rect(r.x + 22.0 * u + w, by, w, bh), "Not now", B_QUIET, true) { how = 0 }
+        if pen.button(ID_HALL + 32, rect(r.x + 30.0 * u + w * 2.0, by, w, bh), "No more from them", B_QUIET, true) { how = 2 }
+        if how == 1 && q.kind == 0 { f.next_name = q.name }
+        if how >= 0 { f.hall.answer(0, how) }
+        pen.fade = 1.0
+        y = r.foot() + 10.0 * u }
+    // what somebody answered, and what the Hall refused where no page says so itself
+    let a = min(sat(f.hall.answer_t / 0.2), sat((5.0 - f.hall.answer_t) / 0.5))
+    if a > 0.02 { let l = strong(18.0 * u, CREAM)
+        let n = f.hall.answer_name
+        let words = if f.hall.answer_yes { "is coming" } else { "cannot come now" }
+        let nw = if n.n > 0 { pen.codes_wide(l, n.c, n.n) } else { pen.wide(l, "A guest") }
+        let w = nw + pen.wide(plain(18.0 * u, CREAM), words) + 8.0 * u
+        let r = rect(mid - w * 0.5 - 24.0 * u, y, w + 48.0 * u, 46.0 * u)
+        pen.fade = a
+        pen.note(r, if f.hall.answer_yes { GOOD } else { GOLD })
+        soul_name(mut pen, r.x + 24.0 * u, r.mid_y() + 6.0 * u, strong(18.0 * u, GOLD_LIGHT), n, 400.0 * u);
+        pen.text(r.x + 32.0 * u + nw, r.mid_y() + 6.0 * u, plain(18.0 * u, CREAM), words)
+        pen.fade = 1.0
+        y = r.foot() + 8.0 * u }
+    let what = f.hall.no_what
+    let silent = what == H_NAME || what == 64 || what == 0 || f.hall.no_why == 0
+    let b = if silent { 0.0 } else { min(sat(f.hall.no_t / 0.15), sat((4.5 - f.hall.no_t) / 0.5)) }
+    if b > 0.02 { let l = plain(18.0 * u, CREAM)
+        let words = nay_words(what, f.hall.no_why)
+        let w = pen.wide(l, words) + 48.0 * u
+        let r = rect(mid - w * 0.5, y, w, 46.0 * u)
+        pen.fade = b
+        pen.note(r, HOLD_INK)
+        pen.text(mid, r.mid_y() + 6.0 * u, l.middle(), words)
+        pen.fade = 1.0 }
+}
+/// To the page where one finds a match.
+pub fn meet(mut f: Front) { f.trouble = 0
+    arrive(mut f, AT_SEEK) }
+/// How the match counted, once the Hall has added it up: the rank with its sign, and what it gained or lost.
+pub fn verdict(mut f: Front, mut pen: Pen, r: Rect, u: f32) {
+    let told = f.hall.verdict != 0 && f.hall.verdict == f.last_room
+    if !told { f.rose = 0.0
+        // most have said how it ended within a second or two
+        if f.made && f.hall.awake() && f.t < 8.0 { pen.note(r, GOLD)
+            turning(mut pen, r.x + r.h * 0.5, r.mid_y(), r.h * 0.17)
+            pen.tight(r.x + r.h, r.mid_y() + 6.0 * u, plain(17.0 * u, tint(0xc9c0dcu32, 1.0)), "The hall adds it up", r.w - r.h - 14.0 * u); }
+        return }
+    let how = f.hall.how
+    let counts = how == RATED_YES || how == RATED_LEFT
+    let a = f.hall.was
+    let b = f.hall.is
+    let k = ease(sat((f.rose - 0.5) / 1.3))
+    let now = a + ((b - a).to_f32() * k + if b >= a { 0.5 } else { -0.5 }).trunc_i32()
+    let up = rank_of(b) > rank_of(a)
+    let ink = rank_ink(rank_of(if counts { now } else { f.hall.rating }))
+    pen.note(r, ink)
+    // a new rank is a moment
+    let flash = if counts && up { pulse(sat((f.rose - 1.2) / 2.2), 0.25) } else { 0.0 }
+    if flash > 0.01 { pen.glow(r.x + r.h * 0.55, r.mid_y(), r.h * 3.4, r.h * 3.4, thin(ink, 0.75 * flash))
+        pen.shine(r, 13.0, all_corners(C_CUT), 46.0, thin(ink, 0.6 * flash)) }
+    badge(mut pen, r.x + r.h * 0.55, r.mid_y(), r.h * (0.80 + 0.14 * flash), if counts { now } else { f.hall.rating }, 1.0)
+    let x = r.x + r.h * 1.10
+    let w = r.right() - x - 14.0 * u
+    let quiet = plain(16.0 * u, tint(0xc9c0dcu32, 1.0))
+    if !counts { pen.tight(x, r.mid_y() - 4.0 * u, strong(19.0 * u, CREAM), rated_head(how), w)
+        pen.tight(x, r.mid_y() + 19.0 * u, quiet, rated_words(how), w)
+        return }
+    let d = b - a
+    let rank = rank_name(rank_of(now))
+    let l = strong(27.0 * u, mingle(ink, WHITE, 0.45))
+    pen.text(x, r.mid_y() - 1.0 * u, l, "{now}")
+    let nw = pen.wide(l, "{now}")
+    pen.text(x + nw + 12.0 * u, r.mid_y() - 1.0 * u, strong(23.0 * u, if d >= 0 { GOOD } else { tint(0xffa090u32, 1.0) }), if d >= 0 { "+{d}" } else { "{d}" })
+    pen.tight(x, r.mid_y() + 23.0 * u, quiet, if how == RATED_LEFT { "Lost by leaving".to_string() } else if up && f.rose > 1.4 { "You are {rank} now" } else { "{rank}".to_string() }, w);
+}
+/// What there is to do after a match besides playing it again: looks for another, or follows a friend whose invitation came in the middle of it.
+pub fn another(mut f: Front, mut l: Link) { let land = f.seek_land
+    quit(mut f, mut l)
+    if f.hall.leads() && f.hall.awake() { f.hall.look(land) }
+    arrive(mut f, AT_SEEK) }
+
+/// Asks what the others should call somebody: one with an account has the name for oneself alone, a guest until the page is closed for good.
+pub fn ask_call(mut f: Front, mut pen: Pen) {
+    if !f.naming { return }
+    let phone = pen.phone
+    let u = if phone { point(pen) * 0.86 } else { scale(pen) }
+    shade(mut pen, 0.72, ID_BLOCK)
+    let r = if phone { slate(pen, 142.0 * u) } else { around(pen.w * 0.5, pen.h * 0.44, 600.0 * u, 300.0 * u) }
+    pen.panel(r, tint(0xa890ffu32, 1.0))
+    let x = r.x + if phone { 16.0 * u } else { 48.0 * u }
+    let w = r.w - (x - r.x) * 2.0
+    pen.tight(x, r.y + if phone { 30.0 } else { 66.0 } * u, carved(if phone { 19.0 * u } else { 29.0 * u }, CREAM), if f.hall.fresh { "Welcome. What should they call you?" } else { "What should they call you?" }, w);
+    let c = rect(x, r.y + if phone { 42.0 } else { 90.0 } * u, w, if phone { 44.0 * u } else { tall(pen, 60.0 * u) })
+    let writes = f.field == FIELD_CALL
+    if pen.field(ID_HALL + 40, c, strong(if phone { 19.0 * u } else { 25.0 * u }, CREAM), f.call, writes, "2 to 16 letters") { f.field = FIELD_CALL }
+    paper(mut f, pen, c, writes)
+    let wrong = f.hall.no_what == H_NAME && f.call_sent
+    if wrong { f.call_wait = false }
+    let guest = !f.hall.signed
+    let small = plain(if phone { 14.0 * u } else { 17.0 * u }, if wrong { tint(0xffb0a0u32, 1.0) } else { tint(0xc9c0dcu32, 1.0) })
+    let bh = if phone { 38.0 * u } else { tall(pen, 48.0 * u) }
+    let by = r.foot() - bh - if phone { 10.0 } else { 34.0 } * u
+    pen.tight(x, if phone { by + bh * 0.62 } else { c.foot() + 30.0 * u }, small, if wrong { nay_words(H_NAME, f.hall.no_why) } else if guest { "The others see it. With an account it is yours alone." } else { "Nobody else can have it. You can change it once an hour." }, if phone { w - 218.0 * u } else { w });
+    let bw = if phone { 100.0 * u } else { 190.0 * u }
+    if pen.button(ID_HALL + 42, rect(r.right() - (x - r.x) - bw * 2.0 - 10.0 * u, by, bw, bh), "Not now", B_QUIET, true) || pen.hand.takes(KY_ESC) { f.naming = false
+        f.field = FIELD_NONE }
+    if pen.button(ID_HALL + 41, rect(r.right() - (x - r.x) - bw, by, bw, bh), if f.call_wait { "One moment" } else { "That is me" }, B_MAIN, f.call.n >= 2 && !f.call_wait) { say_call(mut f) }
+}
+pub fn say_call(mut f: Front) {
+    if !f.hall.signed { f.name.n = 0
+        for i in 0usize..min(f.call.n, 16).to_usize() { let _ = f.name.takes(f.call.c[i]) }
+        f.save = true
+        f.naming = false
+        f.field = FIELD_NONE
+        if f.page == AT_SEEK { let land = f.seek_land
+            let name = my_name(f)
+            f.hall.called(name)
+            f.hall.look(land) }
+        return }
+    let mut n = no_name()
+    n.n = min(f.call.n, 16)
+    for i in 0usize..n.n.to_usize() { n.c[i] = f.call.c[i] }
+    f.call_sent = true
+    f.call_wait = true
+    f.hall.call_me(n) }
+/// Opens it with the name there is now.
+pub fn begin_call(mut f: Front, touch: bool) {
+    f.naming = true
+    f.call_sent = false
+    f.call_wait = false
+    f.call.n = 0
+    let n = if f.hall.signed { f.hall.name } else { my_name(f) }
+    for i in 0usize..n.n.to_usize() { let _ = f.call.takes(n.c[i]) }
+    f.field = if touch { FIELD_NONE } else { FIELD_CALL } }

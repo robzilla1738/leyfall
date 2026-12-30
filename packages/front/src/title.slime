@@ -1,4 +1,4 @@
-//! The first thing one sees: the land itself, the name over it, and four things to do.
+//! The first thing one sees: the land itself, the name over it, what there is to do, and with a Hall behind the page who else is here.
 use kit.*
 use sim.*
 use pane.*
@@ -7,6 +7,7 @@ use net.*
 use crate.state.*
 use crate.bits.*
 use crate.words.{station_name}
+use crate.badge.{corner, meet}
 
 pub fn title(mut f: Front, mut pen: Pen, mut l: Link) {
     let sw = pen.w
@@ -14,7 +15,8 @@ pub fn title(mut f: Front, mut pen: Pen, mut l: Link) {
     let small = low(pen)
     let x = if small { 56.0 } else { 112.0 }
     let size = if small { 128.0 } else { 236.0 }
-    let base = if small { 150.0 } else { sh * 0.5 - 172.0 }
+    let here = f.hall.here()
+    let base = if small { 150.0 } else { sh * 0.5 - if here { 200.0 } else { 172.0 } }
     // dusk where the words are, and a little all round
     pen.gloom(x + 60.0, sh * 0.5, 1640.0, sh * 1.8, 0.78)
     pen.gloom(sw * 0.5, sh + 60.0, sw * 1.5, 420.0, 0.70)
@@ -28,12 +30,14 @@ pub fn title(mut f: Front, mut pen: Pen, mut l: Link) {
     let face = if pen.grip == ID_TITLE + 1 { first.shift(0.0, 1.5) } else { first }
     pen.text_in(face, carved(if small { 32.0 } else { 50.0 }, ink).middle(), "Play")
     if go || f.sheet == SHEET_NONE && pen.hand.takes(KY_ENTER) { l.alone() }
-    let names = ["Play with friends", "How to play", "Settings"]
-    let signs = [SG_FLAG, if pen.touch { SG_RUNE_STONE } else { SG_HAND }, SG_GEAR]
-    let step = if small { 46.0 } else { 62.0 }
-    for i in 0..3 { let id = ID_TITLE + 2 + i
+    let names = ["Play with friends", "How to play", "Settings", "Find a match"]
+    let signs = [SG_FLAG, if pen.touch { SG_RUNE_STONE } else { SG_HAND }, SG_GEAR, SG_CLASH]
+    let step = if small { if here { 40.0 } else { 46.0 } } else { 62.0 }
+    let many = if here { 4 } else { 3 }
+    for j in 0..many { let i = if here { (j + 3) % 4 } else { j }
+        let id = ID_TITLE + 2 + i
         let k = pen.heat(id, false)
-        let r = rect(x, first.foot() + step * 0.32 + i.to_f32() * step, first.w, step)
+        let r = rect(x, first.foot() + step * 0.32 + j.to_f32() * step, first.w, step)
         let look = carved(if small { 24.0 } else { 33.0 }, mingle(tint(0xe9e0f2u32, 1.0), GOLD_LIGHT, k)).lit(vec4(0.03, 0.02, 0.07, 0.75))
         let t = names[i.to_usize()]
         if k > 0.02 { pen.glow(x + 24.0, r.mid_y(), 90.0, 90.0, thin(tint(0xffb860u32, 1.0), 0.30 * k)) }
@@ -45,7 +49,9 @@ pub fn title(mut f: Front, mut pen: Pen, mut l: Link) {
     if pen.clicked == ID_TITLE + 2 { arrive(mut f, AT_FRIENDS) }
     if pen.clicked == ID_TITLE + 3 { f.sheet = SHEET_HOW }
     if pen.clicked == ID_TITLE + 4 { f.sheet = SHEET_WISHES }
+    if pen.clicked == ID_TITLE + 5 { meet(mut f) }
     if !small { place(f, mut pen) }
+    corner(mut f, mut pen)
 }
 /// Which place this is, and how the bots are doing that fight over it.
 fn place(f: Front, mut pen: Pen) {

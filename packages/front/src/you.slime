@@ -1,0 +1,272 @@
+//! One's own page: the rank, what one has done with people and against bots, the last matches, and the account itself.
+use kit.*
+use sim.*
+use pane.*
+use lore.*
+use net.*
+use hud.{clock_text, grouped}
+use crate.state.*
+use crate.bits.*
+use crate.slate.{point, safe}
+use crate.tales.*
+use crate.badge.*
+
+pub fn you(mut f: Front, mut pen: Pen) {
+    let r = hall_head(mut f, mut pen)
+    if f.erase_t > 0.0 { f.erase_t = max(f.erase_t - pen.dt, 0.0) }
+    f.erased_t += pen.dt
+    if f.hall.erased { f.hall.erased = false
+        f.erased_t = 0.0 }
+    let phone = pen.phone
+    let u = if phone { point(pen) } else { scale(pen) }
+    if !f.hall.awake() { closed(mut pen, r, if phone { u * 0.75 } else { u })
+        return }
+    if !f.hall.signed { stranger(mut f, mut pen, r, u)
+        return }
+    f.list_t = max(f.list_t - pen.dt, 0.0)
+    if f.hall.me_t < 0.0 && f.list_t <= 0.0 { f.list_t = 3.0
+        f.hall.ask_me() }
+    let left = if phone { 212.0 * u } else { 360.0 * u }
+    let a = rect(r.x, r.y, left, r.h)
+    let gap = if phone { 8.0 * u } else { 22.0 * u }
+    let b = rect(a.right() + gap, r.y, r.w - left - gap, r.h)
+    self_card(mut f, mut pen, a, u)
+    book(mut f, mut pen, b, u)
+    if f.erase_t > 0.0 { erase_ask(mut f, mut pen, u) }
+}
+/// All that is written about one: with people, against bots, by champion, and match for match.
+fn book(mut f: Front, mut pen: Pen, b: Rect, u: f32) {
+    let phone = pen.phone
+    if f.hall.me_t < 0.0 { turning(mut pen, b.mid_x(), b.mid_y(), 22.0 * u)
+        return }
+    if phone { let w = b.w / 3.0
+        for i in 0..3 { let c = rect(b.x + i.to_f32() * w, b.y - 6.0 * u, w, 40.0 * u)
+            if pen.tab(ID_YOU + 20 + i, rect(c.x + 3.0 * u, c.foot() - 35.0 * u, c.w - 6.0 * u, 35.0 * u), if i == 0 { "With people" } else if i == 1 { "Against bots" } else { "Last matches" }, f.tale == i) { f.tale = i
+                f.first = 0 }
+            pen.spot(ID_YOU + 20 + i, c) }
+        let q = rect(b.x, b.y + 42.0 * u, b.w, b.h - 42.0 * u)
+        if f.tale == 2 { matches(mut f, mut pen, q, u) } else { let h = 74.0 * u
+            numbers(mut pen, f, rect(q.x, q.y, q.w, h), f.tale, u)
+            champs(mut pen, f, rect(q.x, q.y + h + 8.0 * u, q.w, q.h - h - 8.0 * u), f.tale, u) }
+        return }
+    let t = min(f.tale, 1)
+    for i in 0..2 { let c = rect(b.x + i.to_f32() * 190.0 * u, b.y - 8.0 * u, 180.0 * u, tall(pen, 46.0 * u))
+        if pen.tab(ID_YOU + 20 + i, c, if i == 0 { "With people" } else { "Against bots" }, t == i) { f.tale = i } }
+    let top = b.y + 58.0 * u
+    let h = 124.0 * u
+    numbers(mut pen, f, rect(b.x, top, b.w, h), t, u)
+    let y = top + h + 18.0 * u
+    let half = (b.w - 18.0 * u) * 0.44
+    champs(mut pen, f, rect(b.x, y, half, b.foot() - y), t, u)
+    matches(mut f, mut pen, rect(b.x + half + 18.0 * u, y, b.w - half - 18.0 * u, b.foot() - y), u)
+}
+/// Somebody without an account: what one is for, and the way to it.
+fn stranger(mut f: Front, mut pen: Pen, r: Rect, u: f32) {
+    let phone = pen.phone
+    let c = if phone { rect(r.x + r.w * 0.06, r.y + 6.0 * u, r.w * 0.88, r.h - 12.0 * u) } else { around(r.mid_x(), r.y + r.h * 0.46, 860.0 * u, 540.0 * u) }
+    pen.panel(c, tint(0xffc870u32, 1.0))
+    let gone = f.erased_t < 60.0
+    let d = if phone { 56.0 * u } else { 104.0 * u }
+    // the way of all ranks, from the first to the last
+    for i in 0..RANKS { let x = c.mid_x() + (i - 3).to_f32() * (if phone { 66.0 * u } else { 108.0 * u })
+        let up = 1.0 - abs((i - 3).to_f32()) * 0.02
+        badge(mut pen, x, c.y + if phone { 44.0 * u } else { 112.0 * u }, d * (0.72 + 0.045 * i.to_f32()) * up, max(rank_from(i), 1), -1.0) }
+    let y = c.y + if phone { 102.0 * u } else { 222.0 * u }
+    pen.text(c.mid_x(), y, carved(if phone { 22.0 * u } else { 38.0 * u }, CREAM).middle(), if gone { "Everything about you is gone" } else { "Keep what is yours" })
+    let l = plain(if phone { 13.5 * u } else { 21.0 * u }, tint(0xd8d0e8u32, 1.0)).middle()
+    let w = c.w - if phone { 40.0 * u } else { 120.0 * u }
+    let words = if gone { "Your name, rank, matches, friends and settings are deleted here. Only the sign-in itself is still with Clerk, who keeps it for us. In the window of your account you can delete that too." } else { "Sign in, and your name, your rank, your matches, your friends and your settings stay with you, on every device. You can play everything without it too." }
+    let ph = pen.prose_high(w, l, words)
+    pen.prose(c.mid_x() - w * 0.5, y + if phone { 8.0 * u } else { 18.0 * u }, w, l, words);
+    let k = f.hall.key
+    let state = if k == KEY_BUSY { "One moment, the window is coming." } else if k == KEY_ASKING { "Go on in the window that has opened." } else if k == KEY_IN { "Signing you in." } else if k == KEY_FAILED { "The window did not come. Is the net there? Try again." } else { "With a code by email, with Google or with Discord." }
+    let busy = k == KEY_BUSY || k == KEY_ASKING || k == KEY_IN
+    let by = max(y + ph + if phone { 16.0 * u } else { 44.0 * u }, c.foot() - if phone { 74.0 * u } else { 146.0 * u })
+    let bw = if phone { 230.0 * u } else { 320.0 * u }
+    let bh = if phone { 44.0 * u } else { 70.0 * u }
+    if gone { if pen.button(ID_YOU + 2, rect(c.mid_x() - bw - 6.0 * u, by, bw, bh), "Open the account window", B_MAIN, !busy) { f.hall.account() }
+        if pen.button(ID_YOU + 1, rect(c.mid_x() + 6.0 * u, by, bw, bh), "Begin anew", B_QUIET, !busy) { f.erased_t = 99.0
+            f.hall.sign_in() } } else if pen.button(ID_YOU + 1, rect(c.mid_x() - bw * 0.5, by, bw, bh), if busy { "One moment" } else { "Sign in" }, B_MAIN, !busy) { f.hall.sign_in() }
+    if busy { turning(mut pen, c.mid_x() + bw * 0.5 + if phone { 28.0 * u } else { 46.0 * u }, by + bh * 0.5, if phone { 11.0 * u } else { 18.0 * u }) }
+    pen.text(c.mid_x(), by + bh + if phone { 19.0 * u } else { 36.0 * u }, plain(if phone { 12.5 * u } else { 18.0 * u }, if k == KEY_FAILED { HOLD_INK } else { QUIET }).middle(), if gone && !busy { "" } else { state })
+}
+/// The rank, how far it is to the next, and what one can do with the account.
+fn self_card(mut f: Front, mut pen: Pen, r: Rect, u: f32) {
+    let phone = pen.phone
+    let rating = f.hall.rating
+    let rank = rank_of(rating)
+    let ink = rank_ink(rank)
+    pen.panel(r, ink)
+    let k = ease_out(sat(f.t / 0.8))
+    let d = if phone { 82.0 * u } else { 206.0 * u }
+    let x = if phone { r.x + 48.0 * u } else { r.mid_x() }
+    let y = r.y + if phone { 52.0 * u } else { 140.0 * u }
+    badge(mut pen, x, y, d, rating, k)
+    let name = rank_name(rank)
+    let next = if rank + 1 < RANKS { rank_name(rank + 1) } else { "" }
+    let far = if rank + 1 < RANKS { rank_from(rank + 1) - rating } else { 0 }
+    let own = f.hall.name
+    let quiet = tint(0xc9c0dcu32, 1.0)
+    let more = if far > 0 { "{far} more to {next}" } else { "Nobody is called higher".to_string() }
+    let n = f.hall.rated
+    let sure = if n >= 20 { "{n} matches counted" } else if n == 0 { "No match has counted yet".to_string() } else { "{n} of 20 until it is steady" }
+    if phone { let tx = r.x + 98.0 * u
+        let w = r.right() - tx - 8.0 * u
+        write_name(mut pen, tx, r.y + 34.0 * u, strong(18.0 * u, GOLD_LIGHT), own, w)
+        pen.tight(tx, r.y + 53.0 * u, strong(14.0 * u, mingle(ink, WHITE, 0.4)), "{name}, {rating}", w)
+        pen.tight(tx, r.y + 70.0 * u, plain(11.5 * u, quiet), more, w)
+        pen.tight(tx, r.y + 85.0 * u, plain(11.5 * u, quiet), sure, w); } else { write_name(mut pen, r.mid_x(), r.y + 292.0 * u, strong(34.0 * u, GOLD_LIGHT).middle(), own, r.w - 40.0 * u)
+        pen.text(r.mid_x(), r.y + 328.0 * u, carved(26.0 * u, mingle(ink, WHITE, 0.35)).middle(), "{name}, {rating}")
+        pen.text(r.mid_x(), r.y + 356.0 * u, plain(17.5 * u, quiet).middle(), more)
+        pen.text(r.mid_x(), r.y + 379.0 * u, plain(16.0 * u, QUIET).middle(), sure)
+        let days = f.hall.days
+        if f.hall.me_t >= 0.0 { pen.text(r.mid_x(), r.y + 401.0 * u, plain(16.0 * u, QUIET).middle(), if days < 1 { "Here since today".to_string() } else if days == 1 { "Here since yesterday".to_string() } else { "Here for {days} days" }) } }
+    let labels = ["Change the name", "Your account", "Sign out", "Delete everything"]
+    let bh = if phone { 40.0 * u } else { tall(pen, 48.0 * u) }
+    let step = bh + if phone { 5.0 * u } else { 10.0 * u }
+    let sure = f.erase_t > 0.0
+    for i in 0..4 { let c = if phone { let w = (r.w - 23.0 * u) * 0.5
+            rect(r.x + 9.0 * u + (i % 2).to_f32() * (w + 5.0 * u), r.foot() - 9.0 * u - step * 2.0 + 5.0 * u + (i / 2).to_f32() * step, w, bh) } else { rect(r.x + 34.0 * u, r.foot() - 22.0 * u - step * 4.0 + (i).to_f32() * step, r.w - 68.0 * u, bh) }
+        if pen.button(ID_YOU + 3 + i, c, labels[i.to_usize()], if i == 3 { B_GRAVE } else { B_QUIET }, !sure) { match i { 0 => { begin_call(mut f, pen.touch) }
+            1 => { f.hall.account() }
+            2 => { f.hall.sign_out() }
+            _ => { f.erase_t = 20.0 } } } }
+}
+/// Everything deleted? It is asked once more, with what goes and what stays.
+fn erase_ask(mut f: Front, mut pen: Pen, u: f32) {
+    let phone = pen.phone
+    shade(mut pen, 0.72, ID_BLOCK)
+    let r = if phone { let s = safe(pen)
+        around(s.mid_x(), s.mid_y(), min(s.w, 520.0 * u), 206.0 * u) } else { around(pen.w * 0.5, pen.h * 0.46, 680.0 * u, 340.0 * u) }
+    pen.panel(r, tint(0xff6a7au32, 1.0))
+    pen.text(r.mid_x(), r.y + if phone { 36.0 * u } else { 70.0 * u }, carved(if phone { 21.0 * u } else { 32.0 * u }, CREAM).middle(), "Delete everything about you?")
+    let l = plain(if phone { 13.5 * u } else { 20.0 * u }, tint(0xe0d8ecu32, 1.0)).middle()
+    let w = r.w - if phone { 44.0 * u } else { 100.0 * u }
+    pen.prose(r.mid_x() - w * 0.5, r.y + if phone { 46.0 * u } else { 92.0 * u }, w, l, "Your name, rank, matches, friends and saved settings go for good. Nobody can bring them back. The sign-in itself stays with Clerk until you delete it in the window of your account.");
+    let bh = if phone { 46.0 * u } else { tall(pen, 58.0 * u) }
+    let bw = (r.w - if phone { 46.0 * u } else { 110.0 * u }) * 0.5
+    let by = r.foot() - bh - if phone { 14.0 * u } else { 36.0 * u }
+    if pen.button(ID_YOU + 8, rect(r.mid_x() - bw - 6.0 * u, by, bw, bh), "Keep it", B_QUIET, true) || pen.hand.takes(KY_ESC) { f.erase_t = 0.0 }
+    if pen.button(ID_YOU + 9, rect(r.mid_x() + 6.0 * u, by, bw, bh), "Yes, delete it all", B_GRAVE, true) { f.erase_t = 0.0
+        f.hall.erase() }
+}
+/// Five numbers in a row.
+fn numbers(mut pen: Pen, f: Front, r: Rect, t: i32, u: f32) {
+    let phone = pen.phone
+    let s = f.hall.sums[t.to_usize()]
+    let best = f.hall.best[t.to_usize()]
+    let n = 5
+    let gap = if phone { 5.0 * u } else { 12.0 * u }
+    let w = (r.w - gap * (n - 1).to_f32()) / n.to_f32()
+    for i in 0..n { let c = rect(r.x + i.to_f32() * (w + gap), r.y, w, r.h)
+        pen.note(c, GOLD)
+        let head = match i { 0 => "Matches", 1 => "Won", 2 => "A match on average", 3 => "Best match", _ => "Time played" }
+        let share = part_of(s.won, s.n)
+        let m = max(s.n, 1).to_f32()
+        let a = tenth(s.kills.to_f32() / m)
+        let b = tenth(s.falls.to_f32() / m)
+        let d = tenth(s.helps.to_f32() / m)
+        let ka = best.kills
+        let kb = best.falls
+        let kd = best.helps
+        let words = match i { 0 => grouped(s.n), 1 => if s.n == 0 { "-".to_string() } else { "{share}%" }, 2 => if s.n == 0 { "-".to_string() } else { "{a} / {b} / {d}" }, 3 => if best.champ < 0 { "-".to_string() } else { "{ka} / {kb} / {kd}" }, _ => if s.secs < 60 { "-".to_string() } else { span(s.secs) } }
+        let won = s.won
+        let foot = match i { 0 => "", 1 => "", 2 => "takedowns, falls, assists", 3 => "", _ => "" }
+        pen.tight(c.mid_x(), c.y + if phone { 18.0 * u } else { 31.0 * u }, plain(if phone { 11.5 * u } else { 16.5 * u }, tint(0xc9c0dcu32, 1.0)).middle(), head, w - 12.0 * u)
+        let big = if phone { strong(20.0 * u, GOLD_LIGHT).middle() } else { gilded(36.0 * u).middle() }
+        pen.tight(c.mid_x(), c.y + if phone { 43.0 * u } else { 76.0 * u }, big, words, w - if phone { 12.0 * u } else { 24.0 * u })
+        let small = plain(if phone { 11.0 * u } else { 15.5 * u }, QUIET).middle()
+        let fy = c.y + if phone { 62.0 * u } else { 104.0 * u }
+        if i == 1 && s.n > 0 { pen.tight(c.mid_x(), fy, small, "{won} of them", w - 10.0 * u); } else if i == 3 && best.champ >= 0 { pen.tight(c.mid_x(), fy, small, champ_name(best.champ), w - 10.0 * u); } else if foot.len() > 0usize && s.n > 0 { pen.tight(c.mid_x(), fy, small, foot, w - if phone { 8.0 * u } else { 22.0 * u }); } }
+}
+fn tenth(v: f32) -> String { let n = (v * 10.0 + 0.5).trunc_i32()
+    let a = n / 10
+    let b = n % 10
+    if n >= 100 || b == 0 { "{a}" } else { "{a}.{b}" } }
+/// The champions one has played most, the first ones first.
+fn champs(mut pen: Pen, f: Front, r: Rect, t: i32, u: f32) {
+    let phone = pen.phone
+    pen.panel(r, tint(0xa890ffu32, 1.0))
+    let q = r.inset(if phone { 8.0 * u } else { 20.0 * u })
+    let head = if phone { 0.0 } else { 34.0 * u }
+    if !phone { pen.text(q.x + 6.0 * u, q.y + 18.0 * u, strong(20.0 * u, CREAM), "Your champions") }
+    let cols = if phone { 2 } else { 1 }
+    let rows = if phone { max((q.h / (38.0 * u)).trunc_i32(), 1) } else { 6 }
+    let step = (q.h - head) / rows.to_f32()
+    let w = (q.w - 8.0 * u * (cols - 1).to_f32()) / cols.to_f32()
+    let mut done = 0u32
+    for i in 0..rows * cols { let mut most = 0
+        let mut who = -1
+        for c in 0..CHAMPS { let s = f.hall.champs[(c + t * 32).to_usize()]
+            if (done & (1u32 << c.to_u32())) == 0u32 && s.n > most { most = s.n
+                who = c } }
+        if who < 0 { if i == 0 { pen.text(q.mid_x(), q.mid_y() + 6.0 * u, plain(if phone { 13.5 * u } else { 18.0 * u }, QUIET).middle(), "The first match writes the first line here") }
+            break }
+        done = done | (1u32 << who.to_u32())
+        let s = f.hall.champs[(who + t * 32).to_usize()]
+        let c = rect(q.x + (i % cols).to_f32() * (w + 8.0 * u), q.y + head + (i / cols).to_f32() * step, w, step - 5.0 * u)
+        let ink = magic_ink(main_magic(who))
+        pen.fill(c, 9.0, all_corners(C_CUT), thin(ink, 0.13), thin(ink, 0.04))
+        let d = min(c.h, 62.0 * u) * 0.46
+        medal(mut pen, c.x + d + 5.0 * u, c.mid_y(), d, who, GOLD_LIGHT, GOLD_DEEP, 0.0, 0.0, 0.0)
+        let x = c.x + d * 2.0 + if phone { 12.0 * u } else { 20.0 * u }
+        let share = part_of(s.won, s.n)
+        let n = s.n
+        let m = s.n.to_f32()
+        let a = tenth(s.kills.to_f32() / m)
+        let b = tenth(s.falls.to_f32() / m)
+        let e = tenth(s.helps.to_f32() / m)
+        let end = c.right() - if phone { 8.0 * u } else { 14.0 * u }
+        let l = plain(if phone { 11.5 * u } else { 16.5 * u }, tint(0xc9c0dcu32, 1.0))
+        pen.tight(x, c.mid_y() - if phone { 0.0 } else { 3.0 * u }, strong(if phone { 14.0 * u } else { 21.0 * u }, CREAM), champ_name(who), end - x - 48.0 * u)
+        pen.tight(x, c.mid_y() + if phone { 13.0 * u } else { 19.0 * u }, l, if n == 1 { "1 match, {a} / {b} / {e}" } else { "{n} matches, {a} / {b} / {e}" }, end - x - 48.0 * u)
+        pen.text(end, c.mid_y() + if phone { 6.0 * u } else { 8.0 * u }, strong(if phone { 16.0 * u } else { 24.0 * u }, if share >= 50 { GOOD } else { tint(0xe2dcf0u32, 1.0) }).right(), "{share}%") }
+}
+/// The last matches, newest first.
+fn matches(mut f: Front, mut pen: Pen, r: Rect, u: f32) {
+    let phone = pen.phone
+    pen.panel(r, tint(0xa890ffu32, 1.0))
+    let q = r.inset(if phone { 8.0 * u } else { 20.0 * u })
+    let head = if phone { 0.0 } else { 34.0 * u }
+    let n = f.hall.last_n
+    let rows = if phone { max((q.h / (38.0 * u)).trunc_i32(), 1) } else { 7 }
+    if !phone { pen.text(q.x + 6.0 * u, q.y + 18.0 * u, strong(20.0 * u, CREAM), "Your last matches") }
+    if n == 0 { pen.text(q.mid_x(), q.mid_y() + 6.0 * u, plain(if phone { 13.5 * u } else { 18.0 * u }, QUIET).middle(), "They will stand here, the newest first") }
+    let step = (q.h - head) / rows.to_f32()
+    let most = max(n - rows, 0)
+    f.first = min(f.first, most)
+    if most > 0 { let id = ID_YOU + 30
+        // a small slide at the right edge: there are more
+        let lane = rect(r.right() - if phone { 8.0 * u } else { 14.0 * u }, q.y + head, 4.0 * u, q.h - head)
+        pen.fill(lane, 2.0 * u, all_corners(C_ROUND), thin(FAINT, 0.35), thin(FAINT, 0.35))
+        let part = rows.to_f32() / n.to_f32()
+        pen.fill(rect(lane.x, lane.y + lane.h * (1.0 - part) * f.first.to_f32() / most.to_f32(), lane.w, lane.h * part), 2.0 * u, all_corners(C_ROUND), GOLD_LIGHT, GOLD)
+        pen.spot(id, r)
+        if pen.wheel != 0 { f.first = max(0, min(most, f.first + pen.wheel)) }
+        if pen.clicked == id { f.first = if f.first >= most { 0 } else { min(f.first + rows - 1, most) } } }
+    for i in 0..rows { let k = f.first + i
+        if k >= n { break }
+        let m = f.hall.last[k.to_usize()]
+        let c = rect(q.x, q.y + head + i.to_f32() * step, q.w - if most > 0 { 6.0 * u } else { 0.0 }, step - 5.0 * u)
+        let ink = if m.won { tint(0xffc870u32, 1.0) } else { tint(0x7f8fe0u32, 1.0) }
+        pen.fill(c, 9.0, all_corners(C_CUT), thin(ink, 0.15), thin(ink, 0.04))
+        pen.fill(rect(c.x, c.y + 6.0 * u, 3.0 * u, c.h - 12.0 * u), 1.5 * u, all_corners(C_ROUND), ink, deepen(ink, 0.6))
+        let d = min(c.h, 58.0 * u) * 0.45
+        medal(mut pen, c.x + d + 12.0 * u, c.mid_y(), d, m.champ, mingle(ink, WHITE, 0.2), deepen(ink, 0.5), 0.0, 0.0, if m.won { 0.0 } else { 0.35 })
+        let x = c.x + d * 2.0 + if phone { 20.0 * u } else { 28.0 * u }
+        let a = m.kills
+        let b = m.falls
+        let e = m.helps
+        let when = ago(m.ago)
+        let long = clock_text(m.secs.to_f32())
+        let land = land_name(m.land)
+        let small = plain(if phone { 11.5 * u } else { 16.0 * u }, tint(0xb9b0ccu32, 1.0))
+        let up = c.mid_y() - if phone { 0.0 } else { 2.0 * u }
+        let low = c.mid_y() + if phone { 13.0 * u } else { 18.0 * u }
+        pen.text(x, up, strong(if phone { 14.0 * u } else { 20.0 * u }, if m.won { GOLD_LIGHT } else { tint(0xc3caf6u32, 1.0) }), if m.left { "Left" } else if m.won { "Victory" } else { "Defeat" })
+        pen.text(x + if phone { 66.0 * u } else { 98.0 * u }, up, strong(if phone { 14.0 * u } else { 20.0 * u }, CREAM), "{a} / {b} / {e}")
+        let end = c.right() - if phone { 8.0 * u } else { 14.0 * u }
+        pen.tight(x, low, small, "{land}, {long}, {when}", end - x - if m.rated { 58.0 * u } else { 60.0 * u })
+        if m.rated { let by = m.by
+            pen.text(end, c.mid_y() + 7.0 * u, strong(if phone { 16.0 * u } else { 23.0 * u }, if by >= 0 { GOOD } else { tint(0xffa090u32, 1.0) }).right(), if by >= 0 { "+{by}" } else { "{by}" }) } else { pen.text(end, c.mid_y() + 5.0 * u, small.right(), if m.bots { "Bots" } else { "Friends" }) } }
+}
