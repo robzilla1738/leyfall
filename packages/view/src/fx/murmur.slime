@@ -1,14 +1,485 @@
-//! Murmur, the Sky Whale. Not made yet: Thimble underneath.
+//! Murmur, the Sky Whale: water that hurts nobody it knows, and a song one can see. Its rings are always round, slow and pale; what it does to foes
+//! is blue and breaks, what it does for friends is green and blossoms, and its krill are the only thing of it that is rosy.
+//! Looks: 120 attack (a ring of its song), 121 a krill on its way to a friend, 122 Spout, 123 Green Rain, 124 it dives, 125 it comes up,
+//! 126 Mother of Mist (her body itself is posed in `bodies`; here is what she stirs).
 use kit.*
+use wire.*
 use sim.*
+use sim.kits.murmur.{nose}
+use cast.murmur.{mother_star, mother_back, MOTHER_STARS, MOTHER_LINKS}
 use crate.fx.engine.*
-use crate.fx.thimble.{cast as old_cast, hit as old_hit, fire as old_fire, kit as old_kit, bolt as old_bolt, lost as old_lost, zone as old_zone, body as old_body}
+use crate.fx.verbs.*
+use crate.fx.surges.{rear}
 
-pub fn cast(mut x: Fx, w: World, e: Event) { old_cast(mut x, w, e) }
-pub fn hit(mut x: Fx, w: World, e: Event) { old_hit(mut x, w, e) }
-pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) { old_fire(mut x, w, e, z) }
-pub fn kit(mut x: Fx, w: World, e: Event) { old_kit(mut x, w, e) }
-pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) { old_bolt(mut x, w, b, i, at, go) }
-pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { old_lost(mut x, w, b, at, go) }
-pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) { old_zone(mut x, w, z, at, age) }
-pub fn body(mut x: Fx, w: World, i: i32, at: vec3) { old_body(mut x, w, i, at) }
+const UP: vec3 = vec3(0.0, 1.0, 0.0)
+const HANGS: f32 = 3.1         // the underside of the little cloud
+const KRILL_INK: vec3 = vec3(1.55, 0.42, 0.40)
+const KRILL_CORE: vec3 = vec3(2.6, 1.7, 1.2)
+const SONG: vec3 = vec3(0.62, 1.15, 1.35)
+const STARS: vec3 = vec3(1.9, 1.8, 1.5)
+
+fn along(d: vec2) -> vec3 { vec3(d.x, 0.0, d.y) }
+/// A point of its body, given as in its drawing: x to its left, y up, z ahead.
+fn reach(x: Fx, w: World, i: i32, l: vec3) -> vec3 { let u = w.units[i.to_usize()]
+    let d = from_heading(u.face)
+    part(x, w, i, 0.0) + (vec3(d.y, 0.0, 0.0 - d.x) * l.x + UP * l.y + along(d) * l.z) * u.grow }
+
+// ---------------------------------------------------------------- its own words
+/// A ring of its song, facing the eye: thin, and wider and thinner as it goes.
+fn ring(mut x: Fx, at: vec3, go: vec3, from: f32, to: f32, secs: f32, much: f32) {
+    let made = Speck { at: at, go: go, drag: 0.8, life: secs, hold: 0.30, size: from, grow: to, turn: x.dice.span(0.0, TAU), ink: SONG * much, tail: SONG * (0.5 * much), core: vec3(0.85, 1.35, 1.45) * much, cover: 0.0, shape: SPR_HALO, traits: AFLOAT, ..speck() }
+    x.fling(made) }
+/// Rings that run over the ground one after another, as on a pond.
+fn ripples(mut x: Fx, at: vec3, radius: f32, n: i32, secs: f32) {
+    let began = x.wait
+    let h = hue(FROST)
+    for i in 0..n { let k = i.to_f32()
+        x.wait = began + 0.12 * k
+        let made = Print { at: at, radius: radius * (1.0 - 0.16 * k), life: secs, hold: 0.05, ink: h.two * (0.95 - 0.2 * k), core: h.core * (0.55 - 0.12 * k), much: 0.9 - 0.2 * k, drawing: D_SHOCK, seed: x.dice.unit(), ..print() }
+        x.lay(made) }
+    x.wait = began
+}
+/// Water thrown up: it goes high, falls again and splashes. Little of it toward the eye.
+fn drops(mut x: Fx, at: vec3, n: i32, out: f32, up: f32, size: f32) {
+    let h = hue(FROST)
+    let a0 = x.dice.span(0.0, TAU)
+    for i in 0..n { let a = a0 + (i.to_f32() + x.dice.span(-0.3, 0.3)) / n.to_f32() * TAU
+        let d = vec2(sine(a), cosine(a))
+        let clear = clear_view(x, d)
+        let go = along(d) * (out * x.dice.span(0.5, 1.1)) + UP * (up * x.dice.span(0.55, 1.05) * (0.45 + 0.55 * clear))
+        let made = Speck { at: at + along(d) * 0.25, go: go, fall: 15.0, drag: 0.5, life: x.dice.span(0.55, 0.85), hold: 0.75, size: size * x.dice.span(0.6, 1.15), grow: size * 0.45, long: 0.045, ink: h.two * 1.05, tail: h.ink, core: h.core, cover: 0.55, shape: SPR_DROP, floor: 1, ..speck() }
+        x.fling(made) } }
+/// Water in one piece: a broad stroke of it that flies along `go`, white at its head and torn at its end.
+fn gush(mut x: Fx, at: vec3, go: vec3, size: f32, secs: f32) {
+    let h = hue(FROST)
+    let kind = if x.dice.luck(0.5) { SPR_DAB } else { SPR_STROKE }
+    x.fling(Speck { at: at, go: go, fall: 13.0, drag: 0.7, life: secs, hold: 0.45, size: size, grow: size * 0.8, long: 0.05, ink: vec3(0.50, 1.02, 1.42), tail: h.ink * 0.9, core: vec3(1.7, 2.0, 2.1), cover: 0.72, shape: kind, ..speck() }) }
+/// Where water breaks it is white for a moment.
+fn foam(mut x: Fx, at: vec3, go: vec3, size: f32, secs: f32) {
+    let turned = x.dice.span(0.0, TAU)
+    x.fling(Speck { at: at, go: go, fall: 6.0, drag: 2.0, life: secs, hold: 0.30, size: size * 0.5, grow: size * 1.2, turn: turned, ink: vec3(0.72, 1.12, 1.35), tail: vec3(0.30, 0.62, 0.95), core: vec3(1.6, 1.8, 1.9), cover: 0.60, shape: SPR_SPLAT, ..speck() }) }
+/// Mist that rolls out low and thins away: soft light first of all, and a few curls of it that one can name.
+fn mist(mut x: Fx, at: vec3, n: i32, out: f32, size: f32, secs: f32) {
+    let a0 = x.dice.span(0.0, TAU)
+    for i in 0..n { let a = a0 + (i.to_f32() + x.dice.span(-0.3, 0.3)) / n.to_f32() * TAU
+        let d = vec2(sine(a), cosine(a))
+        let life = secs * x.dice.span(0.75, 1.1)
+        fog(mut x, at + along(d) * (size * 0.6) + UP * (size * 0.3), along(d) * out + UP * 0.35, size * 1.5, life)
+        if i % 2 == 0 { curl(mut x, at + along(d) * (size * 0.7) + UP * (size * 0.2), along(d) * (out * 1.1) + UP * 0.5, size * 0.55, life * 0.8) } } }
+fn fog(mut x: Fx, at: vec3, go: vec3, size: f32, secs: f32) {
+    x.fling(Speck { at: at, go: go, drag: 1.8, life: secs, hold: 0.2, size: size * 0.7, grow: size * 1.6, ink: vec3(0.17, 0.27, 0.42), tail: vec3(0.06, 0.10, 0.20), core: vec3(0.20, 0.30, 0.42), cover: 0.12, shape: SPR_MOTE, traits: AFLOAT, ..speck() }) }
+/// A curl of foam or mist.
+fn curl(mut x: Fx, at: vec3, go: vec3, size: f32, secs: f32) {
+    let turned = x.dice.span(-0.6, 0.6)
+    x.fling(Speck { at: at, go: go, drag: 2.2, life: secs, hold: 0.25, size: size * 0.6, grow: size * 1.25, turn: turned, spin: turned, ink: vec3(0.42, 0.70, 0.95), tail: vec3(0.26, 0.42, 0.70), core: vec3(0.95, 1.12, 1.20), cover: 0.42, shape: SPR_SMOKE, ..speck() }) }
+/// Bubbles that rise, wander and are gone.
+fn bubbles(mut x: Fx, at: vec3, r: f32, n: i32, up: f32, size: f32) {
+    for _i in 0..n { let o = x.any_way()
+        let made = Speck { at: at + vec3(o.x * r, abs(o.y) * r * 0.4, o.z * r), go: UP * (up * x.dice.span(0.6, 1.2)), curl: 1.2, life: x.dice.span(0.6, 1.1), hold: 0.8, size: size * x.dice.span(0.5, 1.0), grow: size * 1.1, ink: hue(FROST).two, core: hue(FROST).core, cover: 0.15, shape: SPR_BUBBLE, ..speck() }
+        x.fling(made) } }
+/// Flowers that open where its rain or its mother has been, lying on the land.
+fn blossom(mut x: Fx, p: vec2, size: f32, secs: f32) {
+    let map = x.map
+    let h = hue(LIFE)
+    let rosy = x.dice.luck(0.3)
+    let made = Speck { at: over(map, p, 0.07), life: secs, hold: 0.65, size: size * 0.25, grow: size, turn: x.dice.span(0.0, TAU), ink: if rosy { vec3(1.25, 0.62, 0.72) } else { vec3(1.12, 1.18, 0.88) }, tail: h.ink * 0.7, core: vec3(1.7, 1.4, 0.6), cover: 0.92, shape: SPR_BLOSSOM, traits: FLAT, ..speck() }
+    x.fling(made) }
+fn leaves(mut x: Fx, at: vec3, n: i32, speed: f32, size: f32) { burst(mut x, at, WILD_MAGIC, n, speed, size) }
+
+// ---------------------------------------------------------------- hooks
+pub fn cast(mut x: Fx, w: World, e: Event) {
+    let map = x.map
+    let from = reach(x, w, e.who, vec3(0.0, 1.35, 1.35))
+    match e.a {
+        0 => { // the fluke comes down and the land answers
+            let tail = reach(x, w, e.who, vec3(0.0, 1.0, -1.7))
+            x.wait = 0.12
+            drops(mut x, tail, 5, 2.4, 4.2, 0.17)
+            ripples(mut x, over(map, flat(tail), 0.0), 1.3, 2, 0.45) }
+        1 => { // a lullaby: three soft rings go up and out
+            for i in 0..3 { x.wait = 0.10 * i.to_f32()
+                ring(mut x, from + UP * 0.2, UP * 1.5 + along(from_heading(w.units[e.who.to_usize()].face)) * 1.2, 0.14, 0.62 + 0.16 * i.to_f32(), 0.60, 0.62) }
+            x.wait = 0.0
+            for i in 0usize..128usize { let z = w.zones[i]
+                if z.live && z.look == 123 && z.owner == e.who && z.age < 0.2 && z.follow >= 0 && z.follow != e.who { let v2 = part(x, w, z.follow, 1.0) + UP * 1.0
+                    stream(mut x, from + UP * 0.7, v2, z.follow, LIFE, 5, 0.45) } } }
+        2 => { bubbles(mut x, from, 0.4, 5, 1.6, 0.13) }
+        _ => { // the great call: rings of light climb out of it into the sky, each wider than the last
+            let up = reach(x, w, e.who, vec3(0.0, 2.6, 0.5))
+            for i in 0..5 { let k = i.to_f32()
+                x.wait = 0.09 * k
+                x.conjure(Form { at: up, go: UP * 6.5, wide: 0.5 + 0.15 * k, wide_to: 1.5 + 0.35 * k, high: 0.30, high_to: 0.22, spin: 0.8, life: 0.75, rise: 0.10, hold: 0.25, ink: SONG * 1.1, core: STARS, cover: 0.05, mesh: MESH_RING, pattern: G_STARS, seed: 0.2 * k, ..form() }) }
+            x.wait = 0.0
+            let v1 = part(x, w, e.who, 0.0)
+            ripples(mut x, v1, 2.6, 3, 0.6)
+            let v1 = part(x, w, e.who, 0.0)
+            climb(mut x, v1, 1.6, ASTRAL, 10, 4.5, 0.9)
+            glow(mut x, up, FROST, 6.0, 0.6) }
+    }
+}
+pub fn hit(mut x: Fx, w: World, e: Event) {
+    let at = part(x, w, e.target, 0.5)
+    let champ = w.units[e.target.to_usize()].kind == K_CHAMP
+    match e.a {
+        0 => { spray(mut x, at, UP, FROST, if champ { 4 } else { 2 }, 6.5, 0.32, 0.5)
+            if champ { flash(mut x, at, FROST, 0.6) } }
+        1 => {}
+        2 => { let d = dir2(w.units[e.target.to_usize()].pos - w.units[e.who.to_usize()].pos + vec2(0.001, 0.0))
+            if champ { impact(mut x, at, d, FROST, 0.75) } else { spray(mut x, at, along(d) + UP * 0.6, FROST, 2, 5.5, 0.3, 0.4) } }
+        _ => { // she touches them, and starlight goes through them
+            burst(mut x, at, ASTRAL, if champ { 6 } else { 2 }, 6.0, 0.30)
+            if champ { flash(mut x, at, FROST, 0.9)
+                drops(mut x, at, 4, 3.0, 4.0, 0.16) } }
+    }
+}
+/// 0: a krill has come. 1: one has left for a friend. 2: it has reached him. 3: a drop of rain has healed. 4: she takes a foe along. 5: she mends a friend.
+pub fn kit(mut x: Fx, w: World, e: Event) {
+    let map = x.map
+    match e.a {
+        0 => { x.on = e.who
+            let at = part(x, w, e.who, 0.55)
+            let o = x.any_way()
+            x.fling(Speck { at: at + vec3(o.x, 0.3, o.z) * 1.3, life: 0.45, hold: 0.2, size: 0.10, grow: 0.34, ink: KRILL_INK, core: KRILL_CORE, cover: 0.0, shape: SPR_GLINT, ..speck() })
+            x.on = -1 }
+        1 => { let at = over(map, e.at, 1.5)
+            x.fling(Speck { at: at, life: 0.22, hold: 0.1, size: 0.16, grow: 0.62, ink: KRILL_INK * 0.9, core: KRILL_CORE, cover: 0.0, shape: SPR_HALO, traits: AFLOAT, ..speck() }) }
+        2 => { // it opens round him like a bubble
+            let at = over(map, e.at, 0.9)
+            let made = Form { at: over(map, e.at, 0.05), wide: 0.5, wide_to: 1.35, high: 1.2, high_to: 2.5, life: 0.34, rise: 0.05, hold: 0.15, ink: KRILL_INK * 0.6, core: KRILL_CORE * 0.7, cover: 0.05, mesh: MESH_BALL, pattern: G_VEIL, seed: x.dice.unit(), ..form() }
+            x.conjure(made)
+            for _i in 0..5 { let o = x.any_way()
+                x.fling(Speck { at: at + o * 0.9, go: o * 1.8 + UP * 0.8, drag: 2.0, life: 0.5, hold: 0.4, size: 0.13, grow: 0.04, ink: KRILL_INK, core: KRILL_CORE, cover: 0.0, shape: SPR_MOTE, ..speck() }) }
+            x.light(at, 3.0, KRILL_INK, 0.3) }
+        3 => { let v1 = x.somewhere(e.at, 1.1)
+            blossom(mut x, v1, 0.24, 1.6) }
+        4 => { let at = over(map, e.at, 0.0)
+            mist(mut x, at, 4, 2.6, 0.55, 0.6)
+            ripples(mut x, at, 1.8, 2, 0.45) }
+        5 => { let at = over(map, e.at, 0.0)
+            shock(mut x, at, LIFE, 1.7, 0.35)
+            climb(mut x, at, 1.0, LIFE, 9, 2.6, 0.8)
+            for i in 0..5 { let a = i.to_f32() * TAU / 5.0 + 0.3
+                x.wait = 0.04 * i.to_f32()
+                blossom(mut x, e.at + vec2(sine(a), cosine(a)) * 1.15, 0.34, 1.8) }
+            x.wait = 0.0
+            x.light(at + UP, 3.5, hue(LIFE).ink * 1.3, 0.5) }
+        _ => {}
+    }
+}
+
+pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
+    let map = x.map
+    let at = over(map, e.at, 0.0)
+    let r = max(e.amount, 1.0)
+    let h = hue(FROST)
+    match e.a {
+        122 => { // the jet: as thick as the middle that throws them up, a little behind it so that whoever flies is seen before it
+            let foot = over(map, flat(behind(x, at, 0.45)), 0.0)
+            let from = x.dice.unit()
+            x.conjure(Form { at: foot, wide: 0.62, wide_to: 1.15, high: 2.2, high_to: 5.4, spin: 2.2, life: 0.55, rise: 0.07, hold: 0.42, ink: h.ink * 1.1, core: h.core * 0.95, cover: 0.55, mesh: MESH_TUBE, pattern: G_COLUMN, seed: from, ..form() })
+            x.conjure(Form { at: foot, wide: 0.36, wide_to: 0.62, high: 2.8, high_to: 6.0, spin: -3.0, life: 0.46, rise: 0.06, hold: 0.45, ink: h.two * 1.2, core: vec3(2.6), cover: 0.35, mesh: MESH_TUBE, pattern: G_COLUMN, seed: 1.0 - from, ..form() })
+            // the body of it: strokes of water that chase each other up
+            for i in 0..11 { let k = i.to_f32()
+                let o = x.any_way()
+                let speed = x.dice.span(11.5, 14.5)
+                x.wait = 0.022 * k
+                gush(mut x, foot + vec3(o.x, 0.0, o.z) * 0.34 + UP * 0.3, UP * speed + vec3(o.x, 0.0, o.z) * 0.9, 0.50, 0.50) }
+            // it opens above like a flower and comes down as rain and ice
+            let top = foot + UP * 4.4
+            for i in 0..9 { let a = i.to_f32() * TAU / 9.0 + from
+                let o = vec3(sine(a), 0.0, cosine(a))
+                let speed = x.dice.span(3.0, 4.8)
+                x.wait = 0.14 + 0.025 * (i % 3).to_f32()
+                gush(mut x, top, o * speed + UP * 4.2, 0.42, 0.62)
+                if i % 3 == 0 { foam(mut x, top + o * 0.3, o * 1.2 + UP * 1.6, 0.62, 0.40) } }
+            x.wait = 0.0
+            drops(mut x, foot + UP * 0.6, 12, 3.6, 10.0, 0.24)
+            crown(mut x, at, FROST, r * 0.98, 1.05, 0.34)
+            blast(mut x, at, FROST, r, 0.26)
+            ripples(mut x, at, r * 1.15, 2, 0.5)
+            chunks(mut x, at + UP * 0.2, FROST, 5, 5.0, 0.42)
+            x.lay(Print { at: at, radius: r * 0.98, life: 1.7, rise: 0.10, hold: 0.35, ink: h.ink * 0.75, core: h.core * 0.5, drawing: D_RIME, layer: 0, ..print() })
+            shake(mut x, at, 0.10)
+            glow(mut x, foot + UP * 1.6, FROST, 6.0, 0.4) }
+        123 => { leaves(mut x, at + UP * HANGS, 4, 2.4, 0.34) }
+        124 => { ripples(mut x, at, 2.3, 4, 0.75)
+            crown(mut x, at, FROST, 1.45, 0.95, 0.34)
+            drops(mut x, at + UP * 0.1, 10, 2.6, 6.0, 0.22)
+            mist(mut x, at, 4, 2.2, 0.5, 0.6)
+            leaves(mut x, at + UP * 0.4, 4, 4.0, 0.40)
+            glow(mut x, at, FROST, 4.0, 0.35) }
+        125 => { surfaces(mut x, w, e, at, r) }
+        126 => { // she is there: the mist parts before her
+            let d = dir2(e.dir)
+            shake(mut x, at, 0.16)
+            ripples(mut x, at, 4.2, 3, 0.8)
+            for i in 0..8 { let s = (i.to_f32() - 3.5) / 3.5
+                let o = along(vec2(d.y, 0.0 - d.x)) * s
+                let b = at + o * 2.3 - along(d) * (1.2 * (1.0 - s * s))
+                let up = x.dice.span(0.6, 1.6)
+                fog(mut x, b + UP * 0.6, o * 2.4 + UP * up + along(d) * 1.5, 1.5, 1.1)
+                if i % 2 == 0 { curl(mut x, b + UP * 0.3, o * 3.0 + UP * up + along(d) * 1.5, 0.55, 0.8) } }
+            burst(mut x, at + UP * 2.2, ASTRAL, 9, 6.0, 0.34)
+            glow(mut x, at + UP * 2.0, FROST, 9.0, 0.7) }
+        _ => {}
+    }
+}
+/// It breaks through the land as through the skin of a lake: a wall of water falls outward, light comes up with it, and half its garden rains down.
+fn surfaces(mut x: Fx, w: World, e: Event, at: vec3, r: f32) {
+    let h = hue(FROST)
+    shake(mut x, at, 0.12)
+    crown(mut x, at, FROST, r * 1.15, 1.9, 0.42)
+    x.wait = 0.05
+    crown(mut x, at, FROST, r * 0.75, 2.6, 0.36)
+    x.wait = 0.0
+    blast(mut x, at, FROST, r, 0.26)
+    ripples(mut x, at, r * 1.7, 4, 0.8)
+    // the largest clots fly behind it
+    let a0 = x.dice.span(0.0, TAU)
+    for i in 0..13 { let a = a0 + i.to_f32() * TAU / 13.0
+        let d = vec2(sine(a), cosine(a))
+        let b = rear(x, d)
+        let big = (if b > 0.2 { 0.80 } else if b > -0.35 { 0.58 } else { 0.30 }) * x.dice.span(0.85, 1.15)
+        gush(mut x, at + along(d) * (r * 0.5) + UP * 0.2, along(d) * 3.6 + UP * (5.4 + 3.2 * max(b, 0.0)), big, 0.72)
+        if i % 3 == 0 && b > -0.2 { x.wait = 0.10
+            foam(mut x, at + along(d) * (r * 0.9) + UP * 1.1, along(d) * 2.0 + UP * 2.4, big * 1.3, 0.42)
+            x.wait = 0.0 } }
+    drops(mut x, at + UP * 0.3, 12, 4.4, 8.5, 0.24)
+    leaves(mut x, at + UP * 0.6, 9, 7.0, 0.46)
+    burst(mut x, at + UP * 0.6, LIFE, 5, 5.0, 0.34)
+    for i in 0..6 { let a = a0 + i.to_f32() * TAU / 6.0
+        x.wait = 0.10 + 0.03 * i.to_f32()
+        let v1 = flat(at) + vec2(sine(a), cosine(a)) * (r * x.dice.span(0.75, 1.1))
+        blossom(mut x, v1, 0.32, 1.7) }
+    x.wait = 0.0
+    x.lay(Print { at: at, radius: r * 1.1, life: 1.2, rise: 0.10, hold: 0.2, ink: h.ink * 0.7, core: h.core * 0.5, much: 0.8, drawing: D_POOL, number: 1.0, layer: 0, ..print() })
+    glow(mut x, at + UP, FROST, 7.0, 0.5)
+    // the shield goes out as a ring as wide as it reaches
+    shock(mut x, at, LIFE, 3.4, 0.36)
+}
+
+pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
+    if b.look == 121 { // one of them swims, quick as a thought, and leaves a rosy thread
+        let q = at + UP * (0.35 * sine(b.age * 13.0))
+        x.wake(bolt_key(i, 0), q, 0.17, 0.32, KRILL_INK * 1.1, 0.15, R_STARS, false)
+        show(mut x, q, SPR_MOTE, 0.36, 0.0, KRILL_INK * 0.9, KRILL_CORE, 0.0)
+        show(mut x, q, SPR_GLINT, 0.30, b.age * 5.0, KRILL_INK, KRILL_CORE, 0.0)
+        x.light(q, 2.4, KRILL_INK * 0.8, 0.0)
+        return }
+    // a ring of song: one bright, two fainter in its wake, and a bubble in the middle that holds them together
+    let t = sat(b.age / 0.30)
+    let size = 0.17 + 0.17 * ease_out(t)
+    let beat = 1.0 + 0.10 * sine(x.time * 21.0)
+    let turned = x.time * 3.0
+    show(mut x, at, SPR_RING, size * 1.45 * beat, turned, SONG * 1.25, vec3(1.9, 2.4, 2.5), 0.25)
+    show(mut x, at - go * (0.38 * t), SPR_HALO, size * 1.05, 0.0, SONG * 0.8, vec3(1.2, 1.7, 1.8), 0.1)
+    show(mut x, at - go * (0.70 * t), SPR_HALO, size * 0.70, 0.0, SONG * 0.5, vec3(0.8, 1.2, 1.4), 0.0)
+    show(mut x, at, SPR_MOTE, size * 0.8, 0.0, hue(FROST).ink * 0.9, hue(FROST).core * 0.8, 0.1)
+    if x.many(9.0) > 0 { bubbles(mut x, at - go * 0.3, 0.15, 1, 0.5, 0.09) }
+    x.light(at, 2.6, SONG * 0.8, 0.0)
+}
+pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
+    if b.look != 120 { return }
+    ring(mut x, at, vec3(0.0), 0.25, 0.80, 0.26, 1.2)
+    spray(mut x, at, go * -0.4 + UP * 0.6, FROST, 3, 4.0, 0.24, 0.7)
+    bubbles(mut x, at, 0.3, 2, 1.2, 0.11)
+}
+
+pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let map = x.map
+    let h = hue(FROST)
+    match z.look {
+        122 => { if age >= z.fuse { return }
+            // the land grows wet and swells, and what is coming can already be heard bubbling
+            let t = age / max(z.fuse, 0.1)
+            x.lay(Print { at: at, radius: 0.35 + 1.0 * ease_out(t), life: 0.0, grow: 1.0, ink: h.ink * 0.7, core: h.core * (0.2 + 0.5 * t), much: 0.75, drawing: D_POOL, number: 1.0, layer: 0, ..print() })
+            let high = 0.10 + 0.55 * t * t + 0.05 * sine(age * 40.0) * t
+            x.conjure(Form { at: at - UP * 0.05, wide: 0.55 + 0.40 * t, wide_to: 0.55 + 0.40 * t, high: high, high_to: high, life: 0.0, ink: h.ink, core: h.core * (0.4 + 0.5 * t), cover: 0.55, mesh: MESH_BALL, pattern: G_VEIL, seed: 0.4, ..form() })
+            for _k in 0..x.many(10.0 + 26.0 * t) { let v1 = over(map, x.somewhere(z.pos, 0.95), 0.05)
+                bubbles(mut x, v1, 0.1, 1, 1.0 + 2.2 * t, 0.14) }
+            x.light(at + UP * 0.4, 3.0, h.two * (0.3 + 0.7 * t), 0.0) }
+        123 => { rains(mut x, w, z, at, age) }
+        125 => { if age >= z.fuse { return }
+            // light comes up from below, and rings run in
+            let t = age / max(z.fuse, 0.1)
+            x.lay(Print { at: at, radius: z.radius * (0.4 + 0.6 * t), life: 0.0, grow: 1.0, ink: h.ink * 0.6, core: h.core * 0.6 * t, much: 0.4 + 0.4 * t, drawing: D_POOL, number: 1.0, layer: 0, ..print() })
+            x.lay(Print { at: at, radius: z.radius * (1.15 - 0.75 * fract(age * 4.0)), life: 0.0, grow: 1.0, ink: h.two * (0.8 * t), core: h.core * (0.4 * t), much: 0.6, drawing: D_BORDER, ..print() })
+            for _k in 0..x.many(30.0 * t) { let v1 = over(map, x.somewhere(z.pos, z.radius * 0.6), 0.05)
+                bubbles(mut x, v1, 0.1, 1, 1.8, 0.15) }
+            x.light(at + UP * 0.3, 2.5 + 2.0 * t, h.two * (1.4 * t), 0.0) }
+        126 => { passes(mut x, w, z, at, age) }
+        _ => {}
+    }
+}
+/// Green Rain: a cloud no larger than a cart goes along with somebody. Its rain is slow and bright, and where it has fallen the land is in flower.
+fn rains(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let map = x.map
+    let g = hue(LIFE)
+    let left = z.life - age
+    let open = ease_over(sat(age / 0.35))
+    // it hangs a little beyond him, so that he stands free before it
+    let mid = behind(x, at, 0.55)
+    let p = vec3(mid.x, at.y + HANGS + 0.08 * sine(x.time * 1.6), mid.z)
+    let sway = 0.5 + 0.12 * sine(x.time * 0.7)
+    x.stand(Prop { mesh: mesh_extra(12, 0), at: p, size: 1.18 * (0.35 + 0.65 * open), yaw: sway, gone: sat(1.0 - left / 0.45), clear: 0.80, team: -1 })
+    // it has no hard edge: two curls of it always come loose, and soft light hangs about it
+    for i in 0..2 { let s = 1.0 - 2.0 * i.to_f32()
+        let t = fract(x.time * 0.22 + 0.5 * i.to_f32())
+        let q = p + vec3(s * (0.75 + 0.5 * t), 0.22 + 0.25 * t, 0.35 * s)
+        let k = sine(PI * t) * open
+        show(mut x, q, SPR_SMOKE, (0.34 + 0.22 * t) * open, s * (0.3 + t), vec3(0.55, 0.92, 0.84) * k, vec3(1.0, 1.25, 1.2) * k, 0.45 * k) }
+    for i in 0..4 { let a = i.to_f32() * TAU / 4.0 + x.time * 0.3
+        let q = p + vec3(sine(a) * 0.75, 0.42 + 0.10 * sine(a * 2.0), cosine(a) * 0.55)
+        show(mut x, q, SPR_MOTE, 1.05 * open, 0.0, vec3(0.20, 0.32, 0.28) * open, vec3(0.16, 0.24, 0.22) * open, 0.10) }
+    // the land under it turns to deep moss, darker than anybody who stands on it
+    x.lay(Print { at: at, radius: z.radius * 0.96, life: 0.0, grow: max(ease_out(age / 0.45), 0.02), wear: 0.06 + 0.94 * sat(1.0 - left / 0.7), ink: vec3(0.13, 0.42, 0.17), core: vec3(0.42, 0.90, 0.36), much: 0.78, drawing: D_POOL, number: 3.0, layer: 0, ..print() })
+    border(mut x, at, z.radius, z.team)
+    x.light(at + UP * 1.6, 3.6, g.ink * (0.45 * open), 0.0)
+    if left < 0.35 { return }
+    // long soft threads of water that catch the light: many, thin, and all of them fall straight
+    for _k in 0..x.many(52.0) { let q = x.somewhere(z.pos, z.radius * 0.86)
+        let near = 1.0 - 0.45 * sat(dist(q, z.pos) / z.radius)
+        let far = HANGS * (0.55 + 0.45 * near)
+        let made = Speck { at: over(map, q, far), go: UP * -8.5, life: far / 8.5, hold: 0.85, size: 0.12, grow: 0.12, long: 0.050, ink: if x.dice.luck(0.35) { vec3(0.75, 1.60, 0.55) } else { vec3(0.45, 1.45, 1.10) }, core: vec3(1.8, 2.5, 2.1), cover: 0.65, shape: SPR_DROP, ..speck() }
+        x.fling(made)
+        // every other one makes a ring where it lands
+        if x.dice.luck(0.42) { x.wait = far / 8.5
+            x.fling(Speck { at: over(map, q, 0.06), life: 0.32, hold: 0.1, size: 0.05, grow: 0.27, ink: vec3(0.50, 1.10, 0.80), core: vec3(1.2, 1.9, 1.5), cover: 0.0, shape: SPR_HALO, traits: FLAT, ..speck() })
+            x.wait = 0.0 } }
+    if x.many(5.5) > 0 { let v1 = x.somewhere(z.pos, z.radius * 0.9)
+        let v2 = x.dice.span(0.18, 0.30)
+        blossom(mut x, v1, v2, 1.5) }
+    if x.many(2.0) > 0 { let q = x.somewhere(z.pos, z.radius * 0.8)
+        x.fling(Speck { at: over(map, q, 0.1), go: UP * 0.7, curl: 1.4, life: 1.2, hold: 0.4, size: 0.16, grow: 0.06, spin: 2.0, ink: g.ink, core: g.core, cover: 0.8, shape: SPR_LEAF, ..speck() }) }
+}
+/// Where she is `age` seconds after the call: the foot of her drawing, and in `w` how large she is; `there` is how much of her has come out of the
+/// mist. Her nose is where the rules have it, her belly passes well above their heads, and at the end she rises. `bodies` stands her here.
+pub fn mother_at(map: i32, z: Zone, age: f32) -> vec4 { let since = age - z.fuse
+    let come = mother_there(z, age)
+    let size = MOTHER * (0.80 + 0.20 * come)
+    let p = z.pos + z.dir * (nose(since) - 1.15 * size)
+    let rise = ease_in(ramp(0.75, 0.0, z.life - age))
+    let q = over(map, p, 2.75 + 1.4 * rise - 1.1 * (1.0 - come) - 0.62 * size)
+    vec4(q.x, q.y, q.z, size) }
+pub fn mother_there(z: Zone, age: f32) -> f32 { ease(ramp(-0.55, 0.30, age - z.fuse)) }
+const MOTHER: f32 = 3.9        // how much larger she is than her child
+const MOTHER_CLOUDS: [vec3; 3] = [vec3(0.30, 0.14, 0.46), vec3(0.08, 0.32, 0.36), vec3(0.14, 0.20, 0.50)]
+/// The sky in her: a hare and a ship drawn in threads of light, and loose stars that twinkle.
+fn starlit(mut x: Fx, z: Zone, age: f32) {
+    let map = x.map
+    let m = mother_at(map, z, age)
+    let much = mother_there(z, age) * sat((z.life - age) / 0.5)
+    if much < 0.05 { return }
+    let d = dir2(z.dir)
+    let put = |l: vec3| vec3(m.x, m.y, m.z) + (vec3(d.y, 0.0, 0.0 - d.x) * l.x + UP * l.y + vec3(d.x, 0.0, d.y) * l.z) * m.w
+    let of = |i: i32| put(mother_star(i).xyz)
+    // clouds of far light drift over her from the brow to the tail
+    for k in 0..6 { let f = k.to_f32()
+        let t = fract(f / 6.0 + x.time * 0.12)
+        let c = MOTHER_CLOUDS[(k % 3).to_usize()] * (much * sine(PI * t))
+        let size = m.w * (0.40 + 0.08 * sine(x.time + f))
+        show(mut x, put(mother_back(0.06 + 0.74 * t, 0.42 - 0.84 * (k % 2).to_f32(), 0.16)), SPR_MOTE, size, f, c, c * 0.6, 0.0) }
+    for k in 0usize..13usize { let a = of(MOTHER_LINKS[k * 2usize])
+        let b = of(MOTHER_LINKS[k * 2usize + 1usize])
+        x.draw_zap(Zap { a: a + (b - a) * 0.12, b: b - (b - a) * 0.12, life: 0.0, wide: 0.10, ink: vec3(0.42, 0.72, 1.05) * much, cover: 0.0, style: R_BEAM, ..zap() }) }
+    for i in 0..MOTHER_STARS { let f = i.to_f32()
+        let beat = 0.72 + 0.28 * sine(x.time * (2.2 + 1.3 * hash1(i, 7u32)) + f * 2.4)
+        let size = mother_star(i).w * m.w * (if i < 18 { 2.6 } else { 2.2 }) * (0.75 + 0.35 * beat)
+        let at = of(i)
+        let warm = i % 4 == 0
+        show(mut x, at, if i < 18 { SPR_STAR } else { SPR_GLINT }, size, 0.0, (if warm { vec3(1.6, 1.25, 0.75) } else { vec3(0.85, 1.2, 1.7) }) * (much * beat), vec3(2.2, 2.2, 2.3) * much, 0.0)
+        if warm && i < 18 { show(mut x, at, SPR_MOTE, size * 1.7, 0.0, vec3(0.16, 0.26, 0.46) * (much * beat), vec3(0.2, 0.3, 0.5) * much, 0.0) } } }
+/// Mother of Mist. Before her the lane fills with mist and small lights; she comes, and before her brow the mist stands up as before a ship; behind her
+/// stars sink to the ground and flowers open where they touch it.
+fn passes(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let map = x.map
+    let h = hue(FROST)
+    let a = hue(ASTRAL)
+    let d = dir2(z.dir)
+    let s = vec2(d.y, 0.0 - d.x)
+    let since = age - z.fuse
+    let long = z.reach
+    let wide = z.radius
+    // the lane shimmers like the bottom of a clear sea, from the first word to the last
+    let front = clamp(nose(since), 0.0, long)
+    if since < 0.0 { let t = age / max(z.fuse, 0.1)
+        for _k in 0..x.many(26.0 * t) { let q = z.pos + d * (long * x.dice.unit()) + s * (wide * x.dice.span(-0.95, 0.95))
+            let made = Speck { at: over(map, q, 0.15), go: UP * x.dice.span(0.5, 1.3), curl: 1.0, life: 0.9, hold: 0.4, size: 0.13, grow: 0.05, spin: 1.5, ink: h.two * 1.3, core: STARS, cover: 0.0, shape: SPR_STAR, ..speck() }
+            x.fling(made) }
+        if x.many(14.0) > 0 { let q = z.pos - d * x.dice.span(0.0, 3.5) + s * (wide * x.dice.span(-1.0, 1.0))
+            fog(mut x, over(map, q, 0.7), along(d) * 1.4 + UP * 0.6, 1.4, 1.1) }
+        x.light(at + UP * 2.0, 5.0, h.two * (0.8 * t), 0.0)
+        return }
+    let left = z.life - age
+    let much = sat(left / 0.4)
+    let brow = z.pos + d * front
+    // what is still before her stays marked: she reaches the end of it only two seconds after she set out
+    if long - front > 0.5 { warn_lane(mut x, over(map, brow, 0.0), d, long - front, wide, z.team, 0.0) }
+    // the wave before her: low, so that whoever is carried in it is seen
+    let up = 0.95 * sat(since / 0.15) * much
+    if up > 0.05 { x.conjure(Form { at: over(map, brow + d * 0.3, 0.0), face: turn(UP, heading(d)), wide: wide * 0.98, wide_to: wide * 0.98, high: up, high_to: up, life: 0.0, wear: 0.15 + 0.6 * (1.0 - much), ink: h.ink * 1.05, core: h.core, cover: 0.9, mesh: MESH_SURF, pattern: G_WIND, seed: 0.3, ..form() }) }
+    x.light(over(map, brow - d * 2.0, 2.4), 8.0, h.two * (1.3 * much), 0.0)
+    x.light(over(map, brow - d * 5.5, 2.0), 6.0, a.ink * (0.8 * much), 0.0)
+    // two long bright threads under the tips of her fins
+    for k in 0..2 { let o = s * (wide * (1.0 - 2.0 * k.to_f32()) * 0.98)
+        x.wake(bolt_key(248 + z.owner % 5, k), over(map, brow - d * 1.8 + o, 0.45), 0.34, 0.95, h.two * 1.15, 0.20, R_STARS, false) }
+    // mist rolls away to both sides
+    for _k in 0..x.many(26.0) { let e = if x.dice.luck(0.5) { 1.0 } else { -1.0 }
+        let q = brow - d * x.dice.span(-0.5, 3.5) + s * (wide * e * x.dice.span(0.50, 1.0))
+        let go = along(s) * (e * 1.6) + along(d) * 2.4 + UP * 0.5
+        if x.dice.luck(0.25) { let v3 = x.dice.span(0.35, 0.55)
+            curl(mut x, over(map, q, 0.30), go, v3, 0.75) } else { let v3 = x.dice.span(0.9, 1.4)
+                fog(mut x, over(map, q, 0.55), go, v3, 0.95) } }
+    starlit(mut x, z, age)
+    // stars sink out of her
+    for _k in 0..x.many(34.0) { let q = brow - d * x.dice.span(0.5, 7.0) + s * (wide * x.dice.span(-0.95, 0.95))
+        let made = Speck { at: over(map, q, x.dice.span(1.6, 3.4)), go: UP * -1.3 + along(d) * 1.6, drag: 0.4, curl: 0.9, life: 1.3, hold: 0.5, size: x.dice.span(0.10, 0.22), grow: 0.05, spin: 1.2, ink: if x.dice.luck(0.4) { a.ink * 1.2 } else { h.two * 1.4 }, core: STARS, cover: 0.0, shape: if x.dice.luck(0.6) { SPR_STAR } else { SPR_GLINT }, ..speck() }
+        x.fling(made) }
+    if x.many(9.0) > 0 { let q = brow - d * x.dice.span(3.0, 7.0) + s * (wide * x.dice.span(-0.85, 0.85))
+        let v2 = x.dice.span(0.22, 0.36)
+        blossom(mut x, q, v2, 1.6) }
+    // every half second she sings, and it runs over the land
+    if fract(since * 2.0) < x.dt * 2.0 { ripples(mut x, over(map, brow - d * 2.4, 0.0), 3.4, 2, 0.8) }
+}
+
+/// Its breath, the light of its lantern, the thin wakes of its fins; and while it is under the ground, where it is.
+pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+    let map = x.map
+    let u = w.units[i.to_usize()]
+    let h = hue(FROST)
+    if u.act == A_DEATH { return }
+    if u.own[1usize] > 0.5 { // the land bulges over its back and closes behind it, white with foam
+        let d = dir2(u.dash_v + vec2(0.0001, 0.0))
+        let ground = over(map, flat(at), 0.0)
+        x.wake(unit_key(i, 2), over(map, flat(at), 0.05), 1.30, 0.50, h.ink * 0.55, 0.55, R_BRUSH, true)
+        x.wake(unit_key(i, 3), over(map, flat(at), 0.09), 0.62, 0.34, h.two * 0.9, 0.35, R_BRUSH, true)
+        if fract(x.time * 11.0) < x.dt * 11.0 { ripples(mut x, ground, 1.5, 1, 0.55) }
+        x.conjure(Form { at: ground - UP * 0.10, face: turn(UP, heading(d)), wide: 1.05, wide_to: 1.05, high: 0.62, high_to: 0.62, life: 0.0, ink: h.ink * 1.05, core: h.core * 0.8, cover: 0.85, mesh: MESH_BALL, pattern: G_VEIL, seed: 0.6, ..form() })
+        x.conjure(Form { at: ground + along(d) * 0.75, face: turn(UP, heading(d)), wide: 1.05, wide_to: 1.05, high: 0.55, high_to: 0.55, life: 0.0, ink: h.two, core: h.core, cover: 1.2, mesh: MESH_SURF, pattern: G_WIND, seed: 0.2, ..form() })
+        for _k in 0..x.many(26.0) { let o = x.any_way()
+            let made = Speck { at: over(map, flat(at) + vec2(o.x, o.z) * 0.8, 0.1), go: vec3(o.x * 2.0, x.dice.span(1.5, 3.6), o.z * 2.0), fall: 11.0, life: 0.45, hold: 0.5, size: 0.17, grow: 0.08, long: 0.03, ink: h.two, core: h.core, cover: 0.5, shape: SPR_DROP, ..speck() }
+            x.fling(made) }
+        for _k in 0..x.many(22.0) { let o = x.any_way()
+            gush(mut x, over(map, flat(at) + vec2(o.x, o.z) * 0.7, 0.15), vec3(o.x * 1.8, 2.6, o.z * 1.8), 0.24, 0.42) }
+        if x.many(9.0) > 0 { leaves(mut x, over(map, flat(at), 0.3), 1, 2.5, 0.34) }
+        x.light(ground + UP * 0.5, 3.2, h.two * 0.9, 0.0)
+        return }
+    if u.state[S_SAFE.to_usize()] > 0.0 { return }
+    let lamp = reach(x, w, i, vec3(0.15, 2.05, 0.62))
+    x.light(lamp, 2.6, hue(GOLD).ink * 0.5, 0.0)
+    x.light(at + UP * 0.45, 2.4, vec3(0.25, 0.75, 0.75), 0.0)
+    // it breathes out: a small fountain and a ring
+    if x.many(0.16) > 0 { let hole = reach(x, w, i, vec3(0.0, 1.95, 0.85))
+        for k in 0..7 { let o = x.any_way()
+            x.wait = 0.02 * k.to_f32()
+            let made = Speck { at: hole, go: UP * x.dice.span(2.0, 3.2) + vec3(o.x, 0.0, o.z) * 0.8, fall: 4.5, drag: 1.2, life: 0.75, hold: 0.2, size: 0.11, grow: 0.30, ink: h.two * 0.7, core: h.core * 0.6, cover: 0.3, shape: if k % 3 == 0 { SPR_DROP } else { SPR_MOTE }, ..speck() }
+            x.fling(made) }
+        x.wait = 0.0 }
+    // its fins comb the air when it hurries
+    let v = len2(u.pos - u.old) * 30.0
+    if v > 2.0 && v < 14.0 && u.act != A_DEATH { for k in 0..2 { let e = 1.0 - 2.0 * k.to_f32()
+            let tip = reach(x, w, i, vec3(1.30 * e, 0.95 + 0.20 * sine(x.time * 3.4), -0.15))
+            x.wake(unit_key(i, k), tip, 0.11, 0.38, h.two * 0.55, 0.05, R_WIND, false) }
+        if x.many(1.6) > 0 { let v1 = reach(x, w, i, vec3(0.0, 1.1, -1.2))
+            bubbles(mut x, v1, 0.4, 1, 0.5, 0.10) } }
+}

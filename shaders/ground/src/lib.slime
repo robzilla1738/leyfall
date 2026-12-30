@@ -101,7 +101,7 @@ pub fn soil(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: tex
     // turf hangs over the edge in tufts, dark earth and rock show below it
     let steep = ramp(0.10, 0.30, 1.0 - v.n.y)
     let cliff = steep * ramp(0.02, 0.2, up) * ramp(0.74, 0.60, up + (grass.x - 0.5) * 0.7 + (wisp.z - 0.5) * 0.5)
-    let across = unit(vec3(v.n.z, 0.0, 0.0 - v.n.x))
+    let across = aside(v.n, (wisp.z - 0.5) * 0.8)
     let block = paving.sample(soft, vec2(dot(v.at, across) * 0.13 + cloud.z * 0.3, v.at.y * 0.21 + wisp.z * 0.1))
     let band = block.z * (0.5 + 0.7 * block.w)
     let rock = (vec3(0.062, 0.066, 0.066) + (vec3(0.170, 0.088, 0.066) - vec3(0.062, 0.066, 0.066)) * dawn + (vec3(0.020, 0.036, 0.085) - vec3(0.062, 0.066, 0.066)) * dusk) * (0.35 + 1.1 * band)
@@ -175,10 +175,10 @@ pub fn hewn(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: tex
     let view = unit(f.eye.xyz - v.at)
     let kind = v.mat.w
     // detail is laid on from above and from the side
-    let across = unit(vec3(n0.z + 0.001, 0.0, 0.0 - n0.x))
+    let wisp = veil.sample(soft, v.at.xz * 0.0769 + vec2(0.31, 0.17))
+    let across = aside(n0, (wisp.z - 0.5) * 0.8)
     let wall = vec2(dot(v.at, across), v.at.y * 1.15)
     let flat = ramp(0.45, 0.75, abs(n0.y))
-    let wisp = veil.sample(soft, v.at.xz * 0.0769 + vec2(0.31, 0.17))
     let grass = turf.sample(soft, mix(wall * vec2(0.30, 0.0 - 0.30), v.at.xz * 0.27, flat))
     let grit = turf.sample(soft, mix(wall.yx, v.at.xz, flat) * vec2(0.13, 0.31) + vec2(0.4, 0.7))
     let slab = paving.sample(soft, mix(wall, v.at.xz, flat) * 0.29 + vec2(0.1, 0.3))
@@ -239,7 +239,9 @@ pub fn hewn(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 2) field: tex
     } else if kind > 6.5 && kind < 7.5 {
         let heat = ramp(0.35, 0.12, slab.z) * (0.6 + 0.4 * sin(time * 0.9 + v.at.x * 2.0 + v.at.z * 1.3))
         let fire = if f.dawn_ink.w > 0.5 && f.dawn_ink.w < 1.5 { vec3(1.7, 0.42, 0.06) + (vec3(1.8, 0.80, 0.14) - vec3(1.7, 0.42, 0.06)) * dawn + (vec3(0.24, 0.38, 1.75) - vec3(1.7, 0.42, 0.06)) * dusk } else { vec3(1.7, 0.42, 0.06) }
-        own = fire * (heat * 0.9 + v.mat.y * 1.4)
+        // what glows through and through has a crust: plates that have cooled, and light in the joints between them
+        let plate = ramp(0.12, 0.42, slab.z) * (0.70 + 0.55 * (grit.x - 0.3))
+        own = fire * (heat * 0.9 + v.mat.y * (1.75 - 1.42 * plate)) + vec3(0.10, 0.34, 0.05) * (v.mat.y * (1.0 - plate) * (1.0 - dusk))
         c0 = c0 * (0.7 + 0.5 * grit.x)
     } else if kind > 24.5 && kind < 25.5 {
         // old gold: bright where the sky lies on it, brown in the hollows, a little verdigris

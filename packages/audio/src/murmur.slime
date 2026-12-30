@@ -1,8 +1,198 @@
-//! Murmur, the Sky Whale. Not made yet: Thimble underneath.
+//! Murmur, the Sky Whale: it sings. Long gliding tones from a throat as long as a cart, water, ice bells and small soft bubbles; nothing of it is sharp
+//! but its ice. Its songs move between D, F, A and C, so that several of them at once are still a song.
+//! More: 0 a krill sets out, 1 it opens round a friend, 2 its mother mends a friend, 3 she takes a foe along.
 use crate.workshop.*
-use crate.thimble.{about as old_about, make as old_make, zone_voice as old_zone_voice, told_voice as old_told_voice}
 
-pub fn about(what: i32) -> Card { old_about(what) }
-pub fn make(what: i32, take: i32, mut t: Tape) { old_make(what, take, mut t) }
-pub fn zone_voice(n: i32) -> i32 { old_zone_voice(n) }
-pub fn told_voice(n: i32) -> i32 { old_told_voice(n) }
+pub fn about(what: i32) -> Card {
+    match what {
+        0 => card(0.60, 4, -28.0, 12.0, 4),
+        1 => card(0.60, 4, -26.0, 13.0, 4),
+        2 => card(0.90, 2, -21.0, 15.0, 6),
+        3 => card(1.50, 2, -21.0, 15.0, 6),
+        4 => card(1.20, 1, -20.0, 16.0, 6),
+        5 => card(2.80, 1, -15.0, 28.0, 8),
+        6 => card(1.40, 2, -19.0, 18.0, 6),
+        7 => card(3.90, 1, -26.0, 13.0, 4),
+        8 => card(1.50, 1, -19.0, 18.0, 6),
+        9 => card(3.40, 1, -14.0, 32.0, 9),
+        10 => card(0.45, 4, -29.0, 11.0, 3),
+        11 => card(0.80, 3, -25.0, 13.0, 4),
+        12 => card(1.20, 2, -21.0, 15.0, 6),
+        13 => card(0.90, 2, -21.0, 16.0, 6),
+        14 => card(3.00, 1, -19.0, 99.0, 8),
+        15 => card(2.40, 1, -20.0, 20.0, 7),
+        _ => no_card(),
+    }
+}
+/// Its voice: a round tone with a second a hair beside it, a breath of throat, and an octave that comes and goes.
+fn song(mut t: Tape, at: f32, e: Env, f: Line, gain: f32) {
+    let wide = t.wide
+    t.wide = 0.7
+    t.hum(at, e, f, SINE, gain * 0.62)
+    t.wide = 0.25
+    t.shaky(0.10, 5.0)
+    t.throat(at, e, f, 3, 2, 0.62, 0.10, 0.0, gain * 0.55)
+    t.shaky(0.0, 20.0)
+    t.wide = 1.0
+    t.warp(at + 0.02, e, f, 2.0, slide(0.35, 0.15), gain * 0.16)
+    t.wide = wide
+}
+/// A small bell of ice, struck with something soft.
+fn bell_of_ice(mut t: Tape, at: f32, f: f32, gain: f32) {
+    let wide = t.wide
+    t.wide = 0.5
+    t.ring(at, f, gain * 0.34, 1.3, 0.004)
+    t.ring(at, f * 2.76, gain * 0.13, 0.7, 0.002)
+    t.ring(at, f * 5.40, gain * 0.06, 0.30, 0.001)
+    t.air(at, env(0.0008, 0.0, 0.02), flat(5200.0), 1.2, MID, gain * 0.06)
+    t.wide = wide }
+/// A string of bubbles, from `f0` to `f1`, spread over `long`.
+fn string(mut t: Tape, at: f32, long: f32, n: i32, f0: f32, f1: f32, gain: f32) {
+    let pan = t.pan
+    for i in 0..n { let k = i.to_f32() / max(n - 1, 1).to_f32()
+        let when = at + long * k + t.d.span(0.0, 0.02)
+        let f = (f0 + (f1 - f0) * k) * t.d.span(0.85, 1.2)
+        let g = gain * t.d.span(0.5, 1.0)
+        let last = t.d.span(0.035, 0.075)
+        t.pan = pan + t.d.span(-0.5, 0.5)
+        t.bubble(when, f, 0.8, last, g) }
+    t.pan = pan }
+
+pub fn make(what: i32, take: i32, mut t: Tape) {
+    let v = take.to_f32()
+    match what {
+        0 => { // one short note, blown like a ring
+            t.brush(0.0, 0.5)
+            let f = [294.0, 349.0, 330.0, 262.0][(take % 4).to_usize()]
+            song(mut t, 0.0, bell(0.34, 0.28, 1.4), slide(f * 0.84, f * 1.12), 0.9)
+            t.bubble(0.02, f * 1.5, 0.9, 0.09, 0.35)
+            whoosh(mut t, 0.0, 0.22, 900.0, 0.22) },
+        1 => { t.brush(0.0, 0.4)
+            thump(mut t, 0.0, 0.7, 0.45)
+            t.bubble(0.0, 330.0 + 45.0 * v, 1.8, 0.09, 0.8)
+            bell_of_ice(mut t, 0.004, 880.0 + 88.0 * v, 0.55)
+            t.air(0.0, env(0.001, 0.003, 0.07), slide(2600.0, 1100.0), 0.8, MID, 0.35) },
+        2 => { // the fluke comes down on the air
+            t.brush(0.0, 0.6)
+            whoosh(mut t, 0.0, 0.26, 620.0, 0.7)
+            slap(mut t, 0.17, 1.3, 0.7)
+            t.boom(0.17, 170.0, 62.0, 0.02, 0.24, 0.2, 0.9)
+            splash(mut t, 0.18, 0.9, 0.55)
+            song(mut t, 0.05, bell(0.62, 0.3, 1.4), slide(196.0, 147.0 + 6.0 * v), 0.55) },
+        3 => { // a lullaby of three notes in one breath
+            t.brush(0.0, 0.7)
+            song(mut t, 0.0, bell(0.62, 0.35, 1.3), slide(220.0, 294.0), 0.75)
+            song(mut t, 0.34, bell(1.05, 0.25, 1.5), over(349.0, 440.0 - 47.0 * v, 294.0, 0.35), 0.85)
+            for i in 0..4 { bell_of_ice(mut t, 0.30 + 0.17 * i.to_f32(), [1175.0, 1397.0, 1760.0, 2093.0][i.to_usize()], 0.34) }
+            string(mut t, 0.10, 0.9, 7, 420.0, 820.0, 0.16) },
+        4 => { // it goes under, and all of it is heard from below
+            t.brush(0.0, 0.6)
+            whoosh(mut t, 0.0, 0.16, 700.0, 0.45)
+            t.boom(0.10, 150.0, 48.0, 0.03, 0.34, 0.3, 1.0)
+            splash(mut t, 0.10, 1.5, 0.95)
+            t.air(0.16, env(0.05, 0.12, 0.55), slide(520.0, 140.0), 0.9, LOW, 0.8)
+            string(mut t, 0.22, 0.62, 12, 210.0, 520.0, 0.34)
+            song(mut t, 0.02, bell(0.85, 0.25, 1.4), slide(294.0, 131.0), 0.50) },
+        5 => { // the great call. It starts deeper than anybody sings, climbs, and waits for an answer
+            t.brush(0.0, 0.6)
+            song(mut t, 0.0, bell(1.05, 0.55, 1.2), over(73.4, 98.0, 147.0, 0.6), 1.15)
+            song(mut t, 0.55, bell(1.70, 0.30, 1.4), over(147.0, 440.0, 294.0, 0.35), 1.0)
+            song(mut t, 0.95, bell(1.55, 0.35, 1.5), over(220.0, 587.0, 440.0, 0.40), 0.55)
+            t.brush(0.0, 1.0)
+            t.air(0.10, bell(2.0, 0.4, 1.5), over(500.0, 2400.0, 900.0, 0.45), 1.2, MID, 0.26)
+            stardust(mut t, 0.60, 1.9, 0.5)
+            for i in 0..5 { bell_of_ice(mut t, 0.60 + 0.16 * i.to_f32(), [587.0, 880.0, 1175.0, 1397.0, 1760.0][i.to_usize()], 0.36) }
+            t.walls(3.0, 0.45) },
+        6 => { // the ground lets go of a river
+            t.brush(0.0, 0.5)
+            t.boom(0.0, 190.0, 46.0, 0.03, 0.42, 0.5, 1.2)
+            t.air(0.0, env(0.004, 0.10, 0.46), over(700.0, 3400.0, 1500.0, 0.3), 0.6, MID, 0.95)
+            t.air(0.0, env(0.02, 0.10, 0.34), slide(240.0, 900.0), 0.8, LOW, 0.8)
+            splash(mut t, 0.03, 1.7, 0.7)
+            shatter(mut t, 0.02, 0.8, 0.34)
+            t.brush(0.0, 1.0)
+            splash(mut t, 0.52, 1.5, 0.45)
+            t.dust(0.45, 0.8, slide(150.0, 20.0), 1500.0, 5200.0, 0.014, 0.28)
+            song(mut t, 0.0, bell(0.7, 0.2, 1.4), slide(147.0, 294.0 + 20.0 * v), 0.30) },
+        7 => { // rain for as long as the cloud stays, on leaves and into small puddles
+            t.brush(0.0, 1.0)
+            let e = env(0.25, 2.5, 1.1)
+            t.air(0.0, e, flat(4300.0), 0.6, MID, 0.17)
+            t.air(0.0, e, flat(1200.0), 0.8, MID, 0.12)
+            t.dust(0.0, 3.7, slide(95.0, 60.0), 1300.0, 4600.0, 0.010, 0.55)
+            for i in 0..34 { let when = 0.12 + 3.3 * t.d.unit()
+                let f = t.d.span(560.0, 1500.0)
+                let g = t.d.span(0.05, 0.20)
+                t.pan = t.d.span(-0.8, 0.8)
+                t.bubble(when, f, 0.7, 0.045, g) }
+            t.pan = 0.0
+            for i in 0..6 { let when = 0.30 + 0.5 * i.to_f32()
+                bell_of_ice(mut t, when, [1175.0, 880.0, 1397.0, 1047.0, 1760.0, 1175.0][i.to_usize()], 0.16) }
+            bloom(mut t, 0.0, 1.3, 0.32)
+            song(mut t, 0.1, bell(3.2, 0.3, 1.4), over(147.0, 220.0, 175.0, 0.5), 0.14)
+            t.close(0.5) },
+        8 => { // up through the land, with half the pond
+            t.brush(0.0, 0.5)
+            t.boom(0.0, 210.0, 44.0, 0.03, 0.50, 0.5, 1.25)
+            t.air(0.0, env(0.003, 0.03, 0.30), slide(3600.0, 900.0), 0.6, MID, 0.8)
+            splash(mut t, 0.0, 2.0, 1.0)
+            t.brush(0.0, 1.0)
+            leaves(mut t, 0.06, env(0.03, 0.08, 0.9), 0.5)
+            splash(mut t, 0.44, 1.6, 0.42)
+            song(mut t, 0.02, bell(1.05, 0.28, 1.3), over(175.0, 440.0, 349.0, 0.4), 0.7)
+            for i in 0..4 { bell_of_ice(mut t, 0.08 + 0.09 * i.to_f32(), [880.0, 1175.0, 1397.0, 1760.0][i.to_usize()], 0.34) } },
+        9 => { // her voice: so low that one feels it first. The child is one small note in it
+            t.brush(0.0, 0.8)
+            t.boom(0.0, 95.0, 27.0, 0.08, 1.3, 0.3, 1.0)
+            song(mut t, 0.0, env(0.22, 0.75, 1.9), over(55.0, 73.4, 65.4, 0.4), 1.5)
+            song(mut t, 0.10, bell(2.6, 0.32, 1.3), over(110.0, 220.0, 147.0, 0.42), 1.0)
+            song(mut t, 0.70, bell(2.1, 0.35, 1.5), over(294.0, 349.0, 220.0, 0.45), 0.5)
+            t.brush(0.0, 1.0)
+            t.air(0.0, bell(3.0, 0.35, 1.4), over(260.0, 1500.0, 320.0, 0.40), 0.8, MID, 0.48)
+            t.air(0.0, bell(2.8, 0.30, 1.4), slide(160.0, 90.0), 0.8, LOW, 0.8)
+            stardust(mut t, 0.15, 2.6, 0.75)
+            string(mut t, 0.3, 2.2, 16, 240.0, 700.0, 0.13)
+            t.walls(3.0, 0.5) },
+        10 => { let f = 900.0 + 130.0 * v
+            t.brush(0.0, 0.6)
+            t.bubble(0.0, f, 0.9, 0.06, 0.6)
+            t.bubble(0.055, f * 1.33, 0.9, 0.05, 0.45)
+            t.air(0.0, bell(0.2, 0.3, 1.4), slide(2600.0, 5200.0), 2.2, MID, 0.16) },
+        11 => { t.brush(0.0, 0.7)
+            t.bubble(0.0, 260.0 + 35.0 * v, 1.6, 0.13, 0.75)
+            bell_of_ice(mut t, 0.01, 1175.0 + 111.0 * v, 0.55)
+            t.dust(0.02, 0.5, slide(110.0, 20.0), 3200.0, 7600.0, 0.022, 0.28)
+            t.hum(0.0, bell(0.5, 0.2, 1.4), slide(294.0, 440.0), SINE, 0.20) },
+        12 => { t.brush(0.0, 0.9)
+            bloom(mut t, 0.0, 0.95, 0.75)
+            song(mut t, 0.0, bell(0.95, 0.3, 1.3), slide(220.0, 349.0 + 45.0 * v), 0.6)
+            for i in 0..3 { bell_of_ice(mut t, 0.05 + 0.10 * i.to_f32(), [880.0, 1175.0, 1760.0][i.to_usize()], 0.36) } },
+        13 => { t.brush(0.0, 0.7)
+            t.boom(0.0, 120.0, 40.0, 0.05, 0.40, 0.3, 0.9)
+            t.air(0.0, env(0.05, 0.10, 0.60), over(320.0, 1300.0, 380.0, 0.35), 0.9, MID, 0.75)
+            splash(mut t, 0.02, 1.2, 0.4)
+            song(mut t, 0.0, bell(0.75, 0.25, 1.4), slide(110.0 + 8.0 * v, 82.4), 0.55) },
+        14 => { // it breathes out, says its name in three long notes, and a bell on its back answers
+            t.brush(0.0, 0.6)
+            t.air(0.0, env(0.02, 0.05, 0.42), slide(2400.0, 700.0), 0.7, MID, 0.5)
+            string(mut t, 0.05, 0.5, 6, 380.0, 760.0, 0.22)
+            song(mut t, 0.35, bell(0.95, 0.40, 1.2), over(147.0, 220.0, 262.0, 0.6), 0.9)
+            song(mut t, 1.05, bell(1.75, 0.28, 1.5), over(294.0, 440.0, 220.0, 0.32), 1.0)
+            song(mut t, 1.30, bell(1.50, 0.35, 1.5), over(175.0, 262.0, 147.0, 0.32), 0.45)
+            for i in 0..4 { bell_of_ice(mut t, 1.45 + 0.19 * i.to_f32(), [1397.0, 1175.0, 1760.0, 880.0][i.to_usize()], 0.34) }
+            t.walls(2.8, 0.4) },
+        _ => { // the last note sinks, and the lantern goes out
+            t.brush(0.0, 0.6)
+            song(mut t, 0.0, bell(1.75, 0.16, 1.6), over(294.0, 262.0, 73.4, 0.22), 1.0)
+            t.air(0.20, env(0.10, 0.20, 1.0), slide(700.0, 180.0), 0.9, LOW, 0.5)
+            thump(mut t, 0.86, 1.7, 0.8)
+            splash(mut t, 0.88, 1.3, 0.35)
+            t.strike(1.02, GLASS, 640.0, 0.8, 0.7, 0.20)
+            string(mut t, 0.95, 1.1, 10, 520.0, 260.0, 0.22)
+            t.walls(2.6, 0.35) },
+    }
+}
+/// Which of the sounds above a zone of look 120 + `n` makes when it goes off: -1 none, BY_SLOT the one of its ability.
+pub fn zone_voice(n: i32) -> i32 { match n { 4 => -1, _ => BY_SLOT } }
+/// And what the rules tell with E_KIT number `n`: -1 none.
+pub fn told_voice(n: i32) -> i32 { match n { 1 => V_MORE, 2 => V_MORE + 1, 4 => V_MORE + 3, 5 => V_MORE + 2, _ => -1 } }
