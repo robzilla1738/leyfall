@@ -4,11 +4,15 @@ use sim.*
 use wire.*
 use pane.*
 use crate.desk.*
+use crate.shoulder.{CROSS_AT}
 
 pub fn pointer(d: Desk, w: World, mut pen: Pen, seat: i32, mut deck: Deck) {
     // a fingertip needs no picture of itself
     if pen.touch { deck.pointer(0)
         return }
+    if d.eye.on && d.page == PAGE_NONE && w.units[seat.to_usize()].kind == K_CHAMP { cross(d, w, mut pen, seat)
+        if d.eye.held || pen.hot == 0 { deck.pointer(2)
+            return } }
     if !d.wish.pointer || !pen.hand.inside { deck.pointer(if pen.hot > 0 { 1 } else { 0 })
         return }
     deck.pointer(2)
@@ -40,4 +44,31 @@ pub fn pointer(d: Desk, w: World, mut pen: Pen, seat: i32, mut deck: Deck) {
     pen.wire(x + 1.5, y + 2.0, x + 11.0 * k, y + 10.0 * k, x + 18.0 * k, y + 17.0 * k, 5.4, WHITE, mingle(c, GOLD, 0.7), 0.9, 0.4)
     pen.wire(x + 1.5, y + 2.0, x + 5.4 * k, y + 14.5 * k, x + 7.6 * k, y + 25.0 * k, 5.4, WHITE, mingle(c, tint(0x9a86f0u32, 1.0), 0.6), 0.9, 0.4)
     pen.gem(x + 9.5 * k, y + 13.0 * k, 8.0, 9.0, 1.0, c, tint(0x7a62d8u32, 1.0), GOLD_LIGHT, CLEAR)
+}
+/// The cross in the middle of the view over the shoulder: four short strokes round a grain of light. On a foe within reach it closes and turns red,
+/// on one too far away it only warms; while an ability is held it takes the colour of its magic; round it runs what is left of the wait for the next blow.
+fn cross(d: Desk, w: World, mut pen: Pen, seat: i32) {
+    if d.wheel { return }
+    let me = w.units[seat.to_usize()]
+    let x = pen.w * 0.5
+    let y = pen.h * CROSS_AT
+    let on = pen.warm(ID_VIEW + 1000000, d.eye.foe >= 0 && d.eye.near, 16.0)
+    let warm = pen.warm(ID_VIEW + 2000000, d.eye.foe >= 0, 12.0)
+    let aims = d.held >= 0
+    let c = if aims { if d.held < 4 { magic_light(magic_of(w.seats[seat.to_usize()].champ, d.held)) } else { GOLD_LIGHT } } else { mingle(mingle(WHITE, tint(0xffc8a0u32, 1.0), warm), FOE, on) }
+    let dark = vec4(0.02, 0.01, 0.05, 0.70)
+    // it opens with every blow
+    let kick = if me.wind > 0.0 { 1.0 } else { sat(me.cool * me.rate) }
+    let gap = 7.0 - 2.5 * on + 4.0 * kick * flag(d.thumb.hit != 0) + if aims { 5.0 } else { 0.0 }
+    let long = 8.0 + 2.0 * on
+    for k in 0..4 { let a = 1.5707964 * k.to_f32() + 0.7853982 * on
+        let sx = sine(a)
+        let sy = 0.0 - cosine(a)
+        pen.rule(x + sx * (gap - 1.0), y + sy * (gap - 1.0), x + sx * (gap + long + 1.0), y + sy * (gap + long + 1.0), 4.6, dark, dark)
+        pen.rule(x + sx * gap, y + sy * gap, x + sx * (gap + long), y + sy * (gap + long), 2.4, c, c) }
+    pen.fill(around(x, y, 6.0, 6.0), 3.0, all_corners(C_ROUND), dark, dark)
+    pen.fill(around(x, y, 3.6, 3.6), 1.8, all_corners(C_ROUND), WHITE, c)
+    let wait = sat(me.cool * me.rate)
+    if wait > 0.02 && d.thumb.hit != 0 { pen.hoop(x, y, 25.0, 2.0, 0.0, 1.0 - wait, thin(c, 0.9), thin(c, 0.9), thin(dark, 0.35), CLEAR) }
+    if aims { pen.hoop(x, y, 22.0, 2.2, 0.0, 1.0, c, thin(c, 0.6), CLEAR, thin(dark, 0.8)) }
 }

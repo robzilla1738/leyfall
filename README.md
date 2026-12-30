@@ -1,4 +1,4 @@
-# Leyfall
+# Slimefall
 
 A five against five arena game of the League of Legends kind, with a world of its own: three lanes, a jungle between them, Spires, monsters, levels, gold, relics, and an enemy Heartwell to break. Ten champions fight with six magics that react with each other, and the land itself takes the colour of whoever fights on it.
 

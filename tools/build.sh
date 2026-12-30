@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Leyfall into one file, dist/index.html. Usage: tools/build.sh [fast]
+# Builds Slimefall into one file, dist/index.html. Usage: tools/build.sh [fast]
 #   SLIME=path/to/slime   the Slime 0.0.9 compiler (default: slime on the PATH)
 #   fast                  only rebuild what changed since the last build
 set -euo pipefail

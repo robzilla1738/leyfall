@@ -69,8 +69,19 @@ pub fn shape(v: Shape, @binding(0, 7) spray: texture2d<f32>, @binding(0, 13) sof
 fn page(uv: vec2, dawn: f32, dusk: f32) -> vec2 { let at = uv * 0.484 + vec2(0.008)
     if dawn > 0.5 { at + vec2(0.5, 0.0) } else if dusk > 0.5 { at + vec2(0.0, 0.5) } else { at } }
 fn wash(t: f32, dark: vec3, mid: vec3, light: vec3) -> vec3 { mix3(mix3(dark, mid, ramp(0.10, 0.45, t)), light, ramp(0.50, 0.95, t)) }
-/// The land's own pigments: `t` from dark to light, `bloom` from leaf to blossom.
-fn pigment(t: f32, bloom: f32, dawn: f32, dusk: f32) -> vec3 {
+/// The land's own pigments: `t` from dark to light, `bloom` from leaf to blossom. `land` as `Frame.dawn_ink.w`: in the Cinder Crown leaves are
+/// charcoal, embers or violet fire; in the Pale Reach they are needles, and `bloom` is the snow on them.
+fn pigment(t: f32, bloom: f32, dawn: f32, dusk: f32, land: f32) -> vec3 {
+    if land > 1.5 {
+        let hush = mix3(wash(t, vec3(0.010, 0.026, 0.036), vec3(0.040, 0.092, 0.105), vec3(0.200, 0.310, 0.330)), wash(t, vec3(0.130, 0.175, 0.290), vec3(0.340, 0.415, 0.550), vec3(0.690, 0.760, 0.860)), bloom)
+        let gold = mix3(wash(t, vec3(0.085, 0.030, 0.026), vec3(0.340, 0.150, 0.045), vec3(0.800, 0.480, 0.150)), wash(t, vec3(0.330, 0.170, 0.190), vec3(0.820, 0.560, 0.400), vec3(1.000, 0.880, 0.680)), bloom)
+        let deep = mix3(wash(t, vec3(0.006, 0.014, 0.070), vec3(0.014, 0.090, 0.215), vec3(0.070, 0.380, 0.520)), wash(t, vec3(0.070, 0.090, 0.330), vec3(0.230, 0.360, 0.820), vec3(0.620, 0.820, 1.000)), bloom)
+        return hush + (gold - hush) * dawn + (deep - hush) * dusk }
+    if land > 0.5 {
+        let hush = mix3(wash(t, vec3(0.012, 0.010, 0.014), vec3(0.060, 0.044, 0.050), vec3(0.230, 0.165, 0.160)), wash(t, vec3(0.045, 0.022, 0.024), vec3(0.210, 0.092, 0.074), vec3(0.520, 0.265, 0.170)), bloom)
+        let gold = mix3(wash(t, vec3(0.090, 0.010, 0.010), vec3(0.560, 0.085, 0.016), vec3(1.000, 0.400, 0.050)), wash(t, vec3(0.200, 0.024, 0.010), vec3(0.880, 0.240, 0.026), vec3(1.000, 0.720, 0.220)), bloom)
+        let deep = mix3(wash(t, vec3(0.018, 0.007, 0.066), vec3(0.110, 0.036, 0.350), vec3(0.420, 0.210, 0.940)), wash(t, vec3(0.022, 0.026, 0.190), vec3(0.095, 0.220, 0.740), vec3(0.440, 0.780, 1.000)), bloom)
+        return hush + (gold - hush) * dawn + (deep - hush) * dusk }
     let hush = mix3(wash(t, vec3(0.022, 0.045, 0.045), vec3(0.070, 0.118, 0.075), vec3(0.225, 0.290, 0.140)), wash(t, vec3(0.035, 0.050, 0.045), vec3(0.120, 0.150, 0.095), vec3(0.330, 0.360, 0.215)), bloom)
     let gold = mix3(wash(t, vec3(0.110, 0.035, 0.040), vec3(0.470, 0.215, 0.050), vec3(0.900, 0.580, 0.160)), wash(t, vec3(0.170, 0.022, 0.070), vec3(0.700, 0.150, 0.170), vec3(1.000, 0.500, 0.420)), bloom)
     let deep = mix3(wash(t, vec3(0.006, 0.016, 0.060), vec3(0.012, 0.085, 0.165), vec3(0.055, 0.320, 0.400)), wash(t, vec3(0.018, 0.010, 0.095), vec3(0.110, 0.070, 0.380), vec3(0.420, 0.300, 0.860)), bloom)
@@ -80,6 +91,7 @@ fn pigment(t: f32, bloom: f32, dawn: f32, dusk: f32) -> vec3 {
 pub fn leaf(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 4) shade_map: depth_texture2d, @binding(0, 14) tap: comparison_sampler,
     @binding(0, 7) spray: texture2d<f32>, @binding(0, 13) soft: sampler) -> @location(0) vec4 {
     let time = f.eye.w
+    let land = f.dawn_ink.w
     let dawn = v.tint.x
     let dusk = v.tint.y
     let s = spray.sample(soft, page(v.fx.zw, dawn, dusk))
@@ -94,12 +106,15 @@ pub fn leaf(v: Skin, @binding(0, 0) @uniform f: Frame, @binding(0, 4) shade_map:
     let mut glow = v.mat.y
     if turning { let t = v.ink.x + (v.tint.z - 0.5) * 0.10
         let bloom = v.ink.y + (v.tint.z - 0.5) * 0.5
-        if card { ink = pigment(sat(t + (s.x - 0.5) * (0.75 - 0.25 * dawn)), sat(bloom * 0.85 + s.y * 0.40), dawn, dusk)
-            glow = glow + s.z * 0.30 * max(dawn * 0.4, dusk) }
-        else { ink = pigment(sat(t), sat(bloom), dawn, dusk) } }
+        if card { ink = pigment(sat(t + (s.x - 0.5) * (0.75 - 0.25 * dawn)), sat(bloom * 0.85 + s.y * 0.40), dawn, dusk, land)
+            glow = glow + s.z * 0.30 * max(dawn * 0.4, dusk)
+            // leaves of ember: each has its own time to flare up
+            if land > 0.5 && land < 1.5 { glow = glow + (0.05 + 0.24 * max(dawn, dusk)) * (0.35 + 0.65 * s.x) * (0.45 + 0.55 * sin(time * 1.3 + v.rest.x * 3.1 + v.rest.y * 4.7 + v.fx.x * 9.0)) } }
+        else { ink = pigment(sat(t), sat(bloom), dawn, dusk, land) } }
     if v.mat.w > 21.5 && v.mat.w < 22.5 {
         // raw crystal: a hard face, light that gathers in the thick of it, a pale edge
-        let own = vec3(0.34, 0.62, 0.54) + (vec3(0.90, 0.30, 0.035) - vec3(0.34, 0.62, 0.54)) * dawn + (vec3(0.16, 0.36, 1.00) - vec3(0.34, 0.62, 0.54)) * dusk
+        let calm = if land > 1.5 { vec3(0.36, 0.60, 0.86) } else if land > 0.5 { vec3(0.26, 0.15, 0.24) } else { vec3(0.34, 0.62, 0.54) }
+        let own = calm + (vec3(0.90, 0.30, 0.035) - calm) * dawn + (vec3(0.16, 0.36, 1.00) - calm) * dusk
         let edge = sq(1.0 - sat(dot(n, view)))
         let beat = 0.75 + 0.25 * sin(time * 1.2 + v.fx.x * 20.0 + v.rest.y * 1.5)
         let flat = sat(dot(n, f.key.xyz) * 0.55 + 0.45)

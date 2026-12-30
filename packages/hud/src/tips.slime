@@ -9,7 +9,7 @@ use lore.*
 use crate.desk.*
 use crate.facts.*
 use crate.stats.*
-use crate.board.{group_ink}
+use crate.board.{group_ink, key_name}
 use crate.heads.{state_sign}
 use crate.plan.*
 
@@ -165,13 +165,13 @@ fn write(mut t: Slip, d: Desk, w: World, mut pen: Pen, seat: i32, id: i32) {
     let u = w.units[seat.to_usize()]
     if id >= ID_SLOT && id < ID_SLOT + 4 || id >= ID_PLUS && id < ID_PLUS + 4 {
         let slot = if id >= ID_PLUS { id - ID_PLUS } else { id - ID_SLOT }
-        ability(mut t, mut pen, w, seat, s, slot)
+        ability(mut t, mut pen, w, seat, s, slot, d.wish.near)
     } else if id == ID_SLOT + 7 {
         t.head(mut pen, ability_sign(s.champ, 4), ability_name(s.champ, 4), "Always at work")
         t.words(mut pen, ability_words(w, seat, 4))
     } else if id == ID_SLOT + S_BLINK {
-        t.head(mut pen, SG_BLINK, "Blink", if touch { "Everybody has it" } else { "D" })
-        t.words(mut pen, if touch { "Jumps you {BLINK_FAR:.1} the way you draw at once, over walls too." } else { "Jumps you {BLINK_FAR:.1} toward the pointer at once, over walls too." })
+        t.head(mut pen, SG_BLINK, "Blink", if touch { "Everybody has it" } else { key_name(S_BLINK, d.wish.near) })
+        t.words(mut pen, if touch { "Jumps you {BLINK_FAR:.1} the way you draw at once, over walls too." } else if d.wish.near { "Jumps you {BLINK_FAR:.1} the way you walk at once, over walls too. Standing, the way you look." } else { "Jumps you {BLINK_FAR:.1} toward the pointer at once, over walls too." })
         wait(mut t, mut pen, w, seat, S_BLINK)
     } else if id == ID_SLOT + S_SPELL {
         t.head(mut pen, SG_SPELL + s.spell, spell_name(s.spell), if touch { "The spell you took along" } else { "F" })
@@ -192,7 +192,7 @@ fn write(mut t: Slip, d: Desk, w: World, mut pen: Pen, seat: i32, id: i32) {
         let b = (w.share[1] * 100.0 + 0.5).trunc_i32()
         t.pair(mut pen, "Dawn {a}%", side_ink(0), "Dusk {b}%", side_ink(1))
         if w.clock < leyfall(w.map) { let left = clock_text(leyfall(w.map) - w.clock)
-            t.quiet(mut pen, "The Leyfall begins in {left}.") }
+            t.quiet(mut pen, "The Slimefall begins in {left}.") }
     } else if id == ID_GOLD {
         t.head(mut pen, SG_GOLD, "Gold", if touch { "A tap opens the shop" } else { "P opens the shop" })
         t.words(mut pen, "Earned by last blows, takedowns, Spires and beasts. Relics are bought at your spring.")
@@ -222,14 +222,14 @@ fn write(mut t: Slip, d: Desk, w: World, mut pen: Pen, seat: i32, id: i32) {
 /// How long it rests after a use, as the rules have it: true before the first use too.
 fn wait(mut t: Slip, mut pen: Pen, w: World, seat: i32, slot: i32) { let n = whole(rest_of(w, seat, slot))
     t.quiet(mut pen, "Rests {n} s.") }
-fn ability(mut t: Slip, mut pen: Pen, w: World, seat: i32, s: Seat, slot: i32) {
+fn ability(mut t: Slip, mut pen: Pen, w: World, seat: i32, s: Seat, slot: i32, near: bool) {
     let touch = pen.touch
     let k = slot.to_usize()
     let m = magic_of(s.champ, slot)
     let what = magic_name(m)
     let r = s.rank[k]
     let top = most_rank(slot)
-    let key = match slot { 0 => "Q", 1 => "W", 2 => "E", _ => "R" }
+    let key = key_name(slot, near)
     let far = if r == 0 { "{what} magic, not learnt" } else { "{what} magic, rank {r} of {top}" }
     t.head(mut pen, ability_sign(s.champ, slot), ability_name(s.champ, slot), if touch { far } else { "{key}  {far}" })
     let c = whole(cost(w, seat, slot))

@@ -108,7 +108,7 @@ It writes itself while it plays, from material that was composed:
 | choosing | champion select, loading | a pulse and a chord that will not settle |
 | calm, stirring, war | by danger | from almost nothing to drums and brass |
 | Wyrm, Hollowhorn | close to one that is fighting | low brass and iron; a horn in a hollow place |
-| Leyfall, Leyfall war | from minute 14 | wide major chords over the deep, then all of it |
+| Slimefall, Slimefall war | from minute 14 | wide major chords over the deep, then all of it |
 | dead | while waiting | open fifths behind a closed door |
 | won, lost | after the match | once, then it lets go |
 
@@ -122,7 +122,7 @@ The eight numbers of `Deck.mood`:
 | 0 | scene | 0 menu, 1 choosing or loading, 2 the match, 3 after it |
 | 1 | land | the listener's share against the other's, -1..1 |
 | 2 | danger | 0..1: blows given and taken by the listener count most, foes close by a little |
-| 3 | Leyfall | 0 or 1 |
+| 3 | Slimefall | 0 or 1 |
 | 4 | life | 0..1; under 0.3 the heart is heard |
 | 5 | dead | 0 or 1: the music goes behind a door |
 | 6 | outcome | 1 won, -1 lost |

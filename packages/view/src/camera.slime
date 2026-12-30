@@ -1,9 +1,14 @@
 //! What moves the lens in a match: following, looking about, the wheel, and being shaken.
+//! There are two ways to see a match: from high above, and over the shoulder of one's champion. `Camera.ride` is how much of the second there is,
+//! and on the way from one to the other the lens flies.
 use kit.*
 use wire.*
 use field.*
 use sim.*
+use sim.ground.{room_at}
+use cast.{tall}
 use crate.frame.*
+use crate.bodies.{mesh_of}
 
 pub const NEAREST: f32 = 26.0
 pub const FARTHEST: f32 = 44.0
@@ -28,14 +33,64 @@ pub struct Hands {
     pub small: bool,       // the picture is as small as a hand
     pub zoom: f32,         // two fingers spread: the distance becomes this many times what it was
     pub lean: vec2,        // looks this much further, to where something is aimed
+    pub near: bool,        // over the shoulder: then only `yaw`, `pitch`, `wheel` and `zoom` count
+    pub yaw: f32, pub pitch: f32,      // which way one looks there: 0 is up the screen, and it grows to the left; how far down
 }
-pub fn hands() -> Hands { Hands { pan: vec2(0.0), wheel: 0.0, point: vec2(0.0), free: false, home: false, jump: false, to: vec2(0.0), small: false, zoom: 1.0, lean: vec2(0.0) } }
+pub fn hands() -> Hands { Hands { pan: vec2(0.0), wheel: 0.0, point: vec2(0.0), free: false, home: false, jump: false, to: vec2(0.0), small: false, zoom: 1.0, lean: vec2(0.0), near: false, yaw: 0.0, pitch: 0.2 } }
 
 pub struct Camera {
     pub open: bool,
     pub at: vec2, pub slide: vec2, pub lean: vec2,      // where it looks, how fast it is sliding, the push toward the pointer
     pub away: f32, pub want: f32, pub small: bool,
     pub kick: vec3, pub kick_v: vec3,
+    pub ride: f32,         // 0 high above, 1 over the shoulder
+    pub turn: f32, pub tilt: f32, pub back: f32, pub arm: f32,       // that lens: which way, how steep, how far behind it stands after walls, and how far the player wants it, 1 is usual
+}
+/// How wide that lens is, how far behind the champion it stands, and how far to its right it looks past it.
+pub const NEAR_FOV: f32 = 0.90
+const BEHIND: f32 = 5.6
+const ASIDE: f32 = 1.05
+/// The steepest and the flattest one can look there: a little up, to see a Spire to its crystal.
+pub const FLATTEST: f32 = -0.16
+pub const STEEPEST: f32 = 0.92
+/// How far the lens can stand behind `from` along `way` (length 1) before something solid is in between; it keeps off it by a little.
+fn free_back(w: World, from: vec3, way: vec3, most: f32) -> f32 {
+    let mut s = 0.6
+    while s < most { let p = from + way * s
+        // nothing solid is higher than this but the Spires, and those are slim
+        if p.y < 5.2 && room_at(w, vec2(p.x, p.z)) < 0.42 || p.y < 0.45 { return max(s - 0.35, 0.6) }
+        s += 0.3 }
+    most
+}
+/// The lens over the shoulder. The champion stands left of the middle, so that what one aims at is free.
+fn shoulder(mut c: Camera, w: World, u: Unit, me: vec2, h: Hands, dt: f32, k: f32) -> Lens {
+    if c.ride <= 0.0 { c.turn = h.yaw
+        c.tilt = h.pitch
+        c.back = 0.0 }
+    if c.arm == 0.0 { c.arm = 1.0 }
+    c.arm = clamp(c.arm * (1.0 + 0.1 * clamp(h.wheel, -4.0, 4.0)) * h.zoom, 0.72, 1.7)
+    c.turn = h.yaw
+    c.tilt = h.pitch
+    let high = min(tall(mesh_of(u)) * u.grow, 4.2)
+    let from = vec3(me.x, blend(u.old_lift, u.lift, k) + high * 0.80 + 0.35, me.y)
+    let l = Lens { focus: from, yaw: c.turn, pitch: c.tilt, away: 1.0, fov: NEAR_FOV }
+    let right = vec3(cosine(l.yaw), 0.0, 0.0 - sine(l.yaw))
+    // aside as far as there is room, then back as far as there is
+    let mut side = ASIDE + high * 0.10
+    while side > 0.1 && room_at(w, vec2(me.x + right.x * side, me.y + right.z * side)) < 0.42 { side -= 0.15 }
+    let at = from + right * side
+    // looking up it would dive into the ground: it comes nearer instead
+    let most = (BEHIND + high * 0.85) * c.arm * (if h.small { 0.92 } else { 1.0 })
+    let free = free_back(w, at, l.front() * -1.0, most)
+    c.back = if c.back <= 0.0 { free } else { c.back + (free - c.back) * chase(if free < c.back { 24.0 } else { 3.5 }, dt) }
+    Lens { focus: at, away: c.back, ..l }
+}
+/// Between two lenses; the turn goes the short way round.
+fn between(a: Lens, b: Lens, t: f32) -> Lens {
+    let over = b.yaw - a.yaw
+    let round = over - floor(over / 6.2831855 + 0.5) * 6.2831855
+    // it turns first and comes down last, so that it never looks at a wall from close by
+    Lens { focus: a.focus + (b.focus - a.focus) * t, yaw: a.yaw + round * ease(sat(t * 1.25)), pitch: blend(a.pitch, b.pitch, t * t), away: blend(a.away, b.away, t), fov: blend(a.fov, b.fov, t) }
 }
 /// Moves the lens of `air` on by `dt`. `k` is how far between the last two ticks we are.
 pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32, k: f32) {
@@ -49,10 +104,15 @@ pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32
         c.away = c.want }
     if c.small != h.small { c.small = h.small
         c.want = usual(h.small) }
+    // the fallen and the end of a match are seen from above
+    let near = h.near && w.winner < 0 && u.act != A_DEATH && w.seats[seat.to_usize()].back_in <= 0.0
+    let ride = near01(c.ride, near, dt)
+    let over = if ride > 0.0 { shoulder(mut c, w, u, me, h, dt, k) } else { air.lens }
+    c.ride = ride
     // each notch is a tenth of the distance, and the glass takes a moment to follow
     let least = if h.small { NEAREST_PHONE } else { NEAREST }
     let most = if h.small { FARTHEST_PHONE } else { FARTHEST }
-    c.want = clamp(c.want * (1.0 + 0.1 * clamp(h.wheel, -4.0, 4.0)) * h.zoom, least, most)
+    c.want = clamp(c.want * (1.0 + 0.1 * clamp(if near { 0.0 } else { h.wheel }, -4.0, 4.0)) * if near { 1.0 } else { h.zoom }, least, most)
     c.away = blend(c.away, if w.winner >= 0 { 30.0 } else { c.want }, chase(9.0, dt))
     if h.jump { c.at = h.to
         c.slide = vec2(0.0) }
@@ -61,7 +121,7 @@ pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32
         c.at = c.at + (well - c.at) * chase(4.5, dt)
         c.slide = vec2(0.0)
         c.lean = c.lean * (1.0 - chase(6.0, dt))
-    } else if h.free && !h.home {
+    } else if h.free && !h.home && !near {
         let goal = h.pan * (c.away * 1.05)
         c.slide = c.slide + (goal - c.slide) * chase(if dist_sq(h.pan, vec2(0.0)) > 0.0 { 11.0 } else { 16.0 }, dt)
         c.at = c.at + c.slide * dt
@@ -77,7 +137,11 @@ pub fn steer(mut c: Camera, mut air: Air, w: World, seat: i32, h: Hands, dt: f32
     let side = HALF - c.away * 0.24
     c.at = vec2(clamp(c.at.x, 0.0 - side, side), clamp(c.at.y, 0.0 - HALF + c.away * 0.16, HALF - c.away * 0.12))
     air.lens = Lens { focus: vec3(c.at.x + c.lean.x, 0.0, c.at.y + c.lean.y + c.away * if h.small { LOW_PHONE } else { LOW }), yaw: 0.0, pitch: 0.95 - 0.07 * ramp(most, least, c.away), away: c.away, fov: 0.44 }
+    if ride > 0.0 { air.lens = between(air.lens, over, ease(ride)) }
+    air.low = ease(ride)
 }
+/// Toward one of the two views; the way down takes a little longer than the way up.
+fn near01(x: f32, near: bool, dt: f32) -> f32 { if near { min(x + dt / 0.75, 1.0) } else { max(x - dt / 0.60, 0.0) } }
 /// Something struck: the picture jerks along `way` and swings back. `much` 1 is as hard as it gets.
 pub fn jerk(mut c: Camera, way: vec2, much: f32) { let l = dir2(way) * (much * 13.0)
     c.kick_v = c.kick_v + vec3(l.x, much * 5.0, l.y) }
@@ -92,7 +156,7 @@ pub fn settle(mut c: Camera, dt: f32) -> vec3 {
 }
 
 test "a blow dies away" {
-    let mut c = Camera { open: true, at: vec2(0.0), slide: vec2(0.0), lean: vec2(0.0), away: 34.0, want: 34.0, small: false, kick: vec3(0.0), kick_v: vec3(0.0) }
+    let mut c = Camera { open: true, at: vec2(0.0), slide: vec2(0.0), lean: vec2(0.0), away: 34.0, want: 34.0, small: false, kick: vec3(0.0), kick_v: vec3(0.0), ride: 0.0, turn: 0.0, tilt: 0.0, back: 0.0, arm: 1.0 }
     jerk(mut c, vec2(1.0, 0.0), 1.0)
     let first = settle(mut c, 0.03)
     assert first.x > 0.05 && first.x < 0.8

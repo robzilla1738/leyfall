@@ -1,0 +1,60 @@
+//! Which land the match is for: three coins, the name of the chosen one and what is special about it. The host chooses, the others see it.
+use kit.*
+use wire.*
+use field.{CROWN, PALE, LANDS}
+use sim.*
+use pane.*
+use lore.*
+use net.*
+use crate.state.*
+use crate.bits.*
+
+const FIRST: i32 = ID_CHOOSE + 42
+fn sign_for(map: i32) -> i32 { SG_MAGIC + match map { CROWN => EMBER, PALE => FROST, _ => WILD_MAGIC } }
+
+/// `t`: a point of the screen's own size. `mid`: the middle of it, or without `wide` its left edge. Returns how high it is.
+pub fn lands(mut f: Front, mut pen: Pen, mut l: Link, mid: f32, y: f32, t: f32, wide: bool) -> f32 {
+    let map = l.lobby.land
+    let may = l.lobby.hosting()
+    let size = if wide { 54.0 } else { 38.0 } * t
+    let step = size + if wide { 16.0 } else { 9.0 } * t
+    let n = if may { LANDS } else { 1 }
+    let x0 = if wide { mid - step * (n - 1).to_f32() * 0.5 } else { mid + size * 0.5 }
+    if wide { pen.gloom(mid, y + 62.0 * t, 760.0 * t, 230.0 * t, 0.85) } else { pen.gloom(mid + 170.0 * t, y + 20.0 * t, 520.0 * t, 110.0 * t, 0.85) }
+    for i in 0..n { let m = if may { i } else { map }
+        let id = FIRST + i
+        let k = if may { pen.heat(id, false) } else { 0.0 }
+        let on = pen.warm(id + 100000, m == map, 14.0)
+        let cx = x0 + i.to_f32() * step
+        let cy = y + size * 0.5
+        let r = size * (0.40 + 0.10 * on + 0.03 * k)
+        if on > 0.02 { pen.glow(cx, cy, size * 2.0, size * 2.0, thin(magic_ink(sign_for(m) - SG_MAGIC), 0.38 * on)) }
+        pen.sign(around(cx, cy, r * 1.80, r * 1.80), sign_for(m), mingle(vec4(0.62, 0.60, 0.72, 0.9), WHITE, max(on, k)))
+        pen.hoop(cx, cy, r, (1.4 + on) * t, 0.0, 1.0, mingle(GOLD, GOLD_LIGHT, max(on, k)), mingle(GOLD_DEEP, GOLD, on), CLEAR, CLEAR)
+        if may { let hit = max(size, if pen.touch { 44.0 * t } else { 0.0 })
+            pen.round_spot(id, around(cx, cy, hit, hit))
+            if pen.clicked == id && m != map { f.to_land = m
+                f.save = true
+                l.land(m) } } }
+    // the page makes a land anew when it is chosen; meanwhile one goes on choosing
+    let busy = f.drawn != map
+    let halo = vec4(0.03, 0.02, 0.07, 0.85)
+    let big = if wide { 25.0 } else { 17.0 } * t
+    let less = if wide { 17.0 } else { 12.5 } * t
+    let name = carved(big, mingle(CREAM, magic_ink(sign_for(map) - SG_MAGIC), 0.18)).lit(halo)
+    let quiet = plain(less, tint(0xd8d0e8u32, 1.0)).lit(halo)
+    let words = if busy { "The land is being drawn" } else { land_roads(map) }
+    if wide { pen.text(mid, y + size + 27.0 * t, name.middle(), land_name(map))
+        pen.text(mid, y + size + 49.0 * t, quiet.middle(), words)
+        if !busy { pen.text(mid, y + size + 70.0 * t, quiet.middle().faded(0.8), land_rule(map)) }
+        if busy { bar(f, mut pen, mid - 90.0 * t, y + size + 62.0 * t, 180.0 * t) }
+        return size + 78.0 * t }
+    let tx = x0 + step * (n - 1).to_f32() + size * 0.5 + 9.0 * t
+    pen.text(tx, y + 16.0 * t, name, land_name(map))
+    pen.text(tx, y + 32.0 * t, quiet, words)
+    if busy { bar(f, mut pen, tx, y + 38.0 * t, 140.0 * t) }
+    size
+}
+pub fn bar(f: Front, mut pen: Pen, x: f32, y: f32, w: f32) { let k = sat(f.way)
+    pen.rule(x, y, x + w, y, 3.0, thin(GOLD, 0.25), thin(GOLD, 0.25))
+    pen.rule(x, y, x + w * k, y, 3.0, GOLD, GOLD_LIGHT) }

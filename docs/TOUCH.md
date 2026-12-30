@@ -1,6 +1,6 @@
 # Played with fingers
 
-Leyfall on a phone or a tablet is the same game with the same rules, against and beside people with a mouse. It is not the desktop glass made smaller: two thumbs hold the phone, they cover what they press, and there is no pointer that rests anywhere. Whoever has played an arena game on a phone should be at home at once, and whoever has not should understand it by pressing.
+Slimefall on a phone or a tablet is the same game with the same rules, against and beside people with a mouse. It is not the desktop glass made smaller: two thumbs hold the phone, they cover what they press, and there is no pointer that rests anywhere. Whoever has played an arena game on a phone should be at home at once, and whoever has not should understand it by pressing.
 
 ## How the page is held (`web/host.mjs`)
 

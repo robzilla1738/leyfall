@@ -2,10 +2,10 @@
 // There is no game knowledge here: pipelines come from shaders/pipes.json, everything else from the tape.
 export function device(canvas, bundle) {
   const gl = canvas.getContext('webgl2', {alpha:false, depth:false, antialias:false, powerPreference:'high-performance', preserveDrawingBuffer:bundle.harness})
-  if (!gl) throw Error('Leyfall needs WebGL 2. Turn on hardware acceleration and open this page again.')
+  if (!gl) throw Error('Slimefall needs WebGL 2. Turn on hardware acceleration and open this page again.')
   // Many phones can draw into half floats but not into the small format with eleven bits: it then gets the next larger one. Whole floats are only read, to the nearest.
   const small = gl.getExtension('EXT_color_buffer_float')
-  if (!small && !gl.getExtension('EXT_color_buffer_half_float')) throw Error('This graphics card cannot draw Leyfall. Try another browser or another ' + (bundle.light ? 'device.' : 'computer.'))
+  if (!small && !gl.getExtension('EXT_color_buffer_half_float')) throw Error('This graphics card cannot draw Slimefall. Try another browser or another ' + (bundle.light ? 'device.' : 'computer.'))
   const crisp = gl.getExtension('EXT_texture_filter_anisotropic')
   const aside = gl.getExtension('KHR_parallel_shader_compile')
   const {programs, layouts, pipes} = bundle

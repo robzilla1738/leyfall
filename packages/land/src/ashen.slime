@@ -1,0 +1,118 @@
+//! What grows in the Cinder Crown: trees whose leaves are embers, grass that burns without burning up, black glass.
+//! Painted like the plants of plants.slime.
+use kit.*
+use wire.*
+use sculpt.{Shape, Glaze, glaze, ball}
+use crate.carve.*
+use crate.meadow.*
+use crate.plants.{tone, leaf, puff, blade, dyed, tuft, flower, sprout, cluster, reed_bed, flora}
+
+/// A crown of embers: small clouds of leaves at the ends of the branches, with the sky between them.
+fn smoulder(mut s: Shape, n: i32, far: f32, r: f32, high: f32, sprays: i32, seed: u32) {
+    let mut d = dice(seed)
+    for i in 0..n { let a = i.to_f32() * 2.39996 + d.span(-0.25, 0.25)
+        let q = sqrt((i.to_f32() + 0.4) / n.to_f32())
+        let w = r * d.span(0.78, 1.15)
+        puff(mut s, vec3(sine(a) * far * q, high * (1.0 - q * q) + d.span(-0.15, 0.35), cosine(a) * far * q), vec3(w, w * 0.60, w), sprays, w * 1.75, d.span(0.0, 0.95), mut d) }
+    // black twigs between the clouds
+    for i in 0..n { let a = i.to_f32() * 2.39996 + 1.0
+        blade(mut s, vec3(0.0, -0.35, 0.0), vec2(sine(a), cosine(a)) * far * 0.95, high * 0.7, 0.045, glaze(tone(0.02, 0.0), M_PETAL, 0), glaze(tone(0.05, 0.0), M_PETAL, 0)) }
+}
+/// Thorns: dark canes that bow to the ground, a few of them still alight.
+fn thorns(mut s: Shape) {
+    let mut d = dice(814u32)
+    let dark = glaze(tone(0.04, 0.0), M_PETAL, 0).glossy(0.2).sheer(0.1)
+    let lit = glaze(tone(0.85, 0.7), M_PETAL, 0).glossy(0.1).lit(0.22).sheer(0.4)
+    for i in 0..15 { let a = i.to_f32() * 2.39996
+        let o = from_heading(a)
+        let long = d.span(0.45, 0.80)
+        let high = d.span(0.45, 0.78)
+        let mut was = vec3(o.x * 0.08, 0.0, o.y * 0.08)
+        for j in 1..4 { let t = j.to_f32() / 3.0
+            let at = vec3(o.x * long * t, high * (2.0 * t - 1.35 * t * t), o.y * long * t)
+            blade(mut s, was, vec2(at.x - was.x, at.z - was.z), at.y - was.y, 0.036 * (1.25 - t), dark, if j == 3 { lit } else { dark })
+            // a thorn, or a leaf that is an ember
+            let b = from_heading(a + 1.4 * (if (i + j) % 2 == 0 { 1.0 } else { -1.0 }))
+            leaf(mut s, at, dir3(vec3(b.x, 0.5, b.y)), vec3(0.0, 1.0, 0.0), 0.17, 0.045, vec3(b.x * 0.3, 0.9, b.y * 0.3), if (i + j) % 3 == 0 { lit } else { dark }, 0.9, t * 0.5)
+            was = at } }
+    puff(mut s, vec3(0.05, 0.26, 0.0), vec3(0.32, 0.22, 0.32), 9, 0.40, 0.7, mut d)
+}
+/// Cinders: a few black stones, one of them not out yet.
+fn cinders(mut s: Shape) {
+    let mut d = dice(830u32)
+    for i in 0..5 { let o = from_heading(i.to_f32() * 2.4) * d.span(0.04, 0.32)
+        let r = d.span(0.045, 0.10)
+        let hot = i == 1 || i == 4
+        ball(mut s, vec3(o.x, r * 0.35, o.y), vec3(r * 1.2, r, r), dyed(if hot { 0xd8481cu32 } else { 0x2a2428u32 }, if hot { 0.55 } else { 0.0 }), 5, 3) }
+}
+/// A fern the fire went through: the ribs of it, curled.
+fn burnt_fern(mut s: Shape) {
+    let mut d = dice(820u32)
+    for i in 0..7 { let o = from_heading((i.to_f32() + d.unit() * 0.5) / 7.0 * TAU)
+        let long = d.span(0.30, 0.46)
+        let ink = if i % 3 == 0 { 0x6a4038u32 } else { 0x40343au32 }
+        blade(mut s, vec3(0.0), o * long * 0.7, long * 0.95, 0.024, dyed(0x1c161au32, 0.0), dyed(ink, 0.0))
+        let tip = vec3(o.x * long * 0.7, long * 0.95, o.y * long * 0.7)
+        leaf(mut s, tip, dir3(vec3(0.0 - o.x * 0.8, -0.35, 0.0 - o.y * 0.8)), vec3(o.x, 0.4, o.y), 0.13, 0.030, vec3(o.x * 0.3, 0.9, o.y * 0.3), dyed(ink, 0.0), 0.9, 0.9) }
+}
+/// Fire lilies: six petals thrown back, a throat of light.
+fn lilies(mut s: Shape) {
+    let mut d = dice(840u32)
+    tuft(mut s, 5, 0.12, 0.24, 0.032, 0.20, dyed(0x5a1c14u32, 0.0), dyed(0xb8481cu32, 0.0), 841u32)
+    for i in 0..3 { let o = from_heading(i.to_f32() * 2.4 + 0.3) * d.span(0.06, 0.22)
+        let head = vec3(o.x * 1.3, d.span(0.34, 0.50), o.y * 1.3)
+        flower(mut s, vec3(o.x * 0.7, 0.0, o.y * 0.7), head, 3, 0.07, 0.9, dyed(0x7a2a18u32, 0.0), dyed(0xffb040u32, 0.35), dyed(0xfff0a0u32, 0.8))
+        for k in 0..6 { let u = from_heading(k.to_f32() / 6.0 * TAU + i.to_f32())
+            leaf(mut s, head, dir3(vec3(u.x, 0.55, u.y)), dir3(vec3(0.0 - u.x * 0.5, 1.0, 0.0 - u.y * 0.5)), 0.19, 0.050, dir3(vec3(u.x * 0.3, 1.0, u.y * 0.3)), dyed(if k % 2 == 0 { 0xff5a1eu32 } else { 0xff8a2au32 }, 0.14), 1.0, 1.0) } }
+}
+/// Torch flowers: a stem that ends in a flame of petals, red below, yellow at its tip.
+fn torches(mut s: Shape) {
+    let mut d = dice(850u32)
+    tuft(mut s, 5, 0.10, 0.26, 0.030, 0.26, dyed(0x4a1a18u32, 0.0), dyed(0x9a4420u32, 0.0), 851u32)
+    for i in 0..3 { let o = from_heading(i.to_f32() * 2.3) * (0.17 * flag(i > 0) + 0.03)
+        let high = d.span(0.50, 0.78)
+        blade(mut s, vec3(o.x, 0.0, o.y), o * 0.3, high * 0.7, 0.020, dyed(0x6a2418u32, 0.0), dyed(0xb04a20u32, 0.0))
+        for j in 0..9 { let t = 0.52 + 0.052 * j.to_f32()
+            let u = from_heading(j.to_f32() * 2.4 + i.to_f32())
+            let at = vec3(o.x * (1.0 + 0.3 * t), high * t, o.y * (1.0 + 0.3 * t))
+            let w = 0.12 - 0.008 * j.to_f32()
+            leaf(mut s, at, dir3(vec3(u.x, 0.7 + 0.12 * j.to_f32(), u.y)), dir3(vec3(u.x * 0.3, 1.0, u.y * 0.3)), w, 0.042, dir3(vec3(u.x, 0.7, u.y)), dyed(if j < 3 { 0xc8301cu32 } else if j < 6 { 0xff6a20u32 } else { 0xffc850u32 }, 0.06 + 0.05 * j.to_f32()), 1.0, 0.8) } }
+}
+/// A night flower: narrow petals of violet light on a black stem.
+fn violets(mut s: Shape) {
+    let mut d = dice(860u32)
+    tuft(mut s, 5, 0.12, 0.18, 0.028, 0.2, dyed(0x130c2cu32, 0.0), dyed(0x3a2470u32, 0.0), 861u32)
+    for i in 0..4 { let o = from_heading(i.to_f32() * 2.4 + 0.9) * d.span(0.07, 0.27)
+        flower(mut s, vec3(o.x * 0.7, 0.0, o.y * 0.7), vec3(o.x * 1.2, d.span(0.22, 0.42), o.y * 1.2), 5, d.span(0.11, 0.15), 0.35, dyed(0x2a1a58u32, 0.0), dyed(if i % 2 == 0 { 0xb06affu32 } else { 0x6a7cffu32 }, 0.26), dyed(0xf0d8ffu32, 0.7)) }
+}
+/// Burnt stubble and small stones where a wall meets the path.
+fn stubble(mut s: Shape) {
+    let dark = glaze(tone(0.05, 0.0), M_PETAL, 0).glossy(0.1).sheer(0.3)
+    let light = glaze(tone(0.66, 0.35), M_PETAL, 0).glossy(0.1).lit(0.05).sheer(0.6)
+    let mut d = dice(880u32)
+    for i in 0..12 { let x = (i.to_f32() - 5.5) * 0.09 + d.span(-0.03, 0.03)
+        blade(mut s, vec3(x, 0.0, d.span(-0.10, 0.06)), vec2(d.span(-0.10, 0.10), d.span(0.04, 0.18)), d.span(0.14, 0.32), 0.026, dark, light) }
+    for i in 0..3 { let r = d.span(0.04, 0.085)
+        ball(mut s, vec3(d.span(-0.5, 0.5), r * 0.3, d.span(0.05, 0.22)), vec3(r * 1.3, r, r), glaze(tone(0.30, 0.0), M_PETAL, 0).glossy(0.2), 5, 3) }
+}
+pub fn flora_crown(kind: i32, mut s: Shape) {
+    match kind {
+        TUFT => tuft(mut s, 7, 0.19, 0.30, 0.026, 0.24, dyed(0x2a2226u32, 0.0), dyed(0x9a8880u32, 0.0), 801u32),
+        FERN => burnt_fern(mut s),
+        CLOVER => cinders(mut s),
+        GOLD_GRASS => tuft(mut s, 10, 0.22, 0.50, 0.032, 0.36, dyed(0x5a1410u32, 0.02), dyed(0xff8a2cu32, 0.24), 802u32),
+        POPPIES => lilies(mut s),
+        SPIRES => torches(mut s),
+        AMBER => sprout(mut s, 0xc03a10u32, 0xffc060u32, 0.70, 803u32),
+        NIGHT_GRASS => tuft(mut s, 10, 0.22, 0.48, 0.030, 0.34, dyed(0x0e0a24u32, 0.0), dyed(0x7a5cf0u32, 0.16), 804u32),
+        STARFLOWERS => violets(mut s),
+        SHARDLINGS => sprout(mut s, 0x14102cu32, 0x9a80ffu32, 0.45, 805u32),
+        LEAVES => smoulder(mut s, 9, 1.95, 0.66, 1.25, 12, 811u32),
+        LEAVES_SMALL => smoulder(mut s, 6, 1.35, 0.54, 0.85, 12, 812u32),
+        LEAVES_FAR => smoulder(mut s, 6, 1.75, 0.85, 1.15, 12, 813u32),
+        BUSH => thorns(mut s),
+        FRINGE => stubble(mut s),
+        // reeds, glowcaps and crystal are the same everywhere; shaders/flora colours what takes the land's colours
+        _ => flora(kind, mut s),
+    }
+}

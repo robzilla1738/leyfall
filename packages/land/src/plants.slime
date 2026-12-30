@@ -7,9 +7,9 @@ use sculpt.{Shape, Glaze, glaze, ball}
 use crate.carve.*
 use crate.meadow.*
 
-fn tone(t: f32, bloom: f32) -> u32 { (byte(t) << 16u32) | (byte(bloom) << 8u32) }
+pub fn tone(t: f32, bloom: f32) -> u32 { (byte(t) << 16u32) | (byte(bloom) << 8u32) }
 /// A leaf: a folded kite of two triangles from `at` along `way`, `out` is the side that sees the sky.
-fn leaf(mut s: Shape, at: vec3, way: vec3, out: vec3, long: f32, wide: f32, n: vec3, g: Glaze, shade: f32, bend: f32) {
+pub fn leaf(mut s: Shape, at: vec3, way: vec3, out: vec3, long: f32, wide: f32, n: vec3, g: Glaze, shade: f32, bend: f32) {
     let a = dir3(cross3(way, out))
     let mid = at + way * (long * 0.45)
     let p = s.corner(at, n, g, shade * 0.75, bend * 0.6)
@@ -19,7 +19,7 @@ fn leaf(mut s: Shape, at: vec3, way: vec3, out: vec3, long: f32, wide: f32, n: v
     s.quad(p, q, t, r)
 }
 /// A spray of leaves (X_SPRAY) on a bent card that lies on a ball at `at` with radii `r`, in direction `o`.
-fn spray(mut s: Shape, at: vec3, r: vec3, o: vec3, wide: f32, roll: f32, tint_of: f32, bloom: f32, shade: f32, bend: f32) {
+pub fn spray(mut s: Shape, at: vec3, r: vec3, o: vec3, wide: f32, roll: f32, tint_of: f32, bloom: f32, shade: f32, bend: f32) {
     let a = dir3(cross3(o, vec3(0.21, 0.94, 0.27)))
     let b = cross3(a, o)
     let u = a * cosine(roll) + b * sine(roll)
@@ -35,7 +35,7 @@ fn spray(mut s: Shape, at: vec3, r: vec3, o: vec3, wide: f32, roll: f32, tint_of
     for i in 0usize..4usize { s.face(c, k[i], k[(i + 1usize) % 4usize]) }
 }
 /// A cloud of leaves round a dark heart: `n` sprays `wide` across over a ball at `at`.
-fn puff(mut s: Shape, at: vec3, r: vec3, n: i32, wide: f32, bloom: f32, mut d: Dice) {
+pub fn puff(mut s: Shape, at: vec3, r: vec3, n: i32, wide: f32, bloom: f32, mut d: Dice) {
     ball(mut s, at, r * 0.90, glaze(tone(0.33, bloom), M_PETAL, 0).glossy(0.0).sheer(0.2), 8, 5)
     for i in 0..n { let y = 1.0 - (i.to_f32() + 0.5) / n.to_f32() * 1.62
         let a = i.to_f32() * 2.399963 + d.span(-0.25, 0.25)
@@ -78,7 +78,7 @@ fn bush(mut s: Shape) {
 }
 
 /// One blade from `at`: `lean` is where its tip ends up beside its foot, `tip` its height there.
-fn blade(mut s: Shape, at: vec3, lean: vec2, tip: f32, wide: f32, foot: Glaze, top: Glaze) {
+pub fn blade(mut s: Shape, at: vec3, lean: vec2, tip: f32, wide: f32, foot: Glaze, top: Glaze) {
     let across = side(dir2(lean + vec2(0.001, 0.0))) * wide
     let n = dir3(vec3(lean.x * 0.6, 1.0, lean.y * 0.6))
     let a = s.corner(at + vec3(across.x, 0.0, across.y), n, foot, 0.45, 0.0)
@@ -90,9 +90,9 @@ fn blade(mut s: Shape, at: vec3, lean: vec2, tip: f32, wide: f32, foot: Glaze, t
     s.quad(a, b, e, c)
     s.face(c, e, t)
 }
-fn paint(ink: u32, glow: f32) -> Glaze { glaze(ink, M_PETAL, 0).glossy(0.1).lit(glow).sheer(0.6) }
+pub fn dyed(ink: u32, glow: f32) -> Glaze { glaze(ink, M_PETAL, 0).glossy(0.1).lit(glow).sheer(0.6) }
 /// A tuft of `n` blades within `r` of its middle.
-fn tuft(mut s: Shape, n: i32, r: f32, high: f32, wide: f32, spread: f32, foot: Glaze, top: Glaze, seed: u32) {
+pub fn tuft(mut s: Shape, n: i32, r: f32, high: f32, wide: f32, spread: f32, foot: Glaze, top: Glaze, seed: u32) {
     let mut d = dice(seed)
     for i in 0..n { let a = (i.to_f32() + d.unit() * 0.7) / n.to_f32() * TAU
         let o = from_heading(a)
@@ -100,7 +100,7 @@ fn tuft(mut s: Shape, n: i32, r: f32, high: f32, wide: f32, spread: f32, foot: G
         blade(mut s, vec3(o.x * r * q, 0.0, o.y * r * q), o * (spread * (0.35 + 0.65 * q) * d.span(0.7, 1.2)), high * d.span(0.65, 1.05) * (1.0 - 0.3 * q), wide * d.span(0.8, 1.2), foot, top) }
 }
 /// A round flower of `n` petals at the end of a stem.
-fn flower(mut s: Shape, foot: vec3, head: vec3, n: i32, r: f32, cup: f32, stem: Glaze, petal: Glaze, heart: Glaze) {
+pub fn flower(mut s: Shape, foot: vec3, head: vec3, n: i32, r: f32, cup: f32, stem: Glaze, petal: Glaze, heart: Glaze) {
     blade(mut s, foot, vec2(head.x - foot.x, head.z - foot.z), head.y - foot.y, 0.018, stem, stem)
     let up = vec3(0.0, 1.0, 0.0)
     let c = s.corner(head + vec3(0.0, 0.01, 0.0), up, heart, 1.0, 1.0)
@@ -141,7 +141,7 @@ fn spire(mut s: Shape, foot: vec3, way: vec3, long: f32, r: f32, n: i32, flat: G
         let d2 = s.corner(tip, n2, keen, 1.0, 0.0)
         s.face(d0, d1, d2) }
 }
-fn cluster(mut s: Shape, n: i32, high: f32, r: f32, spread: f32, seed: u32) {
+pub fn cluster(mut s: Shape, n: i32, high: f32, r: f32, spread: f32, seed: u32) {
     let g = glaze(0u32, M_CRYSTAL, 0).glossy(0.9)
     let mut d = dice(seed)
     for i in 0..n { let a = i.to_f32() * 2.399963 + d.span(-0.4, 0.4)
@@ -152,37 +152,37 @@ fn cluster(mut s: Shape, n: i32, high: f32, r: f32, spread: f32, seed: u32) {
         spire(mut s, vec3(o.x, -0.12, o.y), way, high * k, r * (0.45 + 0.55 * k), 5, g, d.unit()) }
 }
 /// Small crystals of one side, painted as they are.
-fn sprout(mut s: Shape, base: u32, tip: u32, glow: f32, seed: u32) {
+pub fn sprout(mut s: Shape, base: u32, tip: u32, glow: f32, seed: u32) {
     let mut d = dice(seed)
     for i in 0..4 { let a = i.to_f32() * 2.4 + 0.5
         let o = from_heading(a) * (0.13 * flag(i > 0))
         let high = if i == 0 { 0.52 } else { d.span(0.20, 0.36) }
         let way = dir3(vec3(o.x * 3.0, 1.0, o.y * 3.0))
-        let top = s.corner(vec3(o.x, 0.0, o.y) + way * high, dir3(way + vec3(0.0, 0.0, 0.3)), paint(tip, glow), 1.0, 0.0)
+        let top = s.corner(vec3(o.x, 0.0, o.y) + way * high, dir3(way + vec3(0.0, 0.0, 0.3)), dyed(tip, glow), 1.0, 0.0)
         for k in 0..4 { let u = from_heading(k.to_f32() / 4.0 * TAU + a) * 0.075
             let v = from_heading((k.to_f32() + 1.0) / 4.0 * TAU + a) * 0.075
             let n = dir3(vec3(u.x + v.x, 0.05, u.y + v.y))
-            let p = s.corner(vec3(o.x + u.x, 0.0, o.y + u.y), n, paint(base, glow * 0.3), 0.6, 0.0)
-            let q = s.corner(vec3(o.x + v.x, 0.0, o.y + v.y), n, paint(base, glow * 0.3), 0.6, 0.0)
+            let p = s.corner(vec3(o.x + u.x, 0.0, o.y + u.y), n, dyed(base, glow * 0.3), 0.6, 0.0)
+            let q = s.corner(vec3(o.x + v.x, 0.0, o.y + v.y), n, dyed(base, glow * 0.3), 0.6, 0.0)
             s.face(p, q, top) } }
 }
 fn cap(mut s: Shape, at: vec2, high: f32, r: f32) {
-    let stem = paint(0xb9c8e8u32, 0.12)
+    let stem = dyed(0xb9c8e8u32, 0.12)
     let lean = at * 0.35
     let head = vec3(at.x + lean.x, high, at.y + lean.y)
     blade(mut s, vec3(at.x, 0.0, at.y), lean, high + 0.02, 0.028, stem, stem)
-    let top = s.corner(head + vec3(0.0, r * 0.72, 0.0), vec3(0.0, 1.0, 0.0), paint(0x8f7bffu32, 0.22), 1.0, 0.8)
+    let top = s.corner(head + vec3(0.0, r * 0.72, 0.0), vec3(0.0, 1.0, 0.0), dyed(0x8f7bffu32, 0.22), 1.0, 0.8)
     for k in 0..6 { let u = from_heading(k.to_f32() / 6.0 * TAU)
         let v = from_heading((k.to_f32() + 1.0) / 6.0 * TAU)
-        let g = paint(0x4fe6ffu32, 0.75)
+        let g = dyed(0x4fe6ffu32, 0.75)
         let p = s.corner(head + vec3(u.x * r, 0.0, u.y * r), dir3(vec3(u.x, 0.5, u.y)), g, 1.0, 0.8)
         let q = s.corner(head + vec3(v.x * r, 0.0, v.y * r), dir3(vec3(v.x, 0.5, v.y)), g, 1.0, 0.8)
         s.face(p, q, top) }
 }
-fn fern(mut s: Shape) {
+pub fn fern(mut s: Shape) {
     let mut d = dice(720u32)
-    let g = paint(0x6d8a63u32, 0.0)
-    let k = paint(0x3f5b4cu32, 0.0)
+    let g = dyed(0x6d8a63u32, 0.0)
+    let k = dyed(0x3f5b4cu32, 0.0)
     for i in 0..6 { let o = from_heading((i.to_f32() + d.unit() * 0.5) / 6.0 * TAU)
         let long = d.span(0.42, 0.58)
         let c = side(o)
@@ -202,35 +202,35 @@ fn clover(mut s: Shape) {
     for i in 0..7 { let o = from_heading(i.to_f32() * 2.4) * d.span(0.05, 0.34)
         let y = d.span(0.05, 0.12)
         for k in 0..3 { let u = from_heading(k.to_f32() / 3.0 * TAU + i.to_f32())
-            leaf(mut s, vec3(o.x, y, o.y), dir3(vec3(u.x, 0.25, u.y)), vec3(0.0, 1.0, 0.0), 0.12, 0.055, vec3(u.x * 0.2, 0.98, u.y * 0.2), paint(0x68875fu32, 0.0), 0.85, 0.3) } }
+            leaf(mut s, vec3(o.x, y, o.y), dir3(vec3(u.x, 0.25, u.y)), vec3(0.0, 1.0, 0.0), 0.12, 0.055, vec3(u.x * 0.2, 0.98, u.y * 0.2), dyed(0x68875fu32, 0.0), 0.85, 0.3) } }
     for i in 0..3 { let o = from_heading(i.to_f32() * 2.1 + 0.4) * 0.2
-        flower(mut s, vec3(o.x, 0.0, o.y), vec3(o.x * 1.3, d.span(0.20, 0.30), o.y * 1.3), 5, 0.085, 0.25, paint(0x5d7a58u32, 0.0), paint(0xe9efe2u32, 0.05), paint(0xd9d08au32, 0.05)) }
+        flower(mut s, vec3(o.x, 0.0, o.y), vec3(o.x * 1.3, d.span(0.20, 0.30), o.y * 1.3), 5, 0.085, 0.25, dyed(0x5d7a58u32, 0.0), dyed(0xe9efe2u32, 0.05), dyed(0xd9d08au32, 0.05)) }
 }
 fn poppies(mut s: Shape) {
     let mut d = dice(740u32)
-    tuft(mut s, 6, 0.16, 0.22, 0.03, 0.22, paint(0x8a5a26u32, 0.0), paint(0xd9a040u32, 0.0), 741u32)
+    tuft(mut s, 6, 0.16, 0.22, 0.03, 0.22, dyed(0x8a5a26u32, 0.0), dyed(0xd9a040u32, 0.0), 741u32)
     for i in 0..4 { let o = from_heading(i.to_f32() * 2.4 + 0.3) * d.span(0.08, 0.26)
-        flower(mut s, vec3(o.x * 0.7, 0.0, o.y * 0.7), vec3(o.x * 1.2, d.span(0.30, 0.46), o.y * 1.2), 4, d.span(0.12, 0.155), 0.38, paint(0x9a6a2cu32, 0.0), paint(if i % 2 == 0 { 0xff7257u32 } else { 0xff9a6au32 }, 0.06), paint(0x7a1f2au32, 0.0)) }
+        flower(mut s, vec3(o.x * 0.7, 0.0, o.y * 0.7), vec3(o.x * 1.2, d.span(0.30, 0.46), o.y * 1.2), 4, d.span(0.12, 0.155), 0.38, dyed(0x9a6a2cu32, 0.0), dyed(if i % 2 == 0 { 0xff7257u32 } else { 0xff9a6au32 }, 0.06), dyed(0x7a1f2au32, 0.0)) }
 }
 /// Rose spires: a stem ringed by blossoms that open upward.
 fn spires(mut s: Shape) {
     let mut d = dice(750u32)
     for i in 0..3 { let o = from_heading(i.to_f32() * 2.3) * (0.17 * flag(i > 0) + 0.03)
         let high = d.span(0.45, 0.72)
-        blade(mut s, vec3(o.x, 0.0, o.y), o * 0.3, high, 0.022, paint(0x9a6b35u32, 0.0), paint(0xffb0a8u32, 0.05))
+        blade(mut s, vec3(o.x, 0.0, o.y), o * 0.3, high, 0.022, dyed(0x9a6b35u32, 0.0), dyed(0xffb0a8u32, 0.05))
         for j in 0..6 { let t = 0.35 + 0.1 * j.to_f32()
             let u = from_heading(j.to_f32() * 2.4 + i.to_f32())
             let at = vec3(o.x * (1.0 + 0.3 * t), high * t, o.y * (1.0 + 0.3 * t))
-            leaf(mut s, at, dir3(vec3(u.x, 0.35, u.y)), dir3(vec3(u.x * 0.3, 1.0, u.y * 0.3)), 0.17 - 0.012 * j.to_f32(), 0.06, dir3(vec3(u.x, 0.7, u.y)), paint(if j < 3 { 0xe0507au32 } else { 0xff98a8u32 }, 0.07), 0.95, 0.5 + 0.4 * t) } }
+            leaf(mut s, at, dir3(vec3(u.x, 0.35, u.y)), dir3(vec3(u.x * 0.3, 1.0, u.y * 0.3)), 0.17 - 0.012 * j.to_f32(), 0.06, dir3(vec3(u.x, 0.7, u.y)), dyed(if j < 3 { 0xe0507au32 } else { 0xff98a8u32 }, 0.07), 0.95, 0.5 + 0.4 * t) } }
 }
 fn starflowers(mut s: Shape) {
     let mut d = dice(760u32)
-    tuft(mut s, 5, 0.12, 0.16, 0.03, 0.2, paint(0x141c52u32, 0.0), paint(0x2c4a96u32, 0.0), 761u32)
+    tuft(mut s, 5, 0.12, 0.16, 0.03, 0.2, dyed(0x141c52u32, 0.0), dyed(0x2c4a96u32, 0.0), 761u32)
     for i in 0..4 { let o = from_heading(i.to_f32() * 2.4 + 0.9) * d.span(0.07, 0.27)
-        flower(mut s, vec3(o.x * 0.7, 0.0, o.y * 0.7), vec3(o.x * 1.2, d.span(0.22, 0.38), o.y * 1.2), 5, d.span(0.11, 0.14), 0.15, paint(0x24407cu32, 0.0), paint(if i % 2 == 0 { 0xb7a2ffu32 } else { 0x8fd6ffu32 }, 0.28), paint(0xffffffu32, 0.8)) }
+        flower(mut s, vec3(o.x * 0.7, 0.0, o.y * 0.7), vec3(o.x * 1.2, d.span(0.22, 0.38), o.y * 1.2), 5, d.span(0.11, 0.14), 0.15, dyed(0x24407cu32, 0.0), dyed(if i % 2 == 0 { 0xb7a2ffu32 } else { 0x8fd6ffu32 }, 0.28), dyed(0xffffffu32, 0.8)) }
 }
 /// Reeds as high as a chest: broad blades that arch over, plumes among them.
-fn reed_bed(mut s: Shape) {
+pub fn reed_bed(mut s: Shape) {
     let leafy = glaze(tone(0.10, 0.0), M_PETAL, 0).glossy(0.1).sheer(0.6)
     let tips = glaze(tone(0.72, 0.0), M_PETAL, 0).glossy(0.1).sheer(0.6)
     tuft(mut s, 11, 0.30, 1.22, 0.058, 0.42, leafy, tips, 771u32)
@@ -242,7 +242,7 @@ fn reed_bed(mut s: Shape) {
             leaf(mut s, at, dir3(vec3(u.x * 0.22 + o.x, 1.0, u.y * 0.22 + o.y)), vec3(u.x, 0.2, u.y), 0.42, 0.06, vec3(u.x * 0.4, 0.9, u.y * 0.4), glaze(tone(0.95, 1.0), M_PETAL, 0).glossy(0.1).lit(0.04).sheer(0.6), 1.0, 1.0) } }
 }
 /// Low growth that hides where a wall meets the path.
-fn fringe(mut s: Shape) {
+pub fn fringe(mut s: Shape) {
     let dark = glaze(tone(0.12, 0.2), M_PETAL, 0).glossy(0.1).sheer(0.6)
     let light = glaze(tone(0.62, 0.2), M_PETAL, 0).glossy(0.1).sheer(0.6)
     let mut d = dice(780u32)
@@ -270,14 +270,14 @@ fn pads(mut s: Shape) {
 /// The mesh of plant `kind`; the list of kinds is in meadow.slime.
 pub fn flora(kind: i32, mut s: Shape) {
     match kind {
-        TUFT => tuft(mut s, 8, 0.20, 0.36, 0.030, 0.26, paint(0x45584bu32, 0.0), paint(0xa4b183u32, 0.0), 701u32),
+        TUFT => tuft(mut s, 8, 0.20, 0.36, 0.030, 0.26, dyed(0x45584bu32, 0.0), dyed(0xa4b183u32, 0.0), 701u32),
         FERN => fern(mut s),
         CLOVER => clover(mut s),
-        GOLD_GRASS => tuft(mut s, 10, 0.22, 0.52, 0.032, 0.36, paint(0x9a5426u32, 0.0), paint(0xffc65au32, 0.04), 702u32),
+        GOLD_GRASS => tuft(mut s, 10, 0.22, 0.52, 0.032, 0.36, dyed(0x9a5426u32, 0.0), dyed(0xffc65au32, 0.04), 702u32),
         POPPIES => poppies(mut s),
         SPIRES => spires(mut s),
         AMBER => sprout(mut s, 0xb8501cu32, 0xffd27au32, 0.55, 703u32),
-        NIGHT_GRASS => tuft(mut s, 10, 0.22, 0.48, 0.030, 0.36, paint(0x141a52u32, 0.0), paint(0x5f7be6u32, 0.05), 704u32),
+        NIGHT_GRASS => tuft(mut s, 10, 0.22, 0.48, 0.030, 0.36, dyed(0x141a52u32, 0.0), dyed(0x5f7be6u32, 0.05), 704u32),
         GLOWCAPS => { cap(mut s, vec2(0.02, 0.0), 0.34, 0.17)
             cap(mut s, vec2(0.19, 0.08), 0.20, 0.11)
             cap(mut s, vec2(-0.16, 0.13), 0.14, 0.09) },

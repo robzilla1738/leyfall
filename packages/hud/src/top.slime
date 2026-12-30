@@ -8,6 +8,7 @@ use crate.desk.*
 use crate.plan.*
 use crate.heads.{heart, LOW}
 use crate.room.*
+use crate.gaze.{change_view}
 
 pub fn top(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     if pen.phone { slim(w, mut pen)
@@ -137,7 +138,8 @@ fn row(mut d: Desk, w: World, mut pen: Pen, seat: i32) {
     let gear = rect(r.right() - size, r.y, size, size)
     let list = gear.shift(0.0 - size - 6.0 * t, 0.0)
     // the count hangs on a dark band that runs out to the left; on a phone it stands among the scores
-    if !pen.phone { let wide = list.x - r.x - 6.0 * t
+    let view = list.shift(0.0 - size - 6.0 * t, 0.0)
+    if !pen.phone { let wide = view.x - r.x - 6.0 * t
         let band = rect(r.x, r.mid_y() - 17.0, wide, 34.0)
         pen.fill(band, 10.0, corners(C_SLIDE, C_CUT, C_CUT, C_SLIDE), thin(ENAMEL_LOW, 0.80), thin(ENAMEL_PIT, 0.80))
         pen.frame(band, 10.0, corners(C_SLIDE, C_CUT, C_CUT, C_SLIDE), thin(GOLD, 0.55), 1.1)
@@ -156,8 +158,11 @@ fn row(mut d: Desk, w: World, mut pen: Pen, seat: i32) {
         let c = if i == 1 { FOE_LIGHT } else { friend_ink(seat / 5) }
         pen.gem(list.x + size * 0.27, y, size * 0.13, size * 0.15, 0.8, mingle(c, WHITE, 0.35), c, thin(ENAMEL_PIT, 0.9), CLEAR)
         pen.rule(list.x + size * 0.41, y, list.x + size * 0.78, y, size * 0.055, CREAM, thin(CREAM, 0.75)) }
+    knob(mut pen, ID_VIEW, view, d.wish.near)
+    pen.sign(around(view.mid_x(), view.mid_y(), size * 0.62, size * 0.62), SG_CAMERA, if d.wish.near { GOLD_LIGHT } else { vec4(0.94, 0.92, 1.0, 1.0) })
     knob(mut pen, ID_GEAR, gear, false)
     pen.sign(around(gear.mid_x(), gear.mid_y(), size * 0.60, size * 0.60), SG_GEAR, vec4(0.94, 0.92, 1.0, 1.0))
+    if pen.clicked == ID_VIEW && d.page == PAGE_NONE && !d.watching { change_view(mut d) }
     if pen.clicked == ID_TALLY && d.page == PAGE_NONE { d.scores = !d.scores }
     if pen.clicked == ID_GEAR { d.page = PAGE_MENU }
 }
@@ -179,7 +184,7 @@ fn knob(mut pen: Pen, id: i32, r: Rect, on: bool) {
 /// One's own takedowns, falls and help, minions, and the button of the menu.
 fn corner(mut d: Desk, w: World, mut pen: Pen, seat: i32) {
     let s = w.seats[seat.to_usize()]
-    let r = rect(pen.w - 268.0, 0.0, 268.0, 42.0)
+    let r = rect(pen.w - 304.0, 0.0, 304.0, 42.0)
     let mut e = enamel()
     e.radius = 20.0
     e.look = corners(C_SHARP, C_SHARP, C_SHARP, C_CUT)
@@ -208,6 +213,11 @@ fn corner(mut d: Desk, w: World, mut pen: Pen, seat: i32) {
     let warm = pen.heat(ID_GEAR, false)
     pen.sign(around(g.mid_x(), g.mid_y(), 25.0 + 3.0 * warm, 25.0 + 3.0 * warm), SG_GEAR, mingle(vec4(0.82, 0.80, 0.90, 1.0), WHITE, warm))
     if pen.clicked == ID_GEAR { d.page = PAGE_MENU }
+    let v = g.shift(-36.0, 0.0)
+    pen.round_spot(ID_VIEW, v)
+    let lit = pen.heat(ID_VIEW, d.wish.near)
+    pen.sign(around(v.mid_x(), v.mid_y(), 25.0 + 3.0 * lit, 25.0 + 3.0 * lit), SG_CAMERA, mingle(vec4(0.82, 0.80, 0.90, 1.0), GOLD_LIGHT, lit))
+    if pen.clicked == ID_VIEW && !d.watching { change_view(mut d) }
 }
 
 /// Friends along the left edge: face, health, whether their R is ready. Hold the button on one to look there.

@@ -5,6 +5,7 @@ use sim.{O_GIVE_UP}
 use pane.*
 use crate.desk.*
 use crate.plan.*
+use crate.gaze.{change_view}
 
 /// `gave`: this player has already asked to end the match.
 pub fn menu(mut d: Desk, mut pen: Pen, mut deck: Deck, alone: bool, gave: bool) {
@@ -70,7 +71,7 @@ fn row(mut pen: Pen, r: Rect, i: i32, name: str, more: str) -> f32 {
 }
 /// The wishes of whoever plays with fingers: two columns, all to be seen at once.
 fn touched(mut d: Desk, mut pen: Pen, mut deck: Deck, r: Rect) {
-    let rows = if d.can_fill { 5 } else { 4 }
+    let rows = 5
     let t = min(pen.dot(), min(r.w / 500.0, r.h / (rows.to_f32() * 40.0)))
     let high = min(r.h / rows.to_f32(), 58.0 * t)
     let gap = 26.0 * t
@@ -92,7 +93,10 @@ fn touched(mut d: Desk, mut pen: Pen, mut deck: Deck, r: Rect) {
         let b = around(q.right() - 26.0 * t, q.mid_y(), 52.0 * t, 27.0 * t)
         match i { 0 => { d.wish.numbers = pen.toggle(ID_MENU + 41, b, d.wish.numbers) }, 1 => { d.wish.shake = pen.toggle(ID_MENU + 42, b, d.wish.shake) }, 2 => { d.wish.hints = pen.toggle(ID_MENU + 37, b, d.wish.hints) }, _ => { d.wish.speed = pen.toggle(ID_MENU + 45, b, d.wish.speed) } } }
     if d.wish.hints && !hints { d.hints = 0u32 }
-    if d.can_fill { let q = rect(r.x, r.y + 4.0 * high, r.w, high)
+    let turns = rect(r.x + wide + gap, r.y + 4.0 * high, wide, high)
+    told(mut pen, turns, 4, "Looking about", "How far a finger turns the view from behind", wide - slide - 10.0 * t, t)
+    d.wish.turn = pen.slider(ID_MENU + 36, around(turns.right() - slide * 0.5, turns.mid_y(), slide, 32.0 * t), d.wish.turn)
+    if d.can_fill { let q = rect(r.x, r.y + 4.0 * high, wide, high)
         told(mut pen, q, 4, "Full screen", "Nothing but the game", wide - slide - 10.0 * t, t)
         pen.button(ID_MENU + 44, around(r.x + wide - slide * 0.5, q.mid_y(), slide, 38.0 * t), "Change", B_QUIET, true);
         if pen.lifted(ID_MENU + 44) { deck.ask(1, 0) } }
@@ -126,14 +130,21 @@ pub fn settings(mut d: Desk, mut pen: Pen, mut deck: Deck, r: Rect) {
         let y = row(mut pen, r, 0, "Casting", match d.wish.cast { 0 => "At once, where the pointer is", 1 => "Hold a key to see its reach, let go to cast", _ => "Press a key, then click where to cast" })
         let ways = ["At once", "Let go", "Click"]
         for i in 0..3 { if pen.tab(ID_MENU + 30 + i, rect(x + i.to_f32() * 89.0, y + 5.0, 84.0, 34.0), ways[i.to_usize()], d.wish.cast == i) { d.wish.cast = i } }
-        let y1 = row(mut pen, r, 1, "Camera follows you", "Y changes it during a match, Space looks back at you")
-        d.wish.locked = pen.toggle(ID_MENU + 34, rect(r.right() - 66.0, y1 + 9.0, 60.0, 28.0), d.wish.locked)
-        let y2 = row(mut pen, r, 2, "Edges move the camera", "When it does not follow you")
-        d.wish.edge = pen.toggle(ID_MENU + 35, rect(r.right() - 66.0, y2 + 9.0, 60.0, 28.0), d.wish.edge)
-        let y3 = row(mut pen, r, 3, "Speed of the camera", "At the edges and with the arrow keys")
-        d.wish.pan = pen.slider(ID_MENU + 36, rect(x, y3 + 8.0, wide, 26.0), d.wish.pan)
-        let y4 = row(mut pen, r, 4, "Hints", "A few short words when something is new")
-        d.wish.hints = pen.toggle(ID_MENU + 37, rect(r.right() - 66.0, y4 + 9.0, 60.0, 28.0), d.wish.hints)
+        let y1 = row(mut pen, r, 1, "View", if d.wish.near { "Behind your champion: walk with W A S D, look with the mouse" } else { "From above: walk with the right button. V changes it" })
+        if pen.tab(ID_MENU + 38, rect(x, y1 + 5.0, 128.0, 34.0), "From above", !d.wish.near) && d.wish.near { change_view(mut d) }
+        if pen.tab(ID_MENU + 39, rect(x + 133.0, y1 + 5.0, 128.0, 34.0), "From behind", d.wish.near) && !d.wish.near { change_view(mut d) }
+        let mut n = 2
+        if d.wish.near { let y3 = row(mut pen, r, 2, "Speed of the view", "How far it turns when your hand moves")
+            d.wish.turn = pen.slider(ID_MENU + 36, rect(x, y3 + 8.0, wide, 26.0), d.wish.turn)
+            n = 3 } else { let y2 = row(mut pen, r, 2, "Camera follows you", "Y changes it during a match, Space looks back at you")
+            d.wish.locked = pen.toggle(ID_MENU + 34, rect(r.right() - 66.0, y2 + 9.0, 60.0, 28.0), d.wish.locked)
+            let y3 = row(mut pen, r, 3, "Edges move the camera", "When it does not follow you")
+            d.wish.edge = pen.toggle(ID_MENU + 35, rect(r.right() - 66.0, y3 + 9.0, 60.0, 28.0), d.wish.edge)
+            let y4 = row(mut pen, r, 4, "Speed of the camera", "At the edges and with the arrow keys")
+            d.wish.pan = pen.slider(ID_MENU + 36, rect(x, y4 + 8.0, wide, 26.0), d.wish.pan)
+            n = 5 }
+        let y5 = row(mut pen, r, n, "Hints", "A few short words when something is new")
+        d.wish.hints = pen.toggle(ID_MENU + 37, rect(r.right() - 66.0, y5 + 9.0, 60.0, 28.0), d.wish.hints)
         if d.wish.hints && !before.hints { d.hints = 0u32 }
     } else {
         let y = row(mut pen, r, 0, "Size", "Of words, bars and buttons")
@@ -154,7 +165,7 @@ pub fn settings(mut d: Desk, mut pen: Pen, mut deck: Deck, r: Rect) {
     }
     if !same(before, d.wish) { d.save = true }
 }
-fn same(a: Wishes, b: Wishes) -> bool { a.loud == b.loud && a.under == b.under && a.effects == b.effects && a.cast == b.cast && a.locked == b.locked && a.edge == b.edge && a.pan == b.pan && a.size == b.size && a.numbers == b.numbers && a.hints == b.hints && a.pointer == b.pointer && a.shake == b.shake && a.speed == b.speed }
+fn same(a: Wishes, b: Wishes) -> bool { a.loud == b.loud && a.under == b.under && a.effects == b.effects && a.cast == b.cast && a.locked == b.locked && a.edge == b.edge && a.pan == b.pan && a.size == b.size && a.numbers == b.numbers && a.hints == b.hints && a.pointer == b.pointer && a.shake == b.shake && a.speed == b.speed && a.near == b.near && a.turn == b.turn }
 
 // ---------------------------------------------------------------- kept between visits
 /// Under this key the page keeps the wishes. It is the caller's to choose others that differ.
@@ -173,7 +184,7 @@ pub fn keep_wishes(mut d: Desk, mut deck: Deck, pen: Pen) {
     deck.put(at + 2, w.effects)
     deck.put(at + 3, w.pan)
     deck.put(at + 4, w.size)
-    let bits = bit(w.locked, 0u32) | bit(w.edge, 1u32) | bit(w.numbers, 2u32) | bit(w.hints, 3u32) | bit(w.pointer, 4u32) | bit(w.shake, 5u32) | bit(w.speed, 6u32) | (w.cast.to_u32() << 8u32)
+    let bits = bit(w.locked, 0u32) | bit(w.edge, 1u32) | bit(w.numbers, 2u32) | bit(w.hints, 3u32) | bit(w.pointer, 4u32) | bit(w.shake, 5u32) | bit(w.speed, 6u32) | bit(w.near, 7u32) | (sat(w.turn) * 255.0).to_u32() << 16u32 | 1u32 << 24u32 | (w.cast.to_u32() << 8u32)
     deck.word(at + 5, bits)
     deck.word(at + 6, d.hints)
     deck.keep(KEPT_WISHES, at, 7)
@@ -199,6 +210,9 @@ pub fn recall_wishes(mut d: Desk, kept: [u32]) {
             d.wish.pointer = (b & 16u32) != 0u32
             d.wish.shake = (b & 32u32) != 0u32
             d.wish.speed = (b & 64u32) != 0u32
+            d.wish.near = (b & 128u32) != 0u32
+            // kept by a page that did not know of it yet: as usual
+            if (b >> 24u32) & 1u32 == 1u32 { d.wish.turn = ((b >> 16u32) & 255u32).to_f32() / 255.0 }
             d.wish.cast = min(((b >> 8u32) & 3u32).to_i32(), 2)
             d.hints = kept[a + 6usize] }
         i += 2usize + n }

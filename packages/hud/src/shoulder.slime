@@ -1,0 +1,155 @@
+//! The match seen over the shoulder of one's champion: W A S D walk the way one looks, the hand turns the view, and everything goes where the
+//! cross is. The rules are the same, and so are the orders: both ways of playing meet in one match. Fingers use the same view, see touch.slime.
+use kit.*
+use sim.*
+use pane.*
+use view.{Stage, hands}
+use crate.desk.*
+use crate.facts.*
+use crate.pick.*
+use crate.gaze.*
+use crate.touch.{fight, walk}
+
+/// How far down the picture the cross stands; web/host.mjs puts a caught pointer there.
+pub const CROSS_AT: f32 = 0.44
+/// The ground under a place in the picture, but no further than `far` from the champion at `me`: there it is the place on the way to it.
+fn sighted(st: Stage, me: vec2, x: f32, y: f32, far: f32) -> vec2 {
+    let at = st.air.under(x, y)
+    if dist(at, me) <= far { return at }
+    let eye = vec2(st.air.eye.x, st.air.eye.z)
+    let v = dir2(at - eye)
+    let d = eye - me
+    let b = dot2(d, v)
+    eye + v * (sqrt(max(b * b - dot2(d, d) + far * far, 0.0)) - b)
+}
+/// Where slot `slot` goes and whom it is meant for. Somebody under the cross is meant himself, not the ground behind him. Blink follows the feet.
+fn meant(d: Desk, w: World, st: Stage, seat: i32, slot: i32) -> (i32, vec2) {
+    let a = aim_of(w, seat, slot)
+    let me = w.units[seat.to_usize()].pos
+    let x = st.air.w * 0.5
+    let y = st.air.h * CROSS_AT
+    if slot == S_BLINK && dot2(d.thumb.way, d.thumb.way) > 0.0 { return (-1, me + d.thumb.way * a.range) }
+    let at = sighted(st, me, x, y, max(a.range, 3.0))
+    let who = target_for(w, st, x, y, seat, a, at)
+    let there = who >= 0 && who != seat && a.shape != AIM_DASH && a.shape != AIM_SELF
+    (who, if there { w.units[who.to_usize()].pos } else { at })
+}
+fn fire(mut d: Desk, w: World, st: Stage, seat: i32, slot: i32) { let m = meant(d, w, st, seat, slot)
+    d.thumb.wait = 0.12
+    d.thumb.sent = false
+    cast(mut d, w, seat, slot, aim_of(w, seat, slot), m.0, m.1) }
+/// Keys of the seven slots here: W walks, so its ability is on the right button and on C; the way out of danger is under the thumb.
+pub fn near_key(slot: i32) -> i32 { match slot { 0 => KEY_Q, 1 => KEY_C, 2 => KEY_E, 3 => KEY_R, 4 => KY_SPACE, 5 => KEY_F, _ => KEY_4 } }
+
+/// The counterpart of `control` for a mouse and keys. Call it only while `d.eye.on`.
+pub fn shoulder(mut d: Desk, w: World, mut st: Stage, mut pen: Pen, seat: i32, alone: bool) {
+    let dt = pen.dt
+    let me = w.units[seat.to_usize()]
+    let s = w.seats[seat.to_usize()]
+    let x = st.air.w * 0.5
+    let y = st.air.h * CROSS_AT
+    for i in 0..pen.hand.n { if pen.hand.deeds[i.to_usize()].kind == DEED_AWAY { d.held = -1
+        d.wheel = false } }
+    // ---- pages: they give the pointer back
+    if pen.hand.takes(KY_ESC) { if d.held >= 0 || d.wheel { d.held = -1
+            d.wheel = false } else { d.page = if d.page != PAGE_NONE { PAGE_NONE } else { PAGE_MENU } } }
+    if pen.hand.takes(KEY_P) { d.page = if d.page == PAGE_SHOP { PAGE_NONE } else { PAGE_SHOP } }
+    d.scores = pen.hand.holds(KY_TAB)
+    d.paused = alone && d.page == PAGE_MENU
+    let busy = d.page != PAGE_NONE
+    d.eye.grabs = !busy
+    d.chosen = -1
+    // ---- pings: the hand draws in the ring instead of turning the view
+    if !busy && pen.hand.takes(KEY_G) { d.ground = sighted(st, me.pos, x, y, 40.0)
+        d.eye.ring = vec2(0.0, 0.0)
+        open_wheel(mut d, x, y, true) }
+    if d.wheel { d.wheel_t += dt
+        d.eye.ring = d.eye.ring + d.eye.moved * (st.air.h / 1000.0)
+        if !pen.hand.holds(KEY_G) || busy { d.wheel = false
+            let at = d.wheel_at
+            let which = max(wheel_pick(d, x + d.eye.ring.x, y + d.eye.ring.y), 0)
+            if !busy { d.order_at(O_PING, which, -1, at) } } } else if !busy && (d.eye.held || pen.hot == 0) { let by = d.eye.moved * (0.0008 + 0.0030 * d.wish.turn)
+        turn_view(mut d, by) }
+    let mut keys = vec2(0.0, 0.0)
+    if pen.hand.holds(37) { keys.x -= 1.0 }
+    if pen.hand.holds(39) { keys.x += 1.0 }
+    if pen.hand.holds(38) { keys.y -= 0.6 }
+    if pen.hand.holds(40) { keys.y += 0.6 }
+    let by = keys * (dt * (1.0 + 2.4 * d.wish.turn))
+    if !busy { turn_view(mut d, by) }
+    // ---- feet
+    let mut v = vec2(0.0, 0.0)
+    if pen.hand.holds(KEY_A) { v.x -= 1.0 }
+    if pen.hand.holds(KEY_D) { v.x += 1.0 }
+    if pen.hand.holds(KEY_W) { v.y -= 1.0 }
+    if pen.hand.holds(KEY_S) { v.y += 1.0 }
+    let steps = !busy && len2(v) > 0.0
+    d.thumb.way = if steps { dir2(turned(v, d.eye.yaw)) } else { vec2(0.0, 0.0) }
+    d.thumb.told_t += dt
+    d.thumb.hit_t += dt
+    d.thumb.tell_t += dt
+    d.thumb.wait = max(d.thumb.wait - dt, 0.0)
+    // ---- what the cross is on
+    d.eye.at = sighted(st, me.pos, x, y, 14.0)
+    d.ground = d.eye.at
+    let foe = unit_under(w, st, x, y, seat, 1)
+    d.eye.foe = foe
+    d.eye.near = foe >= 0 && dist(w.units[max(foe, 0).to_usize()].pos, me.pos) - w.units[max(foe, 0).to_usize()].radius - me.radius <= me.reach
+    d.thumb.eyed = foe
+    d.thumb.gaze = dir2(d.eye.at - me.pos)
+    let mut hits = false
+    if !busy {
+        // ---- ranks: Shift with the key of the ability
+        for i in 0..pen.hand.n { let e = pen.hand.deeds[i.to_usize()]
+            if e.done || e.kind != DEED_KEY || !(e.shift || e.ctrl) { continue }
+            for slot in 0..4 { if e.code == near_key(slot) { pen.hand.deeds[i.to_usize()].done = true
+                if can_rank(w, seat, slot) { d.order(O_RANK, slot) } } } }
+        // ---- buttons: the left one attacks, or casts what is held; the right one is the second ability
+        let mut second = false
+        for i in 0..pen.hand.n { let e = pen.hand.deeds[i.to_usize()]
+            if e.done || e.kind != DEED_PRESS || !d.eye.held && pen.hot != 0 { continue }
+            if e.code == RIGHT_BUTTON { second = true }
+            if e.code == LEFT_BUTTON && d.held >= 0 { let slot = d.held
+                d.held = -1
+                d.picked = true
+                fire(mut d, w, st, seat, slot) } else if e.code == LEFT_BUTTON { d.thumb.hit = 1
+                d.thumb.hit_t = 0.0
+                d.thumb.sent = false } }
+        for slot in 0..7 { let key = near_key(slot)
+            let a = aim_of(w, seat, slot)
+            if pen.hand.takes(key) || slot == 1 && second { let no = hindrance(w, seat, slot)
+                if no != 0 { refuse(mut d, slot, no)
+                    if no != 1 && no != 5 { d.held = -1 } } else if a.shape == AIM_SELF || slot == S_BLINK || d.wish.cast == CAST_AT_ONCE || slot < 4 && s.armed[slot.to_usize()] > 0.0 {
+                    fire(mut d, w, st, seat, slot)
+                    d.held = -1 } else { d.held = slot
+                    d.picked = false } }
+            if d.held == slot && d.wish.cast == CAST_LET_GO && !pen.hand.holds(key) && !(slot == 1 && (pen.hand.buttons / 2) % 2 == 1) { d.held = -1
+                fire(mut d, w, st, seat, slot) } }
+        if d.held < 0 && pen.hand.buttons % 2 == 1 && (d.eye.held || pen.hot == 0) && !d.picked { hits = true }
+        if pen.hand.buttons % 2 == 0 && d.held < 0 { d.picked = false }
+        // ---- the rest of the keys
+        if pen.hand.takes(KEY_B) { d.order_at(O_HOME, 0, -1, me.pos) }
+        for i in 0..6 { if pen.hand.takes(relic_key(i)) && s.relics[i.to_usize()] >= 0 { let r = relic(s.relics[i.to_usize()])
+            if r.usable && s.relic_cool[i.to_usize()] <= 0.0 { let friend = unit_under(w, st, x, y, seat, 2)
+                let at = d.ground
+                d.order_at(O_USE, i, friend, at) } } }
+        for i in 0..3 { if s.offers > 0 && d.offer_open && pen.hand.takes(offer_key(i)) { d.order_at(O_SIGIL, i, -1, me.pos) } } }
+    if hits && d.thumb.hit == 0 { d.thumb.hit = 1 }
+    fight(mut d, w, seat, hits, dt)
+    walk(mut d, w, seat, steps)
+    d.under = if foe >= 0 { foe } else { d.thumb.prey }
+    let mut h = hands()
+    h.near = true
+    h.yaw = d.eye.yaw
+    h.pitch = d.eye.pitch
+    h.wheel = if busy { 0.0 } else { pen.wheel.to_f32() }
+    d.peek = false
+    d.hands = h
+    st.calm = !d.wish.shake
+}
+/// What is being aimed, for the marks on the ground.
+pub fn sighting(d: Desk, w: World, st: Stage, seat: i32) -> Aiming {
+    let slot = max(d.held, 0)
+    let m = meant(d, w, st, seat, slot)
+    Aiming { on: d.held >= 0, slot: d.held, aim: aim_of(w, seat, slot), at: m.1, target: m.0, ready: hindrance(w, seat, slot) == 0, prowl: false }
+}

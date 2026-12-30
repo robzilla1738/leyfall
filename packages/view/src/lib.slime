@@ -4,7 +4,7 @@ use kit.*
 use wire.*
 use field.*
 use sim.*
-use land.{Yard, Outlook, Post, NEVER, open_yard, gather as reap, stir}
+use land.{Yard, Outlook, Post, NEVER, SINK, open_yard, shelve, gather as reap, stir}
 use cast.{pose as move_body, skeleton, rows, at_rest, tall, Cue, face_at}
 use cast.spires.{CRYSTAL_BURSTS, WELL_BURST}
 pub mod frame
@@ -35,6 +35,9 @@ const PEAK: f32 = 0.42
 const CLOSE: f32 = 5.0
 const OFF: f32 = 36.0
 const FAR_OFF: f32 = 56.0
+/// The same over a shoulder.
+const LOW_MIDDLE: f32 = 20.0
+const LOW_FAR: f32 = 40.0
 /// Side of one head in X_FACES, four to a row.
 pub const FACE: i32 = 256
 
@@ -264,8 +267,12 @@ pub fn draw(mut s: Stage, w: World, mut d: Deck, dt: f32, k: f32, seat: i32, wid
     // one plain place for things that stand at the origin
     put_thing(mut d, at + still * 16, vec4(0.0, 0.0, 0.0, 1.0), vec4(0.0, 1.0, -1.0, 0.0), vec4(1.0), vec4(0.0, 0.0, 0.0, 1.0))
     d.buffer(B_FIGURES, at, (still + 1) * 16)
-    // in a match everything keeps its level, however the lens moves
-    reap(mut s.yard, mut d, Outlook { view: s.air.view, shade: s.air.shade, reach: s.air.shade_reach, key: s.air.key, post: s.post, middle: if s.nobody { if s.light { OFF * 0.5 } else { OFF } } else if s.light { 0.0 } else { NEVER }, far: if s.nobody { if s.light { FAR_OFF * 0.6 } else { FAR_OFF } } else { NEVER }, wide: s.w.to_f32() / s.h.to_f32() }, w.land)
+    // from high above everything keeps its level, however the lens moves; over a shoulder one sees across half the map, and what is far gets coarse
+    let low = !s.nobody && s.air.low > 0.0
+    if low { s.post = s.air.lens.post(0.0) }
+    let middle = if s.nobody { if s.light { OFF * 0.5 } else { OFF } } else if low { if s.light { 0.0 } else { LOW_MIDDLE } } else if s.light { 0.0 } else { NEVER }
+    let far = if s.nobody { if s.light { FAR_OFF * 0.6 } else { FAR_OFF } } else if low { if s.light { LOW_FAR * 0.55 } else { LOW_FAR } } else { NEVER }
+    reap(mut s.yard, mut d, Outlook { view: s.air.view, shade: s.air.shade, reach: s.air.shade_reach, key: s.air.key, post: s.post, middle: middle, far: far, sink: if low { if s.light { vec2(20.0, 28.0) } else { vec2(34.0, 46.0) } } else { SINK }, wide: s.w.to_f32() / s.h.to_f32() }, w.land)
     levels(mut s)
     let level = s.level
     fx.wyrm.follow(mut s.fx, s.troupe)
@@ -362,6 +369,9 @@ fn ghosts(t: Troupe, first: i32, level: [i32; 74], mut d: Deck) {
 /// comes into sight, and stays until `post` is set anew. As soon as anybody walks near the lens, whoever comes later is not coarse either.
 fn levels(mut s: Stage) {
     if !s.nobody { s.level = [MIDDLE; 74]
+        // one's own back is close by
+        if s.air.low > 0.5 && !s.light && s.seat >= 0 { let b = s.troupe.body[s.seat.to_usize()]
+            if b.kind == K_CHAMP { s.level[kind_of(b.mesh).to_usize()] = FINE } }
         s.level_from = vec3(NEVER)
         return }
     let moved = s.post.eye - s.level_from
@@ -381,6 +391,8 @@ fn levels(mut s: Stage) {
 }
 fn note(mut near: [f32; 74], mesh: i32, d: vec3) { let m = kind_of(mesh).to_usize()
     near[m] = min(near[m], sqrt(dot3(d, d))) }
+/// For tools: everything the land is furnished with, in rows.
+pub fn all_wares(mut s: Stage) { shelve(mut s.yard) }
 /// How the ground of each land is drawn.
 fn soil(map: i32) -> i32 { match map { 1 => P_BASALT, 2 => P_SNOW, _ => P_GROUND } }
 /// The ground from the first strip that is in the picture to the last, in one draw.

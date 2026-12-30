@@ -6,45 +6,64 @@ use sculpt.{Shape}
 use crate.floor.*
 use crate.plot.*
 use crate.meadow.*
-use crate.plants.{flora as green}
+use crate.hoar.{flora_pale}
 use crate.rocks.*
 use crate.ruins.*
 use crate.woods.*
+use crate.piece.{SNOW}
+use crate.basalt.{lantern}
+use crate.frost.*
+
+const WRECK: i32 = 21
+const ANCHOR: i32 = 22
+const WAVE: i32 = 23
+const JAW_GATE: i32 = 19
 
 pub fn prop(kind: i32, mut s: Shape) {
     match kind {
-        0 => edging(0, mut s), 1 => edging(1, mut s), 2 => edging(2, mut s), 3 => edging(3, mut s),
-        4 => crag(mut s), 5 => river_stone(mut s),
-        6 => menhir(0, mut s), 7 => menhir(1, mut s), 8 => menhir(2, mut s), 9 => menhir(3, mut s),
-        10 => wall(WILD, mut s), 11 => wall(SUNLIT, mut s), 12 => wall(SLATE, mut s),
-        13 => column(0, mut s), 14 => column(1, mut s), 15 => column(2, mut s), 16 => column(3, mut s), 17 => column(4, mut s),
-        18 => fallen(mut s), 19 => arch(mut s), 20 => adrift(mut s),
-        21 => king(mut s), 22 => hand(mut s), 23 => sword(mut s), 24 => sun_gate(mut s), 25 => moon_claw(mut s),
-        26 => trunk(0, mut s), 27 => trunk(1, mut s), 28 => trunk(2, mut s), 29 => root(0, mut s), 30 => root(1, mut s),
-        31 => dead_tree(mut s), 32 => mushrooms(0, mut s), 33 => mushrooms(1, mut s),
-        34 => candles(mut s), 35 => antlers(mut s), 36 => scorch(mut s), 37 => cairn(mut s), 38 => basin(mut s), _ => nest(mut s),
+        0 => block_edge(0, mut s), 1 => block_edge(1, mut s), 2 => block_edge(2, mut s), 3 => block_edge(3, mut s),
+        4 => ice_crag(mut s), 5 => floe(mut s),
+        6 => rimed_menhir(0, mut s), 7 => rimed_menhir(1, mut s), 8 => menhir(2, mut s), 9 => menhir(3, mut s),
+        10 => hull_wall(mut s), 11 => wall(SUNLIT, mut s), 12 => wall(SLATE, mut s),
+        13 => ice_pillar(0, mut s), 14 => ice_pillar(1, mut s), 15 => column(2, mut s), 16 => column(3, mut s), 17 => rib(mut s),
+        18 => fallen_mast(mut s), 19 => jaw_gate(mut s), 20 => lifted_ice(mut s),
+        21 => wreck(mut s), 22 => anchor(mut s), 23 => frozen_wave(mut s), 24 => sun_gate(mut s), 25 => moon_claw(mut s),
+        26 => pine_trunk(0, mut s), 27 => pine_trunk(1, mut s), 28 => pine_trunk(2, mut s), 29 => driftwood(0, mut s), 30 => driftwood(1, mut s),
+        31 => bare_tree(mut s), 32 => ice_bloom(0, mut s), 33 => ice_bloom(1, mut s),
+        34 => lantern(SNOW, mut s), 35 => antlers(mut s), 36 => scorch(mut s), 37 => cairn(mut s), 38 => basin(mut s), _ => nest(mut s),
     }
 }
-pub fn flora(kind: i32, mut s: Shape) { green(kind, mut s) }
+pub fn flora(kind: i32, mut s: Shape) { flora_pale(kind, mut s) }
 pub fn casts(kind: i32) -> bool { kind >= LEAVES && kind != FRINGE && kind != PADS && kind != REED }
 pub fn stays(kind: i32) -> bool { kind == REED || kind >= GLOWCAPS && kind <= SHARDLINGS }
 pub fn prop_casts(kind: i32) -> bool { kind >= CRAG && kind != RIVER_STONE && kind != CANDLES && kind != NEST && kind != FALLEN }
 /// As in yard.slime.
-pub const EXTENT: [vec2; 40] = [vec2(1.26, 1.16), vec2(1.14, 1.22), vec2(1.33, 1.31), vec2(1.16, 0.67), vec2(1.89, 2.27), vec2(0.72, 0.57), vec2(0.98, 2.91), vec2(1.00, 1.73),
-    vec2(1.02, 2.91), vec2(1.03, 2.90), vec2(1.75, 1.34), vec2(1.76, 1.33), vec2(1.76, 1.33), vec2(0.89, 2.17), vec2(0.89, 3.39), vec2(0.89, 3.19),
-    vec2(0.88, 2.46), vec2(0.90, 2.33), vec2(1.39, 0.78), vec2(2.26, 4.49), vec2(1.38, 3.20), vec2(2.09, 2.41), vec2(1.74, 3.03), vec2(1.86, 4.17),
-    vec2(1.00, 3.93), vec2(0.99, 3.18), vec2(2.09, 4.40), vec2(2.02, 3.59), vec2(1.52, 3.43), vec2(1.68, 1.14), vec2(2.05, 0.47), vec2(1.42, 2.89),
-    vec2(1.72, 2.80), vec2(1.22, 1.10), vec2(0.87, 1.22), vec2(1.06, 1.31), vec2(1.28, 1.11), vec2(0.46, 1.00), vec2(0.80, 1.04), vec2(1.09, 0.54)]
-pub const SAVES: [vec2; 60] = [vec2(290.0, 140.0), vec2(360.0, 370.0), vec2(390.0, 160.0), vec2(250.0, 220.0), vec2(500.0, 890.0), vec2(10.0, 30.0), vec2(440.0, 210.0), vec2(370.0, 180.0),
-    vec2(40.0, 180.0), vec2(60.0, 180.0), vec2(370.0, 330.0), vec2(40.0, 110.0), vec2(40.0, 140.0), vec2(410.0, 310.0), vec2(620.0, 440.0), vec2(260.0, 310.0),
-    vec2(40.0, 130.0), vec2(10.0, 80.0), vec2(360.0, 210.0), vec2(1020.0, 980.0), vec2(570.0, 400.0), vec2(2020.0, 1410.0), vec2(1200.0, 420.0), vec2(1170.0, 480.0),
-    vec2(340.0, 480.0), vec2(100.0, 230.0), vec2(710.0, 840.0), vec2(550.0, 840.0), vec2(650.0, 460.0), vec2(460.0, 210.0), vec2(290.0, 200.0), vec2(200.0, 500.0),
-    vec2(530.0, 560.0), vec2(860.0, 600.0), vec2(650.0, 460.0), vec2(1180.0, 490.0), vec2(580.0, 300.0), vec2(50.0, 110.0), vec2(650.0, 210.0), vec2(2010.0, 750.0),
-    vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0),
-    vec2(560.0, 0.0), vec2(410.0, 0.0), vec2(290.0, 0.0), vec2(26.0, 0.0), vec2(222.0, 0.0), vec2(0.0), vec2(0.0), vec2(26.0, 0.0), vec2(0.0)]
+pub const EXTENT: [vec2; 40] = [vec2(1.09, 0.93), vec2(1.17, 1.19), vec2(1.17, 1.28), vec2(1.04, 0.55), vec2(1.55, 2.37), vec2(0.92, 0.28), vec2(1.13, 2.94), vec2(1.12, 1.69),
+    vec2(1.03, 2.92), vec2(1.03, 2.90), vec2(1.54, 1.37), vec2(1.76, 1.34), vec2(1.77, 1.33), vec2(1.22, 2.14), vec2(0.84, 3.31), vec2(0.89, 3.20),
+    vec2(0.89, 2.47), vec2(0.87, 2.60), vec2(1.51, 0.66), vec2(2.26, 4.29), vec2(1.31, 3.31), vec2(2.83, 3.03), vec2(1.53, 2.99), vec2(2.02, 2.91),
+    vec2(1.01, 3.93), vec2(0.99, 3.19), vec2(1.23, 2.79), vec2(1.23, 2.79), vec2(0.83, 2.03), vec2(1.69, 1.14), vec2(2.05, 0.47), vec2(1.43, 2.90),
+    vec2(1.06, 2.45), vec2(0.58, 0.90), vec2(0.53, 1.73), vec2(1.07, 1.30), vec2(1.29, 1.12), vec2(0.47, 1.00), vec2(0.81, 1.05), vec2(1.09, 0.54)]
+pub const SAVES: [vec2; 60] = [vec2(250.0, 210.0), vec2(310.0, 260.0), vec2(290.0, 190.0), vec2(130.0, 120.0), vec2(550.0, 440.0), vec2(70.0, 100.0), vec2(620.0, 420.0), vec2(420.0, 340.0),
+    vec2(37.0, 180.0), vec2(59.0, 190.0), vec2(330.0, 380.0), vec2(44.0, 110.0), vec2(41.0, 140.0), vec2(350.0, 290.0), vec2(530.0, 440.0), vec2(260.0, 310.0),
+    vec2(44.0, 130.0), vec2(570.0, 220.0), vec2(360.0, 290.0), vec2(1070.0, 490.0), vec2(730.0, 480.0), vec2(630.0, 990.0), vec2(770.0, 510.0), vec2(1940.0, 1280.0),
+    vec2(350.0, 480.0), vec2(100.0, 230.0), vec2(230.0, 270.0), vec2(230.0, 260.0), vec2(180.0, 150.0), vec2(470.0, 220.0), vec2(330.0, 200.0), vec2(190.0, 500.0),
+    vec2(650.0, 480.0), vec2(320.0, 200.0), vec2(350.0, 190.0), vec2(1180.0, 490.0), vec2(590.0, 300.0), vec2(52.0, 110.0), vec2(650.0, 210.0), vec2(1960.0, 1750.0),
+    vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0),
+    vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(180.0, 0.0), vec2(150.0, 0.0), vec2(120.0, 0.0), vec2(26.0, 0.0), vec2(410.0, 0.0),
+    vec2(0.0, 0.0), vec2(52.0, 0.0), vec2(26.0, 0.0), vec2(0.0, 0.0)]
 
 pub fn settle(lie: Vec<f32>, mut out: Vec<Stand>) {
     let mut t = plot(PALE, lie, 4021u32)
+    // the lost fleet, strewn along the shore
+    t.landmark(mut out, WRECK, vec2(-13.0, -9.0), 0.15, 1.3, 2.4, 2.9)
+    t.landmark(mut out, WRECK, vec2(15.0, 12.0), 2.7, 1.15, 2.4, 2.9)
+    t.landmark(mut out, ANCHOR, vec2(12.0, -6.0), -0.2, 1.2, 1.4, 3.0)
+    t.landmark(mut out, ANCHOR, vec2(-30.0, 14.0), 0.3, 1.1, 1.4, 3.0)
+    t.landmark(mut out, WAVE, vec2(-24.0, -16.0), 0.10, 1.25, 1.9, 2.9)
+    t.landmark(mut out, WAVE, vec2(24.0, 24.0), -0.1, 1.2, 1.9, 2.9)
+    t.landmark(mut out, WAVE, vec2(40.0, 10.0), 0.2, 1.35, 1.9, 2.9)
+    t.landmark(mut out, JAW_GATE, vec2(-10.0, 14.0), 0.0, 0.95, 2.1, 4.3)
+    t.landmark(mut out, JAW_GATE, vec2(10.0, -18.0), 0.0, 1.0, 2.1, 4.3)
     camps(mut t, mut out)
     homes(mut t, mut out)
     edges(mut t, mut out)

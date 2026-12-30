@@ -1,6 +1,6 @@
 # Light and paint
 
-How the picture of Leyfall is lit and painted, what each material does with the numbers a sculptor gives it, and how to add one.
+How the picture of Slimefall is lit and painted, what each material does with the numbers a sculptor gives it, and how to add one.
 The code: `shaders/common` (light everybody shares), `shaders/figure` (materials and all that stands), `shaders/post` (sky, glow, tone),
 `packages/view` (what is drawn, when, from where), `packages/forge/src/pigment.slime` (the strokes), `packages/forge/src/swatch.slime` (the test wall).
 
@@ -38,7 +38,7 @@ All in `shaders/common`, in linear light. `f` is the `Frame` every pipeline is b
 The key comes from behind left, `(-0.60, 0.74, -0.34)`: shadows fall toward the viewer and to the right, tops are bright, faces lie in half tone.
 It is `air.daylight(leyfall, crackle)` in `packages/view/src/frame.slime`. The stage has its own three lights: `air.studio(land)`.
 
-**Leyfall** (from 14:00): within eleven seconds the key turns from gold to violet, the ambient sinks by a fifth, the ground shines up stronger, and
+**Slimefall** (from 14:00): within eleven seconds the key turns from gold to violet, the ambient sinks by a fifth, the ground shines up stronger, and
 every few seconds the sky strikes, two short flares that raise the key.
 
 ## The strokes

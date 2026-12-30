@@ -10,27 +10,32 @@ pub const WILD: i32 = 0     // grey, green with age
 pub const SUNLIT: i32 = 1   // Dawn's: honey and cream
 pub const SLATE: i32 = 2    // Dusk's: blue and violet
 pub const TEAL: i32 = 3     // long under water
+pub const BASALT: i32 = 4   // the Cinder Crown's: black, brown where it weathers
+pub const RIME: i32 = 5     // the Pale Reach's: slate under frost
+pub const FROZEN: i32 = 6   // no stone at all: ice
 /// Old stone: blue in the hollows, pale on worn ridges, moss on what faces up.
 pub fn stonework(p: vec3, n: vec3, free: f32, edge: f32, from: i32, moss: f32, seed: u32) -> Glaze {
     let blot = noise3(p * 1.7, seed) * 0.6 + noise3(p * 4.3, seed + 5u32) * 0.4
-    let deep = match from { 1 => 0x8a5a4eu32, 2 => 0x232b5au32, 3 => 0x24474fu32, _ => 0x3e475cu32 }
-    let mid = match from { 1 => 0xc79a66u32, 2 => 0x4a5788u32, 3 => 0x55807eu32, _ => 0x737d80u32 }
-    let high = match from { 1 => 0xf0d6a0u32, 2 => 0x8a94c8u32, 3 => 0x9cc4b2u32, _ => 0x949b8eu32 }
+    let deep = match from { 1 => 0x8a5a4eu32, 2 => 0x232b5au32, 3 => 0x24474fu32, 4 => 0x17161fu32, 5 => 0x2c3a55u32, 6 => 0x20304au32, _ => 0x3e475cu32 }
+    let mid = match from { 1 => 0xc79a66u32, 2 => 0x4a5788u32, 3 => 0x55807eu32, 4 => 0x3b3a47u32, 5 => 0x5d7089u32, 6 => 0x7a8ea8u32, _ => 0x737d80u32 }
+    let high = match from { 1 => 0xf0d6a0u32, 2 => 0x8a94c8u32, 3 => 0x9cc4b2u32, 4 => 0x68656fu32, 5 => 0x93a6b8u32, 6 => 0xc0d0e0u32, _ => 0x949b8eu32 }
     let mut ink = tint(deep, mid, ramp(0.15, 0.65, free * 0.7 + blot * 0.5 + n.y * 0.12))
     ink = tint(ink, high, ramp(0.45, 0.85, blot * 0.5 + n.y * 0.42 + free * 0.12))
-    ink = tint(ink, match from { 1 => 0xfff0ccu32, 2 => 0xb4c4f0u32, 3 => 0xc8e6d2u32, _ => 0xc2c6b2u32 }, ramp(0.22, 0.6, edge) * 0.75 * free)
+    ink = tint(ink, match from { 1 => 0xfff0ccu32, 2 => 0xb4c4f0u32, 3 => 0xc8e6d2u32, 4 => 0xa8a2a6u32, 5 => 0xd4e2eeu32, 6 => 0xffffffu32, _ => 0xc2c6b2u32 }, ramp(0.22, 0.6, edge) * 0.75 * free)
     // lichen in pale rounds
     let round = noise3(p * 2.6 + vec3(9.0, 3.0, 5.0), seed + 11u32)
     if from == WILD || from == TEAL { ink = tint(ink, 0xb4bd9cu32, ramp(0.66, 0.76, round) * 0.6 * free) }
     let green = n.y * 0.9 + (noise3(p * 1.3, seed + 17u32) - 0.5) * 0.5 + (1.0 - free) * 0.25 + (moss - 1.0) * 0.8
+    // ice keeps its light inside: red says how much
+    if from == FROZEN { return glaze(ink, M_ICE, 0).glossy(0.8).lit(0.0).sheer(sat(green * 0.70 + 0.02)) }
     // the shader lays the moss on, in the colours of whoever holds the land; see `hewn` in shaders/ground
-    glaze(ink, M_STONE, 0).glossy(0.22 + 0.2 * edge).lit(if from == WILD { 0.0 } else { 0.7 }).sheer(sat(green * 0.62 + 0.08))
+    glaze(ink, M_STONE, 0).glossy(0.22 + 0.2 * edge).lit(if from == WILD || from == BASALT || from == RIME { 0.0 } else { 0.7 }).sheer(sat(green * 0.62 + 0.08))
 }
 
 /// The light in a sign cut into this stone.
 pub fn sign_ink(from: i32) -> u32 { match from { 1 => 0xffc85au32, 2 => 0x7fd8ffu32, _ => 0xb8ffd8u32 } }
 /// 1 for signs that shine in their own colour, 0 for those that take the land's.
-pub fn keeps(from: i32) -> f32 { if from == WILD { 0.0 } else { 1.0 } }
+pub fn keeps(from: i32) -> f32 { if from == WILD || from >= BASALT { 0.0 } else { 1.0 } }
 
 // ---------------------------------------------------------------- boulders: a block with many cut faces
 @copy

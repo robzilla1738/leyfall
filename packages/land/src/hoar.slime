@@ -1,0 +1,153 @@
+//! What grows in the Pale Reach: pines bowed with snow, crocuses that come up through it, flowers of ice.
+//! Painted like the plants of plants.slime; for those that take the land's colour, green says how much it is snow.
+use kit.*
+use wire.*
+use sculpt.{Shape, Glaze, glaze, ball}
+use crate.carve.*
+use crate.meadow.*
+use crate.plants.{tone, leaf, puff, blade, dyed, tuft, flower, sprout, reed_bed, flora}
+
+/// One tier of a pine: boughs that hang from `top` at radius `r0` down to `foot` at `r1`, needles dark below, snow lying on them.
+fn tier(mut s: Shape, at: vec2, top: f32, foot: f32, r0: f32, r1: f32, n: i32, turn_by: f32, bend: f32, mut d: Dice) {
+    let needles = glaze(tone(0.62, 0.0), M_PETAL, 0).glossy(0.1).sheer(0.3)
+    let deep = glaze(tone(0.16, 0.0), M_PETAL, 0).glossy(0.0).sheer(0.2)
+    let snow = glaze(tone(0.92, 1.0), M_PETAL, 0).glossy(0.2).sheer(0.2)
+    let shaded = glaze(tone(0.62, 1.0), M_PETAL, 0).glossy(0.2).sheer(0.2)
+    let m = n * 2
+    let first = s.count()
+    // the skirt of needles: each bough comes to a point, between them it is cut in deep
+    for i in 0..m + 1 { let a = (i % m).to_f32() / m.to_f32() * TAU + turn_by
+        let o = from_heading(a)
+        let out_of = if i % 2 == 0 { 1.0 + 0.16 * hash1(i % m, 3u32) } else { 0.66 }
+        let y = if i % 2 == 0 { foot - 0.10 * hash1(i % m, 4u32) } else { foot + (top - foot) * 0.26 }
+        let nn = dir3(vec3(o.x, 0.75, o.y))
+        s.corner(vec3(at.x + o.x * r0, top, at.y + o.y * r0), nn, deep, 0.55, bend)
+        s.corner(vec3(at.x + o.x * r1 * out_of, y, at.y + o.y * r1 * out_of), nn, needles, if i % 2 == 0 { 0.95 } else { 0.6 }, bend + 0.15)
+        s.corner(vec3(at.x + o.x * r1 * 0.35, foot + (top - foot) * 0.18, at.y + o.y * r1 * 0.35), vec3(o.x * 0.3, -0.9, o.y * 0.3), deep, 0.35, bend) }
+    for i in 0..m { let k = first + i * 3
+        s.quad(k, k + 1, k + 4, k + 3)
+        s.quad(k + 1, k + 2, k + 5, k + 4) }
+    // the snow on it: thicker to the middle, with a lip
+    let lie = s.count()
+    for i in 0..m + 1 { let a = (i % m).to_f32() / m.to_f32() * TAU + turn_by
+        let o = from_heading(a)
+        let out_of = if i % 2 == 0 { 0.62 + 0.30 * hash1(i % m, 5u32) } else { 0.50 }
+        let y = foot + (top - foot) * (1.0 - out_of) * 0.80 + 0.06
+        let nn = dir3(vec3(o.x * 0.7, 1.0, o.y * 0.7))
+        s.corner(vec3(at.x + o.x * r0 * 0.9, top + 0.10, at.y + o.y * r0 * 0.9), dir3(vec3(o.x * 0.35, 1.0, o.y * 0.35)), snow, 1.0, bend)
+        s.corner(vec3(at.x + o.x * r1 * out_of, y, at.y + o.y * r1 * out_of), nn, if i % 2 == 0 { snow } else { shaded }, if i % 2 == 0 { 1.0 } else { 0.8 }, bend + 0.12) }
+    for i in 0..m { let k = lie + i * 2
+        s.quad(k, k + 1, k + 3, k + 2) }
+}
+/// A pine from `low` up to `high` in `n` tiers, `wide` at its foot. The origin lies where a trunk of the Veilwood ends, 3.3 above ground.
+fn pine(mut s: Shape, low: f32, high: f32, wide: f32, n: i32, boughs: i32, seed: u32) {
+    let mut d = dice(seed)
+    for i in 0..n { let t = i.to_f32() / n.to_f32()
+        let step = (high - low) / n.to_f32()
+        let foot = low + step * i.to_f32() * 1.02
+        let r = wide * (1.0 - 0.86 * t) * d.span(0.95, 1.05)
+        let sway = vec2(0.10 * sine(i.to_f32() * 1.7), 0.08 * cosine(i.to_f32() * 2.3)) * t
+        tier(mut s, sway, foot + step * 1.45, foot, r * 0.14, r, boughs - i / 2, i.to_f32() * 0.9 + d.unit(), 0.05 + 0.40 * t * t, mut d) }
+}
+/// A bush under snow.
+fn mound(mut s: Shape) {
+    let mut d = dice(914u32)
+    for i in 0..3 { let c = match i { 0 => vec4(0.0, 0.20, 0.0, 0.56), 1 => vec4(0.44, 0.12, 0.30, 0.34), _ => vec4(-0.46, 0.10, 0.18, 0.32) }
+        puff(mut s, vec3(c.x, c.y, c.z), vec3(c.w, c.w * 0.66, c.w), if i == 0 { 11 } else { 6 }, c.w * 1.05, 0.0, mut d)
+        ball(mut s, vec3(c.x, c.y + c.w * 0.36, c.z - 0.02), vec3(c.w * 0.86, c.w * 0.48, c.w * 0.82), glaze(tone(0.88, 1.0), M_PETAL, 0).glossy(0.2).sheer(0.2), 9, 5) }
+}
+/// Snow blown together at the foot of a wall.
+fn drift(mut s: Shape) {
+    let mut d = dice(980u32)
+    let first = s.count()
+    for j in 0..4 { for i in 0..7 { let u = i.to_f32() / 6.0
+        let v = j.to_f32() / 3.0
+        let x = (u - 0.5) * 1.35
+        let hump = sine(PI * u) * (0.75 + 0.35 * hash1(i, 6u32))
+        let y = 0.21 * hump * pow(1.0 - v, 1.6)
+        let z = -0.22 + (0.30 + 0.30 * hump) * v
+        s.corner(vec3(x, y - 0.015 * flag(j == 3), z), dir3(vec3((u - 0.5) * 0.9, 1.0, 0.5 + 0.5 * v)), glaze(tone(0.92 - 0.16 * v, 1.0), M_PETAL, 0).glossy(0.2).sheer(0.1), 1.0 - 0.15 * v, 0.0) } }
+    for j in 0..3 { for i in 0..6 { let k = first + j * 7 + i
+        s.quad(k, k + 7, k + 8, k + 1) } }
+    // a few stalks stand out of it
+    for i in 0..4 { let x = d.span(-0.45, 0.45)
+        blade(mut s, vec3(x, 0.05, 0.02), vec2(d.span(-0.10, 0.10), d.span(0.02, 0.14)), d.span(0.28, 0.44), 0.018, glaze(tone(0.30, 0.0), M_PETAL, 0), glaze(tone(0.85, 0.7), M_PETAL, 0)) }
+}
+/// Fronds of rime, as they grow on a window.
+fn frost_fern(mut s: Shape) {
+    let mut d = dice(920u32)
+    let g = dyed(0xc8dcf0u32, 0.03)
+    let k = dyed(0x7f9cc4u32, 0.0)
+    for i in 0..5 { let o = from_heading((i.to_f32() + d.unit() * 0.5) / 5.0 * TAU)
+        let long = d.span(0.36, 0.52)
+        let c = side(o)
+        for j in 0..5 { let t = 0.16 + j.to_f32() * 0.19
+            let at = vec3(o.x * long * t, 0.03 + long * (0.95 * t - 0.60 * t * t), o.y * long * t)
+            for w in 0..2 { let e = if w == 0 { 1.0 } else { -1.0 }
+                leaf(mut s, at, dir3(vec3(o.x * 0.8 + c.x * e, 0.35, o.y * 0.8 + c.y * e)), vec3(0.0, 1.0, 0.0), 0.17 * (1.15 - t), 0.024, vec3(o.x * 0.2, 0.95, o.y * 0.2), if j % 2 == 0 { g } else { k }, 0.95, t * 0.6) } } }
+}
+/// Little heaps of snow.
+fn lumps(mut s: Shape) {
+    let mut d = dice(930u32)
+    for i in 0..4 { let o = from_heading(i.to_f32() * 2.4) * d.span(0.03, 0.34)
+        let r = d.span(0.07, 0.15)
+        ball(mut s, vec3(o.x, 0.0, o.y), vec3(r * 1.4, r * 0.75, r * 1.2), dyed(0xdfe8f6u32, 0.0), 6, 3) }
+}
+/// Crocuses: cups of gold that stand in the snow.
+fn crocus(mut s: Shape) {
+    let mut d = dice(940u32)
+    tuft(mut s, 6, 0.16, 0.20, 0.018, 0.16, dyed(0x8a7a4au32, 0.0), dyed(0xf2e2b0u32, 0.0), 941u32)
+    for i in 0..5 { let o = from_heading(i.to_f32() * 2.4 + 0.3) * d.span(0.05, 0.28)
+        let head = vec3(o.x * 1.1, d.span(0.14, 0.24), o.y * 1.1)
+        blade(mut s, vec3(o.x, 0.0, o.y), vec2(o.x * 0.1, o.y * 0.1), head.y, 0.016, dyed(0xe8dcc0u32, 0.0), dyed(0xf6e6c0u32, 0.0))
+        for k in 0..6 { let u = from_heading(k.to_f32() / 6.0 * TAU + i.to_f32())
+            leaf(mut s, head, dir3(vec3(u.x * 0.45, 1.0, u.y * 0.45)), dir3(vec3(u.x, 0.4, u.y)), 0.16, 0.042, dir3(vec3(u.x, 0.8, u.y)), dyed(if i % 2 == 0 { 0xffb53au32 } else { 0xffd878u32 }, 0.12), 1.0, 0.8) } }
+}
+/// Bells that hang from a bowed stem, `n` stems of them.
+fn bells(mut s: Shape, stem: u32, bell: u32, lip: u32, glow: f32, seed: u32) {
+    let mut d = dice(seed)
+    for i in 0..3 { let o = from_heading(i.to_f32() * 2.2 + 0.4)
+        let high = d.span(0.46, 0.66)
+        let foot = vec3(o.x * 0.06, 0.0, o.y * 0.06)
+        blade(mut s, foot, o * 0.22, high, 0.016, dyed(stem, 0.0), dyed(stem, 0.02))
+        for j in 0..3 { let t = 0.62 + 0.18 * j.to_f32()
+            let at = vec3(foot.x + o.x * 0.24 * t, high * t - 0.03, foot.z + o.y * 0.24 * t)
+            let r = 0.075 - 0.010 * j.to_f32()
+            let c = s.corner(at, vec3(o.x * 0.3, 1.0, o.y * 0.3), dyed(bell, glow * 0.6), 0.9, 0.9)
+            let mut last = 0
+            for k in 0..7 { let u = from_heading(k.to_f32() / 6.0 * TAU)
+                let p = s.corner(at + vec3(u.x * r, 0.0 - r * 1.9, u.y * r), dir3(vec3(u.x, 0.2, u.y)), dyed(lip, glow), 1.0, 0.9)
+                if k > 0 { s.face(c, last, p) }
+                last = p } } }
+}
+/// Aurora lilies: long petals that run from green to rose.
+fn aurora_lily(mut s: Shape) {
+    let mut d = dice(960u32)
+    tuft(mut s, 5, 0.12, 0.20, 0.026, 0.2, dyed(0x18305cu32, 0.0), dyed(0x4a78b0u32, 0.02), 961u32)
+    for i in 0..3 { let o = from_heading(i.to_f32() * 2.4 + 0.9) * d.span(0.06, 0.24)
+        let head = vec3(o.x * 1.2, d.span(0.26, 0.42), o.y * 1.2)
+        blade(mut s, vec3(o.x * 0.7, 0.0, o.y * 0.7), o * 0.5, head.y, 0.016, dyed(0x24407cu32, 0.0), dyed(0x3a6a9au32, 0.0))
+        for k in 0..6 { let u = from_heading(k.to_f32() / 6.0 * TAU + i.to_f32())
+            leaf(mut s, head, dir3(vec3(u.x, 0.7, u.y)), dir3(vec3(0.0 - u.x * 0.5, 1.0, 0.0 - u.y * 0.5)), 0.19, 0.046, dir3(vec3(u.x * 0.3, 1.0, u.y * 0.3)), dyed(match k % 3 { 0 => 0x66ffc8u32, 1 => 0x7ab8ffu32, _ => 0xe08affu32 }, 0.30), 1.0, 1.0) } }
+}
+pub fn flora_pale(kind: i32, mut s: Shape) {
+    match kind {
+        TUFT => tuft(mut s, 8, 0.19, 0.32, 0.026, 0.24, dyed(0x5a6f92u32, 0.0), dyed(0xdce8f6u32, 0.0), 901u32),
+        FERN => frost_fern(mut s),
+        CLOVER => lumps(mut s),
+        GOLD_GRASS => tuft(mut s, 10, 0.22, 0.46, 0.028, 0.34, dyed(0xa06a34u32, 0.0), dyed(0xffeabcu32, 0.06), 902u32),
+        POPPIES => crocus(mut s),
+        SPIRES => bells(mut s, 0xb08a4cu32, 0xffc04au32, 0xfff0b8u32, 0.30, 903u32),
+        AMBER => sprout(mut s, 0xe0a050u32, 0xfff0c0u32, 0.45, 904u32),
+        NIGHT_GRASS => tuft(mut s, 10, 0.22, 0.46, 0.028, 0.34, dyed(0x1c2c6au32, 0.0), dyed(0x9fd0ffu32, 0.10), 905u32),
+        GLOWCAPS => bells(mut s, 0x3a5aa0u32, 0x4a9cf0u32, 0xc0f4ffu32, 0.50, 906u32),
+        STARFLOWERS => aurora_lily(mut s),
+        SHARDLINGS => sprout(mut s, 0x4a80d0u32, 0xeaffffu32, 0.40, 907u32),
+        LEAVES => pine(mut s, -2.35, 2.05, 1.62, 5, 8, 911u32),
+        LEAVES_SMALL => pine(mut s, -2.55, 0.75, 1.20, 4, 7, 912u32),
+        LEAVES_FAR => pine(mut s, -2.20, 2.40, 1.75, 4, 7, 913u32),
+        BUSH => mound(mut s),
+        FRINGE => drift(mut s),
+        _ => flora(kind, mut s),
+    }
+}

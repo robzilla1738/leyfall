@@ -6,45 +6,63 @@ use sculpt.{Shape}
 use crate.floor.*
 use crate.plot.*
 use crate.meadow.*
-use crate.plants.{flora as green}
+use crate.ashen.{flora_crown}
 use crate.rocks.*
 use crate.ruins.*
 use crate.woods.*
+use crate.piece.{BASALT_STUFF}
+use crate.basalt.*
+
+const ORGAN: i32 = 4
+const CHAIN_GATE: i32 = 19
+const ANVIL: i32 = 21
+const HAMMER: i32 = 22
+const LOST_CROWN: i32 = 23
 
 pub fn prop(kind: i32, mut s: Shape) {
     match kind {
-        0 => edging(0, mut s), 1 => edging(1, mut s), 2 => edging(2, mut s), 3 => edging(3, mut s),
-        4 => crag(mut s), 5 => river_stone(mut s),
-        6 => menhir(0, mut s), 7 => menhir(1, mut s), 8 => menhir(2, mut s), 9 => menhir(3, mut s),
-        10 => wall(WILD, mut s), 11 => wall(SUNLIT, mut s), 12 => wall(SLATE, mut s),
-        13 => column(0, mut s), 14 => column(1, mut s), 15 => column(2, mut s), 16 => column(3, mut s), 17 => column(4, mut s),
-        18 => fallen(mut s), 19 => arch(mut s), 20 => adrift(mut s),
-        21 => king(mut s), 22 => hand(mut s), 23 => sword(mut s), 24 => sun_gate(mut s), 25 => moon_claw(mut s),
-        26 => trunk(0, mut s), 27 => trunk(1, mut s), 28 => trunk(2, mut s), 29 => root(0, mut s), 30 => root(1, mut s),
-        31 => dead_tree(mut s), 32 => mushrooms(0, mut s), 33 => mushrooms(1, mut s),
-        34 => candles(mut s), 35 => antlers(mut s), 36 => scorch(mut s), 37 => cairn(mut s), 38 => basin(mut s), _ => nest(mut s),
+        0 => kerb(0, mut s), 1 => kerb(1, mut s), 2 => kerb(2, mut s), 3 => kerb(3, mut s),
+        4 => organ(mut s), 5 => stub(mut s),
+        6 => glass(0, mut s), 7 => glass(1, mut s), 8 => menhir(2, mut s), 9 => menhir(3, mut s),
+        10 => furnace_wall(mut s), 11 => wall(SUNLIT, mut s), 12 => wall(SLATE, mut s),
+        13 => chimney(0, mut s), 14 => chimney(1, mut s), 15 => column(2, mut s), 16 => column(3, mut s), 17 => fang(mut s),
+        18 => links(mut s), 19 => chain_gate(mut s), 20 => splinters(mut s),
+        21 => anvil(mut s), 22 => hammer(mut s), 23 => lost_crown(mut s), 24 => sun_gate(mut s), 25 => moon_claw(mut s),
+        26 => trunk_of(0, BURNT, mut s), 27 => trunk_of(1, BURNT, mut s), 28 => trunk_of(2, BURNT, mut s), 29 => root_of(0, LAVA_ROPE, mut s), 30 => root_of(1, LAVA_ROPE, mut s),
+        31 => dead_tree_of(BURNT, mut s), 32 => vents(0, mut s), 33 => vents(1, mut s),
+        34 => lantern(BASALT_STUFF, mut s), 35 => antlers(mut s), 36 => scorch(mut s), 37 => cairn(mut s), 38 => basin(mut s), _ => nest(mut s),
     }
 }
-pub fn flora(kind: i32, mut s: Shape) { green(kind, mut s) }
+pub fn flora(kind: i32, mut s: Shape) { flora_crown(kind, mut s) }
 pub fn casts(kind: i32) -> bool { kind >= LEAVES && kind != FRINGE && kind != PADS && kind != REED }
 pub fn stays(kind: i32) -> bool { kind == REED || kind >= GLOWCAPS && kind <= SHARDLINGS }
 pub fn prop_casts(kind: i32) -> bool { kind >= CRAG && kind != RIVER_STONE && kind != CANDLES && kind != NEST && kind != FALLEN }
 /// As in yard.slime.
-pub const EXTENT: [vec2; 40] = [vec2(1.26, 1.16), vec2(1.14, 1.22), vec2(1.33, 1.31), vec2(1.16, 0.67), vec2(1.89, 2.27), vec2(0.72, 0.57), vec2(0.98, 2.91), vec2(1.00, 1.73),
-    vec2(1.02, 2.91), vec2(1.03, 2.90), vec2(1.75, 1.34), vec2(1.76, 1.33), vec2(1.76, 1.33), vec2(0.89, 2.17), vec2(0.89, 3.39), vec2(0.89, 3.19),
-    vec2(0.88, 2.46), vec2(0.90, 2.33), vec2(1.39, 0.78), vec2(2.26, 4.49), vec2(1.38, 3.20), vec2(2.09, 2.41), vec2(1.74, 3.03), vec2(1.86, 4.17),
-    vec2(1.00, 3.93), vec2(0.99, 3.18), vec2(2.09, 4.40), vec2(2.02, 3.59), vec2(1.52, 3.43), vec2(1.68, 1.14), vec2(2.05, 0.47), vec2(1.42, 2.89),
-    vec2(1.72, 2.80), vec2(1.22, 1.10), vec2(0.87, 1.22), vec2(1.06, 1.31), vec2(1.28, 1.11), vec2(0.46, 1.00), vec2(0.80, 1.04), vec2(1.09, 0.54)]
-pub const SAVES: [vec2; 60] = [vec2(290.0, 140.0), vec2(360.0, 370.0), vec2(390.0, 160.0), vec2(250.0, 220.0), vec2(500.0, 890.0), vec2(10.0, 30.0), vec2(440.0, 210.0), vec2(370.0, 180.0),
-    vec2(40.0, 180.0), vec2(60.0, 180.0), vec2(370.0, 330.0), vec2(40.0, 110.0), vec2(40.0, 140.0), vec2(410.0, 310.0), vec2(620.0, 440.0), vec2(260.0, 310.0),
-    vec2(40.0, 130.0), vec2(10.0, 80.0), vec2(360.0, 210.0), vec2(1020.0, 980.0), vec2(570.0, 400.0), vec2(2020.0, 1410.0), vec2(1200.0, 420.0), vec2(1170.0, 480.0),
-    vec2(340.0, 480.0), vec2(100.0, 230.0), vec2(710.0, 840.0), vec2(550.0, 840.0), vec2(650.0, 460.0), vec2(460.0, 210.0), vec2(290.0, 200.0), vec2(200.0, 500.0),
-    vec2(530.0, 560.0), vec2(860.0, 600.0), vec2(650.0, 460.0), vec2(1180.0, 490.0), vec2(580.0, 300.0), vec2(50.0, 110.0), vec2(650.0, 210.0), vec2(2010.0, 750.0),
-    vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0),
-    vec2(560.0, 0.0), vec2(410.0, 0.0), vec2(290.0, 0.0), vec2(26.0, 0.0), vec2(222.0, 0.0), vec2(0.0), vec2(0.0), vec2(26.0, 0.0), vec2(0.0)]
+pub const EXTENT: [vec2; 40] = [vec2(1.11, 0.96), vec2(1.36, 1.15), vec2(1.16, 1.14), vec2(1.11, 0.51), vec2(1.68, 2.64), vec2(0.96, 0.39), vec2(0.90, 2.63), vec2(0.72, 1.07),
+    vec2(1.03, 2.92), vec2(1.03, 2.90), vec2(1.51, 1.34), vec2(1.76, 1.34), vec2(1.77, 1.33), vec2(0.84, 2.12), vec2(0.94, 3.37), vec2(0.89, 3.20),
+    vec2(0.89, 2.47), vec2(0.92, 2.55), vec2(1.34, 0.69), vec2(2.59, 3.53), vec2(1.28, 3.09), vec2(2.32, 2.05), vec2(1.15, 3.22), vec2(2.16, 2.47),
+    vec2(1.01, 3.93), vec2(0.99, 3.19), vec2(2.10, 4.40), vec2(2.03, 3.60), vec2(1.53, 3.43), vec2(1.69, 1.14), vec2(2.05, 0.47), vec2(1.43, 2.90),
+    vec2(1.60, 1.97), vec2(1.17, 0.83), vec2(0.53, 1.73), vec2(1.07, 1.30), vec2(1.29, 1.12), vec2(0.47, 1.00), vec2(0.81, 1.05), vec2(1.09, 0.54)]
+pub const SAVES: [vec2; 60] = [vec2(520.0, 340.0), vec2(520.0, 470.0), vec2(410.0, 300.0), vec2(320.0, 290.0), vec2(930.0, 910.0), vec2(150.0, 180.0), vec2(490.0, 210.0), vec2(280.0, 140.0),
+    vec2(37.0, 180.0), vec2(59.0, 190.0), vec2(500.0, 430.0), vec2(44.0, 110.0), vec2(41.0, 140.0), vec2(410.0, 370.0), vec2(590.0, 490.0), vec2(260.0, 310.0),
+    vec2(44.0, 130.0), vec2(450.0, 160.0), vec2(680.0, 190.0), vec2(1440.0, 1140.0), vec2(480.0, 410.0), vec2(970.0, 650.0), vec2(730.0, 540.0), vec2(1460.0, 970.0),
+    vec2(350.0, 480.0), vec2(100.0, 230.0), vec2(80.0, 500.0), vec2(90.0, 360.0), vec2(160.0, 420.0), vec2(180.0, 250.0), vec2(70.0, 190.0), vec2(310.0, 610.0),
+    vec2(420.0, 250.0), vec2(320.0, 160.0), vec2(350.0, 190.0), vec2(1180.0, 490.0), vec2(590.0, 300.0), vec2(52.0, 110.0), vec2(650.0, 210.0), vec2(1960.0, 1750.0),
+    vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0),
+    vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(680.0, 0.0), vec2(490.0, 0.0), vec2(440.0, 0.0), vec2(26.0, 0.0), vec2(300.0, 0.0),
+    vec2(0.0, 0.0), vec2(52.0, 0.0), vec2(36.0, 0.0), vec2(0.0, 0.0)]
 
 pub fn settle(lie: Vec<f32>, mut out: Vec<Stand>) {
     let mut t = plot(CROWN, lie, 4021u32)
+    // the workshop, scattered round the lake: whoever walks a round of it passes everything the crown was made with
+    t.landmark(mut out, ANVIL, vec2(1.5, -32.5), 0.12, 1.15, 2.1, 2.1)
+    t.landmark(mut out, HAMMER, vec2(-2.0, 33.0), -0.15, 1.15, 1.2, 3.2)
+    t.landmark(mut out, LOST_CROWN, vec2(15.5, -20.5), 0.0, 1.15, 1.8, 2.4)
+    t.landmark(mut out, CHAIN_GATE, vec2(-15.5, 20.5), 0.0, 1.0, 2.6, 3.6)
+    t.landmark(mut out, CHAIN_GATE, vec2(-40.0, -46.0), 0.1, 1.15, 2.6, 3.6)
+    t.landmark(mut out, ORGAN, vec2(-30.0, 2.0), 0.0, 1.25, 1.6, 2.6)
+    t.landmark(mut out, ORGAN, vec2(30.0, -2.0), 0.3, 1.2, 1.6, 2.6)
+    t.landmark(mut out, LOST_CROWN, vec2(43.0, 38.0), 1.0, 1.3, 1.8, 2.4)
     camps(mut t, mut out)
     homes(mut t, mut out)
     edges(mut t, mut out)

@@ -1,0 +1,65 @@
+//! Which way one looks over the shoulder of one's champion, for keys and for fingers alike.
+use kit.*
+use sim.*
+use view.{FLATTEST, STEEPEST}
+use lore.{HINT_VIEW}
+use crate.desk.*
+use crate.facts.*
+
+/// A walk with the keys, or a finger that walks, as a way on the ground: `v` is to the right and down the screen.
+pub fn turned(v: vec2, yaw: f32) -> vec2 { let s = sine(yaw)
+    let c = cosine(yaw)
+    vec2(v.x * c + v.y * s, v.y * c - v.x * s) }
+pub fn ahead(yaw: f32) -> vec2 { vec2(0.0 - sine(yaw), 0.0 - cosine(yaw)) }
+fn facing(way: vec2) -> f32 { atan2(0.0 - way.x, 0.0 - way.y) }
+/// Whether this picture is one over the shoulder, and which way it looks when it becomes one: where the champion looks, and from the spring toward
+/// the other side's Heartwell.
+pub fn choose_view(mut d: Desk, w: World, seat: i32, alive: bool, dt: f32) {
+    let on = d.wish.near && alive && w.winner < 0 && !d.watching
+    d.eye.age += dt
+    if on && !d.eye.open { let u = w.units[seat.to_usize()]
+        let goal = w.units[well_unit(1 - seat / 5).to_usize()].pos
+        d.eye.yaw = facing(if at_spring(w, seat) { goal - u.pos } else { vec2(sine(u.face), cosine(u.face)) })
+        d.eye.pitch = 0.20
+        d.eye.age = 0.0 }
+    if on != d.eye.on { d.held = -1
+        d.prowl = false
+        d.wheel = false
+        d.thumb.gaze = vec2(0.0, 0.0)
+        d.thumb.eyed = -1
+        d.thumb.hit = 0 }
+    d.eye.open = on
+    d.eye.on = on
+    if !on { d.eye.grabs = false }
+}
+/// From above to over the shoulder and back. Whoever has done it needs not be told that one can.
+pub fn change_view(mut d: Desk) { d.wish.near = !d.wish.near
+    d.hints = d.hints | (1u32 << HINT_VIEW.to_u32())
+    if d.hint == HINT_VIEW { d.hint_t = max(d.hint_t, 8.4) }
+    d.save = true }
+/// A finger that draws over the world turns the view; `by` is in points.
+pub fn turn_by_finger(mut d: Desk, by: vec2) { let k = 0.0035 + 0.0065 * d.wish.turn
+    turn_view(mut d, by * k) }
+/// To the right and down, in radians.
+pub fn turn_view(mut d: Desk, by: vec2) { let yaw = d.eye.yaw - by.x
+    d.eye.yaw = yaw - floor(yaw / 6.2831855 + 0.5) * 6.2831855
+    d.eye.pitch = clamp(d.eye.pitch + by.y * 0.8, FLATTEST, STEEPEST) }
+/// For fingers: whoever walks to the side turns slowly that way, so that one thumb is enough to go round a corner. Attacks prefer what is ahead.
+pub fn look_along(mut d: Desk, me: vec2, way: vec2, dt: f32) {
+    if !d.eye.on { d.thumb.gaze = vec2(0.0, 0.0)
+        return }
+    let f = ahead(d.eye.yaw)
+    let side = way.x * (0.0 - f.y) + way.y * f.x
+    turn_view(mut d, vec2(side * dt * 0.75, 0.0))
+    d.thumb.gaze = ahead(d.eye.yaw) }
+
+test "a way to the right of the screen stays to the right, whichever way one looks" {
+    for i in 0..12 { let yaw = 0.5236 * i.to_f32() - 3.0
+        let f = turned(vec2(0.0, -1.0), yaw)
+        let r = turned(vec2(1.0, 0.0), yaw)
+        assert dist(f, ahead(yaw)) < 0.001
+        // to the right of ahead, seen from above with y down the map
+        assert abs(r.x - (0.0 - f.y)) < 0.001 && abs(r.y - f.x) < 0.001
+        let back = facing(f) - yaw
+        assert abs(back - floor(back / 6.2831855 + 0.5) * 6.2831855) < 0.001 }
+}

@@ -1,4 +1,4 @@
-// The browser side of Leyfall. It starts the forge workers, passes input to Slime, and carries out the tape.
+// The browser side of Slimefall. It starts the forge workers, passes input to Slime, and carries out the tape.
 // All rules, pictures, words and sounds are made in Slime.
 const view = document.getElementById('view'), word = document.getElementById('word'), edge = document.getElementById('edge')
 const query = new URLSearchParams(location.search)
@@ -185,7 +185,15 @@ function input() {
   const held = e => turned && e.buttons & 1 ? e.buttons ^ 1 | 2 : e.buttons
   const put = (kind, code, x = at.x, y = at.y) => { if (events.length < 250) events.push([kind, code, x, y]) }
   const pixels = e => { const k = view.width / hold.w; return hold.spot(e).map(v => v * k) }
-  const place = e => { [at.x, at.y] = pixels(e); at.inside = 1; hold.touch = false }
+  // While the game has caught the pointer (the view over the shoulder), it rests on the cross, and only how far the hand moves counts.
+  const grab = {want:false, x:0, y:0, on:() => document.pointerLockElement === view}
+  const caught = () => { at.x = view.width * .5; at.y = view.height * .44; at.inside = 1; hold.touch = false }
+  const place = e => { if (grab.on()) { caught(); return } [at.x, at.y] = pixels(e); at.inside = 1; hold.touch = false }
+  // Browsers catch it only after a click or a key, and not at once after Escape: so it is asked for again whenever one comes.
+  const seize = () => { if (grab.want && !grab.on() && !hold.touch) try { view.requestPointerLock?.()?.catch?.(() => {}) } catch {} }
+  grab.set = on => { grab.want = on; if (on) seize(); else if (grab.on()) document.exitPointerLock?.() }
+  // Escape lets it go without the page hearing of the key. The game takes it as that key: it shows its menu.
+  document.addEventListener('pointerlockchange', () => { if (grab.on()) caught(); else if (grab.want && document.hasFocus()) { put(1, 27); put(2, 27) } })
   // A pen on a phone is a finger too.
   const byFinger = e => e.pointerType !== 'mouse'
   // Phones tell of fingers by touch events, and each of those names every finger there is. So whatever happens between two of them (the page around
@@ -236,6 +244,7 @@ function input() {
   view.addEventListener('touchend', () => { const e = document.activeElement; if (e !== view && e?.className !== 'line') view.focus({preventScroll:true}); api.touched?.() })
   view.addEventListener('pointermove', e => {
     if (byFinger(e)) { pointers(e); return }
+    grab.x += e.movementX || 0; grab.y += e.movementY || 0
     place(e)
     // While one button is down, the browser tells of the others only here.
     const was = at.buttons, b = button(e), bit = [1, 4, 2][b]
@@ -243,7 +252,7 @@ function input() {
     if ((was ^ at.buttons) & bit) put(at.buttons & bit ? 3 : 4, b)
   })
   view.addEventListener('pointerdown', e => { if (byFinger(e)) { pointers(e, true); e.preventDefault(); return }
-    view.focus(); try { view.setPointerCapture(e.pointerId) } catch {} turned = mac && e.ctrlKey && e.button === 0; place(e); at.buttons = held(e); put(3, button(e)); e.preventDefault(); api.touched?.() })
+    view.focus(); seize(); try { view.setPointerCapture(e.pointerId) } catch {} turned = mac && e.ctrlKey && e.button === 0; place(e); at.buttons = held(e); put(3, button(e)); e.preventDefault(); api.touched?.() })
   view.addEventListener('pointerup', e => { if (byFinger(e)) { gone(e); api.touched?.(); return }
     place(e); at.buttons = held(e); put(4, button(e)); turned = false })
   view.addEventListener('pointerleave', e => { if (!byFinger(e)) at.inside = 0 })
@@ -277,7 +286,7 @@ function input() {
   addEventListener('blur', () => { if (busy() && !document.hidden) return; put(7, 0); drop() })
   // The picture now has `k` pixels where it had one: what lies in pixels moves along.
   const fit = k => { at.x *= k; at.y *= k; for (const e of events) { e[2] *= k; e[3] *= k } for (const f of fingers) { f.x *= k; f.y *= k } }
-  return {events, at, put, fit, fingers, share}
+  return {events, at, put, fit, fingers, share, grab}
 }
 
 // ------------------------------------------------------------------ the field for a phone's keyboard
@@ -401,7 +410,7 @@ async function launch() {
   const name = card(gpu.gl)
   pace = pacer(plainName(name))
   if (byHand(name) && !harness) {
-    word.textContent = 'This browser draws without your graphics card, so Leyfall will be very slow.\nTurn on hardware acceleration in its settings and open the page again.\n\n' + (hold.touch ? 'Tap' : 'Click') + ' to go on all the same.'
+    word.textContent = 'This browser draws without your graphics card, so Slimefall will be very slow.\nTurn on hardware acceleration in its settings and open the page again.\n\n' + (hold.touch ? 'Tap' : 'Click') + ' to go on all the same.'
     word.hidden = false; word.className = 'over'
     word.addEventListener('pointerdown', () => { word.hidden = true; word.className = ''; view.focus() }, {once:true})
   }
@@ -437,8 +446,7 @@ async function launch() {
     else if (what === 2 || what === 3) net.join(a, what === 3)
     else if (what === 4) net.leave()
     else if (what === 5) copy(net.link(a))
-    else if (what === 6) view.requestPointerLock?.()
-    else if (what === 7) document.exitPointerLock?.()
+    else if (what === 6 || what === 7) hand.grab.set(what === 6)
     else if (what === 8) pace.show(a === 1)
   }
   // One frame. `size` is the picture in pixels, `scale` how large the interface should be.
@@ -447,6 +455,7 @@ async function launch() {
     k.fill(0, 0, 16)
     k[0] = dt; k[1] = w; k[2] = h; k[3] = scale; k[4] = hand.at.x; k[5] = hand.at.y; k[6] = hand.at.buttons; k[7] = hand.at.inside
     k[919] = document.fullscreenEnabled ? 1 : 0
+    k[922] = hand.grab.x; k[923] = hand.grab.y; k[924] = hand.grab.on() ? 1 : 0; hand.grab.x = hand.grab.y = 0
     k[920] = drawn; k[921] = on_way < 0 ? 0 : way
     k[12] = hold.touch ? 1 : 0; k[13] = light ? 1 : 0; k[14] = light ? Math.min(1, grains() * quality / scale) : 0
     // from 900 on: the edges a notch or a bar takes, in pixels, and five fingers: down, x, y

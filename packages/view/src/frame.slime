@@ -6,6 +6,8 @@ use field.{CROWN, PALE}
 
 pub const FRAME_WORDS: i32 = 292
 pub const LAMPS: usize = 24usize
+/// Half as wide as the shadows reach when one looks over a shoulder.
+const LOW_REACH: f32 = 25.0
 
 @copy
 pub struct Lens { pub focus: vec3, pub yaw: f32, pub pitch: f32, pub away: f32, pub fov: f32 }
@@ -25,6 +27,7 @@ pub struct Air {
     pub view: [f32; 16], pub shade: [f32; 16],
     pub w: f32, pub h: f32, pub time: f32,
     pub nudge: vec3,                            // the eye shaken off its place
+    pub low: f32,                               // how much the lens stands behind a champion instead of high above, 0..1
     pub key: vec3, pub key_ink: vec3,
     pub dawn: vec3, pub dawn_ink: vec3, pub moon: vec3, pub moon_ink: vec3,
     pub mist: vec3, pub mist_much: f32,
@@ -40,7 +43,7 @@ pub fn air_new() -> Air {
     Air { map: 0, lens: Lens { focus: vec3(0.0), yaw: 0.0, pitch: 0.96, away: 36.0, fov: 0.44 },
         eye: vec3(0.0), right: vec3(1.0, 0.0, 0.0), up: vec3(0.0, 1.0, 0.0), front: vec3(0.0, 0.0, -1.0), view: [0.0; 16], shade: [0.0; 16],
         w: 1280.0, h: 720.0, time: 0.0,
-        nudge: vec3(0.0),
+        nudge: vec3(0.0), low: 0.0,
         key: vec3(0.0, 1.0, 0.0), key_ink: vec3(1.0), dawn: vec3(-1.0, 0.0, 0.0), dawn_ink: vec3(0.0), moon: vec3(1.0, 0.0, 0.0), moon_ink: vec3(0.0),
         mist: vec3(0.115, 0.125, 0.185), mist_much: 1.0,
         exposure: 1.0, colourful: 1.0, vignette: 0.35, viewer: 0.0, hurt: 0.0, leyfall: 0.0, flash: 0.0, grey: 0.0,
@@ -127,14 +130,16 @@ impl Air {
         // the shadow map follows the focus in whole texels, so edges do not crawl
         // just wide enough for the far corners of the picture; a creature on show needs its whole round of ground
         let wide = 0.273 * self.w / self.h
-        self.shade_reach = if self.stage > 0.0 { 6.5 * self.stage } else { l.away * 1.13 * sqrt(wide * wide + 0.11) }
+        self.shade_reach = if self.stage > 0.0 { 6.5 * self.stage } else { blend(l.away * 1.13 * sqrt(wide * wide + 0.11), LOW_REACH, self.low) }
+        // from low down one sees far ahead and nothing behind
+        let mid_of = l.focus + vec3(self.front.x, 0.0, self.front.z) * (LOW_REACH * 0.66 * self.low)
         let f = self.key * -1.0
         let r = dir3(cross3(f, vec3(0.0, 1.0, 0.0)))
         let u = cross3(r, f)
         let texel = self.shade_reach * 2.0 / self.shade_size
-        let a = floor(dot3(l.focus, r) / texel) * texel
-        let b = floor(dot3(l.focus, u) / texel) * texel
-        let mid = r * a + u * b + f * dot3(l.focus, f)
+        let a = floor(dot3(mid_of, r) / texel) * texel
+        let b = floor(dot3(mid_of, u) / texel) * texel
+        let mid = r * a + u * b + f * dot3(mid_of, f)
         let m = mul4(box_lens(self.shade_reach, self.shade_reach, 1.0, 90.0), sight(mid - f * 45.0, r, u, f))
         let half = [0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.5, 0.5, 0.5, 1.0]
         self.shade = mul4(half, m)

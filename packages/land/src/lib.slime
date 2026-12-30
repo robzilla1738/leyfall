@@ -19,6 +19,11 @@ pub mod ruins
 use ruins.*
 pub mod woods
 use woods.*
+pub mod piece
+pub mod basalt
+pub mod frost
+pub mod ashen
+pub mod hoar
 pub mod floor
 pub use floor.{rise, waterline}
 use floor.{ground, water}
@@ -37,7 +42,7 @@ pub mod frozen
 pub mod lands
 pub use lands.{stands, sprigs}
 pub mod yard
-pub use yard.{Yard, Outlook, Post, NEVER, open_yard, gather, stir, hides, casts, prop_casts, thins, saves}
+pub use yard.{Yard, Outlook, Post, NEVER, SINK, open_yard, shelve, gather, stir, hides, casts, prop_casts, thins, saves}
 
 /// What each kind of stand is in the Veilwood. The other lands have lists of their own.
 fn prop(kind: i32, mut s: Shape) {
@@ -64,6 +69,7 @@ pub fn model(map: i32, mesh: i32, mut s: Shape) {
         match map { 1 => cinder.prop(k, mut s), 2 => frozen.prop(k, mut s), _ => prop(k, mut s) } }
 }
 test "nothing that stands reaches beyond its extent" {
+    let mut bad = 0
     for map in 0..LANDS { for kind in 0..PROPS { let mut s = shape()
         model(map, mesh_prop(kind), mut s)
         let most = yard.extent(map, kind)
@@ -72,6 +78,8 @@ test "nothing that stands reaches beyond its extent" {
         for k in 0usize..s.indices.len() { let p = spare.where_is(s, s.indices[k].to_i32())
             wide = max(wide, sqrt(p.x * p.x + p.z * p.z))
             high = max(high, p.y) }
-        if wide >= most.x || high >= most.y { println("land {map}, prop {kind} needs vec2({wide + 0.01}, {high + 0.01})") }
-        assert wide < most.x && high < most.y } }
+        // roomy ones are told of too: what claims too much is drawn when nobody sees it
+        if wide >= most.x || high >= most.y || wide < most.x - 0.05 || high < most.y - 0.05 { println("land {map}, prop {kind} needs vec2({wide + 0.01}, {high + 0.01})") }
+        if wide >= most.x || high >= most.y { bad += 1 } } }
+    assert bad == 0
 }

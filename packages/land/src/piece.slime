@@ -1,0 +1,170 @@
+//! Two kinds of solids the later lands are built from: a `Pile` of simple parts, each turned as it likes and of its own
+//! stuff, and `Pipes`, a stand of basalt columns.
+use kit.*
+use wire.*
+use sculpt.{Shape, Glaze, glaze}
+use crate.carve.*
+use crate.rocks.*
+
+// ---- what a part is made of
+pub const BASALT_STUFF: i32 = 0
+pub const OBSIDIAN: i32 = 1
+pub const IRON: i32 = 2
+pub const GOLD_STUFF: i32 = 3
+pub const HOT: i32 = 4             // glowing through and through
+pub const CINDER: i32 = 5          // black, light in its cracks
+pub const RIME_STONE: i32 = 6
+pub const ICE: i32 = 7
+pub const SNOW: i32 = 8
+pub const TIMBER: i32 = 9
+pub const WHALEBONE: i32 = 10
+pub const SAILCLOTH: i32 = 11
+pub fn stuff(what: i32, p: vec3, n: vec3, free: f32, edge: f32, seed: u32) -> Glaze {
+    let blot = noise3(p * 2.1, seed + 3u32) * 0.6 + noise3(p * 5.3, seed + 4u32) * 0.4
+    match what {
+        1 => { // glass of the mountain: black, violet where it is thin, a keen pale edge
+            let mut ink = tint(0x0d0b18u32, 0x2c2746u32, ramp(0.35, 0.75, blot))
+            ink = tint(ink, 0x8f88b8u32, ramp(0.25, 0.7, edge) * 0.8)
+            coat(ink, M_GLASS, 0.9, 0.0).sheer(sat(ramp(0.55, 0.95, n.y) * 0.75 - 0.2 * edge)) }
+        2 => { let mut ink = tint(0x1d1a20u32, 0x4a4448u32, ramp(0.15, 0.8, free * 0.7 + blot * 0.4))
+            ink = tint(ink, 0x7a4a34u32, ramp(0.62, 0.78, blot) * 0.6)
+            coat(tint(ink, 0xb8aeb0u32, ramp(0.3, 0.8, edge) * 0.8), M_STEEL, 0.6, 0.0) }
+        3 => coat(tint(tint(0x7a4420u32, 0xe0a040u32, ramp(0.1, 0.75, free * 0.8 + blot * 0.2)), 0xffe8a8u32, ramp(0.3, 0.8, edge)), M_GOLD, 0.7, 0.0),
+        4 => coat(tint(0xff7a28u32, 0xffd890u32, sat(blot * 0.8 + edge * 0.4)), M_EMBER, 0.2, 0.55),
+        5 => coat(tint(0x140f12u32, 0x3a3030u32, ramp(0.2, 0.8, free * 0.6 + blot * 0.5)), M_EMBER, 0.3, 0.02 + 0.10 * (1.0 - free)),
+        6 => stonework(p, n, free, edge, RIME, 1.05, seed),
+        7 => stonework(p, n, free, edge, FROZEN, 0.75, seed),
+        8 => glaze(tint(0x8fa6c8u32, 0xf2f6fau32, sat(free * 0.8 + n.y * 0.2)), M_STONE, 0).glossy(0.1).lit(0.0).sheer(1.0),
+        9 => { // planks and spars, grey with salt
+            let mut ink = tint(0x2a2224u32, 0x6a5648u32, ramp(0.2, 0.8, free * 0.7 + blot * 0.4))
+            ink = tint(ink, 0xa89884u32, ramp(0.3, 0.8, edge + blot * 0.2) * 0.8)
+            coat(ink, M_WOOD, 0.15, 0.35).sheer(sat(n.y * 0.95 - 0.12 + (blot - 0.5) * 0.4)) }
+        10 => coat(tint(tint(0x55464eu32, 0xc4b69eu32, ramp(0.1, 0.7, free)), 0xf6eed8u32, sat(edge * 0.8 + n.y * 0.25)), M_BONE, 0.35, 0.0),
+        11 => coat(tint(0x5c4a50u32, 0xc8b8a4u32, sat(free * 0.7 + blot * 0.4)), M_CLOTH, 0.1, 0.0),
+        _ => stonework(p, n, free, edge, BASALT, 0.80, seed),
+    }
+}
+
+// ---------------------------------------------------------------- a pile of parts
+pub const BLOCK_PART: i32 = 0      // size: half its width, height and depth
+pub const PUCK_PART: i32 = 1       // size.x its radius, size.y half its height
+pub const EGG_PART: i32 = 2        // size: its three radii
+pub const SPIKE_PART: i32 = 3      // six-sided, from `at` up: size.x radius at the foot, size.y height, size.z radius at the tip
+pub const RING_PART: i32 = 4       // size.x radius, size.y thickness, size.z how much longer it is one way
+pub const LIMB_PART: i32 = 5       // from `at` to `size`, `turn.x` thick there and `turn.y` here
+@copy
+pub struct Part { pub kind: i32, pub at: vec3, pub size: vec3, pub cx: vec3, pub cy: vec3, pub cz: vec3, pub round: f32, pub what: i32, pub cut: bool }
+@copy
+pub struct Pile { pub part: [Part; 48], pub n: i32, pub rough: f32, pub melt: f32, pub seed: u32 }
+pub fn pile(rough: f32, seed: u32) -> Pile { let p = Part { kind: 0, at: vec3(0.0), size: vec3(1.0), cx: vec3(1.0, 0.0, 0.0), cy: vec3(0.0, 1.0, 0.0), cz: vec3(0.0, 0.0, 1.0), round: 0.03, what: 0, cut: false }
+    Pile { part: [p; 48], n: 0, rough: rough, melt: 0.03, seed: seed } }
+fn spun(v: vec3, turn: vec3) -> vec3 { about_z(about_x(about_y(v, turn.x), turn.y), turn.z) }
+impl Pile {
+    /// `turn`: heading, then how far it nods, then how far it tips to its side.
+    pub fn add(mut self, kind: i32, what: i32, at: vec3, size: vec3, turn: vec3, round: f32) { if self.n < 48 { let mut p = self.part[0]
+        p.kind = kind
+        p.what = what
+        p.at = at
+        p.size = size
+        p.round = round
+        p.cut = false
+        if kind == LIMB_PART { p.cx = turn } else { p.cx = spun(vec3(1.0, 0.0, 0.0), turn)
+            p.cy = spun(vec3(0.0, 1.0, 0.0), turn)
+            p.cz = spun(vec3(0.0, 0.0, 1.0), turn) }
+        self.part[self.n.to_usize()] = p
+        self.n += 1 } }
+    /// Takes the last part out of the others instead.
+    pub fn cut(mut self) { let k = (self.n - 1).to_usize()
+        self.part[k].cut = true }
+    pub fn block(mut self, what: i32, at: vec3, half: vec3, turn: vec3) { self.add(BLOCK_PART, what, at, half, turn, 0.05) }
+    pub fn spike(mut self, what: i32, at: vec3, r: f32, high: f32, tip: f32, turn: vec3) { self.add(SPIKE_PART, what, at, vec3(r, high, tip), turn, 0.03) }
+    pub fn limb(mut self, what: i32, a: vec3, b: vec3, ra: f32, rb: f32) { self.add(LIMB_PART, what, a, b, vec3(ra, rb, 0.0), 0.0) }
+    pub fn ring(mut self, what: i32, at: vec3, r: f32, thick: f32, long: f32, turn: vec3) { self.add(RING_PART, what, at, vec3(r, thick, long), turn, 0.0) }
+    /// A limb in `steps` pieces through three points, thinner toward its end.
+    pub fn bow(mut self, what: i32, a: vec3, b: vec3, c: vec3, ra: f32, rb: f32, steps: i32) { let mut was = a
+        for i in 1..steps + 1 { let t = i.to_f32() / steps.to_f32()
+            let p = a * ((1.0 - t) * (1.0 - t)) + b * (2.0 * t * (1.0 - t)) + c * (t * t)
+            self.limb(what, was, p, blend(ra, rb, t - 1.0 / steps.to_f32()), blend(ra, rb, t))
+            was = p } }
+}
+pub fn hexed(x: f32, z: f32) -> f32 { max(abs(x), abs(x) * 0.5 + abs(z) * 0.8660254) }
+fn part_far(c: Part, p: vec3) -> f32 {
+    if c.kind == LIMB_PART { return limb(p, c.at, c.size, c.cx.x, c.cx.y) }
+    let e = p - c.at
+    let q = c.cx * e.x + c.cy * e.y + c.cz * e.z
+    match c.kind {
+        1 => puck(q, c.size.x, c.size.y, c.round),
+        2 => egg(q, c.size),
+        3 => { let t = q.y / c.size.y
+            let r = blend(c.size.x, c.size.z, sat(t))
+            worn_max(worn_max((hexed(q.x, q.z) - r) * 0.96, q.y - c.size.y, c.round), 0.0 - q.y, c.round) },
+        4 => { let z = max(abs(q.z) - c.size.z, 0.0)
+            len2(vec2(len2(vec2(q.x, z)) - c.size.x, q.y)) - c.size.y },
+        _ => block(q, c.size, c.round),
+    }
+}
+impl Form for Pile {
+    fn far(self, p: vec3) -> f32 {
+        let mut d = 9.0
+        for i in 0usize..self.n.to_usize() { let c = self.part[i]
+            if !c.cut { d = melt(d, part_far(c, p), self.melt) } }
+        for i in 0usize..self.n.to_usize() { let c = self.part[i]
+            if c.cut { d = worn_max(d, 0.0 - part_far(c, p), 0.03) } }
+        d + (noise3(p * 2.6, self.seed) - 0.5) * self.rough
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        let mut best = 9.0
+        let mut what = 0
+        for i in 0usize..self.n.to_usize() { let c = self.part[i]
+            let e = abs(part_far(c, p)) - if c.cut { 0.02 } else { 0.0 }
+            if e < best { best = e
+                what = c.what } }
+        stuff(what, p, n, free, edge, self.seed) }
+}
+
+// ---------------------------------------------------------------- basalt columns
+/// Six-sided columns `s` apart, as high as `shape` lets them be: 0 a mound, 1 a wall, 2 a steep spire, 3 steps that climb to one side.
+@copy
+pub struct Pipes { pub s: f32, pub half: vec2, pub high: f32, pub shape: i32, pub lean: vec2, pub hot: f32, pub what: i32, pub seed: u32 }
+impl Pipes {
+    fn top(self, i: i32, j: i32, c: vec2) -> f32 {
+        let x = c.x / self.half.x
+        let z = c.y / self.half.y
+        let own = hash2(i + 40, j + 40, self.seed)
+        let r = x * x + z * z
+        let much = match self.shape { 1 => if r > 1.6 || abs(x) > 1.0 || abs(z) > 1.0 { 0.0 } else { 0.72 }, 2 => if r > 1.0 { 0.0 } else { (1.0 - r) * (1.0 - 0.55 * sqrt(r)) }, 3 => if abs(x) > 1.0 || abs(z) > 1.0 { 0.0 } else { 0.55 + 0.42 * x }, _ => if r > 1.0 { 0.0 } else { sqrt(1.0 - r) * 0.88 } }
+        if much <= 0.02 { -1.0 } else { max(self.high * (much * (0.74 + 0.5 * own)), 0.10) } }
+}
+impl Form for Pipes {
+    fn far(self, p: vec3) -> f32 {
+        let q = vec2(p.x - self.lean.x * p.y, p.z - self.lean.y * p.y)
+        let row = self.s * 0.8660254
+        let j0 = floor(q.y / row + 0.5).trunc_i32()
+        let mut d = 9.0
+        for j in j0 - 1..j0 + 2 { let shift = if wrap_i(j, 2) == 1 { 0.5 } else { 0.0 }
+            let i0 = floor(q.x / self.s - shift + 0.5).trunc_i32()
+            for i in i0 - 1..i0 + 2 { let c = vec2((i.to_f32() + shift) * self.s, j.to_f32() * row)
+                let h = self.top(i, j, c)
+                if h < 0.0 { continue }
+                let u = q.x - c.x
+                let v = q.y - c.y
+                // columns break in drums, each a little off the last
+                let drum = floor(p.y / 0.62 + hash2(i, j, self.seed + 5u32))
+                let off = (hash2(i * 7 + drum.trunc_i32(), j, self.seed + 6u32) - 0.5) * 0.05
+                let side = hexed(u, v) - self.s * 0.5 + 0.018 - off
+                let lid = p.y - h - u * (hash2(i, j, self.seed + 7u32) - 0.5) * 0.5 - v * (hash2(i, j, self.seed + 8u32) - 0.35) * 0.4
+                d = min(d, worn_max(side, lid, 0.035)) } }
+        d + (noise3(p * 3.4, self.seed) - 0.5) * 0.03
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        let q = vec2(p.x - self.lean.x * p.y, p.z - self.lean.y * p.y)
+        let j = floor(q.y / (self.s * 0.8660254) + 0.5).trunc_i32()
+        let i = floor(q.x / self.s - (if wrap_i(j, 2) == 1 { 0.5 } else { 0.0 }) + 0.5).trunc_i32()
+        // fire still climbs in a few of the joints
+        if n.y < 0.5 && free < 0.72 && hash2(i, j, self.seed + 9u32) < self.hot && p.y < self.high * 0.62 { return stuff(CINDER, p, n, free * 0.4, edge, self.seed) }
+        stuff(self.what, p, n, free, edge, self.seed + (i * 3 + j).wrapping_to_u32() % 5u32) }
+}
+pub fn pipes(s: f32, half: vec2, high: f32, shape: i32, seed: u32) -> Pipes { Pipes { s: s, half: half, high: high, shape: shape, lean: vec2(0.0), hot: 0.22, what: BASALT_STUFF, seed: seed } }
+/// Meshes them inside just the box they need.
+pub fn stand_of(mut s: Shape, f: Pipes, cell: f32) { let w = f.half + vec2(f.s * 0.7 + abs(f.lean.x) * f.high, f.s * 0.7 + abs(f.lean.y) * f.high)
+    carve(mut s, f, vec3(0.0 - w.x, -0.12, 0.0 - w.y), vec3(w.x, f.high * 1.25 + 0.2, w.y), cell, 1.0, true) }

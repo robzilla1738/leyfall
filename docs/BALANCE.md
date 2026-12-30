@@ -81,7 +81,7 @@ Harm is written *first rank + each further rank*.
 | **Mossgar** | starting a fight and holding it / being shot from afar | Even, then ahead once others came down | Rootwave 65 + 45 to 60 + 40, 8.5 to 9 s; Valley 150 + 90 to 135 + 80; Landslide 15 to 16 s; 105 to 100 health a level |
 | **Kessa** | everything with somebody in front of her / everything without | Even from the start | Skyshot 55 + 35 to 52 + 33 |
 
-Less harm makes matches longer, so spires bear 6% less (2500 to 2350, 2900 to 2700, the Heartwell 4200 to 3950), and after the Leyfall they lose 20 armour a minute instead of 16 and minions hurt them 40% more each minute instead of 18.
+Less harm makes matches longer, so spires bear 6% less (2500 to 2350, 2900 to 2700, the Heartwell 4200 to 3950), and after the Slimefall they lose 20 armour a minute instead of 16 and minions hurt them 40% more each minute instead of 18.
 
 ## What is still weak, and what to know before touching it
 

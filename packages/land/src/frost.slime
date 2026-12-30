@@ -1,0 +1,277 @@
+//! What stands in the Pale Reach: ice, snow on old stones, and a fleet that the sea never gave back.
+use kit.*
+use wire.*
+use sculpt.{Shape, Glaze}
+use crate.carve.*
+use crate.rocks.*
+use crate.woods.{trunk_of, root_of, dead_tree_of, ICED}
+use crate.piece.*
+
+fn sq(x: f32) -> f32 { x * x }
+/// Snow that lies on `at`, `r` to each side and `high`.
+fn cap_of(mut h: Pile, at: vec3, r: vec2, high: f32, yaw: f32) { h.add(EGG_PART, SNOW, at, vec3(r.x, high, r.y), vec3(yaw, 0.0, 0.0), 0.0) }
+/// The blocks that edge every path. They face +z and are about two wide.
+pub fn block_edge(kind: i32, mut s: Shape) {
+    let mut h = pile(0.05, 601u32 + kind.to_u32())
+    h.melt = 0.06
+    match kind {
+        0 => { h.block(ICE, vec3(-0.48, 0.32, 0.0), vec3(0.50, 0.44, 0.40), vec3(0.10, 0.04, 0.05))
+            h.block(ICE, vec3(0.52, 0.22, 0.05), vec3(0.46, 0.34, 0.38), vec3(-0.14, 0.0, -0.06))
+            cap_of(mut h, vec3(-0.50, 0.76, -0.06), vec2(0.50, 0.38), 0.16, 0.1)
+            cap_of(mut h, vec3(0.50, 0.55, -0.02), vec2(0.46, 0.36), 0.14, -0.1) },
+        1 => { h.block(ICE, vec3(-0.72, 0.16, 0.0), vec3(0.34, 0.28, 0.36), vec3(0.2, 0.0, 0.05))
+            h.block(ICE, vec3(0.0, 0.34, -0.02), vec3(0.38, 0.48, 0.38), vec3(-0.1, 0.05, -0.04))
+            h.block(ICE, vec3(0.74, 0.44, 0.0), vec3(0.34, 0.60, 0.36), vec3(0.15, 0.0, -0.08))
+            cap_of(mut h, vec3(0.0, 0.82, -0.04), vec2(0.38, 0.36), 0.13, 0.0)
+            cap_of(mut h, vec3(0.70, 1.04, -0.02), vec2(0.34, 0.34), 0.13, 0.2)
+            cap_of(mut h, vec3(-0.74, 0.46, 0.0), vec2(0.34, 0.34), 0.12, 0.0) },
+        2 => { h.spike(ICE, vec3(0.0, -0.1, -0.05), 0.44, 1.42, 0.10, vec3(0.3, 0.12, -0.16))
+            h.spike(ICE, vec3(-0.52, -0.1, 0.05), 0.36, 0.90, 0.10, vec3(0.9, 0.20, 0.22))
+            h.spike(ICE, vec3(0.62, -0.1, 0.05), 0.34, 0.72, 0.12, vec3(0.1, 0.24, -0.36))
+            cap_of(mut h, vec3(0.15, 0.02, 0.18), vec2(1.0, 0.42), 0.20, 0.0) },
+        _ => { h.block(RIME_STONE, vec3(-0.40, 0.10, 0.0), vec3(0.52, 0.28, 0.38), vec3(0.15, 0.0, 0.05))
+            h.block(RIME_STONE, vec3(0.52, 0.06, 0.04), vec3(0.44, 0.24, 0.34), vec3(-0.2, 0.0, -0.04))
+            cap_of(mut h, vec3(-0.38, 0.38, -0.02), vec2(0.54, 0.38), 0.15, 0.1)
+            cap_of(mut h, vec3(0.54, 0.29, 0.0), vec2(0.46, 0.34), 0.14, -0.2) },
+    }
+    carve(mut s, h, vec3(-1.2, -0.12, -0.6), vec3(1.2, 1.5, 0.7), 0.11, 0.8, true)
+}
+/// A crag: the slate of the shore, burst open by ice.
+pub fn ice_crag(mut s: Shape) {
+    let mut h = pile(0.08, 611u32)
+    h.melt = 0.10
+    h.spike(ICE, vec3(0.10, -0.2, -0.15), 0.72, 2.55, 0.16, vec3(0.2, 0.05, -0.10))
+    h.spike(ICE, vec3(-0.75, -0.2, 0.0), 0.55, 1.75, 0.12, vec3(0.8, 0.12, 0.24))
+    h.spike(ICE, vec3(0.92, -0.2, 0.05), 0.46, 1.45, 0.10, vec3(0.5, 0.12, -0.34))
+    h.block(RIME_STONE, vec3(-0.25, 0.22, 0.55), vec3(0.72, 0.42, 0.42), vec3(0.3, 0.1, 0.12))
+    h.block(RIME_STONE, vec3(0.75, 0.12, 0.58), vec3(0.48, 0.32, 0.36), vec3(-0.4, 0.0, -0.1))
+    cap_of(mut h, vec3(-0.25, 0.68, 0.48), vec2(0.70, 0.42), 0.17, 0.3)
+    cap_of(mut h, vec3(0.76, 0.46, 0.50), vec2(0.48, 0.36), 0.14, -0.4)
+    cap_of(mut h, vec3(0.0, 0.05, 0.1), vec2(1.45, 1.0), 0.20, 0.0)
+    carve(mut s, h, vec3(-1.6, -0.1, -1.0), vec3(1.7, 2.6, 1.15), 0.135, 1.0, true)
+}
+/// A plate of ice that has broken off.
+pub fn floe(mut s: Shape) {
+    let mut h = pile(0.06, 616u32)
+    h.add(PUCK_PART, ICE, vec3(0.0, 0.05, 0.0), vec3(0.88, 0.14, 0.0), vec3(0.0), 0.05)
+    h.block(ICE, vec3(0.95, 0.1, 0.1), vec3(0.30, 0.4, 1.2), vec3(0.5, 0.0, 0.0))
+    h.cut()
+    h.block(ICE, vec3(-0.5, 0.1, 0.92), vec3(1.2, 0.4, 0.30), vec3(0.3, 0.0, 0.0))
+    h.cut()
+    cap_of(mut h, vec3(-0.1, 0.17, -0.1), vec2(0.62, 0.55), 0.09, 0.3)
+    carve(mut s, h, vec3(-1.0, -0.1, -1.0), vec3(1.0, 0.4, 1.0), 0.12, 0.7, true)
+}
+/// Standing stones of the shore under their snow. 0 whole, 1 broken.
+pub fn rimed_menhir(kind: i32, mut s: Shape) {
+    let mut h = pile(0.10, 621u32 + kind.to_u32())
+    h.melt = 0.07
+    let high = if kind == 0 { 1.42 } else { 0.80 }
+    let turn = vec3(0.0, 0.02, if kind == 0 { 0.06 } else { -0.17 })
+    h.block(RIME_STONE, vec3(0.0, high - 0.15, 0.0), vec3(0.54, high, 0.30), turn)
+    h.block(RIME_STONE, vec3(0.30, 0.12, 0.10), vec3(0.62, 0.24, 0.48), vec3(0.3, 0.0, 0.0))
+    cap_of(mut h, vec3(if kind == 0 { -0.08 } else { 0.14 }, high * 2.0 - 0.14, 0.0), vec2(0.58, 0.36), 0.20, 0.0)
+    cap_of(mut h, vec3(0.10, 0.12, 0.05), vec2(1.0, 0.62), 0.22, 0.2)
+    // icicles hang from the brow of it
+    for i in 0..4 { let x = -0.40 + i.to_f32() * 0.27
+        h.limb(ICE, vec3(x, high * 2.0 - 0.20, 0.31), vec3(x + 0.01, high * 2.0 - 0.48 - 0.16 * hash1(i, 7u32), 0.35), 0.055, 0.012) }
+    carve(mut s, h, vec3(-1.0, -0.1, -0.65), vec3(1.05, high * 2.0 + 0.2, 0.75), 0.105, 0.8, true)
+    inscribe(mut s, h, vec3(0.0, high * 1.18, 0.0), 0.40, 0.50, 51 + kind * 3, 0x9fe8ffu32)
+    if kind == 0 { inscribe(mut s, h, vec3(0.04, high * 0.72, 0.0), 0.40, 0.50, 52, 0x9fe8ffu32) }
+}
+/// The side of a ship, frozen where it was driven ashore. It serves for a wall.
+pub fn hull_wall(mut s: Shape) {
+    let mut h = pile(0.04, 631u32)
+    h.melt = 0.02
+    let mut d = dice(631u32)
+    for j in 0..4 { let y = 0.14 + j.to_f32() * 0.29
+        let from = -1.42 + d.span(0.0, 0.25) + 0.12 * j.to_f32()
+        let till = 1.40 - d.span(0.0, 0.40) - 0.20 * flag(j == 3)
+        h.block(TIMBER, vec3((from + till) * 0.5, y, 0.05 * j.to_f32()), vec3((till - from) * 0.5, 0.135, 0.07), vec3(d.span(-0.02, 0.02), 0.22, d.span(-0.05, 0.05))) }
+    for i in 0..4 { let x = -1.05 + i.to_f32() * 0.70
+        h.bow(TIMBER, vec3(x, -0.1, -0.10), vec3(x, 0.55, -0.06), vec3(x + 0.04, 1.20 + 0.18 * hash1(i, 3u32), 0.14), 0.085, 0.06, 3) }
+    cap_of(mut h, vec3(-0.1, 0.0, 0.05), vec2(1.45, 0.50), 0.20, 0.0)
+    cap_of(mut h, vec3(-0.45, 1.20, 0.10), vec2(0.62, 0.15), 0.10, 0.0)
+    carve(mut s, h, vec3(-1.6, -0.1, -0.5), vec3(1.6, 1.55, 0.6), 0.10, 0.8, true)
+}
+/// Pillars of a hall that was hewn out of the ice. 0 broken, 1 whole.
+pub fn ice_pillar(kind: i32, mut s: Shape) {
+    let mut h = pile(0.04, 641u32 + kind.to_u32())
+    h.melt = 0.05
+    h.block(ICE, vec3(0.0, 0.12, 0.0), vec3(0.60, 0.20, 0.60), vec3(0.0))
+    if kind == 1 { h.spike(ICE, vec3(0.0, 0.2, 0.0), 0.46, 2.55, 0.34, vec3(0.5, 0.0, 0.0))
+        h.block(ICE, vec3(0.0, 2.92, 0.0), vec3(0.56, 0.17, 0.56), vec3(0.0))
+        cap_of(mut h, vec3(0.0, 3.10, 0.0), vec2(0.60, 0.58), 0.20, 0.0)
+        for i in 0..6 { let a = i.to_f32() * 1.05 + 0.3
+            h.limb(ICE, vec3(0.50 * sine(a), 2.80, 0.50 * cosine(a)), vec3(0.50 * sine(a), 2.48 - 0.22 * hash1(i, 5u32), 0.50 * cosine(a)), 0.06, 0.012) } }
+    else { h.spike(ICE, vec3(0.0, 0.2, 0.0), 0.46, 1.95, 0.38, vec3(0.5, 0.0, 0.0))
+        h.block(ICE, vec3(0.42, 2.15, 0.25), vec3(0.62, 0.50, 0.70), vec3(0.4, 0.3, 0.55))
+        h.cut()
+        h.block(ICE, vec3(0.72, 0.10, 0.62), vec3(0.24, 0.18, 0.22), vec3(0.7, 0.2, 0.1)) }
+    cap_of(mut h, vec3(0.0, 0.26, 0.0), vec2(0.78, 0.74), 0.14, 0.0)
+    let high = if kind == 1 { 3.4 } else { 2.25 }
+    carve(mut s, h, vec3(-0.95, -0.1, -0.95), vec3(0.98, high, 0.98), 0.115, 1.0, true)
+    if kind == 1 { for i in 0..3 { inscribe(mut s, h, vec3(0.0, 2.25 - i.to_f32() * 0.60, 0.0), 0.26, 0.42, 61 + i, 0x9fffe0u32) } }
+}
+/// A rib of the whale that lies under the ice. They ring the place of the Cinder Wyrm.
+pub fn rib(mut s: Shape) {
+    let mut h = pile(0.05, 651u32)
+    h.melt = 0.08
+    h.bow(WHALEBONE, vec3(-0.30, -0.3, -0.25), vec3(-0.62, 1.9, -0.20), vec3(0.45, 2.55, 0.45), 0.24, 0.07, 7)
+    h.bow(WHALEBONE, vec3(0.42, -0.3, -0.1), vec3(0.62, 0.7, 0.0), vec3(0.30, 1.10, 0.40), 0.17, 0.05, 4)
+    cap_of(mut h, vec3(0.0, 0.0, 0.0), vec2(0.85, 0.62), 0.24, 0.2)
+    carve(mut s, h, vec3(-0.95, -0.1, -0.75), vec3(0.95, 2.6, 0.75), 0.085, 0.2, true)
+}
+/// A mast that went over the side, with what is left of its sail.
+pub fn fallen_mast(mut s: Shape) {
+    let mut h = pile(0.03, 661u32)
+    h.limb(TIMBER, vec3(-1.35, 0.12, -0.12), vec3(1.30, 0.36, 0.10), 0.15, 0.11)
+    h.limb(TIMBER, vec3(0.52, 0.10, -0.62), vec3(0.62, 0.60, 0.62), 0.07, 0.06)
+    h.ring(IRON, vec3(-0.55, 0.19, -0.05), 0.15, 0.045, 0.0, vec3(0.08, 0.0, 1.48))
+    h.ring(IRON, vec3(0.20, 0.26, 0.01), 0.14, 0.045, 0.0, vec3(0.08, 0.0, 1.48))
+    h.add(EGG_PART, SAILCLOTH, vec3(0.30, 0.10, 0.36), vec3(0.72, 0.20, 0.30), vec3(0.2, 0.0, 0.0), 0.0)
+    cap_of(mut h, vec3(-0.50, 0.0, 0.10), vec2(0.90, 0.44), 0.17, 0.1)
+    carve(mut s, h, vec3(-1.55, -0.1, -0.75), vec3(1.5, 0.75, 0.75), 0.085, 0.2, true)
+}
+/// The jaws of a whale, set up as a gate.
+pub fn jaw_gate(mut s: Shape) {
+    let mut h = pile(0.05, 671u32)
+    h.melt = 0.08
+    for m in 0..2 { let w = if m == 0 { -1.0 } else { 1.0 }
+        h.bow(WHALEBONE, vec3(1.55 * w, -0.3, 0.0), vec3(1.95 * w, 3.1, 0.05), vec3(-0.10 * w, 4.15, 0.06 * w), 0.33, 0.12, 8)
+        h.block(RIME_STONE, vec3(1.60 * w, 0.10, 0.05), vec3(0.50, 0.34, 0.46), vec3(0.4 * w, 0.0, 0.0))
+        cap_of(mut h, vec3(1.60 * w, 0.42, 0.0), vec2(0.56, 0.50), 0.17, 0.0) }
+    h.ring(IRON, vec3(0.0, 3.55, 0.03), 0.16, 0.045, 0.0, vec3(0.0, 1.57, 0.0))
+    h.spike(IRON, vec3(0.0, 3.10, 0.03), 0.20, 0.22, 0.05, vec3(0.0))
+    h.add(EGG_PART, HOT, vec3(0.0, 2.98, 0.03), vec3(0.15, 0.20, 0.15), vec3(0.0), 0.0)
+    carve(mut s, h, vec3(-2.25, -0.1, -0.65), vec3(2.25, 4.45, 0.65), 0.105, 0.2, true)
+}
+/// Ice that the lights lift off the ground.
+pub fn lifted_ice(mut s: Shape) {
+    let mut h = pile(0.04, 681u32)
+    h.melt = 0.01
+    let at = [vec4(0.0, 1.45, 0.0, 0.52), vec4(0.95, 2.20, -0.2, 0.32), vec4(-0.92, 2.05, 0.15, 0.30), vec4(0.35, 2.95, 0.1, 0.22), vec4(-0.5, 0.72, 0.3, 0.19), vec4(0.85, 1.00, 0.35, 0.17)]
+    for i in 0..6 { let c = at[i.to_usize()]
+        let turn = vec3(i.to_f32() * 1.3, 0.12 * i.to_f32() - 0.2, 0.10 - 0.06 * i.to_f32())
+        h.spike(ICE, c.xyz, c.w, c.w * 1.3, c.w * 0.72, turn)
+        h.spike(ICE, c.xyz + vec3(0.0, 0.03, 0.0), c.w * 0.97, c.w * 1.7, 0.02, vec3(turn.x, turn.y + PI, turn.z))
+        if i < 4 { h.add(EGG_PART, SNOW, c.xyz + vec3(0.0, c.w * 1.3, 0.0), vec3(c.w * 0.74, c.w * 0.26, c.w * 0.74), vec3(0.0), 0.0) } }
+    carve(mut s, h, vec3(-1.5, 0.2, -0.75), vec3(1.5, 3.5, 0.8), 0.10, 1.0, false)
+}
+/// The flagship: her bow stands out of the ice, her figurehead looks for land still.
+@copy
+struct Bow { seed: u32 }
+impl Bow {
+    fn within(self, p: vec3) -> vec3 { about_z(about_x(about_y(p - vec3(-0.15, 0.34, 0.0), 0.38), 0.26), -0.30) }
+    /// How wide the ship is at `x` along her and `y` up.
+    fn half_of(self, x: f32, y: f32) -> f32 { let t = sat((2.05 + 0.28 * y - x) / 3.1)
+        1.18 * sqrt(max(1.0 - sq(1.0 - t), 0.0)) * (0.52 + 0.48 * sqrt(sat((y + 0.7) / 1.9))) }
+}
+impl Form for Bow {
+    fn far(self, p: vec3) -> f32 {
+        let q = self.within(p)
+        let w = self.half_of(q.x, q.y)
+        // boards, each a little over the next
+        let lap = (q.y * 3.6 - floor(q.y * 3.6)) * 0.035
+        let mut d = abs(abs(q.z) - w + 0.10) - 0.095 - lap * 0.5
+        d = max(d * 0.80, q.x - 2.12 - 0.30 * q.y)
+        let torn = (noise2(q.y * 3.1, 2.0, self.seed) - 0.5) * 0.9 + (noise2(floor(q.y * 3.6) * 7.3, 5.0, self.seed) - 0.5) * 0.7
+        d = worn_max(d, -1.35 + torn - q.x, 0.03)
+        // her rail falls toward the break
+        d = worn_max(d, q.y - 1.22 - 0.16 * (q.x - 0.4), 0.03)
+        // a hole that the ice made
+        d = worn_max(d, 0.24 - len2(vec2(q.x - 0.15, (q.y - 0.35) * 1.1)) + (noise2(atan2(q.x - 0.15, q.y - 0.35) * 2.0, 8.0, self.seed) - 0.5) * 0.12 - 2.0 * flag(q.z < 0.0), 0.03)
+        // the stem, its scroll, and the ribs that stand free where the boards are gone
+        d = melt(d, limb(q, vec3(1.75, -0.8, 0.0), vec3(2.30, 1.10, 0.0), 0.12, 0.10), 0.05)
+        d = melt(d, limb(q, vec3(2.30, 1.10, 0.0), vec3(2.62, 1.85, 0.0), 0.10, 0.085), 0.05)
+        let c = q - vec3(2.44, 1.92, 0.0)
+        d = melt(d, len2(vec2(len2(vec2(c.x, c.y)) - 0.19, c.z)) - 0.075, 0.05)
+        for i in 0..4 { let x = -1.55 + i.to_f32() * 0.62
+            if abs(q.x - x) > 0.5 { continue }
+            let e = len2(vec2(q.x - x, abs(q.z) - self.half_of(x, q.y) + 0.12)) - 0.06
+            d = min(d, max(max(e * 0.85, q.y - 1.34 + 0.25 * flag(i == 0)), 0.0 - q.y - 0.7)) }
+        // half a deck
+        d = min(d, worn_max(worn_max(abs(q.y - 0.84) - 0.090, abs(q.z) - w + 0.04, 0.02), max(0.35 + torn * 0.5 - q.x, q.x - 2.0), 0.02))
+        d = min(d, limb(p, vec3(0.55, 0.9, 0.0), vec3(0.10, 2.95, -0.25), 0.12, 0.09))
+        // snow has drifted against her
+        d = melt(d, egg(p - vec3(-0.4, -0.02, 0.6), vec3(1.7, 0.34, 0.75)), 0.10)
+        melt(d, egg(p - vec3(0.3, -0.05, -0.6), vec3(1.7, 0.36, 0.7)), 0.10)
+    }
+    fn look(self, p: vec3, n: vec3, free: f32, edge: f32) -> Glaze {
+        if min(egg(p - vec3(-0.4, -0.02, 0.6), vec3(1.7, 0.34, 0.75)), egg(p - vec3(0.3, -0.05, -0.6), vec3(1.7, 0.36, 0.7))) < 0.05 { return stuff(SNOW, p, n, free, edge, self.seed) }
+        let q = self.within(p)
+        let c = q - vec3(2.44, 1.92, 0.0)
+        if len3(c) < 0.42 || abs(q.y - 1.10 - 0.16 * (q.x - 0.4)) < 0.07 && abs(q.z) > 0.2 { return stuff(GOLD_STUFF, p, n, free, edge, self.seed) }
+        stuff(TIMBER, p, n, free, edge, self.seed) }
+}
+pub fn wreck(mut s: Shape) { carve(mut s, Bow { seed: 691u32 }, vec3(-2.25, -0.1, -1.65), vec3(2.65, 3.3, 1.65), 0.115, 0.6, true) }
+/// Her anchor.
+pub fn anchor(mut s: Shape) {
+    let mut h = pile(0.03, 701u32)
+    h.melt = 0.05
+    let up = dir3(vec3(-0.30, 1.0, -0.12))
+    let foot = vec3(0.32, 0.10, 0.10)
+    let top = foot + up * 2.55
+    h.limb(IRON, foot, top, 0.16, 0.11)
+    h.limb(TIMBER, top - up * 0.36 + vec3(-0.75, -0.20, 0.42), top - up * 0.36 + vec3(0.75, 0.20, -0.42), 0.11, 0.11)
+    h.ring(IRON, top + up * 0.20, 0.20, 0.055, 0.0, vec3(0.3, 1.50, 0.0))
+    h.bow(IRON, foot, foot + vec3(0.80, 0.0, 0.10), vec3(1.42, 0.92, 0.25), 0.16, 0.08, 5)
+    h.bow(IRON, foot, foot + vec3(-0.80, 0.10, -0.05), vec3(-0.92, 1.08, -0.05), 0.16, 0.08, 5)
+    h.block(IRON, vec3(1.32, 0.80, 0.23), vec3(0.06, 0.26, 0.24), vec3(0.2, 0.0, -0.45))
+    h.block(IRON, vec3(-0.88, 0.94, -0.05), vec3(0.06, 0.26, 0.24), vec3(0.0, 0.0, 0.30))
+    cap_of(mut h, vec3(0.20, 0.0, 0.10), vec2(1.25, 0.80), 0.30, 0.1)
+    h.spike(ICE, vec3(0.42, -0.1, 0.52), 0.26, 0.82, 0.05, vec3(0.3, 0.25, -0.2))
+    h.spike(ICE, vec3(-0.40, -0.1, 0.42), 0.22, 0.62, 0.05, vec3(0.8, 0.30, 0.25))
+    for i in 0..4 { let t = 0.35 + 0.18 * i.to_f32()
+        h.limb(ICE, foot + up * (2.2 - t) + vec3(0.0, 0.0, 0.08), foot + up * (2.2 - t) + vec3(0.0, -0.32, 0.12), 0.05, 0.01) }
+    carve(mut s, h, vec3(-1.35, -0.1, -0.85), vec3(1.65, 3.1, 0.95), 0.095, 0.4, true)
+}
+/// A wave that froze in the moment it broke: tongue beside tongue, each running out into a claw.
+pub fn frozen_wave(mut s: Shape) {
+    let mut h = pile(0.05, 711u32)
+    h.melt = 0.17
+    for i in 0..7 { let u = (i.to_f32() - 3.0) / 3.0
+        let x = u * 1.45
+        let high = 2.75 * (1.0 - 0.34 * u * u - 0.16 * u) * (0.94 + 0.12 * hash1(i, 41u32))
+        let reach = 0.80 * high / 2.75 + 0.25 * hash1(i, 42u32)
+        // up its back, over the top, and down toward whoever stands before it
+        h.bow(ICE, vec3(x * 1.05, -0.3, -0.35), vec3(x, high * 0.75, -1.05), vec3(x * 0.97, high, -0.10), 0.52, 0.27, 3)
+        h.bow(ICE, vec3(x * 0.97, high, -0.10), vec3(x * 0.96, high * 0.99, 0.30 + reach * 0.45), vec3(x * 0.98 + 0.06, high * 0.60, 0.05 + reach), 0.27, 0.035, 3) }
+    // spray that froze where it fell
+    h.spike(ICE, vec3(-0.75, -0.1, 0.80), 0.20, 0.62, 0.02, vec3(0.3, 0.20, 0.12))
+    h.spike(ICE, vec3(0.62, -0.1, 0.92), 0.17, 0.48, 0.02, vec3(0.9, 0.25, -0.15))
+    carve(mut s, h, vec3(-2.1, -0.1, -1.35), vec3(2.1, 3.25, 1.35), 0.125, 0.5, true)
+}
+/// The foot of a pine; plant LEAVES is the rest of it.
+pub fn pine_trunk(kind: i32, mut s: Shape) {
+    if kind == 2 { let mut h = pile(0.03, 721u32)
+        h.limb(TIMBER, vec3(0.0, -0.3, 0.0), vec3(0.06, 1.9, 0.0), 0.24, 0.13)
+        for i in 0..5 { let a = i.to_f32() * 1.26
+            h.limb(TIMBER, vec3(0.0, 0.32, 0.0), vec3(sine(a) * 0.52, -0.05, cosine(a) * 0.52), 0.15, 0.06) }
+        cap_of(mut h, vec3(0.0, 0.0, 0.0), vec2(0.80, 0.74), 0.17, 0.0)
+        carve(mut s, h, vec3(-0.9, -0.1, -0.85), vec3(0.9, 1.95, 0.85), 0.10, 0.1, true) }
+    else { let mut h = pile(0.04, 722u32 + kind.to_u32())
+        h.melt = 0.06
+        let w = if kind == 0 { 1.0 } else { -1.0 }
+        h.limb(TIMBER, vec3(0.0, -0.3, 0.0), vec3(0.10 * w, 1.1, 0.0), 0.36, 0.25)
+        h.limb(TIMBER, vec3(0.10 * w, 1.1, 0.0), vec3(0.0, 2.7, 0.0), 0.25, 0.16)
+        for i in 0..6 { let a = i.to_f32() * 1.05 + 0.3 * w
+            h.bow(TIMBER, vec3(0.0, 0.50, 0.0), vec3(sine(a) * 0.45, 0.35, cosine(a) * 0.45), vec3(sine(a) * 0.86, -0.08, cosine(a) * 0.86), 0.20, 0.07, 3) }
+        cap_of(mut h, vec3(0.10, 0.0, 0.05), vec2(1.10, 0.98), 0.20, 0.0)
+        carve(mut s, h, vec3(-1.2, -0.1, -1.05), vec3(1.25, 2.75, 1.1), 0.12, 0.1, true) }
+}
+/// Ice that grew like a flower. 0 as high as a tree, 1 a low family.
+pub fn ice_bloom(kind: i32, mut s: Shape) {
+    let mut h = pile(0.03, 731u32 + kind.to_u32())
+    h.melt = 0.02
+    let mut d = dice(731u32 + kind.to_u32())
+    let k = if kind == 0 { 1.0 } else { 0.42 }
+    let n = if kind == 0 { 9 } else { 8 }
+    for i in 0..n { let a = i.to_f32() * 2.39996
+        let lean = if i == 0 { 0.02 } else { 0.22 + 0.075 * i.to_f32() }
+        let long = (2.75 - 0.20 * i.to_f32()) * k * d.span(0.88, 1.08)
+        h.spike(ICE, vec3(sine(a) * 0.16 * k, -0.15, cosine(a) * 0.16 * k), (0.34 - 0.012 * i.to_f32()) * k + 0.03, long, 0.015, vec3(0.0 - a, 0.0 - lean, 0.0)) }
+    cap_of(mut h, vec3(0.0, 0.0, 0.0), vec2(0.85, 0.80) * (0.4 + 0.6 * k), 0.24 * (0.5 + 0.5 * k), 0.0)
+    if kind == 0 { carve(mut s, h, vec3(-1.6, -0.1, -1.55), vec3(1.6, 2.95, 1.55), 0.115, 0.9, true) } else { carve(mut s, h, vec3(-0.85, -0.1, -0.85), vec3(0.85, 1.35, 0.85), 0.075, 0.9, true) }
+}
+pub fn driftwood(kind: i32, mut s: Shape) { root_of(kind, ICED, mut s) }
+pub fn bare_tree(mut s: Shape) { dead_tree_of(ICED, mut s) }

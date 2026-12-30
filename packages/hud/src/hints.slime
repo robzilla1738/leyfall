@@ -24,6 +24,7 @@ fn look_for(mut d: Desk, w: World, seat: i32, touch: bool) {
     if s.deaths > 0 && s.cool[4] <= 0.0 && at_spring(w, seat) { d.suggest(HINT_BLINK) }
     // the gold of the start is told of before the way out of the spring: whoever has walked off cannot buy
     if at_spring(w, seat) && s.gold >= 500.0 { d.suggest(HINT_SHOP) }
+    if d.eye.on { d.suggest(HINT_NEAR) }
     if w.clock > 1.0 { d.suggest(HINT_MOVE) }
     if s.offers > 0 { d.suggest(HINT_SIGIL)
         if !touch { return } }
@@ -43,6 +44,7 @@ fn look_for(mut d: Desk, w: World, seat: i32, touch: bool) {
     if touch && (foe || small) { d.suggest(HINT_STRIKE) }
     if (foe || small) && s.rank[0] + s.rank[1] + s.rank[2] > 0 { d.suggest(HINT_CAST) }
     if small { d.suggest(HINT_LAST) }
+    if w.clock > 60.0 && !d.eye.on && u.quiet > 4.0 && s.points <= 0 { d.suggest(HINT_VIEW) }
     if w.clock > 45.0 && abs(w.land[cell(u.pos)]) > 0.3 { d.suggest(HINT_BLOOM) }
     if w.clock > 90.0 && ready_uses(w, seat, 6) > 0 && u.quiet > 4.0 && !(touch && at_spring(w, seat)) { d.suggest(HINT_WATCHER) }
     if w.camp_live[12] > 0 { d.suggest(HINT_WYRM) }
@@ -82,7 +84,7 @@ pub fn hints(mut d: Desk, w: World, mut pen: Pen, seat: i32, p: Plan) {
     // a slip at the left edge, below one's friends
     let wide = 350.0
     let body = plain(17.5, CREAM)
-    let words = hint_text(d.hint, free_road(w, seat), grouped(w.seats[seat.to_usize()].gold.trunc_i32()))
+    let words = hint_text(d.hint, free_road(w, seat), grouped(w.seats[seat.to_usize()].gold.trunc_i32()), d.eye.on)
     let high = pen.prose_high(wide - 92.0, body, words) + 62.0
     let mut friends = 0
     for i in 0..5 { let j = seat / 5 * 5 + i
@@ -123,7 +125,7 @@ fn done_so(d: Desk, i: i32, w: World, seat: i32) -> bool {
 fn learned(mut d: Desk, w: World, seat: i32) {
     if w.clock < 1.0 || w.winner >= 0 { return }
     for i in 0..HINTS { if d.hint == i || d.knows(i) { continue }
-        let found = match i { HINT_RANK | HINT_HOME | HINT_BLINK | HINT_STRIKE => done_so(d, i, w, seat), HINT_CAST => d.held >= 0 && d.thumb.drawn, HINT_SHOP => w.seats[seat.to_usize()].relics[0usize] >= 0, _ => false }
+        let found = match i { HINT_RANK | HINT_HOME | HINT_BLINK | HINT_STRIKE => done_so(d, i, w, seat), HINT_CAST => d.held >= 0 && d.thumb.drawn, HINT_VIEW => d.eye.on, HINT_SHOP => w.seats[seat.to_usize()].relics[0usize] >= 0, _ => false }
         if found { d.hints = d.hints | (1u32 << i.to_u32())
             d.save = true } }
 }

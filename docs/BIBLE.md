@@ -1,4 +1,4 @@
-# Leyfall: the bible
+# Slimefall: the bible
 
 > Where three ley lines meet, magic runs wild. Six schools of magic have come to take it. Champions from every one of them fight on both sides, and the side that breaks the other's Heartwell keeps it all.
 
@@ -105,7 +105,7 @@ Dawn's land when it blossoms: golden grass, coral and rose flowers, amber crysta
 
 - About 15 to 20 minutes. Minion waves from 0:20, every 25 seconds, three lanes.
 - Break the enemy Heartwell to win. A lane's inner tower must fall before the well towers can be hurt; both well towers before the Heartwell.
-- At 14:00 comes the **Leyfall**: the ley lines overload. Magic spreads over the land twice as fast, towers lose armour every minute, respawns lengthen. No match goes forever.
+- At 14:00 comes the **Slimefall**: the ley lines overload. Magic spreads over the land twice as fast, towers lose armour every minute, respawns lengthen. No match goes forever.
 
 ### The land
 
@@ -297,7 +297,7 @@ Id, name, title, type, magics (main / second). *Look* is the brief for the sculp
 
 ## 7. Sound
 
-Cinematic fantasy. Deep drums, low strings, horns far away, breathy winds, shimmering magic. Calm and mysterious while the land is quiet, driving when champions clash, vast during the Leyfall. Every magic has a sound of its own: fire roars and spits, frost cracks and rings, storm snaps and rolls, wild creaks and rustles, astral hums and folds, shade whispers and slices. Hits have weight. Music supports the fight and never explains it.
+Cinematic fantasy. Deep drums, low strings, horns far away, breathy winds, shimmering magic. Calm and mysterious while the land is quiet, driving when champions clash, vast during the Slimefall. Every magic has a sound of its own: fire roars and spits, frost cracks and rings, storm snaps and rolls, wild creaks and rustles, astral hums and folds, shade whispers and slices. Hits have weight. Music supports the fight and never explains it.
 
 ## 8. Words in the game
 

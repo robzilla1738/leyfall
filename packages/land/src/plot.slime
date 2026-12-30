@@ -105,6 +105,18 @@ impl Plot {
                 k = self.next[k.to_usize()] } } }
         true
     }
+    /// Is `p` where nothing may stand, because it burns or is the open sea?
+    pub fn liquid(self, p: vec2, r: f32) -> bool { pool(self.map, p) > 0.0 - r }
+    /// Puts something great as near to `p` as there is solid ground enough for it, `wide` to each side and `high`, where it hides nobody.
+    pub fn landmark(mut self, mut out: Vec<Stand>, kind: i32, p: vec2, yaw: f32, size: f32, wide: f32, high: f32) {
+        let mut best = 14.0
+        let mut at = p
+        for j in -24..25 { for i in -24..25 { let q = p + vec2(i.to_f32(), j.to_f32()) * 0.5
+            let d = dist(p, q)
+            if d >= best || self.open(q) > 0.0 - wide * size * 0.72 || self.liquid(q, wide * size) || !self.free(q, wide * size * 0.8) || !self.leaves_sight(q, rise(self.map, q) - height(self.map, q), high * size, wide * size * 0.8) { continue }
+            best = d
+            at = q } }
+        if best < 13.9 { self.put(mut out, kind, at, yaw, size, 0.3, wide * size) } }
     pub fn claim(mut self, p: vec2, r: f32) { let b = (bin(p.y) * BINS + bin(p.x)).to_usize()
         self.next.push(self.head[b])
         self.head[b] = self.taken.len().to_i32()
@@ -158,7 +170,7 @@ fn hollow(mut t: Plot, mut out: Vec<Stand>) {
         t.put(mut out, kind, p, hash1(i.to_i32(), 5u32) - 0.5, size, 0.12, if kind == DEAD_TREE { 1.0 } else { 0.7 } * size) }
 }
 pub fn camps(mut t: Plot, mut out: Vec<Stand>) {
-    hollow(mut t, mut out)
+    if t.map == VALE { hollow(mut t, mut out) }
     for i in 0..CAMPS { if !camp_there(t.map, i) { continue }
         let c = camp(t.map, i)
         let beast = camp_beast(i)
@@ -219,7 +231,8 @@ pub fn edges(mut t: Plot, mut out: Vec<Stand>) {
         let n = t.outward(p)
         p = p + n * (-0.30 - o)
         let size = t.dice.span(0.42, 0.62)
-        if abs(t.open(p) + 0.30) > 0.2 || !t.free(p, 0.72 * size) || t.dice.luck(0.25) { continue }
+        let rare = if t.liquid(p, 2.2) { 0.85 } else { 0.25 }
+        if abs(t.open(p) + 0.30) > 0.2 || !t.free(p, 0.72 * size) || t.dice.luck(rare) { continue }
         let yaw = heading(n) + t.dice.span(-0.3, 0.3)
         out.push(Stand { kind: EDGE + t.dice.below(4), at: vec3(p.x, height(t.map, p) - 0.05, p.y), yaw: yaw, size: size })
         t.claim(p, 0.72 * size) } }
@@ -237,7 +250,9 @@ pub fn course(mut t: Plot, mut out: Vec<Stand>) {
         let side_of = home(p)
         let w = wood(p) + t.dice.span(-0.12, 0.12)
         let mut size = t.dice.span(0.82, 1.12)
-        let kind = if side_of > 0 && t.dice.luck(0.72) { if side_of == 1 { WALL_SUN } else { WALL_MOON } }
+        let shore = t.liquid(p, 2.2)
+        if shore && t.dice.luck(0.62) { continue }
+        let kind = if shore { EDGE + 3 } else if side_of > 0 && t.dice.luck(0.72) { if side_of == 1 { WALL_SUN } else { WALL_MOON } }
             else if river(t.map, p) < 8.0 { if t.dice.luck(0.7) { EDGE + t.dice.below(4) } else { ROOT + t.dice.below(2) } }
             else if w > 0.53 { if t.dice.luck(0.58) { ROOT + t.dice.below(2) } else { EDGE + t.dice.below(4) } }
             else if w < 0.45 { if t.dice.luck(0.55) { WALL } else if t.dice.luck(0.3) { FALLEN } else { EDGE + t.dice.below(4) } }
@@ -255,7 +270,7 @@ pub fn inside(mut t: Plot, mut out: Vec<Stand>) {
     // trees first: they need the most room
     for k in 0..5200 { let p = vec2(t.dice.span(-57.0, 57.0), t.dice.span(-57.0, 57.0))
         let deep = 0.0 - t.open(p)
-        if deep < 1.5 { continue }
+        if deep < 1.5 || t.liquid(p, 2.6) { continue }
         let w = wood(p)
         let side_of = home(p)
         if w < 0.40 && side_of == 0 { continue }
@@ -272,7 +287,7 @@ pub fn inside(mut t: Plot, mut out: Vec<Stand>) {
         // old halls keep their rows
         if hall { p = vec2(floor(p.x / 2.7 + 0.5) * 2.7 + t.dice.span(-0.16, 0.16), floor(p.y / 2.7 + 0.5) * 2.7 + t.dice.span(-0.16, 0.16)) }
         let deep = 0.0 - t.open(p)
-        if deep < 1.0 { continue }
+        if deep < 1.0 || t.liquid(p, 1.4) { continue }
         let w = wood(p) + t.dice.span(-0.1, 0.1)
         let side_of = home(p)
         let luck = t.dice.unit()
@@ -295,7 +310,7 @@ pub fn inside(mut t: Plot, mut out: Vec<Stand>) {
 pub fn rim(mut t: Plot, mut out: Vec<Stand>) {
     for k in 0..2600 { let p = vec2(t.dice.span(-73.0, 73.0), t.dice.span(-70.0, 72.0))
         let far = max(abs(p.x), abs(p.y))
-        if far < 57.5 { continue }
+        if far < 57.5 || t.liquid(p, 1.5) { continue }
         let luck = t.dice.unit()
         let kind = if luck < 0.74 { TRUNK + t.dice.below(3) } else if luck < 0.86 { CRAG } else if luck < 0.94 { COLUMN } else { MENHIR }
         let mut size = t.dice.span(1.0, 1.35) + max(far - 60.0, 0.0) * 0.045

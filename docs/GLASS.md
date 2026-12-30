@@ -146,7 +146,7 @@ Letters: `carved_face.slime` and `plain_face.slime` in pane, one arm for each ch
 node tools/shoot.mjs 1280x720 run:0.4 call:moment,SEAT,CHAMPION,MOOD run:0.6 shot:a
    mood   0 a fight  1 nearly dead  2 fallen  3 sigils to choose  4 points to spend  5 at the spring  6 going home  7 E armed  8 stunned  9 a foe who falls to the next blow
           20+n   n champions on one spot, with every sort of state on them (22, 24, 26, 30)
-call:uproar,N   0 blows and a Surge  1 a takedown  2 three at once  3 a tower  4 the Wyrm  5 the Leyfall  6 a level  7 pings  8 news  9 what killed me  10 victory  11 defeat  12 a siege  13 a Spire falls  14 the Heartwell breaks  15 two who fight just outside the picture  100+n a line of the announcer
+call:uproar,N   0 blows and a Surge  1 a takedown  2 three at once  3 a tower  4 the Wyrm  5 the Slimefall  6 a level  7 pings  8 news  9 what killed me  10 victory  11 defeat  12 a siege  13 a Spire falls  14 the Heartwell breaks  15 two who fight just outside the picture  100+n a line of the announcer
 call:hint,N     one of the hints          call:thaw   lets time run on          call:open_page,N   1 shop  2 settings  3 scores
 call:gallery,N  0 letters  1 small print  2 shapes  3 large letters  4-7 signs  8 pieces  9 portraits and heads
 key:p hold:tab key:esc hold:g at:510,642

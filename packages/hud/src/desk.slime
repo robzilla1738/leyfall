@@ -17,6 +17,7 @@ pub const ID_MAP: i32 = 1032
 pub const ID_GEAR: i32 = 1033
 pub const ID_LAND: i32 = 1034
 pub const ID_TALLY: i32 = 1036      // the button of the scores, for fingers
+pub const ID_VIEW: i32 = 1037       // the button that changes between the two views
 pub const ID_ALLY: i32 = 1040      // + number among friends
 pub const ID_GIFT: i32 = 1050      // + team * 6 + magic
 pub const ID_STATE: i32 = 1070     // + state, 40 the crown, 41 and 42 the runes
@@ -43,8 +44,9 @@ pub struct Wishes {
     pub cast: i32, pub locked: bool, pub edge: bool, pub pan: f32,      // the camera
     pub size: f32, pub numbers: bool, pub hints: bool, pub pointer: bool, pub shake: bool,
     pub speed: bool,                                                    // how fast the pictures come, in the corner
+    pub near: bool, pub turn: f32,                                      // seen over the shoulder of one's champion; how quickly the hand turns that view, 0 to 1
 }
-pub fn wishes() -> Wishes { Wishes { loud: 0.8, under: 0.6, effects: 0.8, cast: CAST_LET_GO, locked: true, edge: true, pan: 0.5, size: 1.0, numbers: true, hints: true, pointer: true, shake: true, speed: false } }
+pub fn wishes() -> Wishes { Wishes { loud: 0.8, under: 0.6, effects: 0.8, cast: CAST_LET_GO, locked: true, edge: true, pan: 0.5, size: 1.0, numbers: true, hints: true, pointer: true, shake: true, speed: false, near: false, turn: 0.5 } }
 
 /// A number beside somebody: what fell on one in quick order is one sum that grows; `box` is where it stands, without width when it is not to be seen. See numbers.slime.
 @copy
@@ -91,6 +93,7 @@ pub struct Desk {
     // orders that wait for the next step of the rules
     pub queue: [Order; 48], pub queue_n: i32,
     // camera
+    pub eye: Gaze,
     pub hands: Hands, pub drag: bool, pub drag_x: f32, pub drag_y: f32, pub peek: bool,
     // pointer and aiming
     pub held: i32, pub prowl: bool, pub under: i32, pub ground: vec2, pub walk_t: f32,
@@ -133,16 +136,34 @@ pub struct Desk {
     pub talks: bool,                            // there are others to talk to
     pub can_fill: bool,                         // the browser can give the game the whole screen
 }
+/// Looking over the shoulder: see shoulder.slime.
+@copy
+pub struct Gaze {
+    pub on: bool,                       // this is how the match is seen in this picture
+    pub yaw: f32, pub pitch: f32,       // which way
+    pub moved: vec2,                    // how far the hand has moved since the last picture, in pixels of the screen; from the page
+    pub held: bool,                     // the page has caught the pointer
+    pub grabs: bool,                    // the game wants it caught
+    pub told: bool,                     // and the page knows
+    pub open: bool,                     // `yaw` is of this life; whoever rises from the spring looks toward the fight again
+    pub at: vec2,                       // the ground under the cross
+    pub foe: i32,                       // whom the cross is on, -1 for nobody
+    pub near: bool,                     // and he can be struck from here
+    pub ring: vec2,                     // while the ring of pings is open: how far the hand has drawn in it
+    pub age: f32,                       // seconds since the view was chosen
+}
+pub fn no_gaze() -> Gaze { Gaze { on: false, yaw: 0.0, pitch: 0.2, moved: vec2(0.0, 0.0), held: false, grabs: false, told: false, open: false, at: vec2(0.0, 0.0), foe: -1, near: false, ring: vec2(0.0, 0.0), age: 9.0 } }
 /// What a finger is about, from the moment it comes down until it is lifted. Places are in points of the page.
 @copy
 pub struct Grip {
     pub role: i32, pub a: i32,          // one of touch.R_*, and which ability
     pub x0: f32, pub y0: f32,           // where it is drawn from
+    pub draw_was: vec2,                 // how far it was drawn in the picture before
     pub draw: vec2, pub far: f32,       // how far it is drawn, with the trembling taken out, and the furthest it ever was
     pub t: f32,
     pub off: bool,                      // an aim that will be let go if the finger is lifted here
 }
-pub fn no_grip() -> Grip { Grip { role: 0, a: 0, x0: 0.0, y0: 0.0, draw: vec2(0.0, 0.0), far: 0.0, t: 0.0, off: false } }
+pub fn no_grip() -> Grip { Grip { role: 0, a: 0, x0: 0.0, y0: 0.0, draw_was: vec2(0.0, 0.0), draw: vec2(0.0, 0.0), far: 0.0, t: 0.0, off: false } }
 @copy
 pub struct Thumb {
     pub way: vec2,                      // where the stick points on the ground, length 1, or 0 while it leads nowhere
@@ -155,10 +176,11 @@ pub struct Thumb {
     pub drawn: bool, pub sure: bool, pub fresh: bool,   // by hand, not guessed; it meets somebody; nothing was aimed in the picture before
     pub read: i32, pub read_t: f32,     // the ability whose words stand in the picture, and how much of them
     pub pick: i32, pub ping: f32,       // the ping a finger is drawn toward, -1 when none is open; seconds in which the next tap is a ping
+    pub gaze: vec2, pub eyed: i32,      // over the shoulder: which way one looks, 0 otherwise; whom the cross is on
     pub look: vec2, pub pinch: f32,     // what one looked at when a finger began to move the ground; how far apart two of them are
 }
 pub fn no_thumb() -> Thumb { Thumb { way: vec2(0.0, 0.0), told: vec2(0.0, 0.0), told_t: 9.0, goal: vec2(0.0, 0.0), bend: 0.0, going: false, stop: false, wait: 0.0, lag: 0.0, hit: 0, prey: -1, hit_t: 0.0, sent: false, sent_t: 0.0, hit_n: 0, tell_t: 9.0, leash: -1,
-    from: vec2(0.0, 0.0), aim: vec2(0.0, 0.0), aim_to: -1, drawn: false, sure: false, fresh: true, read: -1, read_t: 0.0, pick: -1, ping: 0.0, look: vec2(0.0, 0.0), pinch: 100.0 } }
+    from: vec2(0.0, 0.0), aim: vec2(0.0, 0.0), aim_to: -1, drawn: false, sure: false, fresh: true, read: -1, read_t: 0.0, pick: -1, ping: 0.0, gaze: vec2(0.0, 0.0), eyed: -1, look: vec2(0.0, 0.0), pinch: 100.0 } }
 /// Fills a desk that starts out as zeros. Do it again for every match; wishes and hints stay.
 pub fn open_desk(mut d: Desk) {
     if d.wish.size == 0.0 { d.wish = wishes() }
@@ -172,6 +194,8 @@ pub fn let_go(mut d: Desk) {
     d.wheel = false
     d.grips = [no_grip(); 5]
     d.thumb = no_thumb()
+    d.eye.grabs = false
+    d.eye.ring = vec2(0.0, 0.0)
 }
 pub fn clear_desk(mut d: Desk) {
     let_go(mut d)
@@ -184,6 +208,7 @@ pub fn clear_desk(mut d: Desk) {
     d.scores = false
     d.queue_n = 0
     d.hands = hands()
+    d.eye = Gaze { held: d.eye.held, told: d.eye.told, ..no_gaze() }
     d.drag = false
     d.peek = false
     d.chosen = -1
@@ -298,8 +323,8 @@ pub fn wait_text(t: f32) -> String { if t >= 60.0 { return clock_text(t + 0.99) 
 
 test "no two places on the glass share a number" {
     // first number and how many
-    let all = [(ID_SLOT, 8), (ID_PLUS, 4), (ID_RELIC, 6), (ID_GOLD, 1), (ID_FACE, 1), (ID_MAP, 1), (ID_GEAR, 1), (ID_LAND, 1), (ID_TALLY, 1), (ID_ALLY, 5), (ID_GIFT, 12), (ID_STATE, 45), (ID_TARGET, 6), (ID_OFFER, 3), (ID_OFFER_FOLD, 1), (ID_THUMB, 50), (ID_SHOP, 902), (ID_SCORE, 400), (ID_MENU, 1000)]
-    for i in 0usize..19usize { for j in 0usize..19usize { let a = all[i]
+    let all = [(ID_SLOT, 8), (ID_PLUS, 4), (ID_RELIC, 6), (ID_GOLD, 1), (ID_FACE, 1), (ID_MAP, 1), (ID_GEAR, 1), (ID_LAND, 1), (ID_TALLY, 1), (ID_VIEW, 1), (ID_ALLY, 5), (ID_GIFT, 12), (ID_STATE, 45), (ID_TARGET, 6), (ID_OFFER, 3), (ID_OFFER_FOLD, 1), (ID_THUMB, 50), (ID_SHOP, 902), (ID_SCORE, 400), (ID_MENU, 1000)]
+    for i in 0usize..20usize { for j in 0usize..20usize { let a = all[i]
         let b = all[j]
         assert i == j || a.0 + a.1 <= b.0 || b.0 + b.1 <= a.0 } }
 }

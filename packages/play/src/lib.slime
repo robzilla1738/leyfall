@@ -55,6 +55,7 @@ pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 
 pub const KEY_EDGES: usize = 900usize // pixels at the left, top, right and bottom that a notch or a bar takes
 pub const KEY_FINGERS: usize = 904usize // five fingers, three numbers each: down, x, y
 pub const KEY_LAND: usize = 920usize  // which land is drawn, a number of `field`; then how much of the one asked for is done, 0..1
+pub const KEY_TURN: usize = 922usize  // how far the hand has moved since the last picture, right and down, in points of the page; then 1 while the pointer is caught
 pub const KEY_FILL: usize = 919usize  // 1 when the browser can give the page the whole screen
 
 @export("boot")
@@ -99,6 +100,8 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
         g.pen.send(mut g.deck)
         return }
     g.desk.can_fill = keys[KEY_FILL] > 0.5
+    g.desk.eye.moved = vec2(keys[KEY_TURN], keys[KEY_TURN + 1usize])
+    g.desk.eye.held = keys[KEY_TURN + 2usize] > 0.5
     g.desk.talks = together(g.link)
     g.front.ready = keys[KEY_READY]
     g.front.tabs = keys[KEY_TABS] >= 1.0
@@ -115,6 +118,9 @@ fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
     introduce(mut g.desk, g.link.lobby, alone)
     let page = g.desk.page
     if playing && g.front.sheet == SHEET_NONE { control(mut g.desk, g.world, mut g.stage, mut g.pen, g.seat, g.link.between, alone) } else { let_go(mut g.desk) }
+    // over a shoulder the page catches the pointer, and any page of the glass gives it back
+    if g.desk.eye.grabs != g.desk.eye.told { g.desk.eye.told = g.desk.eye.grabs
+        g.deck.ask(if g.desk.eye.grabs { 6 } else { 7 }, 0) }
     // while a made-up moment stands still, orders wait where tools/hands.mjs reads them
     if !g.frozen { for o in orders_of(mut g.desk, g.seat) { g.link.order(o) } }
     // a match waits for its land
@@ -381,6 +387,9 @@ pub fn ordered(mut g: Game, i: i32, part: i32) -> f32 {
 @export("renew")
 pub fn renew(mut g: Game) { g.stage.made = false
     g.stage.fx.lie_of = 0 }
+/// For tools: everything the land is furnished with, in rows.
+@export("shelf")
+pub fn shelf(mut g: Game) { all_wares(mut g.stage) }
 /// Which land should be drawn: the page has it made, and says so in KEY_LAND.
 @export("wants_land")
 pub fn wants_land(g: Game) -> i32 { wants(g.front, g.link) }

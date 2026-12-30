@@ -65,7 +65,7 @@ pub fn sow(mut t: Plot, mut out: Vec<Sprig>, kind: i32, p: vec2, y: f32, size: f
 pub fn thicket(mut t: Plot, mut out: Vec<Sprig>) {
     for k in 0..9000 { let p = vec2(t.dice.span(-62.0, 62.0), t.dice.span(-62.0, 62.0))
         let deep = 0.0 - t.open(p)
-        if deep < 0.45 { continue }
+        if deep < 0.45 || t.liquid(p, 0.6) { continue }
         let gems = layers(p.x * 0.11 + 7.0, p.y * 0.11 + 31.0, 2, 811u32)
         let base = rise(t.map, p) - height(t.map, p)
         let mut size = min(t.dice.span(0.75, 1.25), 0.45 + 0.5 * deep)
@@ -101,7 +101,7 @@ pub fn beds(mut t: Plot, mut out: Vec<Sprig>) {
 pub fn open_ground(mut t: Plot, mut out: Vec<Sprig>) {
     for k in 0..30000 { let p = vec2(t.dice.span(-58.0, 58.0), t.dice.span(-58.0, 58.0))
         let o = t.open(p)
-        if o < 0.22 && o > -0.75 || river(t.map, p) < 5.0 || reeds(t.map, p) > 0 || o < 0.0 && !t.free(p, 0.12) { continue }
+        if o < 0.22 && o > -0.75 || river(t.map, p) < 5.0 || t.liquid(p, 0.2) || reeds(t.map, p) > 0 || o < 0.0 && !t.free(p, 0.12) { continue }
         if dist(p, HEART) < 9.6 || dist(half_turn(p), HEART) < 9.6 { continue }
         let wear = if o > 0.0 { lane_wear(t.map, p) } else { 0.0 }
         // thick by the walls and in drifts, thin in the open, next to nothing where feet have worn the ground
@@ -118,9 +118,10 @@ pub fn open_ground(mut t: Plot, mut out: Vec<Sprig>) {
 }
 /// Leaves on still water, close to its banks and stones.
 pub fn afloat(mut t: Plot, mut out: Vec<Sprig>) {
+    let level = waterline(t.map) + 0.01
     for k in 0..4200 { let p = vec2(t.dice.span(-58.0, 58.0), t.dice.span(-58.0, 58.0))
         let r = river(t.map, p)
         if r > 2.9 || r < 1.4 || t.open(p) < 0.5 || layers(p.x * 0.2, p.y * 0.2, 2, 831u32) < 0.56 { continue }
         let size = t.dice.span(0.8, 1.25)
-        sow(mut t, mut out, PADS, p, waterline(VALE) + 0.01, size, 3.0) }
+        sow(mut t, mut out, PADS, p, level, size, 3.0) }
 }
