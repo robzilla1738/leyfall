@@ -38,6 +38,26 @@ pub fn badge(mut pen: Pen, x: f32, y: f32, s: f32, rating: i32, much: f32) {
         let d = b + s * 0.115
         pen.gem(x + sine(a) * d, cy - cosine(a) * d, s * 0.085, s * 0.115, 1.0, mingle(c, WHITE, 0.55), deepen(c, 0.7), GOLD_LIGHT, CLEAR) } }
 }
+/// All ranks in a row, `w` wide about `(x, y)`: what is reached shines, what is still to come waits in the dark.
+pub fn ladder(mut pen: Pen, x: f32, y: f32, w: f32, s: f32, rating: i32) {
+    let now = rank_of(rating)
+    let step = w / (RANKS - 1).to_f32()
+    let from = x - w * 0.5
+    pen.fill(rect(from, y - 1.0, w, 2.0), 1.0, all_corners(C_ROUND), thin(FAINT, 0.45), thin(FAINT, 0.45))
+    let way = min(now.to_f32() + if now + 1 < RANKS { rank_way(rating) } else { 0.0 }, (RANKS - 1).to_f32())
+    pen.fill(rect(from, y - 1.0, step * way, 2.0), 1.0, all_corners(C_ROUND), GOLD_LIGHT, GOLD)
+    for i in 0..RANKS { let cx = from + step * i.to_f32()
+        let c = rank_ink(i)
+        let d = if i == now { s * 1.3 } else { s }
+        let on = i <= now
+        if i == now { pen.glow(cx, y, d * 2.2, d * 2.2, thin(c, 0.45)) }
+        pen.fill(around(cx, y, d, d), d * 0.5, all_corners(C_ROUND), if on { mingle(deepen(c, 0.42), ENAMEL, 0.35) } else { ENAMEL }, ENAMEL_PIT)
+        pen.sign(around(cx, y, d * 0.66, d * 0.66), rank_sign(i), if on { WHITE } else { thin(WHITE, 0.22) })
+        pen.hoop(cx, y, d * 0.5, max(s * 0.06, 1.2), 0.0, 1.0, if on { GOLD_LIGHT } else { thin(GOLD, 0.35) }, if on { GOLD_DEEP } else { thin(GOLD_DEEP, 0.35) }, CLEAR, CLEAR) } }
+/// What stands in the place of a badge for a guest: a stone without a colour of its own yet.
+pub fn nobody(mut pen: Pen, x: f32, y: f32, s: f32) {
+    medal(mut pen, x, y, s * 0.42, -1, thin(GOLD, 0.7), GOLD_DEEP, 0.0, 0.0, 0.0)
+    pen.gem(x, y, s * 0.26, s * 0.34, 0.4, tint(0xb9aee0u32, 1.0), tint(0x3a2f70u32, 1.0), CLEAR, CLEAR) }
 /// How large things are on a page of the Hall: units to a hundredth of what they are on a screen of 1600 by 900.
 pub fn scale(pen: Pen) -> f32 { clamp(min(pen.h / 900.0, pen.w / 1600.0), 0.72, 1.4) }
 /// As high as a finger needs it, if it is a finger.

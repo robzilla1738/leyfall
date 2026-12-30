@@ -16,7 +16,7 @@ export function tidy(name) {
 const TWINS = {а:'a', в:'b', с:'c', ԁ:'d', е:'e', һ:'h', і:'i', ї:'i', ј:'j', к:'k', ӏ:'l', м:'m', н:'h', о:'o', р:'p', ѕ:'s', т:'t', у:'y', х:'x', α:'a', β:'b', ε:'e', η:'n', ι:'i', κ:'k', ν:'v', ο:'o', ρ:'p', τ:'t', υ:'u', χ:'x', ı:'i', ł:'l', ø:'o'}
 export const fold = name => [...String(name).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')].map(c => TWINS[c] ?? c).join('')
 // names that would pass for the game or for nobody, and a few words nobody should have to read (turned by thirteen letters, so that neither do you)
-const WHOLE = new Set('admin administrator moderator mod owner system server support staff official leyfall leyfallteam thehall hall relay player guest bot nobody anonymous everyone you me null undefined'.split(' '))
+const WHOLE = new Set('admin administrator moderator mod owner system server support staff official slimefall slimefallteam leyfall leyfallteam thehall hall relay player guest bot nobody anonymous everyone you me null undefined'.split(' '))
 const NEVER = 'avttre avttn snttbg shpx phag encvfg ihyin avttnf jrgonpx xvxr fgenffre uvgyre uvggyre fvrturvy ergneq puvax fcvp genaal ovgpu juber fyhg cbea crqb'.split(' ')
   .map(w => w.replace(/[a-z]/g, c => String.fromCharCode((c.charCodeAt(0) - 84) % 26 + 97)))
 const DIGITS = {0:'o', 1:'i', 3:'e', 4:'a', 5:'s', 7:'t'}

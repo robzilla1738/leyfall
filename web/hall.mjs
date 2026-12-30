@@ -56,7 +56,7 @@ export function hall({deliver, room, store, touch = () => false, page = globalTh
   let said = false, retried = false
   /// It broke, or the Hall was started anew. Try again, at first soon and then with growing pauses, not all pages at once.
   function broke() {
-    ws = null; looking = false
+    ws = null; looking = false; wish = null
     if (over) return
     tell(DOOR.SHUT)
     if (globalThis.document?.hidden && tries > 3) return      // the page comes back when it is seen again
@@ -68,8 +68,10 @@ export function hall({deliver, room, store, touch = () => false, page = globalTh
     if (++since < (looking ? 1 : 3)) return
     since = 0; missed++
     ws.send('?')
+    // The heartbeat wakes nobody. Whoever looks for a match asks again: should the Hall have missed its hour, it looks at the queue now.
+    if (looking && wish) ws.send(wish)
   }, 10000)
-  let since = 0
+  let since = 0, wish = null
   const seen = () => { if (!globalThis.document?.hidden && key && !ws) { tries = 0; call() } }
   globalThis.document?.addEventListener?.('visibilitychange', seen)
   globalThis.addEventListener?.('online', seen)
@@ -86,8 +88,8 @@ export function hall({deliver, room, store, touch = () => false, page = globalTh
     }
     // the token was not good: once more with a new one, then as a guest
     if (b[0] === SAYS.NO && b[1] === HALL.HELLO && said && !retried) { retried = true; token(true).then(t => { if (ws?.readyState === 1 && t) hello(t) }) }
-    if (b[0] === SAYS.LOOK) looking = b[1] === 1
-    if (b[0] === SAYS.FOUND) { looking = false; call_out('A match is found') }
+    if (b[0] === SAYS.LOOK && !(looking = b[1] === 1)) wish = null
+    if (b[0] === SAYS.FOUND) { looking = false; wish = null; call_out('A match is found') }
     if (b[0] === SAYS.KEPT) return arrives(b, v)
     if (b[0] === SAYS.ERASED) { gone = true; keep('leyfall-signed', null); keep('leyfall-when', null); tell(door, SIGN.OUT) }
     give(b)
@@ -181,7 +183,7 @@ export function hall({deliver, room, store, touch = () => false, page = globalTh
     if (!c) throw Error('empty')
     // The game is one page: Clerk may leave it for Google or Discord, but it must not open it anew to show another part of it.
     const stay = (to, o) => { try { if (new URL(to, page.href).origin === page.origin) return } catch { return } o?.windowNavigate ? o.windowNavigate(to) : page.assign(to) }
-    await c.load({ui:{ClerkUI:globalThis.__internal_ClerkUICtor}, appearance:looks, telemetry:false, routerPush:stay, routerReplace:stay, localization:{signIn:{start:{title:'Sign in to Leyfall', subtitle:'Your name, your rank and your matches stay with you'}}, signUp:{start:{title:'Join Leyfall', subtitle:'Your name, your rank and your matches stay with you'}}}})
+    await c.load({ui:{ClerkUI:globalThis.__internal_ClerkUICtor}, appearance:looks, telemetry:false, routerPush:stay, routerReplace:stay, localization:{signIn:{start:{title:'Sign in to Slimefall', subtitle:'Your name, your rank and your matches stay with you'}}, signUp:{start:{title:'Join Slimefall', subtitle:'Your name, your rank and your matches stay with you'}}}})
     c.addListener(changed)
     return c
   })().catch(e => { ready = null; throw e })
@@ -250,7 +252,10 @@ export function hall({deliver, room, store, touch = () => false, page = globalTh
     begin, kept, token,
     /// Is one of Clerk's windows open? Then keys and touches are not for the game.
     open:() => !!wanted,
-    send(b) { if (ws?.readyState === 1) ws.send(b) },
+    send(b) {
+      if (b[0] === HALL.LOOK) wish = b.slice(); else if (b[0] === HALL.STOP) wish = null
+      if (ws?.readyState === 1) ws.send(b)
+    },
     ask(what) { if (what === 9) enter(true); else if (what === 10) account(); else if (what === 11) leave(); else if (what === 12) erase() },
     stop() { over = true; clearInterval(beat); clearTimeout(again); ws?.close() },
   }

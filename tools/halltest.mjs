@@ -1,7 +1,7 @@
 // Tries the Hall: accounts, names, who is online, friends, finding a match, results, ratings, and people who mean no good. The Worker runs in
 // Cloudflare's own runtime on this computer (tools/dev.mjs), and a stand-in for Clerk signs the tokens (tools/clerkstand.mjs).
 //
-//   tools/build.sh && tools/live.sh && WRANGLER=path/to/wrangler node tools/halltest.mjs            about a minute
+//   tools/build.sh && tools/live.sh && WRANGLER=path/to/wrangler node tools/halltest.mjs            about four minutes
 //   ... node tools/halltest.mjs match friends                                                       only some parts
 //
 // Time runs thirty times faster than life for the rooms and the Hall, so that four minutes of a match take eight seconds. Those who play here are no
@@ -195,7 +195,7 @@ const parts = {
     let m = await a.ask(T.NAME, F.HALL, ...name('Willow'))
     is(m?.name === 'Willow' && !(m.bits & 2), 'a name of one\'s own', m)
     is((await a.ask(T.NAME, F.NO, ...name('Rowan')))?.why === 5, 'once an hour')
-    for (const [n, why] of [['willow', 2], ['W i l l o w', 2], ['Wіllow', 2], ['WILLOW', 2], ['x', 4], ['Admin', 3], ['Leyfall', 3], ['   ', 4]]) { await wait(400); is((await b.ask(T.NAME, F.NO, ...name(n)))?.why === why, 'refused: ' + n) }
+    for (const [n, why] of [['willow', 2], ['W i l l o w', 2], ['Wіllow', 2], ['WILLOW', 2], ['x', 4], ['Admin', 3], ['Slimefall', 3], ['Leyfall', 3], ['   ', 4]]) { await wait(400); is((await b.ask(T.NAME, F.NO, ...name(n)))?.why === why, 'refused: ' + n) }
     await wait(1000)
     is((await b.ask(T.NAME, F.HALL, ...name('Rob\'); DROP')))?.name === 'Rob\'); DROP', 'a name is only a name')
     is((await b.list())?.rows.some(r => r.name === 'Willow'), 'the tables still stand')
@@ -346,6 +346,8 @@ const parts = {
     a.say(T.LOOK, 3)
     const offer = await a.next(F.LOOK, m => m.alone === 1, 3000)
     is(offer?.looking === 1 && offer.waited >= 29 && offer.waited < 40, 'alone after thirty seconds', offer)
+    a.say(T.LOOK, 3); const again = await a.next(F.LOOK, () => true, 400)
+    is(!again || again.on === 1 && again.waited >= 29, 'asking again does not begin anew', again)
     const f = await a.ask(T.BOTS, F.FOUND)
     is(f && f.seats.filter(Boolean).length === 1, 'one with nine bots', f)
     await a.enter(f.code); a.ready()

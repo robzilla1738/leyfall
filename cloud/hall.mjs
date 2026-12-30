@@ -1,4 +1,4 @@
-// The Hall: who plays Leyfall, what they have done, who is here now, and who looks for a match. One Durable Object for everybody, with its own SQLite.
+// The Hall: who plays Slimefall, what they have done, who is here now, and who looks for a match. One Durable Object for everybody, with its own SQLite.
 // It sleeps whenever nobody says anything: the lines stay open without it, what it must remember of each lies in the line's own attachment, and the
 // rest in the tables. Nothing here is lost when it is put out of memory or a new version arrives, except the queue, which the pages ask for again.
 // The messages are written down in docs/ACCOUNTS.md; packages/net/src/hall.slime is the other end.
@@ -13,7 +13,7 @@ const DO = {MENU:0, LOOKING:1, CHOOSING:2, PLAYING:3, WATCHING:4, ALONE:5}
 export const RATED = {YES:0, SHORT:1, ONE_SIDE:2, QUARREL:3, FRIENDS:4, GUEST:5, LEFT:6}
 /// How many tokens each message takes from its line; thirty at most, three more every second.
 const COST = {[T.HELLO]:6, [T.GUEST]:2, [T.DOING]:1, [T.LOOK]:3, [T.STOP]:1, [T.BOTS]:4, [T.LIST]:2, [T.BEST]:3, [T.ME]:2, [T.NAME]:3, [T.STAR]:1, [T.HUSH]:1, [T.INVITE]:5, [T.ANSWER]:1, [T.PART]:1, [T.WATCH]:3, [T.ALONE]:5, [T.KEEP]:2, [T.ERASE]:6, [T.PARTY]:2}
-const WORD_MOST = 5000, LINES_MOST = 20000, HOUSE_MOST = 60, OPEN = 5 * 60e3, CHOOSE = 48e3, SILENT = 150e3, STILL = 40e3, COUNTED = 10e3, HOUR = 3600e3, DAY = 24 * HOUR
+const WORD_MOST = 5000, LINES_MOST = 20000, HOUSE_MOST = 60, OPEN = 5 * 60e3, CHOOSE = 48e3, SILENT = 150e3, STILL = 75e3, COUNTED = 10e3, HOUR = 3600e3, DAY = 24 * HOUR
 const PIECE = 50, STARS = 100, ASKED = 4, LAST = 20, COUNTS = 240, PLAYED_LONG = 180
 const KEPT_KEYS = new Set([1, 3, 4, 5, 6]), KEPT_WORDS = 64
 
@@ -379,6 +379,8 @@ export class Hall extends DurableObject {
     const all = a.party ? this.party(a.party) : [[ws, a]]
     if (a.party && !a.lead) return this.no(ws, T.LOOK, WHY.NOT_NOW)
     if (all.some(([, c]) => c.doing === DO.CHOOSING || c.doing === DO.PLAYING)) return this.no(ws, T.LOOK, WHY.NOT_NOW)
+    // a page asks again every ten seconds; `tend` looks at the queue after every message
+    if (all.every(([, c]) => c.look?.land === land)) return
     const at = a.look?.at ?? Date.now()
     for (const [o, c] of all) { c.look = {land, at}; this.keep(o, c); this.looks(o, c) }
     this.stirred = true
