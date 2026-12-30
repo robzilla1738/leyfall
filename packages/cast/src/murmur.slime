@@ -492,7 +492,7 @@ pub fn other(k: i32, mut s: Shape) {
     if k == 0 { cloud(mut s) }
     if k == 1 { mother(mut s) } }
 fn cloud(mut s: Shape) {
-    let g = glaze(0xe8f6eeu32, M_CLOUD, 0)
+    let g = glaze(0xe8f6eeu32, M_PLAIN, 0).lit(0.06)
     let from = s.mark()
     let mut c = clay(0.050, -1)
     c.add(egg(vec3(0.0, 0.14, 0.0), vec3(0.92, 0.20, 0.66)).pebbled(0.24, 0.06, 3u32), g)
@@ -502,41 +502,57 @@ fn cloud(mut s: Shape) {
     c.cut(brick(vec3(0.0, -0.60, 0.0), vec3(2.0, 0.62, 2.0), 0.03).lumpy(0.40, 0.05, 11u32).melt(0.03))
     c.fire(mut s, 1700)
     s.brush(from, |d| { let y = d.n.y + 0.5 * (d.at.y - 0.3)
-        Dab { look: Look { ink: blend3(blend3(ink3(0x4f9a86u32), ink3(0xa8dcc6u32), ramp(-0.8, 0.1, y)), ink3(0xfafff2u32), ramp(0.0, 0.9, y)), ..d.look }, ..d } }) }
+        Dab { look: Look { ink: blend3(blend3(ink3(0x3c8a7cu32), ink3(0x9ad4c0u32), ramp(-0.8, 0.1, y)), ink3(0xf2f8eau32), ramp(0.05, 1.0, y)), ..d.look }, ..d } }) }
+/// The stars on her, for whoever draws them as light (fx/murmur): place and size of star `i` as she lies in the drawing. The first nine are the hare
+/// on her left, the next nine the ship on her right, then come loose ones.
+pub const MOTHER_STARS: i32 = 40
+pub fn mother_star(i: i32) -> vec4 {
+    let q = if i < 9 { HARE[i.to_usize()] } else if i < 18 { SHIP[(i - 9).to_usize()] } else { vec4(0.06 + 0.86 * hash1(i, 42u32), (hash1(i, 41u32) * 2.0 - 1.0) * 1.45, 0.018 + 0.016 * hash1(i, 43u32), 0.0) }
+    let at = hide(q.x, abs(q.y), 0.02)
+    vec4(if q.y < 0.0 { 0.0 - at.x } else { at.x }, at.y, at.z, q.z) }
+/// A place `out` above her back: `u` from the brow (0) to the fluke (1), `a` from the ridge down her left side, or the right one below 0.
+pub fn mother_back(u: f32, a: f32, out: f32) -> vec3 { hide(u, abs(a), out) * vec3(if a < 0.0 { -1.0 } else { 1.0 }, 1.0, 1.0) }
+/// The threads of both figures, two by two.
+pub const MOTHER_LINKS: [i32; 26] = [0, 1, 1, 2, 2, 3, 3, 4, 2, 5, 5, 6, 4, 7, 9, 10, 10, 11, 11, 12, 12, 13, 13, 9, 11, 14]
 /// The same shape as her child, grown. She is made of mist and starlight, and a whole wood stands on her back.
 fn mother(mut s: Shape) {
     let left = s.mark()
-    half_skin(mut s, 18, 7, 4, Look { ink: vec3(1.25), gloss: 0.3, glow: 0.10, thin: 0.3, mat: M_PLAIN }, Look { ink: ink3(0xcfeef6u32), gloss: 0.2, glow: 0.20, thin: 0.3, mat: M_PLAIN },
+    half_skin(mut s, 21, 8, 4, Look { ink: vec3(1.05, 1.0, 1.15), gloss: 0.3, glow: 0.10, thin: 0.3, mat: M_PLAIN }, Look { ink: ink3(0xcfeef6u32), gloss: 0.2, glow: 0.20, thin: 0.3, mat: M_PLAIN },
         Look { ink: ink3(INSIDE), gloss: 0.0, glow: 1.0, thin: 0.4, mat: M_RUNE })
     let hung = glaze(SEA, M_PLAIN, FIN).chained(3, 2)
-    flap(mut s, |v| fin_lead(v) + vec3(0.10, 0.0, 0.05) * v, |v| fin_trail(v) + vec3(0.10, 0.0, -0.05) * v, vec3(0.02, 0.98, 0.0), 0.070, 8, 4, hung, |top, w, v| {
+    flap(mut s, |v| fin_lead(v) + vec3(0.10, 0.0, 0.05) * v, |v| { let l = fin_lead(v) + vec3(0.10, 0.0, 0.05) * v
+        l + (fin_trail(v) + vec3(0.10, 0.0, -0.05) * v - l) * max(sqrt(max(1.0 - v * v * v * v, 0.0)), 0.06) }, vec3(0.02, 0.98, 0.0), 0.070, 11, 3, hung, |top, w, v| {
         Look { ink: blend3(if top { ink3(SEA) } else { ink3(0xcfeef6u32) }, ink3(0xaef0ffu32), ramp(0.55, 1.0, w) * 0.8 + 0.2 * v), gloss: 0.2, glow: 0.10 + 0.25 * ramp(0.6, 1.0, w), thin: 0.3, mat: M_PLAIN } })
     let tail = glaze(SEA, M_PLAIN, FLUKE).chained(2, 2)
-    flap(mut s, tail_lead, tail_trail, vec3(0.0, 1.0, 0.0), 0.055, 6, 4, tail, |_top, w, v| Look { ink: blend3(ink3(SEA), ink3(0xaef0ffu32), max(ramp(0.5, 1.0, w), v * v) * 0.8), gloss: 0.2, glow: 0.10 + 0.25 * w * w, thin: 0.3, mat: M_PLAIN })
-    // her eye is a star
-    let to = dir3(EYE_TO)
-    s.stud(EYE_AT, to, 0.075, 0.045, glaze(0xffe2a0u32, M_RUNE, HEAD).lit(1.0), 8)
+    flap(mut s, tail_lead, tail_trail, vec3(0.0, 1.0, 0.0), 0.055, 8, 3, tail, |_top, w, v| Look { ink: blend3(ink3(SEA), ink3(0xaef0ffu32), max(ramp(0.5, 1.0, w), v * v) * 0.8), gloss: 0.2, glow: 0.10 + 0.25 * w * w, thin: 0.3, mat: M_PLAIN })
+    // she swims with closed eyes: a crescent of old gold on either cheek, smiling
+    let lid = look_of(glaze(0xffdf98u32, M_RUNE, HEAD).lit(1.0))
+    let u = (NOSE - EYE_AT.z) / LONG
+    let g = girth(u)
+    let high = clamp((EYE_AT.y - g.w) / g.y, -1.0, 1.0)
+    let a = atan2(sqrt(1.0 - high * high), high)
+    let first = s.count()
+    for i in 0..9 { let t = i.to_f32() / 8.0
+        let b = PI * (0.04 + 0.92 * t)
+        let fat = 0.006 + 0.034 * sine(PI * t)
+        for k in 0..2 { let o = if k == 0 { fat } else { 0.0 - fat * 0.5 }
+            let v = u - cosine(b) * (0.140 + o) / LONG
+            let c = a + (sine(b) * (0.095 + o) - 0.03) / g.x
+            let at = hide(v, c, 0.014)
+            let held = held_by(at.z, false)
+            s.stand(at, outward(v, c), lid, 1.0, 0.0, held.bones, held.shares) } }
+    for i in 0..8 { let b = first + i * 2
+        s.quad(b, b + 2, b + 3, b + 1) }
     s.mirror(left, FIN)
-    let pale = glaze(STAR, M_RUNE, 0).lit(1.0)
-    for i in 0usize..9usize { let q = HARE[i]
-        let r = SHIP[i]
-        star(mut s, q.x, q.y, q.z * 1.3, pale)
-        star(mut s, r.x, r.y, r.z * 1.3, pale) }
-    let line = pale.lit(0.6)
-    threads(mut s, HARE, [0, 1, 1, 2, 2, 3, 3, 4, 2, 5, 5, 6], line)
-    threads(mut s, SHIP, [0, 1, 1, 2, 2, 3, 3, 4, 2, 5, 5, 6], line)
-    for i in 0..12 { let u = 0.05 + 0.88 * hash1(i, 42u32)
-        star(mut s, u, (hash1(i, 41u32) * 2.0 - 1.0) * 1.2, 0.028 + 0.02 * hash1(i, 43u32), pale) }
-    // the wood: tiers of mist on thin stems
-    for i in 0..5 { let u = 0.32 + 0.075 * i.to_f32()
-        let a = [0.10, -0.34, 0.30, -0.06, 0.16][i.to_usize()]
-        let h = [0.30, 0.26, 0.40, 0.46, 0.28][i.to_usize()]
+    // the wood: three skirts of mist to each tree, bent by the same wind as her child's
+    for i in 0..5 { let u = [0.30, 0.39, 0.46, 0.55, 0.64][i.to_usize()]
+        let a = [0.16, -0.36, 0.30, -0.10, 0.24][i.to_usize()]
+        let h = [0.32, 0.28, 0.46, 0.50, 0.30][i.to_usize()]
         let b = skin(u, abs(a)) * vec3(if a < 0.0 { -1.0 } else { 1.0 }, 1.0, 1.0)
-        let c = held_by(b.z, false)
-        let bone = chief(c)
-        let g = glaze(0x3f9fa8u32, M_PLAIN, bone).fade(0xc8fff0u32, 0.0, 1.0).lit(0.18)
-        for k in 0..3 { let r = h * (0.36 - 0.09 * k.to_f32())
-            s.turned(b + vec3(0.0, h * (0.10 + 0.30 * k.to_f32()), -0.10 * h * k.to_f32()), vec3(0.0, 1.0, -0.22), [vec2(r, 0.0), vec2(r * 0.55, h * 0.16), vec2(0.0, h * 0.42)], 6, g) } } }
+        let g = glaze(0x2f8f98u32, M_PLAIN, chief(held_by(b.z, false))).fade(0xc8fff0u32, 0.0, 1.0).lit(0.18)
+        for k in 0..3 { let f = k.to_f32()
+            let r = h * (0.34 - 0.075 * f)
+            s.turned(b + vec3(0.0, h * (0.04 + 0.25 * f), -0.07 * h * f), vec3(0.0, 1.0, -0.20), [vec2(r, 0.0), vec2(r * 0.40, h * 0.20), vec2(0.0, h * 0.46)], 7, g) } } }
 
 // ---------------------------------------------------------------- movement
 /// The strings of a whale. All turns are (pitch, yaw, roll).

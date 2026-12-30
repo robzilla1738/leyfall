@@ -5,11 +5,11 @@ use kit.*
 use wire.*
 use field.*
 use sim.*
-use sim.kits.murmur.{nose}
 use cast.{pose as move_body, skeleton, rows, at_rest, between, cue, tall, Cue, Pose}
 use cast.spires.{CRYSTAL_BURSTS, WELL_BURST}
 use crate.frame.*
 use crate.fx.{in_sight}
+use crate.fx.murmur.{mother_at, mother_there}
 use land.{Yard, hides}
 
 /// How long one act takes to melt into the next.
@@ -161,22 +161,19 @@ pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f3
         if z.live && z.look == 73 && (z.team == team || in_sight(w, z.pos, team)) { lie(mut t, z, mesh_extra(7, 1), air, mut d, bones) }
         if z.live && z.look == 126 && (z.team == team || in_sight(w, z.pos, team) || in_sight(w, z.pos + z.dir * z.reach, team)) { swim_by(mut t, z, z.age + (k - 1.0) * DT, air, mut d, bones) } }
 }
-/// Murmur's mother: a whale as large as a hall, all mist and starlight. She comes out of nothing behind the lane, keeps her nose where the rules
-/// have it, and at the end she rises and comes apart. One sees through her to whoever fights below.
+/// Murmur's mother: a whale as large as a hall, all mist and starlight. She comes out of nothing behind the lane, swims down it (`mother_at`), and at
+/// the end she comes apart. One sees through her to whoever fights below. Her stars are light, see fx/murmur.
 fn swim_by(mut t: Troupe, z: Zone, age: f32, air: Air, mut d: Deck, bones: i32) {
-    let since = age - z.fuse
     let left = z.life - age
-    let come = ease(ramp(-0.55, 0.30, since))
+    let come = mother_there(z, age)
     if come <= 0.01 || left <= 0.0 { return }
-    let size = MOTHER * (0.80 + 0.20 * come)
-    // she is long: what is seen of her begins far behind her nose. Her belly passes well above their heads
-    let p = z.pos + z.dir * (nose(since) - 1.15 * size)
-    let rise = ease_in(ramp(0.75, 0.0, left))
-    let at = vec3(p.x, height(p) + (2.75 + 1.4 * rise - 1.1 * (1.0 - come)) - 0.62 * size, p.y)
+    let q = mother_at(z, age)
+    let at = q.xyz
+    let size = q.w
     if t.row >= ROWS || t.thing_n >= THINGS || !air.sees(at + vec3(0.0, 1.25 * size, 0.0), 1.6 * size) { return }
     let mesh = mesh_extra(12, 1)
     let mut c = cue()
-    c.since = since + 0.6
+    c.since = age - z.fuse + 0.6
     let mut p = at_rest()
     move_body(mesh, c, mut p)
     let r = skeleton(mesh)
@@ -185,11 +182,10 @@ fn swim_by(mut t: Troupe, z: Zone, age: f32, air: Air, mut d: Deck, bones: i32) 
     for j in 0..r.n * 3 { d.put4(bones + t.row * 480 + j * 4, out[j.to_usize()]) }
     let yaw = heading(z.dir)
     t.thing[t.thing_n.to_usize()] = Thing { mesh: mesh, ghost: true, a: on(at, size), b: vec4(sine(yaw), cosine(yaw), t.row.to_f32(), 0.0),
-        tint: vec4(0.62, 0.86, 1.35, 0.99), fx: vec4(0.0, ramp(0.55, 0.02, left), 0.0, 0.62 * come), foot: vec4(0.0), ring: vec4(0.0), who: vec4(0.0), seen: true, lit: false }
+        tint: vec4(0.62, 0.86, 1.35, 0.99), fx: vec4(0.0, ramp(0.55, 0.02, left), 0.0, 0.74 * come), foot: vec4(0.0), ring: vec4(0.0), who: vec4(0.0), seen: true, lit: false }
     t.thing_n += 1
     t.row += 1
 }
-const MOTHER: f32 = 3.9        // how much larger she is than her child
 /// A place with a body of its own, such as a trap that waits: it comes out of the ground and keeps still.
 fn lie(mut t: Troupe, z: Zone, mesh: i32, air: Air, mut d: Deck, bones: i32) {
     let at = vec3(z.pos.x, height(z.pos), z.pos.y)
