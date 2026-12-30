@@ -65,7 +65,7 @@ The finished game is built with the newest Slime (the branch `v0.1.0/integration
 - Drawing between ticks: `old + (pos - old) * k`.
 - Everything drawn or heard follows from `World` and its `events`. The rules never wait for a picture.
 
-## Slime 0.0.9, what bites
+## Slime, what bites
 
 - **Never build or return a big array by value** (`Fx { spark: [0.0; 65536] }`): the C compiler eats all memory. Take `mut x: Thing` and set fields in place. A few hundred elements are fine.
 - **No `[u8; N]` in state.** The compiler gives each cell four bytes, `slime inspect layout` counts one, so the page allocates too little for `Game` and other buffers overlap it. Use `[i32; N]`: it costs the same.
@@ -109,6 +109,8 @@ What pictures of 1280x720 ask for now (`tools/weigh.mjs`), triangles and draws: 
 - `view`: `notice` after every step, `draw` once a picture, `portrait` for the choosing screen.
 - `cast`: `skeleton(mesh)`, `model(mesh, mut shape)`, `pose(mesh, cue, mut pose)`, `tall(mesh)`. Feet follow `cue.stride` (distance walked), never time. Loose parts bend by `cue.drift` and `cue.whirl`, which arrive already lagged by springs.
 - `hud` returns orders; it never writes the world.
+- **The view over the shoulder** is a lens and another pair of hands, never another rule. `desk.eye` (hud) says whether it is on and where one looks; `hud/gaze.slime` turns it, `hud/shoulder.slime` is `control` for mouse and keys, `hud/touch.slime` serves both views; what goes out are the same orders. `view/camera.slime` puts the lens behind the champion: only the land blocks it, whatever else stands between fades (`in_way` in `view/bodies.slime`). What is only right from above must ask `air.w` or `Troupe.low`. `tools/hands.mjs` walks, turns, casts and strikes in it.
+- Pictures from down there: `g.key('v')` in `tools/harness.mjs`; whatever hangs over the ground is found by `tools/feet.mjs`, whoever does not touch it by the test "whoever has feet stands on them" in `cast`.
 
 ## House style
 

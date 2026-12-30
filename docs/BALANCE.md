@@ -1,6 +1,6 @@
 # Even champions
 
-Ten champions, any five of them against the other five, and each should be a good answer. This page says what "even" means here, how to measure it, where it stands, and why the numbers are what they are.
+Thirteen champions, any five of them against the other five, and each should be a good answer. This page says what "even" means here, how to measure it, where it stands, and why the numbers are what they are.
 
 ## What it should be
 

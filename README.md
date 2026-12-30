@@ -1,8 +1,10 @@
 # Slimefall
 
-A five against five arena game of the League of Legends kind, with a world of its own: three lanes, a jungle between them, Spires, monsters, levels, gold, relics, and an enemy Heartwell to break. Ten champions fight with six magics that react with each other, and the land itself takes the colour of whoever fights on it.
+Five against five, for a land that is alive. Two sides wake the ley under the ground: wherever they fight, the earth takes their colour, carries them and works for them, and whoever breaks the other side's Heartwell wins. Thirteen champions, none of them human, fight with six magics that react with each other, in three lands that each play by a rule of their own.
 
-Everything is written in [Slime](https://github.com/robzilla1738/slime): rules, bots, models, animation, shaders, pictures, sound and the server. There are no asset files. The whole game is one HTML page of about 11 MB, for computers, tablets and phones.
+Play it from above, or press `V` and go down there: over the shoulder of your champion, aiming with a cross. The rules are the same, so both kinds of players meet in one match.
+
+Everything is written in [Slime](https://github.com/robzilla1738/slime): rules, bots, models, animation, shaders, pictures, sound and the server. There are no asset files. The whole game is one HTML page of about 13 MB, for computers, tablets and phones.
 
 ## Play
 
@@ -22,8 +24,20 @@ Open `live/page/index.html` in a browser; it is the finished game, all of it. (`
 | `4` | plant a Watcher, an eye in the ground |
 | hold `G` | point something out to your side |
 | `A`, then click | walk there and attack whatever comes |
+| `V` | the other view: over your champion's shoulder, and back |
 | `Y`, `Space` | camera follows you or not; look back at yourself |
 | `Esc` | pause, settings, leave |
+
+#### Over the shoulder
+
+| | |
+| --- | --- |
+| the mouse | look about; what is under the cross is what you mean |
+| `W` `A` `S` `D` | walk |
+| left button | attack what is under the cross, or whoever is nearest to it |
+| `Q`, right button or `C`, `E`, `R` | the four abilities, toward the cross; with `Shift` raise one after a new level |
+| `Space`, `F`, `4` | blink, your extra spell, plant a Watcher |
+| `V` | back to the view from above |
 
 ### With two thumbs
 
@@ -38,6 +52,7 @@ The game sees by itself that it is played with fingers. Turn the phone; the pict
 | hold it still | read what it does |
 | the stone with a plus | raise an ability after a new level |
 | tap the gold | the shop; at the spring the advised relic is one tap beside it |
+| the eye at the top | the other view; there a finger on the right half turns your head |
 | the house, the pin | go home; point something out to your side |
 | finger on the map | look there |
 | tap a foe, tap the ground | attack it, walk there; draw to look about, two fingers for the distance |
@@ -55,7 +70,7 @@ Settings has the size of the buttons.
 One small program serves the page and passes orders between the players; nothing else is needed.
 
 ```sh
-export SLIME=/path/to/slime          # Slime 0.0.9
+export SLIME=/path/to/slime          # see "Build and change"
 tools/build.sh                       # makes dist/index.html, if you do not have it
 $SLIME run packages/relay --backend native --grant-net 'listen:0.0.0.0:7777' --grant-fs ./dist --grant-fs-ro
 ```
@@ -77,7 +92,7 @@ tools/build.sh && tools/live.sh      # puts the new build into live/, then commi
 ## Build and change
 
 ```sh
-export SLIME=/path/to/slime          # Slime 0.0.9; its `--version` still says 0.0.8
+export SLIME=/path/to/slime          # the branch v0.1.0/integration (it says 0.0.10), or 0.0.9
 tools/build.sh                       # everything into dist/index.html
 tools/build.sh fast                  # only what changed
 ```
@@ -87,6 +102,7 @@ Pictures and browser tests need Node and Playwright; the game does not.
 | Read | About |
 | --- | --- |
 | [docs/BIBLE.md](docs/BIBLE.md) | what the game is: look, land, champions, rules |
+| [docs/LANDS.md](docs/LANDS.md) | the three lands, what is different in each, how everything stands on its ground |
 | [docs/KITS.md](docs/KITS.md) | how a champion's abilities are written |
 | [docs/BALANCE.md](docs/BALANCE.md) | how even the champions are, how that is measured, what is still weak |
 | [docs/CONTRACTS.md](docs/CONTRACTS.md) | how the pieces fit, every command and tool |

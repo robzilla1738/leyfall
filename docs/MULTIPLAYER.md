@@ -7,7 +7,7 @@ Up to ten players and six watchers share a room, named by five letters such as `
 One program, the relay, serves the game's page and passes orders between the players. It is written in Slime (`packages/relay`).
 
 ```sh
-export SLIME=/path/to/slime                                  # Slime 0.0.9
+export SLIME=/path/to/slime                                  # see README
 tools/build.sh                                               # makes dist/index.html
 $SLIME run packages/relay --backend native --grant-net 'listen:0.0.0.0:7777' --grant-fs ./dist --grant-fs-ro
 ```
