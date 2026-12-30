@@ -1,7 +1,240 @@
-//! Vanda, the Orchid Blade: the five signs of the abilities (0-3 Q W E R, 4 the passive), and the head as small as a coin. Not painted yet.
+//! Vanda, the Orchid Blade: the five signs of the abilities (0-3 Q W E R, 4 the passive), and the head as small as a coin.
+//! Cream petals with a dark edge, plum-coloured glass with a hot one, two moonstones for eyes.
+use kit.*
+use pane.quill.*
 use crate.easel.*
-use crate.signs.others.{ability as old_ability}
-use crate.signs.heads.{head as old_head}
+use crate.signs.motifs.*
+use crate.signs.things.*
 
-pub fn ability(mut e: Easel, slot: i32) { old_ability(mut e, 3, slot) }
-pub fn head(mut e: Easel) { old_head(mut e, 3) }
+const NIGHT: u32 = 0x0a0616u32
+fn cream() -> Paint { paint(0xfffaeeu32, 0xffd0d4u32, 0xc86490u32) }
+fn blush() -> Paint { paint(0xffd6dcu32, 0xe8588cu32, 0x6c1c5cu32) }
+fn plum() -> Paint { paint(0xa8609cu32, 0x54245cu32, 0x220c2cu32) }
+fn glass() -> Paint { paint(0xffb4dcu32, 0x8c2c74u32, 0x32103cu32) }
+fn moon() -> Paint { paint(0xffffffu32, 0xe4e6ffu32, 0x9a92d0u32) }
+
+/// A petal that grows from the place up to its tip, a hundred long.
+fn petal(mut q: Quill, x: f32, y: f32, size: f32, turn: f32, wide: f32) { q.place(x, y, size, turn)
+    q.go(0.0, 0.0, 1.0)
+    q.bend(-16.0 * wide, 14.0, -44.0 * wide, 46.0, -30.0 * wide, 76.0, 1.0)
+    q.bend(-22.0 * wide, 92.0, -8.0 * wide, 92.0, 0.0, 102.0, 1.0)
+    q.bend(8.0 * wide, 92.0, 22.0 * wide, 92.0, 30.0 * wide, 76.0, 1.0)
+    q.bend(44.0 * wide, 46.0, 16.0 * wide, 14.0, 0.0, 0.0, 1.0)
+    q.filled()
+    q.plain_frame() }
+/// Three veins from its root.
+fn veins(mut e: Easel, x: f32, y: f32, size: f32, turn: f32, wide: f32, c: u32) { let w = e.q.stem
+    e.pen(4.6)
+    for k in 0..3 { let s = (k.to_f32() - 1.0) * wide
+        e.q.place(x, y, size, turn)
+        e.q.go(s * 3.0, 14.0, 1.0)
+        e.q.bend(s * 14.0, 34.0, s * 24.0, 50.0, s * 17.0, if k == 1 { 84.0 } else { 74.0 }, 0.4)
+        e.q.done(ROUND, POINT) }
+    e.q.plain_frame()
+    e.lay(flat(c).thinner(0.55))
+    e.q.stem = w
+    e.q.hair = w }
+/// One petal, painted: cream in the middle, its edge nearly black.
+fn a_petal(mut e: Easel, x: f32, y: f32, size: f32, turn: f32, wide: f32, edge: Paint, heart: Paint) {
+    petal(mut e.q, x, y, size, turn, wide)
+    e.stand(edge)
+    petal(mut e.q, x, y, size * 0.84, turn, wide * 0.80)
+    e.lay(heart)
+    veins(mut e, x, y, size * 0.84, turn, wide * 0.8, 0xa02c68u32) }
+/// The orchid: three narrow petals behind, two wide ones before them.
+fn orchid(mut e: Easel, x: f32, y: f32, size: f32) {
+    for k in 0..3 { a_petal(mut e, x, y, size, if k == 0 { 0.0 } else if k == 1 { 128.0 } else { -128.0 }, 0.82, plum(), blush()) }
+    for k in 0..2 { a_petal(mut e, x, y, size * 1.02, if k == 0 { 68.0 } else { -68.0 }, 1.28, plum(), cream()) } }
+/// The scythe of a mantis: its wrist at the place, the blade goes up and hooks over to the right (to the left for `s` -1). About a hundred high.
+fn blade_of(mut q: Quill, x: f32, y: f32, size: f32, turn: f32, s: f32) { q.place(x, y, size, turn)
+    q.go(-7.0 * s, 0.0, 1.0)
+    q.bend(-22.0 * s, 30.0, -34.0 * s, 88.0, 54.0 * s, 96.0, 1.0)
+    q.bend(14.0 * s, 82.0, -6.0 * s, 58.0, 8.0 * s, 3.0, 1.0)
+    q.filled()
+    q.plain_frame() }
+fn a_scythe(mut e: Easel, x: f32, y: f32, size: f32, turn: f32, s: f32, much: f32) {
+    // teeth along the inside
+    for k in 0..4 { let t = k.to_f32()
+        e.q.place(x, y, size, turn)
+        e.q.patch([(3.0 - t * 0.8 + t * t * 1.2) * s, 14.0 + t * 15.0, (20.0 + t * t * 1.4) * s, 25.0 + t * 15.0, (2.0 + t * t * 1.4) * s, 28.0 + t * 15.0]) }
+    e.q.plain_frame()
+    e.stand(paint(0xffe4f2u32, 0xe884b8u32, 0x80306cu32))
+    blade_of(mut e.q, x, y, size, turn, s)
+    e.glow_on(0xff3c9cu32, much)
+    e.stand(glass().rimmed(0.8))
+    // the edge that glows: inside of the hook
+    e.pen(6.5)
+    e.q.place(x, y, size, turn)
+    e.q.go(8.0 * s, 6.0, 0.5)
+    e.q.bend(-6.0 * s, 56.0, 14.0 * s, 81.0, 53.0 * s, 95.5, 0.7)
+    e.q.done(POINT, POINT)
+    e.q.plain_frame()
+    e.glow_on(0xff58b0u32, 0.7)
+    e.lay(flat(0xffe8f8u32)) }
+/// Two moonstones that slant. There is a night in each of them, as narrow as a cut.
+fn two_eyes(mut e: Easel, x: f32, y: f32, apart: f32, size: f32, thick: f32) {
+    for k in 0..2 { let s = k.to_f32() * 2.0 - 1.0
+        moonstone(mut e.q, x + s * apart, y, size, s) }
+    e.glow_on(0xc0a8ffu32, 0.9)
+    e.outline_on(NIGHT, thick, 0.95)
+    e.lay(paint(0xffffffu32, 0xc8c4fcu32, 0x6c58c4u32).puffed(1.0).rimmed(0.8))
+    for k in 0..2 { let s = k.to_f32() * 2.0 - 1.0
+        slit(mut e.q, x + s * (apart - size * 0.02), y - size * 0.02, size * 0.62, s * -30.0) }
+    e.lay(flat(0x2a1040u32))
+    for k in 0..2 { let s = k.to_f32() * 2.0 - 1.0
+        e.q.blot(x + s * apart - size * 0.17, y + size * 0.19, size * 0.09, size * 0.09) }
+    e.lay(flat(0xffffffu32)) }
+/// One of them: pointed below at the nose, round above, leaning outwards.
+fn moonstone(mut q: Quill, x: f32, y: f32, size: f32, s: f32) { q.place(x, y, size, s * -24.0)
+    q.go(-16.0 * s, -46.0, 1.0)
+    q.bend(-46.0 * s, -10.0, -36.0 * s, 44.0, 4.0 * s, 52.0, 1.0)
+    q.bend(44.0 * s, 54.0, 46.0 * s, 8.0, 24.0 * s, -20.0, 1.0)
+    q.bend(12.0 * s, -34.0, 0.0, -44.0, -16.0 * s, -46.0, 1.0)
+    q.filled()
+    q.plain_frame() }
+
+pub fn ability(mut e: Easel, slot: i32) {
+    match slot {
+        // Twin Scythes: they cross, and what they crossed is still in the air
+        0 => { ground_of(mut e, 5, 50.0, 56.0)
+            for k in 0..2 { let s = k.to_f32() * 2.0 - 1.0
+                e.pen(13.0)
+                e.q.go(50.0 + 49.0 * s, 16.0, 0.1)
+                e.q.bend(50.0 + 44.0 * s, 60.0, 50.0 + 30.0 * s, 88.0, 50.0 - 8.0 * s, 97.0, 1.0)
+                e.q.done(POINT, POINT) }
+            e.glow_on(0xff3a94u32, 0.55)
+            e.lay(paint(0xffd0e8u32, 0xe04890u32, 0x7c1c60u32).thinner(0.62))
+            a_scythe(mut e, 82.0, 5.0, 88.0, 29.0, -1.0, 0.40)
+            a_scythe(mut e, 18.0, 5.0, 88.0, -29.0, 1.0, 0.40)
+            e.glint(50.0, 58.0, 30.0, 0xffb0e0u32, 45.0) }
+        // Lure: a flower with teeth, and gold in its throat
+        1 => { ground_of(mut e, 3, 50.0, 44.0)
+            e.mote(50.0, 40.0, 60.0, 0xffc040u32, 0.55)
+            for k in 0..5 { let a = 50.0 - 25.0 * k.to_f32()
+                a_petal(mut e, 50.0, 26.0, 74.0 - 5.0 * abs(k.to_f32() - 2.0), a * 1.45, 0.92, plum(), if k % 2 == 0 { cream() } else { blush() }) }
+            // the lip and what stands round it
+            e.q.blot(50.0, 32.0, 25.0, 19.0)
+            e.stand(paint(0x8c2858u32, 0x481034u32, 0x1c0618u32))
+            e.q.blot(50.0, 31.0, 13.0, 9.0)
+            e.glow_on(0xffb030u32, 1.0)
+            e.lay(paint(0xfffbe0u32, 0xffd050u32, 0xf09030u32))
+            for k in 0..7 { let a = (12.0 + 26.0 * k.to_f32()) * PI / 180.0
+                fang(mut e.q, 50.0 + cosine(a) * 25.0, 32.0 + sine(a) * 19.0, 21.0, a * 180.0 / PI + 90.0) }
+            e.stand(paint(0xf4ffc0u32, 0xa0d850u32, 0x3c7a38u32))
+            low_ground(mut e, 15.0, paint(0x3a6a4cu32, 0x1c4240u32, 0x0c2030u32))
+            for k in 0..2 { let s = k.to_f32() * 2.0 - 1.0
+                leaf(mut e.q, 50.0 + s * 27.0, 13.0, 42.0, if k == 0 { 88.0 } else { -4.0 }) }
+            e.stand(green())
+            e.sparks(50.0, 62.0, 34.0, 12, 2.4, 0xffe890u32) }
+        // Spring: the green leg lets go, petals stay behind
+        2 => { ground_of(mut e, 3, 70.0, 70.0)
+            for k in 0..3 { let t = k.to_f32()
+                e.pen(9.0 - t * 1.5)
+                e.q.go(2.0 + t * 13.0, 40.0 - t * 15.0, 0.1)
+                e.q.bend(24.0 + t * 10.0, 52.0 - t * 12.0, 42.0 + t * 8.0, 66.0 - t * 12.0, 66.0 + t * 6.0, 82.0 - t * 10.0, 1.0)
+                e.q.done(POINT, ROUND) }
+            e.lay(flat(0xe8ffc8u32).thinner(0.55))
+            // petals of her skirt, blown back
+            for k in 0..4 { let t = k.to_f32()
+                a_petal(mut e, 55.0 + t * 1.5, 57.0 - t * 2.0, 55.0 - 5.0 * abs(t - 1.5), 96.0 + t * 21.0, 0.80, plum(), if k % 2 == 0 { blush() } else { cream() }) }
+            // the long hind leg, still pushing
+            for coat in 0..2 { e.pen(if coat == 0 { 10.0 } else { 8.0 })
+                e.q.go(58.0, 55.0, 1.0)
+                e.q.bend(68.0, 44.0, 74.0, 38.0, 72.0, 28.0, 0.9)
+                e.q.bend(62.0, 22.0, 48.0, 16.0, 36.0, 4.0, 0.4)
+                e.q.done(ROUND, POINT)
+                if coat == 0 { e.outline_on(NIGHT, 1.6, 0.9) }
+                e.lay(green()) }
+            // her, narrow, with the head first
+            e.q.place(65.0, 65.0, 44.0, -42.0)
+            e.q.go(-13.0, -44.0, 1.0)
+            e.q.bend(-24.0, -6.0, -8.0, 12.0, -5.0, 34.0, 1.0)
+            e.q.to(6.0, 34.0, 1.0)
+            e.q.bend(8.0, 14.0, 22.0, -4.0, 10.0, -44.0, 1.0)
+            e.q.filled()
+            e.q.plain_frame()
+            e.stand(cream())
+            face_of(mut e, 76.0, 76.0, 40.0, -34.0) }
+        // Carry Off: high up, between two blades
+        3 => { e.ground(0xf06aa8u32, 0x240c38u32, 50.0, 60.0)
+            e.mote(50.0, 62.0, 44.0, 0xffe0f0u32, 0.75)
+            for k in 0..2 { let s = k.to_f32() * 2.0 - 1.0
+                a_petal(mut e, 50.0 + s * 8.0, -8.0, 50.0, s * -58.0, 1.0, plum(), blush()) }
+            a_petal(mut e, 50.0, -14.0, 48.0, 0.0, 1.1, plum(), cream())
+            // whoever it is hangs there
+            e.q.blot(48.0, 67.0, 7.5, 8.5)
+            e.pen(13.0)
+            e.q.go(50.0, 60.0, 1.0)
+            e.q.bend(53.0, 52.0, 53.0, 46.0, 49.0, 38.0, 0.7)
+            e.q.done(ROUND, ROUND)
+            e.pen(7.0)
+            for k in 0..2 { let s = k.to_f32() * 2.0 - 1.0
+                e.q.go(51.0, 57.0, 1.0)
+                e.q.bend(51.0 + 10.0 * s, 56.0, 50.0 + 14.0 * s, 46.0, 47.0 + 12.0 * s, 37.0, 0.6)
+                e.q.done(ROUND, ROUND)
+                e.q.go(50.0, 40.0, 1.0)
+                e.q.bend(52.0 + 5.0 * s, 32.0, 48.0 + 4.0 * s, 28.0, 45.0 + 5.0 * s, 19.0, 0.6)
+                e.q.done(ROUND, ROUND) }
+            e.glow_on(0xffffffu32, 0.35)
+            e.lay(paint(0x50305cu32, 0x2a1438u32, 0x120820u32))
+            a_scythe(mut e, 25.0, 3.0, 92.0, 11.0, 1.0, 0.5)
+            a_scythe(mut e, 75.0, 3.0, 92.0, -11.0, -1.0, 0.5) }
+        // Still Life: an orchid. It looks at you
+        _ => { e.ground(0x3f7a58u32, 0x120a24u32, 50.0, 52.0)
+            orchid(mut e, 50.0, 47.0, 50.0)
+            e.q.blot(50.0, 45.0, 25.0, 19.0)
+            e.stand(paint(0x4a1a48u32, 0x240a2cu32, 0x0c0414u32))
+            two_eyes(mut e, 50.0, 47.0, 12.0, 26.0, 1.4)
+            drop(mut e.q, 50.0, 21.0, 17.0, 0.0)
+            e.glow_on(0xffb030u32, 0.9)
+            e.lay(paint(0xfffbe0u32, 0xffc840u32, 0xe07c28u32)) }
+    }
+    e.close_in(0.6)
+}
+/// Her face from the side of the camera, small: a triangle, two eyes, two feathered feelers.
+fn face_of(mut e: Easel, x: f32, y: f32, size: f32, turn: f32) {
+    for k in 0..2 { let s = k.to_f32() * 2.0 - 1.0
+        e.pen(3.4)
+        e.q.place(x, y, size, turn)
+        e.q.go(12.0 * s, 36.0, 1.0)
+        e.q.bend(14.0 * s, 66.0, 34.0 * s, 78.0, 66.0 * s, 62.0, 0.5)
+        e.q.done(ROUND, POINT) }
+    e.q.plain_frame()
+    e.outline_on(NIGHT, 1.2, 0.8)
+    e.lay(flat(0xff9ac0u32))
+    e.q.place(x, y, size, turn)
+    e.q.go(-46.0, 30.0, 1.0)
+    e.q.bend(-24.0, 46.0, 24.0, 46.0, 46.0, 30.0, 1.0)
+    e.q.bend(40.0, -4.0, 14.0, -34.0, 0.0, -48.0, 1.0)
+    e.q.bend(-14.0, -34.0, -40.0, -4.0, -46.0, 30.0, 1.0)
+    e.q.filled()
+    e.q.plain_frame()
+    e.stand(cream())
+    for k in 0..2 { let s = k.to_f32() * 2.0 - 1.0
+        let a = turn * PI / 180.0
+        moonstone(mut e.q, x + (31.0 * s * cosine(a) - 14.0 * sine(a)) * size * 0.01, y + (31.0 * s * sine(a) + 14.0 * cosine(a)) * size * 0.01, size * 0.60, s) }
+    e.glow_on(0xb8b0ffu32, 0.6)
+    e.outline_on(NIGHT, 1.2, 0.9)
+    e.lay(moon()) }
+
+/// A face that is a triangle with two slanting moons in it, before the dark petals of an orchid, on pale rose.
+pub fn head(mut e: Easel) {
+    e.ground(0xfff2dcu32, 0xf09aa4u32, 50.0, 56.0)
+    for k in 0..5 { let a = 144.0 - 72.0 * k.to_f32()
+        petal(mut e.q, 50.0, 50.0, 56.0, a, 1.12) }
+    e.outline_on(NIGHT, 2.6, 0.96)
+    e.lay(paint(0x8c3c80u32, 0x4a1650u32, 0x1e0828u32))
+    for k in 0..5 { let a = 144.0 - 72.0 * k.to_f32()
+        petal(mut e.q, 50.0, 50.0, 44.0, a, 0.66) }
+    e.lay(paint(0xf08cb4u32, 0xd04a88u32, 0x7a2464u32))
+    e.q.go(12.0, 64.0, 1.0)
+    e.q.bend(28.0, 78.0, 72.0, 78.0, 88.0, 64.0, 1.0)
+    e.q.bend(86.0, 42.0, 62.0, 26.0, 50.0, 8.0, 1.0)
+    e.q.bend(38.0, 26.0, 14.0, 42.0, 12.0, 64.0, 1.0)
+    e.q.filled()
+    e.outline_on(NIGHT, 2.6, 0.96)
+    e.lay(paint(0xffffffu32, 0xffeee2u32, 0xe0a0b0u32))
+    two_eyes(mut e, 50.0, 54.0, 21.0, 41.0, 2.2)
+    drop(mut e.q, 50.0, 13.0, 20.0, 0.0)
+    e.outline_on(NIGHT, 2.0, 0.9)
+    e.lay(paint(0xfff8d0u32, 0xffc030u32, 0xd87018u32)) }

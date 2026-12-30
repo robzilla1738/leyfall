@@ -1,6 +1,7 @@
 //! Vanda, the Orchid Blade. Assassin, Shade with Wild: she plants herself, and the garden does the hunting.
 //! Looks: 110 the blossom of Lure (zone: open until its fuse is over, then shut), 111 its seed (bolt), 112 the first cut of Twin Scythes and 113 the second (zones),
 //! 114 Spring is given back (zone), 115 she struck out of the flower (zone, where it was struck), 116 the scythes of Carry Off shut (zone).
+//! Told (E_KIT): 0 the blossom opens, 1 her petals have closed: she is all flower.
 //! own 0-3: how far she is folded into the flower 0..1; how fresh the ambush still is 1..0; she cleans her blade 1..0; she carries somebody 1..0.
 use kit.*
 use field.*
@@ -187,7 +188,9 @@ fn bide(mut w: World, me: i32) {
     // once shut the flower stays shut, whatever happens to the Bloom under it
     let shuts = w.units[me].tag[1] == 1 || w.units[me].own[4] >= long - CLOSES
     w.units[me].own[0] = clamp(w.units[me].own[0] + (if shuts { DT / CLOSES } else { 0.0 - DT / OPENS }), 0.0, 1.0)
-    if w.units[me].own[0] >= 1.0 { w.units[me].tag[1] = 1 }
+    if w.units[me].own[0] >= 1.0 { if w.units[me].tag[1] != 1 { let p = w.units[me].pos
+            tell(mut w, me, 1, p, vec2(0.0, 0.0)) }
+        w.units[me].tag[1] = 1 }
     if w.units[me].tag[1] != 1 { return }
     // foes close by look right at her: then all of them know
     let p = w.units[me].pos
@@ -234,7 +237,8 @@ pub fn bolt(mut w: World, me: i32, k: i32, foe: i32) {
     let x = w.bolts[k].a
     let z = lay(mut w, me, W, L_LURE, at, MOUTH, a.a, a.a + a.b + 0.5, x)
     w.zones[z].a = a.b
-    w.zones[z].b = a.c }
+    w.zones[z].b = a.c
+    tell(mut w, me, 0, at, vec2(0.0, 0.0)) }
 pub fn zone(mut w: World, me: i32, k: i32, n: i32) {
     if w.zones[k].look != L_LURE || n != 0 { return }
     let secs = w.zones[k].a
