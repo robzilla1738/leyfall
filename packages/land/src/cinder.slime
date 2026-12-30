@@ -1,0 +1,64 @@
+//! The Cinder Crown as scenery: which model each number is here, where they stand and where things grow.
+use kit.*
+use wire.*
+use field.*
+use sculpt.{Shape}
+use crate.floor.*
+use crate.plot.*
+use crate.meadow.*
+use crate.plants.{flora as green}
+use crate.rocks.*
+use crate.ruins.*
+use crate.woods.*
+
+pub fn prop(kind: i32, mut s: Shape) {
+    match kind {
+        0 => edging(0, mut s), 1 => edging(1, mut s), 2 => edging(2, mut s), 3 => edging(3, mut s),
+        4 => crag(mut s), 5 => river_stone(mut s),
+        6 => menhir(0, mut s), 7 => menhir(1, mut s), 8 => menhir(2, mut s), 9 => menhir(3, mut s),
+        10 => wall(WILD, mut s), 11 => wall(SUNLIT, mut s), 12 => wall(SLATE, mut s),
+        13 => column(0, mut s), 14 => column(1, mut s), 15 => column(2, mut s), 16 => column(3, mut s), 17 => column(4, mut s),
+        18 => fallen(mut s), 19 => arch(mut s), 20 => adrift(mut s),
+        21 => king(mut s), 22 => hand(mut s), 23 => sword(mut s), 24 => sun_gate(mut s), 25 => moon_claw(mut s),
+        26 => trunk(0, mut s), 27 => trunk(1, mut s), 28 => trunk(2, mut s), 29 => root(0, mut s), 30 => root(1, mut s),
+        31 => dead_tree(mut s), 32 => mushrooms(0, mut s), 33 => mushrooms(1, mut s),
+        34 => candles(mut s), 35 => antlers(mut s), 36 => scorch(mut s), 37 => cairn(mut s), 38 => basin(mut s), _ => nest(mut s),
+    }
+}
+pub fn flora(kind: i32, mut s: Shape) { green(kind, mut s) }
+pub fn casts(kind: i32) -> bool { kind >= LEAVES && kind != FRINGE && kind != PADS && kind != REED }
+pub fn stays(kind: i32) -> bool { kind == REED || kind >= GLOWCAPS && kind <= SHARDLINGS }
+pub fn prop_casts(kind: i32) -> bool { kind >= CRAG && kind != RIVER_STONE && kind != CANDLES && kind != NEST && kind != FALLEN }
+/// As in yard.slime.
+pub const EXTENT: [vec2; 40] = [vec2(1.26, 1.16), vec2(1.14, 1.22), vec2(1.33, 1.31), vec2(1.16, 0.67), vec2(1.89, 2.27), vec2(0.72, 0.57), vec2(0.98, 2.91), vec2(1.00, 1.73),
+    vec2(1.02, 2.91), vec2(1.03, 2.90), vec2(1.75, 1.34), vec2(1.76, 1.33), vec2(1.76, 1.33), vec2(0.89, 2.17), vec2(0.89, 3.39), vec2(0.89, 3.19),
+    vec2(0.88, 2.46), vec2(0.90, 2.33), vec2(1.39, 0.78), vec2(2.26, 4.49), vec2(1.38, 3.20), vec2(2.09, 2.41), vec2(1.74, 3.03), vec2(1.86, 4.17),
+    vec2(1.00, 3.93), vec2(0.99, 3.18), vec2(2.09, 4.40), vec2(2.02, 3.59), vec2(1.52, 3.43), vec2(1.68, 1.14), vec2(2.05, 0.47), vec2(1.42, 2.89),
+    vec2(1.72, 2.80), vec2(1.22, 1.10), vec2(0.87, 1.22), vec2(1.06, 1.31), vec2(1.28, 1.11), vec2(0.46, 1.00), vec2(0.80, 1.04), vec2(1.09, 0.54)]
+pub const SAVES: [vec2; 60] = [vec2(290.0, 140.0), vec2(360.0, 370.0), vec2(390.0, 160.0), vec2(250.0, 220.0), vec2(500.0, 890.0), vec2(10.0, 30.0), vec2(440.0, 210.0), vec2(370.0, 180.0),
+    vec2(40.0, 180.0), vec2(60.0, 180.0), vec2(370.0, 330.0), vec2(40.0, 110.0), vec2(40.0, 140.0), vec2(410.0, 310.0), vec2(620.0, 440.0), vec2(260.0, 310.0),
+    vec2(40.0, 130.0), vec2(10.0, 80.0), vec2(360.0, 210.0), vec2(1020.0, 980.0), vec2(570.0, 400.0), vec2(2020.0, 1410.0), vec2(1200.0, 420.0), vec2(1170.0, 480.0),
+    vec2(340.0, 480.0), vec2(100.0, 230.0), vec2(710.0, 840.0), vec2(550.0, 840.0), vec2(650.0, 460.0), vec2(460.0, 210.0), vec2(290.0, 200.0), vec2(200.0, 500.0),
+    vec2(530.0, 560.0), vec2(860.0, 600.0), vec2(650.0, 460.0), vec2(1180.0, 490.0), vec2(580.0, 300.0), vec2(50.0, 110.0), vec2(650.0, 210.0), vec2(2010.0, 750.0),
+    vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0),
+    vec2(560.0, 0.0), vec2(410.0, 0.0), vec2(290.0, 0.0), vec2(26.0, 0.0), vec2(222.0, 0.0), vec2(0.0), vec2(0.0), vec2(26.0, 0.0), vec2(0.0)]
+
+pub fn settle(lie: Vec<f32>, mut out: Vec<Stand>) {
+    let mut t = plot(CROWN, lie, 4021u32)
+    camps(mut t, mut out)
+    homes(mut t, mut out)
+    edges(mut t, mut out)
+    inside(mut t, mut out)
+    rim(mut t, mut out)
+}
+pub fn grow(lie: Vec<f32>, all: Vec<Stand>, mut out: Vec<Sprig>) {
+    let mut t = plot(CROWN, lie, 77u32)
+    for i in 0usize..all.len() { let s = all[i]
+        let p = vec2(s.at.x, s.at.z)
+        t.claim(p, 0.9 * s.size)
+        if s.kind >= TRUNK && s.kind < TRUNK + 3 { out.push(Sprig { kind: LEAVES, at: s.at + vec3(0.0, 3.3 * s.size, 0.0), yaw: t.dice.span(0.0, TAU), size: s.size, side: always(p), hue: t.dice.unit(), phase: t.dice.unit() }) } }
+    thicket(mut t, mut out)
+    foots(mut t, mut out)
+    beds(mut t, mut out)
+    open_ground(mut t, mut out)
+}

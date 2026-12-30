@@ -329,7 +329,7 @@ fn feet_heard(mut e: Ear, w: World, air: Air, seat: i32, team: i32, mut d: Deck)
     for i in 0..SEATS { let u = w.units[i]
         if u.act != A_RUN || u.lift > 0.05 || !live(w, i) || !known(w, i, team) || u.state[S_UNSEEN] > 0.0 && u.team != team { continue }
         let c = w.seats[i].champ
-        let deep = wet(u.pos) > 0.45
+        let deep = wet(w.map, u.pos) > 0.45
         let long = match c { 1 => 2.1, 8 => 1.75, 9 => 1.9, 7 => 1.0, 5 => 1.15, 4 => 1.7, 0 => 1.6, _ => 1.5 } * u.grow
         e.foot[i] += dist(u.pos, u.old)
         if e.foot[i] < long { continue }
@@ -363,14 +363,15 @@ fn hand_heard(mut e: Ear, w: World, seat: i32, mut d: Deck) {
 }
 /// The air of the place in the middle of the picture.
 fn land_heard(e: Ear, w: World, air: Air, mut d: Deck) {
+    let late = leyfall(w.map)
     let p = vec2(air.lens.focus.x, air.lens.focus.z)
-    let water = ramp(20.0, 3.0, river(p))
+    let water = ramp(20.0, 3.0, river(w.map, p))
     let dawn = ramp(30.0, 8.0, min(dist(p, HEART), dist(p, SPRING)))
     let dusk = ramp(30.0, 8.0, min(dist(p, vec2(0.0 - HEART.x, 0.0 - HEART.y)), dist(p, vec2(0.0 - SPRING.x, 0.0 - SPRING.y))))
-    let hollow = max(ramp(17.0, 5.0, dist(p, camp(12))), ramp(19.0, 5.0, dist(p, camp(13))))
+    let hollow = max(ramp(17.0, 5.0, dist(p, camp(w.map, 12))), ramp(19.0, 5.0, dist(p, camp(w.map, 13))))
     let wood = sat(1.0 - max(max(dawn, dusk), hollow * 0.8)) * (0.55 + 0.45 * (1.0 - water))
     d.sound(N_PLACE, water, wood, dawn, dusk)
-    d.sound(N_WEATHER, hollow, if w.clock >= LEYFALL { 0.45 + 0.55 * ramp(LEYFALL + 60.0, LEYFALL + 10.0, w.clock) } else { 0.0 }, 0.30 + 0.25 * max(abs(p.x), abs(p.y)) / 60.0, sat(e.far))
+    d.sound(N_WEATHER, hollow, if w.clock >= late { 0.45 + 0.55 * ramp(late + 60.0, late + 10.0, w.clock) } else { 0.0 }, 0.30 + 0.25 * max(abs(p.x), abs(p.y)) / 60.0, sat(e.far))
 }
 
 // ---------------------------------------------------------------- the soundtrack
@@ -392,6 +393,6 @@ pub fn score(mut e: Ear, w: World, seat: i32, dt: f32, mut d: Deck) {
     let danger = sat(e.heat + min(watch * 0.07, 0.26))
     let share = clamp((w.share[team] - w.share[1 - team]) * 2.0, -1.0, 1.0)
     let over = if w.winner < 0 { 0.0 } else if w.winner == team { 1.0 } else { -1.0 }
-    d.mood([if w.winner < 0 { 2.0 } else { 3.0 }, share, danger, if w.clock >= LEYFALL { 1.0 } else { 0.0 },
+    d.mood([if w.winner < 0 { 2.0 } else { 3.0 }, share, danger, if w.clock >= leyfall(w.map) { 1.0 } else { 0.0 },
         if alive { me.hp / max(me.hp_max, 1.0) } else { 0.0 }, if alive { 0.0 } else { 1.0 }, over, beast])
 }

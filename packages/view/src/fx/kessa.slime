@@ -69,7 +69,8 @@ fn way(w: World, e: Event) -> vec2 { if e.who < 0 { return vec2(0.0, 1.0) }
     if len2(d) > 0.05 { dir2(d) } else { vec2(0.0, 1.0) } }
 
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
-    let at = over(e.at, 0.0)
+    let map = x.map
+    let at = over(map, e.at, 0.0)
     let r = if e.amount > 0.2 { e.amount } else { 2.6 }
     match e.a {
         4 => { // the arrow bites, and thorns come up all round
@@ -81,14 +82,14 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
                 let b = rear(x, d)
                 x.wait = 0.04 + 0.04 * (1.0 - b)
                 let high = (if b > 0.2 { 2.1 } else if b > -0.35 { 1.4 } else { 0.60 }) * x.dice.span(0.85, 1.15)
-                spike(mut x, over(e.at + d * (r * 0.84), 0.0), d * -0.4, WILD_MAGIC, high, 1.0) } }
+                spike(mut x, over(map, e.at + d * (r * 0.84), 0.0), d * -0.4, WILD_MAGIC, high, 1.0) } }
         5 => { downdraft(mut x, at, r) }
         7 => { // where an arrow of the last wave ends the sky comes down: seven bolts at once make a wall of it
             let _ = peak(mut x, at, STORM, 0.45)
             blast(mut x, at, STORM, r, 0.24)
             let foot = behind(x, at, 0.35)
             let sky = foot + UP * 10.0 + (behind(x, at, 2.0) - at)
-            zigzag(mut x, sky, over(flat(foot), 0.0), STORM, 0.22, 3, 0.22)
+            zigzag(mut x, sky, over(map, flat(foot), 0.0), STORM, 0.22, 3, 0.22)
             burst(mut x, at + UP * 0.3, STORM, 4, 9.0, 0.5) }
         _ => { flash(mut x, at + UP * 0.4, STORM, 0.6)
             burst(mut x, at + UP * 0.4, STORM, 5, 6.0, 0.36) }
@@ -171,6 +172,7 @@ pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
     }
 }
 pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let map = x.map
     if z.look != 4 { return }
     let since = age - z.fuse
     let life = z.life - z.fuse
@@ -182,7 +184,7 @@ pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
         let d = vec2(sine(a), cosine(a))
         let far = z.radius * x.dice.span(0.6, 0.92)
         let high = x.dice.span(0.4, 0.7) * clear_view(x, d)
-        spike(mut x, over(z.pos + d * far, 0.0), d * 0.5, WILD_MAGIC, high, 0.9) }
+        spike(mut x, over(map, z.pos + d * far, 0.0), d * 0.5, WILD_MAGIC, high, 0.9) }
 }
 const VOLLEY_FAR: f32 = 11.0        // as in sim/kits/kessa
 const VOLLEY_HALF: f32 = 0.40
@@ -190,6 +192,7 @@ const VOLLEY_BEAT: f32 = 0.5
 const VOLLEY_SPEED: f32 = 19.0
 /// `own[0]` is her Static, 0..1: it crawls over the bow. During the Volley its whole fan lies on the ground and fills as fast as the arrows fly, wave after wave.
 pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+    let map = x.map
     let u = w.units[i.to_usize()]
     let h = hue(STORM)
     let charge = clamp(u.own[0usize], 0.0, 1.0)
@@ -199,7 +202,7 @@ pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
         let voice = x.voice
         // what a foe announces is never quiet
         if u.team != x.team { x.speaks(TO_ME) }
-        warn_fan(mut x, over(flat(at), 0.0), vec2(u.own[8usize], u.own[9usize]), VOLLEY_FAR, VOLLEY_HALF, u.team, if u.tag[0usize] == 0 { 0.0 } else { sat(since * VOLLEY_SPEED / VOLLEY_FAR) })
+        warn_fan(mut x, over(map, flat(at), 0.0), vec2(u.own[8usize], u.own[9usize]), VOLLEY_FAR, VOLLEY_HALF, u.team, if u.tag[0usize] == 0 { 0.0 } else { sat(since * VOLLEY_SPEED / VOLLEY_FAR) })
         x.voice = voice
         // between two waves the storm is drawn into the bow again
         for _k in 0..x.many(16.0) { let o = x.any_way()

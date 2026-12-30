@@ -8,6 +8,7 @@
 //! The log: for every tick one byte, how many orders, then the orders. A quiet match costs thirty bytes a second.
 use kit.*
 use sim.*
+use field.{LANDS}
 use crate.bytes.*
 use crate.order.*
 use crate.lobby.*
@@ -30,6 +31,7 @@ pub const C_OVER: u32 = 14u32      // winner
 pub const C_AGAIN: u32 = 15u32
 pub const C_BEAT: u32 = 16u32      // from web/net.mjs: round trip, stamp
 pub const C_KICK: u32 = 17u32
+pub const C_LAND: u32 = 20u32     // a number of `field`
 // ---------------------------------------------------------------- what the relay says
 pub const S_ROOM: u32 = 1u32       // see lobby.put_lobby
 pub const S_TURNS: u32 = 2u32      // first tick, place in the log, how many ticks, a piece of the log
@@ -264,12 +266,14 @@ fn begin(mut r: Room, now: f64) {
         r.lobby.setup.spells[i] = c.spell
         r.lobby.setup.bots[i] = if c.owner < 0 { c.bot } else { 0 } }
     r.lobby.setup.seed = r.dice.bits()
+    r.lobby.setup.land = r.lobby.land
     let first = now + COUNT_MS / r.pace
     open_play(mut r, first)
 }
 /// Begins at once with everything decided. The first guest gets the first seat that is no bot's.
 pub fn begin_with(mut r: Room, s: Setup, now: f64) {
     r.lobby.setup = s
+    r.lobby.land = s.land
     for i in 0..SEATS { let k = i.to_usize()
         let mut c = no_chair()
         c.champ = s.champs[k]
@@ -470,6 +474,9 @@ pub fn hear(mut r: Room, who: i32, b: [u8], now: f64, mut mail: Vec<u8>) {
                     if v == 0 { r.lobby.chairs[s.to_usize()].champ = -1 }
                     settle_bots(mut r)
                     r.dirty = true } } }
+        C_LAND => { let n = f.get8(b).to_i32()
+            if !f.bad && choosing && host && n < LANDS { r.lobby.land = n
+                r.dirty = true } }
         C_START => { if choosing && host { if r.lobby.can_start() { begin(mut r, now) } else { refuse(mut mail, k, NO_READY) } } }
         C_CHAT => { chat(mut r, k, mut f, b, mut mail) }
         C_LEAVE => { remove(mut r, who)

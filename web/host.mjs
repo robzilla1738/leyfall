@@ -41,13 +41,14 @@ const smith = `onmessage = async ({data:{module, jobs}}) => {
   const next = () => postMessage({next:true})
   onmessage = ({data:id}) => {
     try {
-      const began = performance.now()
-      if (id < 1000) {
+      // what belongs to one land has 10000 times its number added
+      const began = performance.now(), k = id % 10000
+      if (k < 1000) {
         x.model(id, corners.ref, indices.ref, told.ref)
         const [n, m, big, whole, pieces] = told.data
         if (big) throw Error('Model ' + id + ' is too big')
         // a champion may do without its extra shapes (10 to 29, and those behind 160)
-        if (!n && (id < 10 || id >= 30 && id < 160 || id >= 178)) throw Error('Model ' + id + ' came out empty')
+        if (!n && (k < 10 || k >= 30 && k < 160 || k >= 178)) throw Error('Model ' + id + ' came out empty')
         const c = corners.data.slice(0, n * 8), i = indices.data.slice(0, m)
         postMessage({id, corners:c, indices:i, cuts:[whole, ...told.data.slice(5, 6 + pieces)], took:performance.now() - began}, [c.buffer, i.buffer])
       } else {
@@ -88,27 +89,30 @@ async function past() {
   } catch { return null }
 }
 let forged
-async function forge(gpu, share) {
+// Makes everything there is for land `map`, or without `all` only what differs from land to land. That is held back until the last of it is there,
+// so that nobody sees half of one land in the other.
+async function forge(gpu, share, map, all) {
   const module = forged ??= await WebAssembly.compile(bytes('forge'))
   const {exports:x} = await WebAssembly.instantiate(module)
-  const list = memory(x).slice(512, Int32Array), count = x.jobs(list.ref)
+  const list = memory(x).slice(512, Int32Array), count = x.jobs(map, all ? 1 : 0, list.ref)
   const only = query.get('only')?.split(',').map(Number)
-  const jobs = [...list.data.slice(0, count)].filter(j => !only || j >= 1000 || only.includes(j))
+  const jobs = [...list.data.slice(0, count)].filter(j => !only || j % 10000 >= 1000 || only.includes(j % 10000)), back = all ? null : []
   // letters and signs before anything else, so that there is something to read while the rest is made
-  for (const j of [1006, 1005]) jobs.push(...jobs.splice(jobs.indexOf(j), 1))
+  if (all) for (const j of [1006, 1005]) jobs.push(...jobs.splice(jobs.indexOf(j), 1))
   const total = jobs.length, times = api.times = {}
   const url = URL.createObjectURL(new Blob([smith], {type:'text/javascript'}))
   let done = 0
   const kept = await past()
-  function take(d) {
-    if (d.corners) gpu.mesh(d.id, d.corners, d.indices, d.cuts)
+  function take(d) { if (back) back.push(d); else hand(d); share(++done / total) }
+  function hand(d) {
+    const k = d.id % 10000
+    if (d.corners) gpu.mesh(k, d.corners, d.indices, d.cuts)
     else {
-      const [format, w, h, levels, traits] = d.told, id = d.id - 1000
+      const [format, w, h, levels, traits] = d.told, id = k - 1000
       gpu.texture(id, format, w, h, levels, traits)
       gpu.pixels(id, 0, 0, w, h, new Uint8Array(d.pixels.buffer))
       if (levels !== 1) gpu.mips(id)
     }
-    share(++done / total)
   }
   // Several are asked for at once: between two pictures a busy phone hears of all that have come.
   if (kept) for (const list = [...jobs].reverse().filter(kept.has), ahead = []; list.length || ahead.length;) {
@@ -136,6 +140,7 @@ async function forge(gpu, share) {
     }
   })
   URL.revokeObjectURL(url)
+  back?.forEach(hand)
 }
 
 // ------------------------------------------------------------------ how the page is held
@@ -442,6 +447,7 @@ async function launch() {
     k.fill(0, 0, 16)
     k[0] = dt; k[1] = w; k[2] = h; k[3] = scale; k[4] = hand.at.x; k[5] = hand.at.y; k[6] = hand.at.buttons; k[7] = hand.at.inside
     k[919] = document.fullscreenEnabled ? 1 : 0
+    k[920] = drawn; k[921] = on_way < 0 ? 0 : way
     k[12] = hold.touch ? 1 : 0; k[13] = light ? 1 : 0; k[14] = light ? Math.min(1, grains() * quality / scale) : 0
     // from 900 on: the edges a notch or a bar takes, in pixels, and five fingers: down, x, y
     hold.edges.forEach((v, i) => { k[900 + i] = v * scale })
@@ -460,14 +466,23 @@ async function launch() {
     gpu.play(pool(), tape(), tn, other, dry)
     write.done()
   }
+  // Which land is drawn. When the game asks for another one it is made while the old one is still to be seen, and takes its place at once.
+  let drawn = query.has('land') ? +query.get('land') : x.wants_land(state), on_way = -1, way = 0
+  if (query.has('land')) x.settle_on(state, drawn)
+  async function travel(map) {
+    if (on_way >= 0 || map === drawn) return
+    on_way = map; way = 0
+    try { await forge(gpu, v => { way = v }, map, false); if (!gpu.lost()) drawn = map } finally { on_way = -1 }
+  }
   Object.assign(api, {x, state, slice, gpu, hand, hold, frame, net, audio})
   if (harness) { // `only=none` makes nothing at all, for tools that never look at a picture
-    if (query.get('only') === 'none') gpu.early = true; else await forge(gpu, v => { ready = v })
+    if (query.get('only') === 'none') gpu.early = true; else await forge(gpu, v => { ready = v }, drawn, true)
+    api.travel = travel
     begun(); ready = 1; api.ready = true; return
   }
   gpu.early = true
   // the title waits until every program is compiled: asked for sooner, it would stand still for as long as the driver needs for the rest
-  forge(gpu, v => { ready = Math.min(v, .99) }).then(async () => {
+  forge(gpu, v => { ready = Math.min(v, .99) }, drawn, true).then(async () => {
     while (!gpu.lost() && !gpu.warm(true)) await new Promise(r => setTimeout(r, 8))
     if (!gpu.lost()) { gpu.early = false; ready = 1 }
   }).catch(e => { if (!gpu.lost()) fail(e) })
@@ -493,6 +508,7 @@ async function launch() {
       if (was && grain !== was) hand.fit(grain / was)
       frame(dt, Math.max(2, Math.round(hold.w * dpr)), Math.max(2, Math.round(hold.h * dpr)), dpr)
       begun()
+      if (ready === 1 && on_way < 0 && x.wants_land(state) !== drawn) travel(x.wants_land(state)).catch(e => { if (!gpu.lost()) fail(e) })
       pace.beat(gone, now, quality)
       requestAnimationFrame(loop)
     } catch (e) { fail(e) }
@@ -516,7 +532,7 @@ async function launch() {
     try {
       say('Drawing everything again.')
       gpu = api.gpu = device(view, bundle)
-      await forge(gpu, v => say(`Drawing everything again: ${Math.round(v * 100)}%`))
+      await forge(gpu, v => say(`Drawing everything again: ${Math.round(v * 100)}%`), drawn, true)
       if (gpu.lost()) return
       x.renew(state)
       word.hidden = true; ready = 1

@@ -11,37 +11,42 @@ use crate.spare.*
 pub const REACH: f32 = 80.0
 /// The top of the first step of every wall lies this far inside the solid ground.
 const LIP: f32 = 0.62
+/// How far below the ground the bed of fire and deep water lies.
+const BED: f32 = 0.85
 
 /// Steps to the north from `p` until open ground, at most `most` units. Whatever stands at `p` hides what is north of it.
-pub fn north(p: vec2, most: f32) -> f32 {
+pub fn north(map: i32, p: vec2, most: f32) -> f32 {
     let mut n = 0.0
-    while n < most { if open(vec2(p.x, p.y - n)) > 0.15 { return n }
+    while n < most { if open(map, vec2(p.x, p.y - n)) > 0.15 { return n }
         n += 0.5 }
     most
 }
 /// How high something at `p` may be without hiding a champion's body from the camera, which looks north from above.
-pub fn headroom(p: vec2) -> f32 { (north(p, 14.0) + 0.35) * 1.4 }
+pub fn headroom(map: i32, p: vec2) -> f32 { (north(map, p, 14.0) + 0.35) * 1.4 }
 
 /// Height of the drawn ground, walls and banks and all.
-pub fn rise(p: vec2) -> f32 { rise_at(p, 0.0 - open(p)) }
-fn rise_at(p: vec2, deep: f32) -> f32 {
-    let low = height(p)
+pub fn rise(map: i32, p: vec2) -> f32 { rise_at(map, p, 0.0 - open(map, p)) }
+fn rise_at(map: i32, p: vec2, deep: f32) -> f32 {
+    let low = height(map, p)
     if deep <= 0.0 { return low }
-    let head = headroom(p)
+    let head = headroom(map, p)
+    // solid ground stands up, but beside fire and deep water it is a shore, and in them it is their bed
+    let pooled = if map == VALE { -40.0 } else { pool(map, p) }
+    let dry = ramp(-0.3, -1.6, pooled)
     let step = 0.95 + 0.35 * (noise2(p.x * 0.22, p.y * 0.22, 23u32) - 0.5)
     let hill = min((deep - LIP) * 0.42, 2.2 + max(max(abs(p.x), abs(p.y)) - 58.0, 0.0) * 0.12) * (0.55 + 0.9 * noise2(p.x * 0.17 + 7.0, p.y * 0.17, 29u32))
     let full = min(step + max(hill, 0.0), max(head, 0.45))
-    low + full * ramp(0.0, LIP, deep)
+    low + full * ramp(0.0, LIP, deep) * dry - BED * ramp(-0.2, 1.6, pooled)
 }
 
 /// Sizes of squares: 0 is half a unit, 1 is one, 2 is two, 3 is four.
 const SIDE: i32 = 160
 struct Mesh { size: Vec<i32>, corner: Vec<i32> }
-fn wish(p: vec2) -> i32 {
+fn wish(map: i32, p: vec2) -> i32 {
     let rim = max(abs(p.x), abs(p.y))
     if rim > 66.0 { return 3 }
-    let o = open(p)
-    let r = river(p)
+    let o = open(map, p)
+    let r = river(map, p)
     if abs(o + 0.3) < 1.05 && rim < 62.0 { 0 }
     else if abs(o) < 2.6 || o > 0.0 && r > 1.5 && r < 7.5 { 1 }
     else { 2 }
@@ -69,44 +74,44 @@ fn even(mut m: Mesh) -> bool {
     changed
 }
 /// The corner on half-unit grid point `(i, j)`, made when first asked for.
-fn corner(mut m: Mesh, mut s: Shape, i: i32, j: i32) -> i32 {
+fn corner(map: i32, mut m: Mesh, mut s: Shape, i: i32, j: i32) -> i32 {
     let at = (j * (SIDE * 2 + 1) + i).to_usize()
     if m.corner[at] >= 0 { return m.corner[at] }
     let mut p = vec2(i.to_f32() * 0.5 - REACH, j.to_f32() * 0.5 - REACH)
-    let mut o = open(p)
+    let mut o = open(map, p)
     if max(abs(p.x), abs(p.y)) < 61.0 && (o > -0.2 && o < 0.22 || o > -0.84 && o < -0.42) {
         let goal = if o > -0.32 { 0.0 } else { 0.0 - LIP }
-        for k in 0..2 { let g = slope(p)
+        for k in 0..2 { let g = slope(map, p)
             let l = max(dot2(g, g), 0.2)
             let d = g * ((goal - o) / l)
             let far = len2(d)
             p = p + if far > 0.088 { d * (0.088 / far) } else { d }
-            o = open(p) }
+            o = open(map, p) }
         if abs(o - goal) < 0.1 { o = goal } }
     let deep = 0.0 - o
-    let y = rise_at(p, deep)
+    let y = rise_at(map, p, deep)
     let e = 0.22
-    let n = dir3(vec3(rise(p - vec2(e, 0.0)) - rise(p + vec2(e, 0.0)), 2.0 * e, rise(p - vec2(0.0, e)) - rise(p + vec2(0.0, e))))
+    let n = dir3(vec3(rise(map, p - vec2(e, 0.0)) - rise(map, p + vec2(e, 0.0)), 2.0 * e, rise(map, p - vec2(0.0, e)) - rise(map, p + vec2(0.0, e))))
     // what the ground shader needs to know of this place: how deep in solid ground, how far up its wall
-    let g = glaze(0xffffffu32, 0, 0).glossy(sat(deep / 6.0)).lit(sat((y - height(p)) / 3.0)).sheer(ramp(0.0, LIP, deep))
+    let g = glaze(0xffffffu32, 0, 0).glossy(sat(deep / 6.0)).lit(sat((y - height(map, p)) / 3.0)).sheer(ramp(0.0, LIP, deep))
     let c = s.corner(vec3(p.x, y, p.y), n, g, 1.0, 0.0)
     m.corner[at] = c
     c
 }
-fn slope(p: vec2) -> vec2 { let e = 0.12
-    vec2(open(p + vec2(e, 0.0)) - open(p - vec2(e, 0.0)), open(p + vec2(0.0, e)) - open(p - vec2(0.0, e))) * (0.5 / e) }
+fn slope(map: i32, p: vec2) -> vec2 { let e = 0.12
+    vec2(open(map, p + vec2(e, 0.0)) - open(map, p - vec2(e, 0.0)), open(map, p + vec2(0.0, e)) - open(map, p - vec2(0.0, e))) * (0.5 / e) }
 
-pub fn ground(mut s: Shape) {
+pub fn ground(map: i32, mut s: Shape) {
     let mut m = Mesh { size: Vec.new(), corner: Vec.new() }
-    for j in 0..SIDE { for i in 0..SIDE { m.size.push(wish(vec2(i.to_f32() + 0.5 - REACH, j.to_f32() + 0.5 - REACH))) } }
+    for j in 0..SIDE { for i in 0..SIDE { m.size.push(wish(map, vec2(i.to_f32() + 0.5 - REACH, j.to_f32() + 0.5 - REACH))) } }
     for i in 0..(SIDE * 2 + 1) * (SIDE * 2 + 1) { m.corner.push(-1) }
     whole(mut m)
     for k in 0..12 { if !even(mut m) { break }
         whole(mut m) }
     for j in 0..SIDE { for i in 0..SIDE { let k = size_at(m, i, j)
-        if k == 0 { for v in 0..2 { for u in 0..2 { square(mut m, mut s, i * 2 + u, j * 2 + v) } } }
+        if k == 0 { for v in 0..2 { for u in 0..2 { square(map, mut m, mut s, i * 2 + u, j * 2 + v) } } }
         else { let n = 1 << (k - 1).to_u32()
-            if i % n == 0 && j % n == 0 { fan(mut m, mut s, i, j, n, k) } } } }
+            if i % n == 0 && j % n == 0 { fan(map, mut m, mut s, i, j, n, k) } } } }
     let mut class: Vec<i32> = Vec.new()
     for i in 0..s.count() { class.push(0) }
     spare(mut s, 0, 0usize, class, 0.03)
@@ -114,15 +119,15 @@ pub fn ground(mut s: Shape) {
 }
 fn at_height(s: Shape, i: i32) -> f32 { f32.from_bits(s.corners[(i * 8 + 1).to_usize()]) }
 /// Two triangles, split along the edge that bends least.
-fn square(mut m: Mesh, mut s: Shape, i: i32, j: i32) {
-    let a = corner(mut m, mut s, i, j)
-    let b = corner(mut m, mut s, i, j + 1)
-    let c = corner(mut m, mut s, i + 1, j + 1)
-    let d = corner(mut m, mut s, i + 1, j)
+fn square(map: i32, mut m: Mesh, mut s: Shape, i: i32, j: i32) {
+    let a = corner(map, mut m, mut s, i, j)
+    let b = corner(map, mut m, mut s, i, j + 1)
+    let c = corner(map, mut m, mut s, i + 1, j + 1)
+    let d = corner(map, mut m, mut s, i + 1, j)
     if abs(at_height(s, a) - at_height(s, c)) <= abs(at_height(s, b) - at_height(s, d)) { s.quad(a, b, c, d) } else { s.quad(b, c, d, a) }
 }
 /// A square of `n` units at block `(i, j)`, fanned round its middle where a neighbour is finer.
-fn fan(mut m: Mesh, mut s: Shape, i: i32, j: i32, n: i32, k: i32) {
+fn fan(map: i32, mut m: Mesh, mut s: Shape, i: i32, j: i32, n: i32, k: i32) {
     let w = size_at(m, i - 1, j) < k || size_at(m, i - 1, j + n - 1) < k
     let e = size_at(m, i + n, j) < k || size_at(m, i + n, j + n - 1) < k
     let u = size_at(m, i, j - 1) < k || size_at(m, i + n - 1, j - 1) < k
@@ -130,17 +135,17 @@ fn fan(mut m: Mesh, mut s: Shape, i: i32, j: i32, n: i32, k: i32) {
     let x = i * 2
     let z = j * 2
     let t = n * 2
-    let a = corner(mut m, mut s, x, z)
-    let b = corner(mut m, mut s, x, z + t)
-    let c = corner(mut m, mut s, x + t, z + t)
-    let f = corner(mut m, mut s, x + t, z)
+    let a = corner(map, mut m, mut s, x, z)
+    let b = corner(map, mut m, mut s, x, z + t)
+    let c = corner(map, mut m, mut s, x + t, z + t)
+    let f = corner(map, mut m, mut s, x + t, z)
     if !(w || e || u || d) { if (i / n + j / n) % 2 == 0 { s.quad(a, b, c, f) } else { s.quad(b, c, f, a) }
         return }
-    let mid = corner(mut m, mut s, x + n, z + n)
-    let wm = if w { corner(mut m, mut s, x, z + n) } else { -1 }
-    let dm = if d { corner(mut m, mut s, x + n, z + t) } else { -1 }
-    let em = if e { corner(mut m, mut s, x + t, z + n) } else { -1 }
-    let um = if u { corner(mut m, mut s, x + n, z) } else { -1 }
+    let mid = corner(map, mut m, mut s, x + n, z + n)
+    let wm = if w { corner(map, mut m, mut s, x, z + n) } else { -1 }
+    let dm = if d { corner(map, mut m, mut s, x + n, z + t) } else { -1 }
+    let em = if e { corner(map, mut m, mut s, x + t, z + n) } else { -1 }
+    let um = if u { corner(map, mut m, mut s, x + n, z) } else { -1 }
     wedge(mut s, mid, a, wm, b)
     wedge(mut s, mid, b, dm, c)
     wedge(mut s, mid, c, em, f)
@@ -149,29 +154,32 @@ fn fan(mut m: Mesh, mut s: Shape, i: i32, j: i32, n: i32, k: i32) {
 fn wedge(mut s: Shape, mid: i32, a: i32, half: i32, b: i32) { if half < 0 { s.face(mid, a, b) } else { s.face(mid, a, half)
     s.face(mid, half, b) } }
 
-/// Where the surface of the Veilwater lies.
-pub const WATERLINE: f32 = -0.24
-/// A sheet of water, only as wide as it is needed.
-pub fn water(mut s: Shape) {
-    let n = 124
+/// Where the surface of the Veilwater lies, of the burning lake and of the open sea.
+pub fn waterline(map: i32) -> f32 { match map { 1 => -0.20, 2 => -0.42, _ => -0.24 } }
+/// A sheet of it, only as wide as it is needed; the sea goes on into the mist.
+pub fn water(map: i32, mut s: Shape) {
+    let y = waterline(map)
+    let half = if map == PALE { 78 } else { 62 }
+    let n = half * 2
+    let far = half.to_f32()
     let mut at: Vec<i32> = Vec.new()
     for i in 0..(n + 1) * (n + 1) { at.push(-1) }
     let g = glaze(0xffffffu32, 0, 0).glossy(0.0)
     for j in 0..n { for i in 0..n {
-        let p = vec2(i.to_f32() + 0.5 - 62.0, j.to_f32() + 0.5 - 62.0)
-        if river(p) > 7.0 || open(p) < -2.0 { continue }
+        let p = vec2(i.to_f32() + 0.5 - far, j.to_f32() + 0.5 - far)
+        if map == VALE { if river(map, p) > 7.0 || open(map, p) < -2.0 { continue } } else if pool(map, p) < -1.6 { continue }
         let mut c = [0; 4]
         for k in 0usize..4usize { let u = i + if k == 2usize || k == 3usize { 1 } else { 0 }
             let v = j + if k == 1usize || k == 2usize { 1 } else { 0 }
             let q = (v * (n + 1) + u).to_usize()
-            if at[q] < 0 { at[q] = s.corner(vec3(u.to_f32() - 62.0, WATERLINE, v.to_f32() - 62.0), vec3(0.0, 1.0, 0.0), g, 1.0, 0.0) }
+            if at[q] < 0 { at[q] = s.corner(vec3(u.to_f32() - far, y, v.to_f32() - far), vec3(0.0, 1.0, 0.0), g, 1.0, 0.0) }
             c[k] = at[q] }
         s.quad(c[0], c[1], c[2], c[3]) } }
 }
 
 test "the ground closes" {
-    let mut s = shape()
-    ground(mut s)
+    for map in 0..LANDS { let mut s = shape()
+    ground(map, mut s)
     println("ground {s.count()} corners, {s.indices.len() / 3usize} triangles")
     assert s.indices.len() / 3usize < 90000usize
     // every edge inside belongs to exactly two triangles, so the sum of the triangles' areas is the area of the square
@@ -186,7 +194,7 @@ test "the ground closes" {
         area += k }
     println("area {area}, upside down {upside}")
     assert abs(area - 25600.0) < 20.0
-    assert upside == 0
+    assert upside == 0 }
 }
 fn flat(s: Shape, i: u32) -> vec2 { let k = i.to_usize() * 8usize
     vec2(f32.from_bits(s.corners[k]), f32.from_bits(s.corners[k + 2usize])) }

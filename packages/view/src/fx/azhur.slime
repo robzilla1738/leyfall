@@ -40,8 +40,9 @@ fn bolted(mut x: Fx, sky: vec3, to: vec3, wide: f32, limbs: i32, secs: f32) { le
     stroke(mut x, sky, to, wide, limbs, secs)
     x.foe = theirs }
 /// Out of the sky onto the ground right behind `at`, and once more, thinner.
-fn thunder(mut x: Fx, at: vec3, high: f32, wide: f32) { let began = x.wait
-    let foot = over(flat(behind(x, at, 0.5)), 0.0)
+fn thunder(mut x: Fx, at: vec3, high: f32, wide: f32) { let map = x.map
+    let began = x.wait
+    let foot = over(map, flat(behind(x, at, 0.5)), 0.0)
     let sky = foot + vec3(x.dice.span(-1.2, 1.2), high, 0.0) + (behind(x, at, 1.4) - at)
     bolted(mut x, sky, foot, wide, 3, 0.19)
     x.wait = began + 0.12
@@ -61,6 +62,7 @@ fn rags(mut x: Fx, at: vec3, n: i32, speed: f32, size: f32) { let h = hue(STORM)
         x.fling(s) } }
 
 pub fn cast(mut x: Fx, w: World, e: Event) {
+    let map = x.map
     match e.a {
         0 => { // the sky finds the raised claw; `fire` brings it down
             let hand = reach(x, w, e.who, vec3(-0.62, 3.1, 0.06))
@@ -74,7 +76,7 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
         2 => { // he is the bolt: all of it at once, from where he stood to where he will stand
             let a = part(x, w, e.who, 0.0)
             for i in 0..128 { let z = w.zones[i.to_usize()]
-                if z.live && z.look == 65 && z.owner == e.who { let b = over(z.pos, 1.1)
+                if z.live && z.look == 65 && z.owner == e.who { let b = over(map, z.pos, 1.1)
                     stroke(mut x, a + UP * 0.9, b, 0.34, 3, 0.22)
                     scar(mut x, a, z.dir, dist(flat(a), z.pos), 0.45, 0.7) } }
             flash(mut x, a + UP * 0.9, STORM, 0.8)
@@ -105,7 +107,8 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
 }
 /// 0: somebody walks into charged air. 1: a cloud bursts, which `fire` shows. 2: the wall catches somebody. 3: he goes by way of a cloud.
 pub fn kit(mut x: Fx, w: World, e: Event) {
-    let at = over(e.at, 0.0)
+    let map = x.map
+    let at = over(map, e.at, 0.0)
     match e.a {
         0 => { zigzag(mut x, at + vec3(0.7, 0.05, 0.2), at + vec3(-0.2, 1.5, 0.0), STORM, 0.06, 1, 0.20)
             shock(mut x, at, STORM, 1.0, 0.20) }
@@ -114,29 +117,30 @@ pub fn kit(mut x: Fx, w: World, e: Event) {
             leap(mut x, at + s * 1.6 + UP * 0.2, at - s * 1.6 + UP * 0.2, bow + UP * 1.6, STORM, 0.26, 2, 0.22)
             flash(mut x, at + UP * 0.8, STORM, 0.9)
             burst(mut x, at + UP * 0.8, STORM, 4, 8.0, 0.40) }
-        3 => { let end = over(e.at + e.dir, 0.0)
+        3 => { let end = over(map, e.at + e.dir, 0.0)
             bolted(mut x, end + UP * HANGS, end, 0.26, 2, 0.22) }
         _ => {}
     }
 }
 
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
-    let at = over(e.at, 0.0)
+    let map = x.map
+    let at = over(map, e.at, 0.0)
     let r = max(e.amount, 0.8)
     match e.a {
         61 => { let d = dir2(e.dir)
             let s = vec2(d.y, 0.0 - d.x)
             let long = if z.reach > 0.5 { z.reach } else { 7.0 }
             // out of the claw as it comes down, and forked: a trunk for half the way, then two arms to the corners of the lane
-            let a = if e.who >= 0 && dist(w.units[e.who.to_usize()].pos, e.at) < 2.0 { reach(x, w, e.who, vec3(-0.46, 1.3, 1.3)) } else { over(e.at + d * 0.8, 1.3) }
-            let m = over(e.at + d * (long * 0.50), 0.40)
+            let a = if e.who >= 0 && dist(w.units[e.who.to_usize()].pos, e.at) < 2.0 { reach(x, w, e.who, vec3(-0.46, 1.3, 1.3)) } else { over(map, e.at + d * 0.8, 1.3) }
+            let m = over(map, e.at + d * (long * 0.50), 0.40)
             stroke(mut x, a, m, 0.36, 1, 0.20)
             for k in 0..2 { let f = 1.0 - 2.0 * k.to_f32()
-                let b = over(e.at + d * (long * 0.98) + s * (0.62 * f), 0.10)
+                let b = over(map, e.at + d * (long * 0.98) + s * (0.62 * f), 0.10)
                 stroke(mut x, m, b, 0.25, 1, 0.22)
-                blast(mut x, over(flat(b), 0.0), STORM, 1.1, 0.22)
+                blast(mut x, over(map, flat(b), 0.0), STORM, 1.1, 0.22)
                 burst(mut x, b + UP * 0.2, STORM, 2, 7.0, 0.40)
-                scar(mut x, over(flat(m), 0.0), dir2(flat(b) - flat(m)), long * 0.49, 0.36, 0.8) }
+                scar(mut x, over(map, flat(m), 0.0), dir2(flat(b) - flat(m)), long * 0.49, 0.36, 0.8) }
             scar(mut x, at, d, long * 0.52, 0.50, 0.8)
             x.light(m + UP * 0.6, 5.0, hue(STORM).ink * 1.2, 0.26) }
         63 => { shock(mut x, at, FROST, r, 0.30)
@@ -148,7 +152,7 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
             // the arms toward the eye lie on the ground only
             for k in 0..5 { let a = k.to_f32() * 1.2566 + 0.4
                 let d = vec2(sine(a), cosine(a))
-                if rear(x, d) > -0.35 { bolted(mut x, mid, over(e.at + d * (r * 0.90), 0.0), 0.24, 1, 0.20) } }
+                if rear(x, d) > -0.35 { bolted(mut x, mid, over(map, e.at + d * (r * 0.90), 0.0), 0.24, 1, 0.20) } }
             blast(mut x, at, STORM, r, 0.24)
             crack(mut x, at, STORM, r * 0.5, 0.9)
             glow(mut x, mid, STORM, 7.0, 0.3) }
@@ -164,6 +168,7 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
 /// All that the Eye has gathered comes down at once: a tree of lightning stands behind those who are caught, its trunk as thick as a man, an arm of it
 /// beside each of them. It flares a second time, thinner, and is gone.
 fn tree(mut x: Fx, w: World, e: Event, z: Zone, at: vec3, r: f32) {
+    let map = x.map
     x.foe = false
     let _ = x.grave(at, 1.0)
     shake(mut x, at, 0.32)
@@ -174,7 +179,7 @@ fn tree(mut x: Fx, w: World, e: Event, z: Zone, at: vec3, r: f32) {
     let s = Speck { at: back + UP * 1.4, life: 0.14, hold: 0.25, size: 1.8, grow: 3.0, turn: x.dice.span(0.0, TAU), ink: vec3(0.62, 0.42, 1.90), core: h.core * 0.6, cover: 0.25, shape: SPR_BURST, traits: AFLOAT, ..speck() }
     x.fling(s)
     glow(mut x, back + UP, STORM, 14.0, 0.34)
-    let foot = over(flat(back), 0.0)
+    let foot = over(map, flat(back), 0.0)
     let sky = foot + vec3(x.dice.span(-1.5, 1.5), 13.0, 0.0) + (back - at)
     let fork = foot + (sky - foot) * 0.27
     stroke(mut x, sky, fork, 0.66, 2, 0.20)
@@ -192,7 +197,7 @@ fn tree(mut x: Fx, w: World, e: Event, z: Zone, at: vec3, r: f32) {
     // where nobody stands the arms run out to the wall
     for i in n..5usize { let a = -1.25 + 2.5 * i.to_f32() / 4.0 + x.dice.span(-0.15, 0.15)
         to[i] = e.at + across * (sine(a) * r * 0.9) + away * (cosine(a) * r * 0.9) }
-    for i in 0usize..5usize { let end = over(to[i], 0.0)
+    for i in 0usize..5usize { let end = over(map, to[i], 0.0)
         x.wait = 0.02
         stroke(mut x, fork, end, if i < n { 0.42 } else { 0.26 }, 0, 0.18)
         x.wait = 0.14
@@ -229,28 +234,30 @@ pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
 }
 
 pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let map = x.map
     let h = hue(STORM)
     match z.look {
         // the air on the lane rises to meet the bolt
         61 => { if age < z.fuse { let d = vec3(z.dir.x, 0.0, z.dir.y)
-                thread(mut x, at + UP * 0.2 + d * 0.8, over(z.pos + z.dir * z.reach, 0.2), 0.05 + 0.10 * age / z.fuse, 0.5, h.two * 1.5) } }
+                thread(mut x, at + UP * 0.2 + d * 0.8, over(map, z.pos + z.dir * z.reach, 0.2), 0.05 + 0.10 * age / z.fuse, 0.5, h.two * 1.5) } }
         63 => { hangs(mut x, w, z, at, age) }
         66 => { eye(mut x, z, at, age) }
         // where he passed: one thin line that crackles, and dies out from its old end. That of a foe is red: do not cross it
         67 => { let left = sat((z.life - age) / 1.2)
             let k = (0.30 + 0.70 * left) * sat(age / 0.15)
             let a = at + UP * 0.10
-            let b = over(z.pos + z.dir * z.reach, 0.10)
+            let b = over(map, z.pos + z.dir * z.reach, 0.10)
             let foe = z.team != x.team
             thread(mut x, a, b, if foe { 0.10 } else { 0.055 }, 0.40, (if foe { hue(DANGER).ink } else { h.two }) * (1.4 * k))
             if foe { thread(mut x, a, b, 0.035, 0.30, h.ink * (1.6 * k)) }
-            if x.many(0.8 * left) > 0 { let p = over(z.pos + z.dir * (z.reach * x.dice.unit()), 0.25)
+            if x.many(0.8 * left) > 0 { let p = over(map, z.pos + z.dir * (z.reach * x.dice.unit()), 0.25)
                 cling(mut x, p, -1, 0.24) } }
         _ => {}
     }
 }
 /// The cloud itself, its shadow of rime, and the hail between them.
 fn hangs(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let map = x.map
     let h = hue(FROST)
     let s = hue(STORM)
     let left = z.life - age
@@ -266,10 +273,10 @@ fn hangs(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
     if left < 0.3 { return }
     for _k in 0..x.many(16.0) { let q = x.somewhere(z.pos, 0.9)
         let o = (q - z.pos) * 1.7
-        let m = Speck { at: over(q, HANGS - 0.15), go: vec3(o.x, -8.0, o.y), life: 0.55, hold: 0.8, size: x.dice.span(0.08, 0.15), grow: 0.08, long: 0.02, spin: 5.0, ink: h.ink * 1.2, core: h.core, cover: 0.9, shape: SPR_CHUNK, floor: 1, ..speck() }
+        let m = Speck { at: over(map, q, HANGS - 0.15), go: vec3(o.x, -8.0, o.y), life: 0.55, hold: 0.8, size: x.dice.span(0.08, 0.15), grow: 0.08, long: 0.02, spin: 5.0, ink: h.ink * 1.2, core: h.core, cover: 0.9, shape: SPR_CHUNK, floor: 1, ..speck() }
         x.fling(m) }
     if x.many(1.4) > 0 { let q = x.somewhere(z.pos, 0.6)
-        zigzag(mut x, over(q, HANGS + 0.1), over(q, HANGS + 0.5), STORM, 0.06, 1, 0.12)
+        zigzag(mut x, over(map, q, HANGS + 0.1), over(map, q, HANGS + 0.5), STORM, 0.06, 1, 0.12)
         x.light(p + UP * 0.3, 3.5, s.two * 1.4, 0.10) }
     // to himself: this one he can go to now
     if z.owner == x.seat && x.seat >= 0 { let me = w.units[z.owner.to_usize()]
@@ -278,6 +285,7 @@ fn hangs(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
 }
 /// Banks of storm that rise out of the ground and run round, faster and faster, until they fall in on whoever is left.
 fn eye(mut x: Fx, z: Zone, at: vec3, age: f32) {
+    let map = x.map
     let h = hue(STORM)
     let fuse = max(z.fuse, 0.1)
     if age > fuse + 0.10 { return }
@@ -294,10 +302,10 @@ fn eye(mut x: Fx, z: Zone, at: vec3, age: f32) {
         let q = z.pos + out * r
         // a low bank that rolls round, sunk deeper on the side toward the eye: the wall is where it stands, and hides nobody
         let sunk = 0.30 + 0.70 * (1.0 - clear_view(x, out))
-        x.stand(Prop { mesh: WALL_BODY, at: over(q, 0.0 - sunk - 1.1 * (1.0 - up) + 0.05 * sine(age * 9.0 + k.to_f32() * 2.0)), size: z.radius / RING * (1.0 - 0.45 * shut) * (0.94 + 0.06 * (k % 2).to_f32()), yaw: a, gone: ramp(fuse - 0.02, fuse + 0.10, age), clear: 1.0, team: -1 })
+        x.stand(Prop { mesh: WALL_BODY, at: over(map, q, 0.0 - sunk - 1.1 * (1.0 - up) + 0.05 * sine(age * 9.0 + k.to_f32() * 2.0)), size: z.radius / RING * (1.0 - 0.45 * shut) * (0.94 + 0.06 * (k % 2).to_f32()), yaw: a, gone: ramp(fuse - 0.02, fuse + 0.10, age), clear: 1.0, team: -1 })
         // from head to head
         let b = a + TAU / BANKS.to_f32()
-        if (k + (x.time * 14.0).trunc_i32()) % 3 == 0 && up > 0.8 { thread(mut x, over(q, 0.70), over(z.pos + vec2(sine(b), cosine(b)) * r, 0.70), 0.07 + 0.05 * t, 0.9, h.ink * (0.9 + 0.8 * t)) } }
+        if (k + (x.time * 14.0).trunc_i32()) % 3 == 0 && up > 0.8 { thread(mut x, over(map, q, 0.70), over(map, z.pos + vec2(sine(b), cosine(b)) * r, 0.70), 0.07 + 0.05 * t, 0.9, h.ink * (0.9 + 0.8 * t)) } }
     x.light(at + UP * 1.5, z.radius * 1.6, h.two * (0.3 + t * 0.9), 0.0)
     // charge gathers in the middle, where it will come down
     if x.many(3.0 + 9.0 * t) > 0 { let o = x.any_way()

@@ -51,6 +51,7 @@ pub struct Few { pub first: i32, pub n: i32, pub lit: i32, pub lit_n: i32 }
 pub struct Husk { pub live: bool, pub body: Body, pub cue: Cue }
 
 pub struct Troupe {
+    pub map: i32,               // the land it stands on
     pub body: [Body; 300], pub now: [Pose; 300], pub was: [Pose; 300],
     pub husk: [Husk; 40], pub husk_i: i32,
     pub thing: [Thing; 420], pub thing_n: i32,
@@ -161,7 +162,7 @@ pub fn gather(mut t: Troupe, w: World, air: Air, mut d: Deck, bones: i32, dt: f3
 }
 /// A place with a body of its own, such as a trap that waits: it comes out of the ground and keeps still.
 fn lie(mut t: Troupe, z: Zone, mesh: i32, air: Air, mut d: Deck, bones: i32) {
-    let at = vec3(z.pos.x, height(z.pos), z.pos.y)
+    let at = vec3(z.pos.x, height(t.map, z.pos), z.pos.y)
     if t.row >= ROWS || t.thing_n >= THINGS || !air.sees(at, 2.0) { return }
     let mut out = [vec4(0.0); 120]
     rows(skeleton(MESH_WATCHER), at_rest(), mut out)
@@ -177,7 +178,7 @@ fn ruins(mut t: Troupe, w: World, team: i32, air: Air, mut d: Deck, bones: i32) 
     let mut row = -1
     for f in 0..8 { let u = w.units[tower_unit(team, f).to_usize()]
         if u.kind != K_TOWER || u.act != A_DEATH || u.act_t < RISES || t.thing_n >= THINGS { continue }
-        let at = vec3(u.pos.x, height(u.pos) - 1.3 * (1.0 - ease((u.act_t - RISES) / 1.0)), u.pos.y)
+        let at = vec3(u.pos.x, height(t.map, u.pos) - 1.3 * (1.0 - ease((u.act_t - RISES) / 1.0)), u.pos.y)
         let seen = air.sees(at, 3.0)
         let lit = air.lights(at, 3.0)
         if !seen && !lit { continue }
@@ -265,7 +266,7 @@ fn live(mut b: Body, u: Unit, w: World, team: i32, dt: f32, k: f32, me: bool) {
     let far = dist(u.pos, u.old) > 1.6
     if seen { let p = if far { u.pos } else { u.old + (u.pos - u.old) * k }
         let up = u.old_lift + (u.lift - u.old_lift) * k
-        b.at = vec3(p.x, height(p) + up, p.y)
+        b.at = vec3(p.x, height(w.map, p) + up, p.y)
         b.yaw = u.old_face + wrap_angle(u.face - u.old_face) * k }
     // how it moves, and how its loose parts feel that
     let step = (u.pos - u.old) * RATE.to_f32()
@@ -379,7 +380,8 @@ fn show(mut t: Troupe, i: usize, w: World, seat: i32, seen: bool, lit: bool) {
     let live = 1.0 - sat(b.dead * 3.0)
     // the steps of a Spire or a Heartwell reach well beyond the round that stops a walker
     let wide = if b.kind == K_CHAMP { max(u.radius, 0.45) * 1.35 } else if b.kind == K_TOWER || b.kind == K_WELL { u.radius * 2.6 } else { u.radius * 1.15 }
-    let slope = vec2(height(vec2(b.at.x + 0.5, b.at.z)) - height(vec2(b.at.x - 0.5, b.at.z)), height(vec2(b.at.x, b.at.z + 0.5)) - height(vec2(b.at.x, b.at.z - 0.5)))
+    let map = t.map
+    let slope = vec2(height(map, vec2(b.at.x + 0.5, b.at.z)) - height(map, vec2(b.at.x - 0.5, b.at.z)), height(map, vec2(b.at.x, b.at.z + 0.5)) - height(map, vec2(b.at.x, b.at.z - 0.5)))
     let hot = i.to_i32() + 1 == t.hover
     let ring = if b.kind == K_CHAMP || hot && b.kind != K_TOWER && b.kind != K_WELL { wide * (if b.kind == K_CHAMP { 1.12 } else { 1.25 }) } else { 0.0 }
     // the ring itself says whose it is: 0 friend, 2 foe, 4 oneself, added to its strength
@@ -475,7 +477,7 @@ pub fn line_up(mut t: Troupe, mut d: Deck, at: i32) -> i32 {
     t.foot_first = n
     for i in 0..t.thing_n { let g = t.thing[i.to_usize()]
         if g.foot.w <= 0.0 || !g.seen { continue }
-        let ground = height(vec2(g.a.x, g.a.z))
+        let ground = height(t.map, vec2(g.a.x, g.a.z))
         let up = sat(1.0 - (g.a.y - ground) * 0.28)
         put_thing(mut d, at + n * 16, vec4(g.a.x, ground, g.a.z, g.foot.w * (1.15 - 0.15 * up)), vec4(g.foot.x, g.foot.y, g.foot.z, g.a.x * 0.37 + g.a.z * 0.21), g.ring, vec4(0.55 * up, 0.0, 0.0, max(g.fx.w, g.who.w) * (1.0 - g.fx.y)))
         n += 1 }
@@ -510,7 +512,7 @@ fn covered(t: Troupe, y: Yard, i: usize, eye: vec3) -> bool {
         let off = q - to * along
         if along > 0.0 - far && dot3(off, off) < (far + r) * (far + r) { return true } }
     let step = dir2(vec2(to.x, to.z)) * 0.8
-    for k in 0..6 { if open(vec2(g.a.x, g.a.z) + step * k.to_f32()) < 0.3 { return true } }
+    for k in 0..6 { if open(y.map, vec2(g.a.x, g.a.z) + step * k.to_f32()) < 0.3 { return true } }
     hides(y, eye, p, r)
 }
 /// The same for all solid champions of mesh `m`.

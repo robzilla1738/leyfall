@@ -1,0 +1,50 @@
+//! All lands: what stands and grows in each. The Veilwood's own is in plot.slime and meadow.slime.
+use kit.*
+use field.*
+use crate.plot.*
+use crate.meadow.*
+use crate.cinder.{settle as settle_crown, grow as grow_crown}
+use crate.frozen.{settle as settle_pale, grow as grow_pale}
+
+/// All stones, trunks and ruins of a land. The view draws them grouped by kind; what a kind is differs from land to land.
+pub fn stands(map: i32, mut out: Vec<Stand>) { settle(map, survey(map), mut out) }
+/// The same for whoever has measured the land already.
+pub fn settle(map: i32, lie: Vec<f32>, mut out: Vec<Stand>) { match map { 1 => settle_crown(lie, mut out), 2 => settle_pale(lie, mut out), _ => settle_vale(lie, mut out) } }
+/// All that grows, given the survey of the land and all that stands.
+pub fn grow(map: i32, lie: Vec<f32>, all: Vec<Stand>, mut out: Vec<Sprig>) { match map { 1 => grow_crown(lie, all, mut out), 2 => grow_pale(lie, all, mut out), _ => grow_vale(lie, all, mut out) } }
+/// The same for callers that have neither.
+pub fn sprigs(map: i32, mut out: Vec<Sprig>) { let lie = survey(map)
+    let mut all: Vec<Stand> = Vec.new()
+    settle(map, lie, mut all)
+    grow(map, lie, all, mut out) }
+
+
+test "not too much grows, and all of it has a place" {
+    for map in 0..LANDS { let mut all: Vec<Sprig> = Vec.new()
+        sprigs(map, mut all)
+        let mut n = [0; 20]
+        for i in 0usize..all.len() { n[all[i].kind.to_usize()] += 1 }
+        println("land {map}: {all.len()} plants")
+        for i in 0..20 { if n[i.to_usize()] > 0 { println("  {i}: {n[i.to_usize()]}") } }
+        assert all.len() < 24000usize }
+}
+test "nothing solid stands on open ground, and it is not too many" {
+    for map in 0..LANDS { let mut all: Vec<Stand> = Vec.new()
+        stands(map, mut all)
+        let mut n = [0; 40]
+        for i in 0usize..all.len() { let a = all[i]
+            n[a.kind.to_usize()] += 1
+            if a.kind != RIVER_STONE || map != VALE { assert open(map, vec2(a.at.x, a.at.z)) < 0.3 } }
+        println("land {map}: {all.len()} stands")
+        for i in 0..40 { if n[i.to_usize()] > 0 { println("  {i}: {n[i.to_usize()]}") } }
+        assert all.len() < 2600usize }
+}
+test "no tree hides who walks behind it" {
+    for map in 0..LANDS { let mut all: Vec<Stand> = Vec.new()
+        stands(map, mut all)
+        for i in 0usize..all.len() { let a = all[i]
+            if a.kind < TRUNK || a.kind > TRUNK + 2 { continue }
+            for k in 0..12 { let o = from_heading(k.to_f32() / 12.0 * TAU) * (2.0 * a.size)
+                let up = a.at.y - height(map, vec2(a.at.x, a.at.z)) + 4.1 * a.size
+                assert open(map, vec2(a.at.x + o.x, a.at.z + o.y - 0.7 * up)) < 1.2 } } }
+}

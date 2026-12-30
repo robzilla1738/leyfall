@@ -140,7 +140,8 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
         else { x.fling(Speck { at: at, life: 0.22, hold: 0.35, size: 0.45, grow: 0.75, turn: 0.5, ink: h.ink * 1.5, core: h.core, cover: 0.3, shape: SPR_CLAW, traits: AFLOAT, ..speck() }) } }
 }
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
-    let at = over(e.at, 0.0)
+    let map = x.map
+    let at = over(map, e.at, 0.0)
     let r = max(e.amount, 0.8)
     match e.a {
         // both forepaws come down
@@ -158,6 +159,7 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
 pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) { school_bolt(mut x, i, at, go, b.age, EMBER, 1.0) }
 pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { impact(mut x, at, vec2(go.x, go.z), EMBER, 0.8) }
 pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let map = x.map
     if z.look == 43 && age < z.fuse { if x.many(36.0) > 0 { foxfire(mut x, at + UP * 0.5, 1, 0.4, 0.42) } }
     // where her paw stood the ground burns: tongues of fire lie round it like petals and flicker, small flames stand up out of it
     if z.look == 44 && age >= z.fuse {
@@ -167,19 +169,20 @@ pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
         let open = ease_out((age - z.fuse) / 0.25) * (0.86 + 0.08 * sine(time * 13.0 + z.pos.x) + 0.06 * sine(time * 21.0 + z.pos.y))
         x.lay(Print { at: at, radius: z.radius, life: 0.0, grow: open, wear: 0.7 - 0.7 * left, ink: h.ink * 0.85, core: h.core * 0.55, drawing: D_BLAST, number: 0.0, layer: 0, ..print() })
         if x.many(9.0) > 0 { let q = x.somewhere(z.pos, z.radius * 0.55)
-            let p = over(q, 0.05)
+            let p = over(map, q, 0.05)
             let s = Speck { at: p, go: UP * x.dice.span(0.6, 1.3), life: x.dice.span(0.35, 0.6), hold: 0.2, size: x.dice.span(0.20, 0.34), grow: 0.08, ink: h.ink * 1.6, core: h.core, cover: 0.3, shape: SPR_FLAME, ..speck() }
             x.fling(s) } }
 }
 /// Told by the rules: 0 a tail is back, 1 she and the double change places, 2 the double bursts (its place shows that), 3 the nine go out.
 pub fn kit(mut x: Fx, w: World, e: Event) {
+    let map = x.map
     let root = tail_at(x, w, e.who, 0.0, 0.25)
     match e.a {
         0 => { x.on = e.who
             flash(mut x, root, EMBER, 0.45)
             burst(mut x, root, EMBER, 2, 2.4, 0.26) }
-        1 => { let a = over(e.at, 0.8)
-            let b = over(e.at + e.dir, 0.8)
+        1 => { let a = over(map, e.at, 0.8)
+            let b = over(map, e.at + e.dir, 0.8)
             let d = dir3(b - a + vec3(0.0001, 0.0, 0.0))
             let bow = vec3(d.z, 0.0, 0.0 - d.x) * 1.1
             streak(mut x, a, b, bow + UP * 0.6, EMBER, 0.60, 0.30)
@@ -209,7 +212,8 @@ pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
 }
 /// The double: violet flame runs up what looks like her.
 pub fn double(mut x: Fx, w: World, i: i32, at: vec3) {
+    let map = x.map
     if x.many(16.0) > 0 { let p = x.somewhere(flat(at), 0.55)
         let up = x.dice.span(0.2, 1.6)
-        foxfire(mut x, over(p, up), 1, 0.4, 0.26) }
+        foxfire(mut x, over(map, p, up), 1, 0.4, 0.26) }
 }

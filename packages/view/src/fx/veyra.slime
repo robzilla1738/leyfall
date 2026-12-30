@@ -85,6 +85,7 @@ fn cut(mut x: Fx, at: vec3, d: vec2, size: f32, lean: f32, secs: f32) {
         x.conjure(Form { at: at, face: turned, wide: wide * 0.8, wide_to: wide * 1.1, high: size * (0.42 - 0.24 * k.to_f32()), high_to: size * (0.30 - 0.18 * k.to_f32()), life: secs, ink: if k == 0 { hue(SHADE).ink * 1.2 } else { PALE * 1.7 }, core: if k == 0 { hue(SHADE).core } else { vec3(2.6) }, cover: 0.3, mesh: MESH_CRESCENT, pattern: G_BLADE, ..form() }) }
 }
 pub fn hit(mut x: Fx, w: World, e: Event) {
+    let map = x.map
     let at = part(x, w, e.target, 0.5)
     let d = from_her(w, e)
     let through = vec3(d.x, 0.0, d.y)
@@ -106,7 +107,7 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
             cut(mut x, beyond, d, if last { long + 0.9 } else { long + 0.1 }, lean, 0.18)
             burst(mut x, at + through * 0.8, SHADE, 2, 6.0, 0.45)
             // at the last one the shadow behind the victim turns to light and is torn apart
-            if last { let ground = over(flat(at), 0.0)
+            if last { let ground = over(map, flat(at), 0.0)
                 let _ = peak(mut x, ground, SHADE, 0.75)
                 let h = hue(SHADE)
                 let high = behind(x, ground + UP * (head(w.units[e.target.to_usize()]) * 1.15), 1.1)
@@ -120,7 +121,8 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
     }
 }
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
-    let at = over(e.at, 0.0)
+    let map = x.map
+    let at = over(map, e.at, 0.0)
     match e.a {
         31 => { // the empty skin tears: a great moth of light spreads its wings over the ground as far as it hurts, and shards fly
             let mid = at + UP * 0.9
@@ -162,9 +164,10 @@ pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
 pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { powder(mut x, at, go * 2.0, 7, 1.6)
     spray(mut x, at, go, SHADE, 2, 3.5, 0.28, 0.6) }
 pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let map = x.map
     // powder hangs over the way she flew
     if z.look == 32 { for _k in 0..x.many(60.0) { let far = x.dice.unit() * z.reach
-        let p = over(z.pos + z.dir * far, 1.0)
+        let p = over(map, z.pos + z.dir * far, 1.0)
         powder(mut x, p, UP * 0.4, 1, 0.8) } }
 }
 /// Powder falls from the wings; a dash leaves two threads wound round each other; two small moons go round the feet of whoever carries her mark.
@@ -196,10 +199,11 @@ pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
 }
 /// Her empty skin works from inside, more and more, until it goes.
 fn husk(mut x: Fx, w: World, i: i32) {
+    let map = x.map
     let u = w.units[i.to_usize()]
     let left = u.own[1usize]
     if left <= 0.0 { return }
-    let at = over(vec2(u.own[6usize], u.own[7usize]), 0.0)
+    let at = over(map, vec2(u.own[6usize], u.own[7usize]), 0.0)
     let grown = 1.0 - left
     warn_disc(mut x, at, 2.2, u.team, grown)
     for _k in 0..x.many(4.0 + 26.0 * grown * grown) { let o = x.any_way()
@@ -217,7 +221,8 @@ fn moons(mut x: Fx, at: vec3, r: f32, left: f32) {
         show(mut x, p, SPR_SLASH, 0.18 * whole, 0.0 - b, PALE, vec3(2.2), 0.3) }
 }
 fn back(mut x: Fx, v: Unit, near: f32) {
+    let map = x.map
     let d = from_heading(v.face) * -1.0
-    let p = over(v.pos + d * (v.radius + 0.35), 0.06)
+    let p = over(map, v.pos + d * (v.radius + 0.35), 0.06)
     x.fling(Speck { at: p, life: 0.0, size: 0.62, turn: heading(d), ink: hue(SHADE).ink * (0.5 + 1.2 * near), core: hue(SHADE).core * (0.4 + near), cover: 0.25, shape: SPR_SLASH, traits: FLAT, ..speck() })
 }

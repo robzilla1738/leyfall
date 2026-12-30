@@ -3,7 +3,8 @@ use wire.*
 use kit.*
 use sculpt.*
 use crate.shapes.{collar}
-use land.{casts, thins, model, SAVES, PROPS, FLORAS, NEST}
+use field.{VALE, LANDS}
+use land.{casts, thins, model, saves, PROPS, FLORAS, NEST}
 
 /// How much may change, in units at size 1, how much looks count, and how much more what glows does: see `coarser`. A match is seen from 34,
 /// where a point of a large screen is 0.014 wide and few corners move by as much as they may; towers and props are drawn larger. From farther
@@ -23,17 +24,18 @@ const SHAPE: vec3 = vec3(0.035, 0.0, 0.0)
 const SHAPE_PROP: vec3 = vec3(0.055, 0.0, 0.0)
 
 /// Where each piece begins among the indices, and at last where they end. Without pieces the list stays empty.
-pub fn cut(mesh: i32, mut s: Shape, mut cuts: Vec<i32>) {
+pub fn cut(map: i32, mesh: i32, mut s: Shape, mut cuts: Vec<i32>) {
     let plant = mesh - mesh_flora(0)
+    let nest = map == VALE && mesh == mesh_prop(NEST)
     if mesh < mesh_tower(0) || mesh >= LATER && mesh < LATER_END { levels(mut s, mut cuts, NEAR, OFF, SHAPE) }
     else if mesh < MESH_SWATCH { levels(mut s, mut cuts, NEAR_TOWER, OFF_TOWER, SHAPE) }
     else if mesh >= mesh_prop(0) && plant < 0 { let mut kept: Vec<u32> = Vec.with_capacity(s.indices.len())
-        let near = if mesh == mesh_prop(NEST) { NEAR_NEST } else { NEAR_PROP }
+        let near = if nest { NEAR_NEST } else { NEAR_PROP }
         coarser(s, 0usize, s.indices.len(), near, mut kept)
         s.indices = kept
-        levels(mut s, mut cuts, if mesh == mesh_prop(NEST) { OFF_NEST } else { OFF_PROP }, FAR_PROP, SHAPE_PROP) }
-    else if plant >= 0 && casts(plant) { leafy(mut s, mut cuts) }
-    else if plant >= 0 && thins(plant) { grassy(mut s, mut cuts) }
+        levels(mut s, mut cuts, if nest { OFF_NEST } else { OFF_PROP }, FAR_PROP, SHAPE_PROP) }
+    else if plant >= 0 && casts(map, plant) { leafy(mut s, mut cuts) }
+    else if plant >= 0 && thins(map, plant) { grassy(mut s, mut cuts) }
     else if mesh == MESH_GROUND { tiles(mut s, mut cuts) }
     else if mesh == MESH_DISC { rough(mut s, mut cuts) }
 }
@@ -148,13 +150,16 @@ fn tiles(mut s: Shape, mut cuts: Vec<i32>) {
 }
 
 test "the yard knows what levels save" {
-    for kind in 0..PROPS + FLORAS { let mesh = if kind < PROPS { mesh_prop(kind) } else { mesh_flora(kind - PROPS) }
+    for map in 0..LANDS { for kind in 0..PROPS + FLORAS { let mesh = if kind < PROPS { mesh_prop(kind) } else { mesh_flora(kind - PROPS) }
         let mut s = shape()
-        model(mesh, mut s)
+        model(map, mesh, mut s)
         let mut cuts: Vec<i32> = Vec.new()
-        cut(mesh, mut s, mut cuts)
-        let told = SAVES[kind.to_usize()]
+        cut(map, mesh, mut s, mut cuts)
+        let told = saves(map, kind)
         let size = |k: usize| (cuts[k + 2usize] - cuts[k]).to_f32() / 3.0
-        if told.x > 0.0 { assert abs(size(0usize) - size(2usize) - told.x) < 40.0 + told.x * 0.25 }
-        if told.y > 0.0 { assert abs(size(2usize) - size(4usize) - told.y) < 40.0 + told.y * 0.25 } }
+        let first = if cuts.len() > 4usize { size(0usize) - size(2usize) } else { 0.0 }
+        let then = if cuts.len() > 6usize { size(2usize) - size(4usize) } else { 0.0 }
+        let near = |a: f32, b: f32| b <= 0.0 || abs(a - b) < 40.0 + b * 0.25
+        if !near(first, told.x) || !near(then, told.y) || told.x <= 0.0 && kind < PROPS && first > 60.0 { println("land {map}, kind {kind} saves vec2({first}, {then}), told vec2({told.x}, {told.y})") }
+        assert near(first, told.x) && near(then, told.y) } }
 }

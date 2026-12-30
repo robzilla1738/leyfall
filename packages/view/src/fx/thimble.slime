@@ -53,6 +53,7 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
     }
 }
 pub fn hit(mut x: Fx, w: World, e: Event) {
+    let map = x.map
     let at = part(x, w, e.target, 0.55)
     let feet = part(x, w, e.target, 0.0)
     match e.a {
@@ -61,12 +62,13 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
             blast(mut x, feet, ASTRAL, 1.6, 0.24)
             // a corner of the figure it draws from one to the next
             let g = hue(GOLD)
-            x.fling(Speck { at: over(flat(at), 0.95), life: 0.75, hold: 0.5, size: 0.34, grow: 0.14, spin: 1.5, ink: g.two * 1.4, core: g.core, cover: 0.2, shape: SPR_STAR, traits: AFLOAT, ..speck() }) }
+            x.fling(Speck { at: over(map, flat(at), 0.95), life: 0.75, hold: 0.5, size: 0.34, grow: 0.14, spin: 1.5, ink: g.two * 1.4, core: g.core, cover: 0.2, shape: SPR_STAR, traits: AFLOAT, ..speck() }) }
         _ => { burst(mut x, at, ASTRAL, 3, 5.0, 0.32) }
     }
 }
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
-    let at = over(e.at, 0.0)
+    let map = x.map
+    let at = over(map, e.at, 0.0)
     let r = max(e.amount, 1.0)
     match e.a {
         52 => { // out he comes, and everybody makes room
@@ -83,19 +85,20 @@ const FALL: f32 = 0.30          // the share of its way that is the fall
 /// The star he has kept so long falls out of the sky: one shaft of gold behind the fight, as straight as a ruler, a great star of light under everybody's
 /// feet, crystals flying. Then it climbs back to where it hangs, see `lantern`.
 fn fallen(mut x: Fx, at: vec3, r: f32) {
+    let map = x.map
     x.foe = false
     let _ = peak(mut x, at, ASTRAL, 0.9)
     shake(mut x, at, 0.26)
     let g = hue(GOLD)
     x.lay(Print { at: at, radius: r, life: 0.42, rise: 0.06, hold: 0.35, grow: 0.3, ink: g.ink * 1.1, core: g.core, drawing: D_BLAST, number: 4.0, seed: 0.0, ..print() })
-    let foot = over(flat(behind(x, at, 0.7)), 0.0)
+    let foot = over(map, flat(behind(x, at, 0.7)), 0.0)
     let tilt = behind(x, vec3(0.0), 1.4)
     beam(mut x, foot + UP * 13.0 + tilt, foot, GOLD, 1.7, 0.34)
     // what broke off it on the way comes down beside and behind
     for i in 0..5 { let a = i.to_f32() * TAU / 5.0 + 0.5
         let d = vec2(sine(a), cosine(a))
         if rear(x, d) < -0.25 { continue }
-        let p = over(flat(at) + d * (r * 0.80), 0.0)
+        let p = over(map, flat(at) + d * (r * 0.80), 0.0)
         x.wait = 0.05 + 0.03 * i.to_f32()
         beam(mut x, p + UP * 9.0 + tilt, p, ASTRAL, 0.55, 0.24)
         x.lay(Print { at: p, radius: 0.95, life: 0.42, rise: 0.05, hold: 0.4, grow: 0.3, ink: hue(ASTRAL).ink, core: g.core, drawing: D_BLAST, number: 4.0, seed: 0.0, ..print() }) }
@@ -106,13 +109,14 @@ fn fallen(mut x: Fx, at: vec3, r: f32) {
 }
 /// 0: the small star is ready. 1: a Moss Cloak ends and heals its wearer. 2: the open lantern shines. 3, 4: only to be heard.
 pub fn kit(mut x: Fx, w: World, e: Event) {
+    let map = x.map
     if e.a == 0 { let p = lamp(x, w, e.who)
         x.on = e.who
         flash(mut x, p, GOLD, 0.5)
         burst(mut x, p, ASTRAL, 2, 3.0, 0.26)
         return }
     if e.a > 2 { return }
-    let at = over(e.at, 0.0)
+    let at = over(map, e.at, 0.0)
     // the lantern shines: a star of soft light opens on the ground as far as it heals
     if e.a == 2 { let l = hue(LIFE)
         x.lay(Print { at: at, radius: 3.6, life: 0.60, rise: 0.22, hold: 0.25, grow: 0.3, ink: l.two * 0.9, core: l.core * 0.7, much: 0.75, drawing: D_BLAST, number: 4.0, seed: 0.0, ..print() })
@@ -161,11 +165,12 @@ fn dusted(mut x: Fx, at: vec3, magic: i32, size: f32) { let h = hue(magic)
     let r = x.any_way()
     x.fling(Speck { at: at + r * 0.12, go: r * 0.7 - UP * 0.2, fall: 1.0, life: 0.7, hold: 0.3, size: size, grow: 0.02, spin: 3.0, ink: h.two * 1.5, core: h.core, cover: 0.0, shape: SPR_GLINT, ..speck() }) }
 pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
+    let map = x.map
     match b.look {
         50 => { burst(mut x, at, ASTRAL, 3, 4.0, 0.28) }
         54 => { flash(mut x, at, LIFE, 0.5)
             burst(mut x, at, LIFE, 3, 3.6, 0.30)
-            climb(mut x, over(flat(at), 0.0), 0.9, LIFE, 4, 1.8, 0.7) }
+            climb(mut x, over(map, flat(at), 0.0), 0.9, LIFE, 4, 1.8, 0.7) }
         _ => { flash(mut x, at, GOLD, 0.6)
             burst(mut x, at, ASTRAL, 4, 5.0, 0.34) }
     }
@@ -192,6 +197,7 @@ fn hole(mut x: Fx, z: Zone, at: vec3, age: f32) {
 }
 /// The great star flies over the place, shines three times and goes home. A map of the sky lies under it.
 fn lantern(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
+    let map = x.map
     let a = hue(ASTRAL)
     let g = hue(GOLD)
     let l = hue(LIFE)
@@ -231,7 +237,7 @@ fn lantern(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
     border(mut x, at, z.radius, z.team)
     haunt(mut x, at, z.radius, ASTRAL, 4.0)
     for _k in 0..x.many(4.0) { let p = x.somewhere(z.pos, z.radius * 0.9)
-        let s = Speck { at: over(p, 0.2), go: UP * 1.1, curl: 1.6, life: 1.2, hold: 0.4, size: 0.12, grow: 0.03, spin: 2.0, ink: l.two * 1.4, core: l.core, cover: 0.0, shape: SPR_GLINT, ..speck() }
+        let s = Speck { at: over(map, p, 0.2), go: UP * 1.1, curl: 1.6, life: 1.2, hold: 0.4, size: 0.12, grow: 0.03, spin: 2.0, ink: l.two * 1.4, core: l.core, cover: 0.0, shape: SPR_GLINT, ..speck() }
         x.fling(s) }
 }
 /// A wreath of ferns at the feet of whoever wears it. It has as many fronds as the shield has strength left.
@@ -263,13 +269,14 @@ fn cloak(mut x: Fx, w: World, z: Zone, age: f32) {
 }
 /// `own[0]` 1: the small star is ready and circles the lantern. `own[1]` 1: the great star is out, and the lantern is dark.
 pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
+    let map = x.map
     let u = w.units[i.to_usize()]
     let g = hue(GOLD)
     if u.act == A_E && u.dash_t > 0.0 { // he is under the ground, and one can see where
         let h = hue(ASTRAL)
-        x.wake(unit_key(i, 2), over(flat(at), 0.06), 0.50, 0.45, h.ink * 1.1, 0.6, R_STARS, true)
+        x.wake(unit_key(i, 2), over(map, flat(at), 0.06), 0.50, 0.45, h.ink * 1.1, 0.6, R_STARS, true)
         for _k in 0..x.many(40.0) { let r = x.any_way()
-            let s = Speck { at: over(flat(at), 0.1) + vec3(r.x, 0.0, r.z) * 0.4, go: UP * 2.6 + r, fall: 6.0, life: 0.5, hold: 0.4, size: 0.14, grow: 0.03, spin: 4.0, ink: h.two * 1.6, core: h.core, cover: 0.0, shape: SPR_STAR, ..speck() }
+            let s = Speck { at: over(map, flat(at), 0.1) + vec3(r.x, 0.0, r.z) * 0.4, go: UP * 2.6 + r, fall: 6.0, life: 0.5, hold: 0.4, size: 0.14, grow: 0.03, spin: 4.0, ink: h.two * 1.6, core: h.core, cover: 0.0, shape: SPR_STAR, ..speck() }
             x.fling(s) }
         return }
     if u.act == A_DEATH || u.own[1usize] > 0.5 { return }

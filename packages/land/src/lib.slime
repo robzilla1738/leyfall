@@ -20,22 +20,26 @@ use ruins.*
 pub mod woods
 use woods.*
 pub mod floor
-pub use floor.{rise, WATERLINE}
+pub use floor.{rise, waterline}
 use floor.{ground, water}
 pub mod ley
 pub use ley.{ley}
 pub mod shore
 pub use shore.{stones, Stone}
 pub mod plot
-pub use plot.{stands, Stand, PROPS, NEST}
+pub use plot.{Stand, PROPS, NEST}
 pub mod meadow
-pub use meadow.{sprigs, Sprig, FLORAS}
+pub use meadow.{Sprig, FLORAS}
 pub mod plants
 use plants.{flora}
+pub mod cinder
+pub mod frozen
+pub mod lands
+pub use lands.{stands, sprigs}
 pub mod yard
-pub use yard.{Yard, Outlook, Post, NEVER, open_yard, gather, stir, hides, casts, prop_casts, thins, SAVES}
+pub use yard.{Yard, Outlook, Post, NEVER, open_yard, gather, stir, hides, casts, prop_casts, thins, saves}
 
-/// What each kind of stand is.
+/// What each kind of stand is in the Veilwood. The other lands have lists of their own.
 fn prop(kind: i32, mut s: Shape) {
     match kind {
         0 => edging(0, mut s), 1 => edging(1, mut s), 2 => edging(2, mut s), 3 => edging(3, mut s),
@@ -50,17 +54,24 @@ fn prop(kind: i32, mut s: Shape) {
         34 => candles(mut s), 35 => antlers(mut s), 36 => scorch(mut s), 37 => cairn(mut s), 38 => basin(mut s), _ => nest(mut s),
     }
 }
-/// Meshes from MESH_GROUND on.
-pub fn model(mesh: i32, mut s: Shape) {
-    if mesh == MESH_GROUND { ground(mut s) }
-    else if mesh == MESH_WATER { water(mut s) }
-    else if mesh >= 110 { flora(mesh - 110, mut s) }
-    else if mesh >= 70 { prop(mesh - 70, mut s) }
+/// Meshes from MESH_GROUND on, as they are in land `map`.
+pub fn model(map: i32, mesh: i32, mut s: Shape) {
+    if mesh == MESH_GROUND { ground(map, mut s) }
+    else if mesh == MESH_WATER { water(map, mut s) }
+    else if mesh >= 110 { let k = mesh - 110
+        match map { 1 => cinder.flora(k, mut s), 2 => frozen.flora(k, mut s), _ => flora(k, mut s) } }
+    else if mesh >= 70 { let k = mesh - 70
+        match map { 1 => cinder.prop(k, mut s), 2 => frozen.prop(k, mut s), _ => prop(k, mut s) } }
 }
 test "nothing that stands reaches beyond its extent" {
-    for kind in 0..PROPS { let mut s = shape()
-        model(mesh_prop(kind), mut s)
-        let most = yard.EXTENT[kind.to_usize()]
+    for map in 0..LANDS { for kind in 0..PROPS { let mut s = shape()
+        model(map, mesh_prop(kind), mut s)
+        let most = yard.extent(map, kind)
+        let mut wide = 0.0
+        let mut high = 0.0
         for k in 0usize..s.indices.len() { let p = spare.where_is(s, s.indices[k].to_i32())
-            assert p.x * p.x + p.z * p.z < most.x * most.x && p.y < most.y } }
+            wide = max(wide, sqrt(p.x * p.x + p.z * p.z))
+            high = max(high, p.y) }
+        if wide >= most.x || high >= most.y { println("land {map}, prop {kind} needs vec2({wide + 0.01}, {high + 0.01})") }
+        assert wide < most.x && high < most.y } }
 }

@@ -1,6 +1,7 @@
 //! What everyone in a room can see: who is here, who sits where, what they play. The relay owns it and tells it whole whenever it changes.
 use kit.*
 use sim.*
+use field.{LANDS}
 use crate.bytes.*
 
 pub const PROTOCOL: u32 = 1u32
@@ -37,13 +38,14 @@ pub struct Lobby {
     pub fill: i32,                 // strength of the bots that take open places at the start
     pub count: i32,                // thousandths of a second until the first tick
     pub winner: i32, pub match_id: u32,
+    pub land: i32,                 // where it will be played, a number of `field`; the host chooses
     pub setup: Setup,              // as the match began, for whoever joins later
     pub chairs: [Chair; 10], pub members: [Member; 16],
 }
 pub fn no_chair() -> Chair { Chair { owner: -1, champ: -1, spell: 0, bot: 0, ready: false, held: false } }
 pub fn no_member() -> Member { Member { here: GONE, seat: -1, ping: 0, name: no_name() } }
 pub fn no_lobby() -> Lobby {
-    Lobby { code: 0, phase: PHASE_LOBBY, me: -1, host: -1, fill: 2, count: 0, winner: -1, match_id: 0u32, setup: setup(), chairs: [no_chair(); 10], members: [no_member(); 16] }
+    Lobby { code: 0, phase: PHASE_LOBBY, me: -1, host: -1, fill: 2, count: 0, winner: -1, match_id: 0u32, land: 0, setup: setup(), chairs: [no_chair(); 10], members: [no_member(); 16] }
 }
 impl Lobby {
     /// The seat I play, or -1.
@@ -127,6 +129,7 @@ pub fn put_lobby(mut out: Vec<u8>, l: Lobby, me: i32) {
     put8(mut out, me.to_u32())
     put8(mut out, signed(l.host))
     put8(mut out, l.fill.to_u32())
+    put8(mut out, l.land.to_u32() | l.setup.land.to_u32() << 4u32)
     put16(mut out, min(max(l.count, 0), 60000).to_u32())
     put8(mut out, signed(l.winner))
     put32(mut out, l.match_id)
@@ -155,6 +158,11 @@ pub fn get_lobby(mut f: Finger, b: [u8]) -> Lobby {
     l.me = within(mut f, b, MEMBERS)
     l.host = within(mut f, b, MEMBERS + 1) - 1
     l.fill = within(mut f, b, 5)
+    let lands = f.get8(b).to_i32()
+    l.land = lands % 16
+    l.setup.land = lands / 16
+    if l.land >= LANDS || l.setup.land >= LANDS { f.bad = true
+        return no_lobby() }
     l.count = f.get16(b).to_i32()
     l.winner = within(mut f, b, 3) - 1
     l.match_id = f.get32(b)
@@ -202,6 +210,8 @@ test "a room survives the trip" (forall seed: u32) {
     for i in 0usize..10usize { l.setup.champs[i] = d.below(CHAMPS)
         l.setup.bots[i] = d.below(5)
         l.setup.spells[i] = d.below(4)
+        l.land = d.below(LANDS)
+        l.setup.land = d.below(LANDS)
         l.chairs[i] = Chair { owner: d.below(17) - 1, champ: d.below(CHAMPS + 1) - 1, spell: d.below(4), bot: d.below(5), ready: d.luck(0.5), held: d.luck(0.5) } }
     for i in 0usize..16usize { if d.luck(0.5) { l.members[i] = Member { here: 1 + d.below(2), seat: d.below(11) - 1, ping: d.below(900), name: name_of("Wren of the hill") } } }
     let mut v: Vec<u8> = Vec.new()
@@ -218,7 +228,7 @@ test "a room survives the trip" (forall seed: u32) {
     v[at] = (d.bits() & 255u32).to_u8()
     let mut h = finger(0usize)
     let x = get_lobby(mut h, v.as_slice())
-    if !h.bad { for i in 0usize..10usize { assert x.chairs[i].owner < 16 && x.setup.champs[i] < CHAMPS && x.setup.champs[i] >= 0 && x.chairs[i].champ < 10 } }
+    if !h.bad { for i in 0usize..10usize { assert x.chairs[i].owner < 16 && x.setup.champs[i] < CHAMPS && x.setup.champs[i] >= 0 && x.chairs[i].champ < CHAMPS && x.land < LANDS && x.setup.land < LANDS } }
     let mut k = finger(0usize)
     let _ = get_lobby(mut k, v.as_slice()[0usize..at])
     assert k.bad

@@ -173,6 +173,7 @@ pub struct Prop { pub mesh: i32, pub at: vec3, pub size: f32, pub yaw: f32, pub 
 struct Glint { at: vec3, reach: f32, ink: vec3, age: f32, life: f32, live: bool }
 
 pub struct Fx {
+    pub map: i32, lie_of: i32,              // which land it is, and of which one, plus one, X_HEIGHT holds the heights
     pub dice: Dice, pub time: f32, pub dt: f32,
     pub between: f32,                       // how far between the last two ticks this picture is, 0..1
     pub wait: f32,                          // seconds until what is added next begins
@@ -212,7 +213,7 @@ pub struct Fx {
     stamp: [f32; 6144], stamp_n: [i32; 6],
     glow: [f32; 20480], glow_n: [i32; 20],
     strip: [u32; 124800], strip_n: i32,
-    made: bool,
+
 }
 /// Memory starts out as zeros. Only what must not be zero is set, in place: a big array must never be built as a value.
 pub fn open_fx(mut x: Fx) { x.dice = dice(11u32)
@@ -245,7 +246,7 @@ pub fn quiet(mut x: Fx) {
 }
 
 /// Where a point of the field is, `up` above its ground.
-pub fn over(p: vec2, up: f32) -> vec3 { vec3(p.x, height(p) + up, p.y) }
+pub fn over(map: i32, p: vec2, up: f32) -> vec3 { vec3(p.x, height(map, p) + up, p.y) }
 pub fn flat(p: vec3) -> vec2 { vec2(p.x, p.z) }
 fn put_ink(c: vec3) -> f32 { let r = floor(sqrt(sat(c.x / 6.0)) * 255.0 + 0.5)
     let g = floor(sqrt(sat(c.y / 6.0)) * 255.0 + 0.5)
@@ -298,7 +299,7 @@ impl Fx {
         self.speck_i = i
         let mut p = s
         p.age = 0.0 - self.wait
-        p.ground = height(flat(s.at))
+        p.ground = height(self.map, flat(s.at))
         if p.on < 0 { p.on = self.on }
         if p.tail.x < 0.0 { p.tail = p.ink }
         if v < 1.0 { let k = 0.55 + 0.45 * loud(v)
@@ -546,7 +547,7 @@ impl Fx {
             m.roll = m.roll * k }
         m.go.y -= m.fall * dt
         m.at = m.at + m.go * dt
-        if m.fall > 0.0 { let ground = height(flat(m.at))
+        if m.fall > 0.0 { let ground = height(self.map, flat(m.at))
             let low = ground + m.wide * 0.30
             if m.at.y < low && m.go.y < 0.0 { m.at.y = low
                 let hard = m.go.y < -2.5
@@ -715,11 +716,12 @@ fn four<const N: usize>(mut a: [f32; N], at: usize, v: vec3, w: f32) { a[at] = v
 // ---------------------------------------------------------------- to the graphics card
 /// Uploads buffers. Outside any pass.
 pub fn load(mut x: Fx, mut d: Deck) {
-    if !x.made { x.made = true
+    if x.lie_of != x.map + 1 { x.lie_of = x.map + 1
+        let map = x.map
         // the lie of the land, so that marks can follow it
         d.texture(X_HEIGHT, F_R32F, 249, 249, 1, 0)
         let at = d.room(249 * 249)
-        if at >= 0 { for j in 0..249 { for i in 0..249 { d.put(at + j * 249 + i, height(vec2(i.to_f32() * 0.5 - 62.0, j.to_f32() * 0.5 - 62.0))) } }
+        if at >= 0 { for j in 0..249 { for i in 0..249 { d.put(at + j * 249 + i, height(map, vec2(i.to_f32() * 0.5 - 62.0, j.to_f32() * 0.5 - 62.0))) } }
             d.pixels(X_HEIGHT, 0, 0, 249, 249, at) } }
     d.tap(16, X_HEIGHT)
     d.tap(11, X_SPRITES)

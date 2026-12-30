@@ -5,40 +5,32 @@
 use kit.*
 use wire.*
 use field.*
-use land.{ley, stones, stands, Stone, Stand}
+use land.{ley, stones, stands, rise, Stone, Stand}
 
 const WIDE: f32 = 124.0
 fn place(x: i32, y: i32, n: i32) -> vec2 { vec2((x.to_f32() + 0.5) / n.to_f32() * WIDE - 62.0, (y.to_f32() + 0.5) / n.to_f32() * WIDE - 62.0) }
 
 /// Format, width, height, levels (0 for a full chain), traits.
 pub fn about() -> [i32; 5] { [F_RGBA8, 1024, 1024, 0, T_LINEAR] }
-pub fn paint(mut words: [u32]) {
+pub fn paint(map: i32, mut words: [u32]) {
     let mut rocks: Vec<Stone> = Vec.new()
-    stones(mut rocks)
+    stones(map, mut rocks)
     for y in 0..1024 { for x in 0..1024 {
         let p = place(x, y, 1024)
-        let room = open(p)
-        let r = river(p)
+        let room = open(map, p)
+        let r = river(map, p)
         // the bank, with the round stones standing out of the water
         let mut water = 0.0
         if r < 8.0 { water = sat(0.5 + (4.3 + (noise2(p.x * 0.45, p.y * 0.45, 61u32) - 0.5) * 2.2 - r) * 0.22)
             for i in 0usize..rocks.len() { let k = rocks[i]
                 let d = dist(p, k.at) - k.r
                 if d < 1.2 { water = min(water, 0.5 + d * 0.22) } } }
-        let way = if room > -1.5 { path(p) } else { 0.0 }
-        words[(y * 1024 + x).to_usize()] = pack4(way, water, sat(0.5 + room * 0.25), sat(1.0 - ley(p) / 1.6))
+        let way = if room > -1.5 { path(map, p) } else { 0.0 }
+        words[(y * 1024 + x).to_usize()] = pack4(way, water, sat(0.5 + room * 0.25), sat(1.0 - ley(map, p) / 1.6))
     } }
 }
 /// Worn ground: the lanes, more softly the trails between the camps, and the floors of the camps.
-fn path(p: vec2) -> f32 {
-    let mut trail = 0.0
-    for i in 8..CUTS { let c = passage(i)
-        let a = vec2(c.ax, c.az)
-        let b = vec2(c.bx, c.bz)
-        let d = min(seg_dist(p, a, b), seg_dist(half_turn(p), a, b))
-        trail = max(trail, ramp(c.r * 0.85, c.r * 0.15, d)) }
-    max(lane_wear(p), trail * 0.38)
-}
+pub fn path(map: i32, p: vec2) -> f32 { max(lane_wear(map, p), trodden(map, p) * 0.38) }
 
 // ---------------------------------------------------------------- turf: brush marks of grass and moss, seen from the south
 const N: i32 = 1024
@@ -241,16 +233,16 @@ fn spark(u: f32, v: f32) -> f32 {
 pub fn chart_about() -> [i32; 5] { [F_RGBA8, 512, 512, 0, T_LINEAR] }
 /// The land from above, north up, -62..62, painted like a map in a book: pale roads, the river, crowns and ruins on dark
 /// forest, warm at Dawn's corner and cool at Dusk's. The same places as in `field` and `land`, no drawing by hand.
-pub fn chart(mut words: [u32]) {
+pub fn chart(map: i32, mut words: [u32]) {
     let mut ink: Vec<vec3> = Vec.new()
     let mut height: Vec<f32> = Vec.new()
     for y in 0..512 { for x in 0..512 {
         let p = place(x, y, 512)
-        ink.push(chart_ground(p))
-        height.push(open(p)) } }
+        ink.push(chart_ground(map, p))
+        height.push(open(map, p)) } }
     // crowns, stones and columns where they really stand, from north to south so the nearer lie on top
     let mut all: Vec<Stand> = Vec.new()
-    stands(mut all)
+    stands(map, mut all)
     for row in 0..128 { for i in 0usize..all.len() { let g = all[i]
         if ((g.at.z + 74.0) * 0.86).trunc_i32() != row { continue }
         let p = vec2(g.at.x, g.at.z)
@@ -278,8 +270,8 @@ pub fn chart(mut words: [u32]) {
 }
 /// 1 at Dawn's home, -1 at Dusk's, 0 between.
 fn homely(p: vec2) -> f32 { ramp(24.0, 13.0, dist(p, HEART)) - ramp(24.0, 13.0, dist(half_turn(p), HEART)) }
-fn chart_ground(p: vec2) -> vec3 {
-    let o = open(p)
+fn chart_ground(map: i32, p: vec2) -> vec3 {
+    let o = open(map, p)
     let soft = layers(p.x * 0.13 + 5.0, p.y * 0.13 + 9.0, 3, 76u32)
     let fine = noise2(p.x * 1.1, p.y * 1.1, 77u32)
     let warm = homely(p)
@@ -288,9 +280,9 @@ fn chart_ground(p: vec2) -> vec3 {
         return blend3(c, home * 0.42, abs(warm) * 0.75) }
     let mut c = blend3(hex(0x66805bu32), hex(0x8b9f70u32), sat(soft * 1.4 - 0.35 + fine * 0.25))
     c = blend3(c, home, abs(warm) * 0.62)
-    if reeds(p) > 0 { c = blend3(hex(0x9da55eu32), hex(0xc9c481u32), 0.5 + 0.5 * sine(p.x * 7.0 + fine * 5.0)) }
+    if reeds(map, p) > 0 { c = blend3(hex(0x9da55eu32), hex(0xc9c481u32), 0.5 + 0.5 * sine(p.x * 7.0 + fine * 5.0)) }
     // roads
-    let way = path(p)
+    let way = path(map, p)
     let slab = 0.86 + 0.28 * hash2(floor(p.x * 1.1 + p.y * 0.3).trunc_i32(), floor(p.y * 1.4 - p.x * 0.2).trunc_i32(), 78u32)
     let road = blend3(hex(0xb7ae90u32), if warm > 0.0 { hex(0xe9cf98u32) } else { hex(0x8a90d0u32) }, abs(warm)) * slab
     c = blend3(c, road, ramp(0.22, 0.55, way + (fine - 0.5) * 0.35) * 0.9)
@@ -299,15 +291,16 @@ fn chart_ground(p: vec2) -> vec3 {
     c = blend3(c, road * 1.08, ramp(9.4, 8.6, r))
     c = blend3(c, if warm > 0.0 { hex(0xffd777u32) } else { hex(0x8fdcffu32) }, max(ramp(0.55, 0.15, abs(r - 8.8)), ramp(0.5, 0.15, abs(r - 4.7))) * 0.85)
     // clearings where something lives
-    for i in 0..CAMPS { let d = dist(p, camp(i))
+    for i in 0..CAMPS { if !camp_there(map, i) { continue }
+        let d = dist(p, camp(map, i))
         c = c * (1.0 - 0.20 * ramp(3.4, 2.4, d)) + hex(0xe8dca8u32) * (0.16 * ramp(0.5, 0.1, abs(d - 2.9))) }
     // the river: a pale rim, light shallows, deep middle
-    let w = river(p) + (noise2(p.x * 0.45, p.y * 0.45, 61u32) - 0.5) * -2.2
+    let w = river(map, p) + (noise2(p.x * 0.45, p.y * 0.45, 61u32) - 0.5) * -2.2
     if w < 5.0 { let deep = blend3(hex(0x5c9fa8u32), hex(0x3a719eu32), ramp(4.0, 1.2, w))
         c = blend3(c, deep * (0.92 + 0.2 * soft), ramp(4.45, 4.15, w))
         c = blend3(c, hex(0xc4dcd6u32), ramp(0.42, 0.1, abs(w - 4.25)) * 0.75) }
     // the ley under the roads
-    let glow = ramp(0.75, 0.1, ley(p))
+    let glow = ramp(0.75, 0.1, ley(map, p))
     blend3(c, if warm > 0.3 { hex(0xffe9a8u32) } else if warm < -0.3 { hex(0xc7d4ffu32) } else { hex(0xcdeedcu32) }, glow * 0.62 * ramp(0.0, 0.4, o))
 }
 /// A round dab of paint with light from the north-west and a shadow to the south-east.

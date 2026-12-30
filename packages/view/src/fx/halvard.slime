@@ -74,23 +74,24 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
 }
 /// Winter's Reach: a line of light goes in, and ice stands up behind it. Low at first; in the last third, where it cuts deepest, as high as a man.
 fn thrust(mut x: Fx, at: vec3, d: vec2, long: f32) {
+    let map = x.map
     let end = flat(at) + d * long
-    beam(mut x, at + UP * 0.8, over(end, 0.5), FROST, 0.90, 0.22)
+    beam(mut x, at + UP * 0.8, over(map, end, 0.5), FROST, 0.90, 0.22)
     fissure(mut x, at, d, FROST, long, 0.8, 0.9)
     // low teeth along both edges
     for k in 0..4 { let t = 0.20 + k.to_f32() * 0.14
         x.wait = 0.01 + t * 0.07
         let out = side(d) * (if k % 2 == 0 { 0.52 } else { -0.52 })
-        spike(mut x, over(flat(at) + d * (long * t) + out, 0.0), d, FROST, 0.55 + 0.35 * t, 0.42) }
+        spike(mut x, over(map, flat(at) + d * (long * t) + out, 0.0), d, FROST, 0.55 + 0.35 * t, 0.42) }
     for k in 0..5 { let t = 0.72 + k.to_f32() * 0.065
         x.wait = 0.05 + t * 0.05
         let way = side(d) * (if k == 4 { 0.0 } else if k % 2 == 0 { 0.42 } else { -0.42 })
         let tall = (1.55 + 2.6 * (t - 0.7)) * clear_view(x, way)
-        spike(mut x, over(flat(at) + d * (long * t) + way, 0.0), d + way * 1.4, FROST, tall, 0.60) }
+        spike(mut x, over(map, flat(at) + d * (long * t) + way, 0.0), d + way * 1.4, FROST, tall, 0.60) }
     x.wait = 0.07
     let tip = flat(at) + d * (long * 0.84)
-    blast(mut x, over(tip, 0.0), FROST, 1.7, 0.22)
-    chunks(mut x, over(tip, 0.6), FROST, 5, 6.0, 0.42)
+    blast(mut x, over(map, tip, 0.0), FROST, 1.7, 0.22)
+    chunks(mut x, over(map, tip, 0.6), FROST, 5, 6.0, 0.42)
     x.wait = 0.0
 }
 pub fn hit(mut x: Fx, w: World, e: Event) {
@@ -105,7 +106,8 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
     if e.a == 0 { ghostfire(mut x, at, 2, 3.0, 0.32) }
 }
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
-    let at = over(e.at, 0.0)
+    let map = x.map
+    let at = over(map, e.at, 0.0)
     let r = max(e.amount, 0.6)
     let d = if e.who >= 0 { facing(w, e.who) } else { dir2(e.dir + vec2(0.0, 0.001)) }
     match e.a {
@@ -123,7 +125,7 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
             for k in 0..3 { x.wait = 0.02 * k.to_f32()
                 let way = d * (k.to_f32() * 0.70) + side(d) * (if k == 1 { 0.45 } else { -0.25 })
                 let tall = (0.9 + 0.35 * k.to_f32()) * clear_view(x, way)
-                spike(mut x, over(flat(at) + way, 0.0), way, FROST, tall, 0.42) }
+                spike(mut x, over(map, flat(at) + way, 0.0), way, FROST, tall, 0.42) }
             x.wait = 0.0
             chunks(mut x, at + UP * 0.3, FROST, 4, 6.0, 0.36) }
         86 => { // and wrenched out sideways
@@ -135,6 +137,7 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
 /// The king comes down. The land breaks under him like a frozen lake, and the points of a crown stand up round all he struck:
 /// slabs of ice twice as high as a man behind the fight, knee high before it. They hold their breath, then all of them break.
 fn crowned(mut x: Fx, at: vec3, d: vec2, r: f32) {
+    let map = x.map
     x.foe = false
     let _ = peak(mut x, at, FROST, 1.0)
     shake(mut x, at, 0.30)
@@ -149,7 +152,7 @@ fn crowned(mut x: Fx, at: vec3, d: vec2, r: f32) {
         let point = k % 2 == 0
         let high = (if b > 0.2 { 3.3 + 0.8 * b } else if b > -0.3 { 2.0 } else { 0.62 }) * (if point { 1.0 } else { 0.55 })
         x.wait = 0.02 * (1.0 - b)
-        let p = over(flat(at) + out * (r * 0.95), 0.0)
+        let p = over(map, flat(at) + out * (r * 0.95), 0.0)
         let f = Form { at: p - UP * (high * 0.10), face: qmul(qmul(turn(UP, a), turn(vec3(1.0, 0.0, 0.0), 0.16)), turn(UP, x.dice.span(0.0, TAU))), wide: high * 0.40 + 0.20, wide_to: high * 0.40 + 0.20, high: high, high_to: high,
             life: hold - x.wait, rise: 0.06, hold: 0.99, ink: h.ink * 0.75, core: h.core, cover: clear, mesh: MESH_SHARD, pattern: G_ICE, seed: x.dice.unit(), ..form() }
         x.conjure(f)
@@ -231,8 +234,9 @@ fn kingsguard(mut x: Fx, u: Unit, at: vec3, caught: bool) {
 }
 /// The point of the sword over the stones: a thin scratch of light, and sparks.
 fn dragged(mut x: Fx, i: i32, u: Unit, at: vec3, f: vec2) {
+    let map = x.map
     let b = edge(x, u, at, 0.0)
-    let tip = over(flat(b[1]), 0.04)
+    let tip = over(map, flat(b[1]), 0.04)
     x.wake(unit_key(i, 3), tip, 0.07, 0.55, hue(FROST).ink * 0.9, 0.2, R_BRUSH, true)
     if x.many(9.0) > 0 { spray(mut x, tip, vec3(0.0 - f.x, 0.7, 0.0 - f.y), PLAIN, 1, 3.4, 0.17, 0.4) }
 }

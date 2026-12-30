@@ -43,11 +43,12 @@ fn coil(mut x: Fx, at: vec3, wide: f32, high: f32, secs: f32) {
     x.conjure(Form { at: at, spin: 14.0, wide: wide, wide_to: wide * 0.7, high: 0.3, high_to: high, life: secs, hold: 0.4, ink: vec3(0.75, 0.78, 0.86), core: hue(EMBER).core, cover: 0.95, mesh: MESH_HELIX, pattern: G_BLADE, wear: 0.15, seed: 0.4, ..form() }) }
 
 pub fn cast(mut x: Fx, w: World, e: Event) {
+    let map = x.map
     let at = part(x, w, e.who, 0.0)
     let back = at_him(x, w, e.who, 0.0, 1.0, -0.4)
     match e.a {
         0 => { // the cases snap open and something small is thrown out
-            let to = over(e.at, 0.3)
+            let to = over(map, e.at, 0.3)
             streak(mut x, back, to, UP * (0.8 + 0.25 * dist(flat(back), e.at)), GOLD, 0.16, 0.24)
             steam(mut x, back, UP, 3, 0.4)
             flash(mut x, back, EMBER, 0.5) }
@@ -63,7 +64,7 @@ pub fn cast(mut x: Fx, w: World, e: Event) {
             for i in 10..300 { if his_sentry(w, i, e.who) && w.units[i.to_usize()].act == A_ATTACK { let g = globe(x, w, i)
                 x.on = i
                 gather(mut x, g, 0.7, EMBER, 4, 0.2) } } }
-        2 => { let to = over(e.at, 0.1)
+        2 => { let to = over(map, e.at, 0.1)
             let from = mouth(x, w, e.who, e.dir) - UP * 0.4
             streak(mut x, from, to, UP * 0.7, GOLD, 0.14, 0.22)
             gears(mut x, to, 3, 2.6, 1.0) }
@@ -96,7 +97,8 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
 }
 /// A sentry has come into the world: it unfolds, and for a moment shows how far it reaches.
 pub fn planted(mut x: Fx, w: World, e: Event) {
-    let at = over(e.at, 0.0)
+    let map = x.map
+    let at = over(map, e.at, 0.0)
     let team = max(w.units[e.who.to_usize()].team, 0)
     shock(mut x, at, GOLD, 1.0, 0.24)
     dust(mut x, at, 3, 2.2, 0.35)
@@ -110,7 +112,8 @@ pub fn planted(mut x: Fx, w: World, e: Event) {
 }
 
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
-    let at = over(e.at, 0.0)
+    let map = x.map
+    let at = over(map, e.at, 0.0)
     match e.a {
         72 => { beam(mut x, w, e, z) }
         73 => { // it lies flat now
@@ -131,19 +134,21 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
 }
 /// Teeth of brass that shut round whoever trod there.
 fn jaws(mut x: Fx, at: vec3, r: f32) {
+    let map = x.map
     for k in 0..10 { let a = k.to_f32() * TAU / 10.0 + 0.3
         let d = vec2(sine(a), cosine(a))
         let high = 1.35 * clear_view(x, d)
-        let f = Form { at: over(flat(at) + d * r, 0.0) - UP * 0.1, face: turn(UP, heading(d * -1.0)), wide: high * 1.5, wide_to: high * 1.5, high: high, high_to: high, life: 0.42, rise: 0.06, hold: 0.75, ink: hex(0xb4732au32) * 1.2, core: hue(EMBER).core * 0.7, cover: 0.97, mesh: MESH_FANG, pattern: G_BARK, seed: 0.09 * k.to_f32(), ..form() }
+        let f = Form { at: over(map, flat(at) + d * r, 0.0) - UP * 0.1, face: turn(UP, heading(d * -1.0)), wide: high * 1.5, wide_to: high * 1.5, high: high, high_to: high, life: 0.42, rise: 0.06, hold: 0.75, ink: hex(0xb4732au32) * 1.2, core: hue(EMBER).core * 0.7, cover: 0.97, mesh: MESH_FANG, pattern: G_BARK, seed: 0.09 * k.to_f32(), ..form() }
         x.conjure(f) } }
 /// One beam of the furnace. His own is the wide one and goes on to the end; that of a sentry ends where it was aimed, and there they cross.
 fn beam(mut x: Fx, w: World, e: Event, z: Zone) {
+    let map = x.map
     let h = hue(EMBER)
     let d = dir2(e.dir)
     let his = e.amount > 0.5
     let far = max(z.reach - (if his { 0.0 } else { 1.0 }), 1.0)
-    let a = if his { over(e.at + d * 1.30, 0.80) } else { over(e.at, GLOBE) }
-    let b = over(e.at + d * far, 0.35)
+    let a = if his { over(map, e.at + d * 1.30, 0.80) } else { over(map, e.at, GLOBE) }
+    let b = over(map, e.at + d * far, 0.35)
     let much = if his { 1.0 } else { 0.55 }
     x.draw_zap(Zap { a: a, b: b, life: if his { 0.34 } else { 0.26 }, reach: 0.05, hold: 0.45, wide: 1.15 * much, ink: h.ink * 1.4, cover: 0.40, style: R_FIRE, ..zap() })
     x.draw_zap(Zap { a: a, b: b, life: 0.22, reach: 0.04, hold: 0.5, wide: 0.34 * much, ink: h.core, cover: 0.0, style: R_BRUSH, ..zap() })
@@ -158,15 +163,16 @@ fn beam(mut x: Fx, w: World, e: Event, z: Zone) {
         // where it ends it rolls on
         for k in 0..3 { let out = vec3(d.x, 0.0, d.y) * (5.0 - 1.4 * k.to_f32()) + UP * (0.6 + 0.8 * k.to_f32())
             billow(mut x, b - vec3(d.x, 0.0, d.y) * (0.5 * k.to_f32()), out, EMBER, 0.85 - 0.12 * k.to_f32(), 0.36) }
-        x.lay(Print { at: over(e.at + d * 1.6, 0.0), dir: d, long: far - 1.6, radius: 0.34, life: 1.1, rise: 0.08, hold: 0.08, ink: h.ink * 1.1, core: h.core, drawing: D_FISSURE, seed: seed, layer: 0, ..print() }) }
+        x.lay(Print { at: over(map, e.at + d * 1.6, 0.0), dir: d, long: far - 1.6, radius: 0.34, life: 1.1, rise: 0.08, hold: 0.08, ink: h.ink * 1.1, core: h.core, drawing: D_FISSURE, seed: seed, layer: 0, ..print() }) }
     else { // where they cross it burns hottest: each adds its share
         flash(mut x, b, EMBER, 0.8)
         burst(mut x, b, EMBER, 3, 6.0, 0.40)
-        blast(mut x, over(flat(b), 0.0), EMBER, 1.2, 0.22) }
+        blast(mut x, over(map, flat(b), 0.0), EMBER, 1.2, 0.22) }
 }
 /// 0: a trap flings a friend over a wall. 1: he winds his sentries up. 2: the hand has come round. 3: a sentry makes room for a new one.
 pub fn kit(mut x: Fx, w: World, e: Event) {
-    let at = over(e.at, 0.0)
+    let map = x.map
+    let at = over(map, e.at, 0.0)
     match e.a {
         0 => { let d = vec3(e.dir.x, 0.0, e.dir.y)
             coil(mut x, at, 0.45, 2.2, 0.4)
@@ -192,6 +198,7 @@ pub fn kit(mut x: Fx, w: World, e: Event) {
 /// The hand falls on the twelfth: every wheel stands white-hot in the floor, the furnace under it blows straight up through the marks, tall behind the
 /// fight and low before it, and the works fly apart. What is left cools in the ground.
 fn struck_hour(mut x: Fx, at: vec3, r: f32) {
+    let map = x.map
     x.foe = false
     shake(mut x, at, 0.30)
     let h = hue(EMBER)
@@ -204,7 +211,7 @@ fn struck_hour(mut x: Fx, at: vec3, r: f32) {
         let d = vec2(sine(a), cosine(a))
         let b = rear(x, d)
         let high = if b > 0.2 { 3.8 + b } else if b > -0.3 { 2.0 } else { 0.7 }
-        let foot = over(mid + d * (r * 0.92), 0.0)
+        let foot = over(map, mid + d * (r * 0.92), 0.0)
         x.wait = 0.02 * (k % 3).to_f32()
         x.draw_zap(Zap { a: foot, b: foot + UP * high, life: 0.34, reach: 0.06, hold: 0.25, wide: if b > -0.3 { 1.35 } else { 0.8 }, ink: h.ink * 1.6, cover: 0.45, style: R_FIRE, ..zap() })
         if b > -0.3 { spray(mut x, foot + UP * (high * 0.5), UP, EMBER, 1, 7.0, 0.42, 0.25) } }
@@ -216,8 +223,9 @@ fn struck_hour(mut x: Fx, at: vec3, r: f32) {
     glow(mut x, at + UP, EMBER, 11.0, 0.35)
 }
 /// A wheel of the clock after it has struck: white-hot, and at once the brass goes dark and is gone.
-fn cooling(mut x: Fx, at: vec2, r: f32, angle: f32, spin: f32) { let h = hue(EMBER)
-    x.fling(Speck { at: over(at, 0.08), life: 0.95, hold: 0.30, size: r * 1.04, grow: 0.0 - r * 0.04, turn: angle, spin: spin, ink: h.ink * 1.1, tail: vec3(0.08, 0.02, 0.015), core: h.core, cover: 0.85, shape: SPR_GEAR, traits: FLAT + AFLOAT, ..speck() }) }
+fn cooling(mut x: Fx, at: vec2, r: f32, angle: f32, spin: f32) { let map = x.map
+    let h = hue(EMBER)
+    x.fling(Speck { at: over(map, at, 0.08), life: 0.95, hold: 0.30, size: r * 1.04, grow: 0.0 - r * 0.04, turn: angle, spin: spin, ink: h.ink * 1.1, tail: vec3(0.08, 0.02, 0.015), core: h.core, cover: 0.85, shape: SPR_GEAR, traits: FLAT + AFLOAT, ..speck() }) }
 
 pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
     if b.look == 71 { let h = hue(STORM)
@@ -243,10 +251,12 @@ pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
 
 /// A gear set into the ground, in this picture only.
 fn wheel(mut x: Fx, at: vec2, r: f32, angle: f32, ink: vec3, core: vec3) {
-    x.fling(Speck { at: over(at, 0.07), life: 0.0, size: r, turn: angle, ink: ink, core: core, cover: 0.88, shape: SPR_GEAR, traits: FLAT + AFLOAT, ..speck() }) }
+    let map = x.map
+    x.fling(Speck { at: over(map, at, 0.07), life: 0.0, size: r, turn: angle, ink: ink, core: core, cover: 0.88, shape: SPR_GEAR, traits: FLAT + AFLOAT, ..speck() }) }
 /// A piece of cut brass set into the floor for one hour.
 fn stone(mut x: Fx, at: vec3, angle: f32, size: f32, ink: vec3, core: vec3) {
-    x.fling(Speck { at: over(flat(at), 0.06), life: 0.0, size: size, turn: angle + PI, ink: ink, core: core, cover: 0.92, shape: SPR_COIN, traits: FLAT + AFLOAT, ..speck() }) }
+    let map = x.map
+    x.fling(Speck { at: over(map, flat(at), 0.06), life: 0.0, size: size, turn: angle + PI, ink: ink, core: core, cover: 0.92, shape: SPR_COIN, traits: FLAT + AFLOAT, ..speck() }) }
 pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
     if age < z.fuse { return }
     if z.look == 73 { // it waits; the coal in its plate breathes. Foes must spot the thing itself, nothing points at it
@@ -259,6 +269,7 @@ pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
 /// Grand Mechanism: a clockwork as wide as a room lies engraved in the ground, dark, under everybody's feet. One great wheel drives six; the hand jumps
 /// from mark to mark, what it has passed glows, and in the last breath before the twelfth all of it grows hot.
 fn clock(mut x: Fx, z: Zone, at: vec3, since: f32, life: f32) {
+    let map = x.map
     let r = z.radius
     let foe = z.team != x.team
     let up = ease_over(since / 0.3)
@@ -292,9 +303,9 @@ fn clock(mut x: Fx, z: Zone, at: vec3, since: f32, life: f32) {
         else { stone(mut x, place, a, size, BRONZE * 1.4, BRASS) } }
     let a = PI - turned
     let hand = vec3(sine(a), 0.0, cosine(a))
-    let tip = over(flat(at + hand * (r * 0.90 * up)), 0.14)
-    let root = over(flat(at - hand * (r * 0.20 * up)), 0.14)
-    let mid = over(flat(at + hand * (r * 0.10)), 0.14)
+    let tip = over(map, flat(at + hand * (r * 0.90 * up)), 0.14)
+    let root = over(map, flat(at - hand * (r * 0.20 * up)), 0.14)
+    let mid = over(map, flat(at + hand * (r * 0.10)), 0.14)
     x.draw_zap(Zap { a: root, b: tip, life: 0.0, wide: 0.52, ink: vec3(0.07, 0.035, 0.035), cover: 0.96, style: R_BRUSH, ..zap() })
     x.draw_zap(Zap { a: mid, b: tip, life: 0.0, wide: 0.20, ink: blend3(glow.ink * 1.5, hot.core, heat), cover: 0.3, style: R_BRUSH, ..zap() })
     x.light(at + UP * 0.8 + hand * (r * 0.5), 3.5 + 3.0 * heat, hot.ink * (0.7 + 1.6 * heat), 0.0)

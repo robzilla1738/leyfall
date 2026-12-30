@@ -85,8 +85,9 @@ pub fn shot(mut x: Fx, b: Bolt, i: i32, at: vec3) {
         x.fling(s) }
 }
 pub fn shot_lands(mut x: Fx, b: Bolt, at: vec3) {
+    let map = x.map
     let side = side_hue(max(b.team, 0))
-    let g = over(flat(at), 0.0)
+    let g = over(map, flat(at), 0.0)
     flash(mut x, at, side, 0.6)
     shock(mut x, g, side, 1.3, 0.24)
     spray(mut x, g + UP * 0.3, UP, EARTH, 5, 4.6, 0.32, 0.8)
@@ -116,7 +117,8 @@ pub fn light_ends(mut x: Fx, at: vec3) {
 // ---------------------------------------------------------------- places
 /// Where a warning was, it happens: the belly of a toad, or the road a boar is about to take.
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
-    let at = over(e.at, 0.0)
+    let map = x.map
+    let at = over(map, e.at, 0.0)
     if z.reach > 0.0 { bolts_off(mut x, at, dir2(e.dir), z.reach) } else { flop(mut x, at, max(e.amount, 1.0)) }
 }
 /// A cartload of wet stone comes down flat. Mud goes out low in a ring, turf and pebbles go up, and the ground stays dented.
@@ -180,6 +182,7 @@ fn toad(mut x: Fx, u: Unit, i: i32, at: vec3) {
 }
 /// Rushing or not, he smokes. Angry, he showers sparks.
 fn boar(mut x: Fx, u: Unit, i: i32, at: vec3) {
+    let map = x.map
     let h = hue(EMBER)
     let d = from_heading(u.face)
     let mad = u.act == A_Q && u.act_t < 0.66
@@ -199,7 +202,7 @@ fn boar(mut x: Fx, u: Unit, i: i32, at: vec3) {
             let what = if x.dice.luck(0.5) { EMBER } else { EARTH }
             spray(mut x, hoof, vec3(0.0 - d.x, 0.55, 0.0 - d.y), what, 1, 5.0, 0.26, 0.25)
             dust(mut x, hoof, 1, 1.6, 0.5) } }
-    if runs { let back = over(flat(at) - d * 0.8, 0.1)
+    if runs { let back = over(map, flat(at) - d * 0.8, 0.1)
         trail(mut x, unit_key(i, 0), spot(at, u, 1.7, 0.72, 0.75), EMBER, 0.16, 0.26)
         trail(mut x, unit_key(i, 1), spot(at, u, 1.7, -0.72, 0.75), EMBER, 0.16, 0.26)
         if x.many(46.0) > 0 { dust(mut x, back, 1, 2.4, 0.9)
@@ -219,12 +222,13 @@ fn bell(mut x: Fx, u: Unit, i: i32, at: vec3) {
 }
 /// It loses a leaf now and then, and rings spread where it treads, as they did in the marsh.
 fn wader(mut x: Fx, u: Unit, i: i32, at: vec3) {
+    let map = x.map
     let l = hue(WILD_MAGIC)
     if x.many(0.5) > 0 { let s = Speck { at: spot(at, u, -0.6, 0.0, 1.8), go: x.any_way() * 0.4, fall: 0.6, curl: 1.2, drag: 0.8, life: 1.8, hold: 0.6, size: 0.13, grow: 0.09, spin: 1.5, ink: l.two, core: l.core * 0.6, cover: 0.9, shape: SPR_LEAF, ..speck() }
         x.fling(s) }
     if u.act == A_RUN && lands(x, u, i, 1.36, 0.0) { let p = spot(at, u, 0.5, 0.0, 0.0)
         let seed = x.dice.unit()
-        x.lay(Print { at: over(flat(p), 0.0), radius: 0.55, life: 0.55, rise: 0.40, hold: 0.1, grow: 0.15, ink: hue(SLIME).ink * 0.6, core: hue(SLIME).core * 0.4, much: 0.5, drawing: D_SHOCK, seed: seed, ..print() }) }
+        x.lay(Print { at: over(map, flat(p), 0.0), radius: 0.55, life: 0.55, rise: 0.40, hold: 0.1, grow: 0.15, ink: hue(SLIME).ink * 0.6, core: hue(SLIME).core * 0.4, much: 0.5, drawing: D_SHOCK, seed: seed, ..print() }) }
 }
 /// As it takes aim the shot in its shell grows brighter.
 fn loaded(mut x: Fx, u: Unit, i: i32, at: vec3) {

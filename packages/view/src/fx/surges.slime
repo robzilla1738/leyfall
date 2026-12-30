@@ -60,6 +60,7 @@ fn detonate(mut x: Fx, at: vec3, mid: vec3, much: f32) {
 }
 /// Freeze: blades of ice shoot up in a crown, taller than a man behind the target, knee high in front. They hold their breath, then all break at once.
 fn freeze(mut x: Fx, at: vec3, clear: f32, much: f32) {
+    let map = x.map
     let h = hue(FROST)
     let began = x.wait
     let hold = 0.78
@@ -71,7 +72,7 @@ fn freeze(mut x: Fx, at: vec3, clear: f32, much: f32) {
         let outer = i % 2 == 0
         let high = (if b > 0.2 { x.dice.span(2.3, 3.3) } else if b > -0.3 { x.dice.span(1.3, 1.9) } else { x.dice.span(0.45, 0.70) }) * much * (if outer { 1.0 } else { 0.70 })
         x.wait = began + 0.035 * (1.0 - b) + (if outer { 0.03 } else { 0.0 })
-        let p = over(flat(at) + d * (clear + (if outer { 0.55 } else { 0.10 })), 0.0)
+        let p = over(map, flat(at) + d * (clear + (if outer { 0.55 } else { 0.10 })), 0.0)
         let f = Form { at: p - UP * (high * 0.12), face: qmul(qmul(turn(UP, heading(d)), turn(vec3(1.0, 0.0, 0.0), 0.42)), turn(UP, x.dice.span(0.0, TAU))), wide: high * 0.30 + 0.10, wide_to: high * 0.30 + 0.10, high: high, high_to: high,
             life: hold - (x.wait - began), rise: 0.09, hold: 0.99, ink: h.ink * 1.1, core: h.core * 0.9, cover: 0.97, mesh: MESH_SHARD, pattern: G_ICE, seed: x.dice.unit(), ..form() }
         x.conjure(f)
@@ -88,13 +89,14 @@ fn freeze(mut x: Fx, at: vec3, clear: f32, much: f32) {
 }
 /// Arc: the sky answers behind the target, and the bolt leaps on over the heads from one to the next.
 fn jump(mut x: Fx, w: World, on: i32, at: vec3, mid: vec3, much: f32) {
+    let map = x.map
     let began = x.wait
     let foot = behind(x, at, 0.45)
     let sky = foot + vec3(x.dice.span(-1.6, 1.6), 10.0, 0.0) + (behind(x, at, 1.5) - at)
-    zigzag(mut x, sky, over(flat(foot), 0.0), STORM, 0.30 * much, 4, 0.20)
+    zigzag(mut x, sky, over(map, flat(foot), 0.0), STORM, 0.30 * much, 4, 0.20)
     // it strikes twice, as lightning does
     x.wait = began + 0.13
-    zigzag(mut x, sky, over(flat(foot), 0.0), STORM, 0.17 * much, 2, 0.15)
+    zigzag(mut x, sky, over(map, flat(foot), 0.0), STORM, 0.17 * much, 2, 0.15)
     x.wait = began
     burst(mut x, mid, STORM, 6, 9.0, 0.50)
     let mut from = mid
@@ -131,6 +133,7 @@ fn next_near(w: World, from: i32, of: i32, used: [i32; 3]) -> i32 { let mut best
 /// Overgrow: thorns as thick as an arm tear out of the ground and curl over the target, a wall of them behind, stubs in front; leaves fly, and what they
 /// drink goes to the finisher and a friend.
 fn overgrow(mut x: Fx, w: World, who: i32, at: vec3, mid: vec3, clear: f32, much: f32) {
+    let map = x.map
     let h = hue(WILD_MAGIC)
     let began = x.wait
     x.lay(Print { at: at, radius: clear + 1.0, life: 1.6, rise: 0.22, hold: 0.6, ink: h.two * 0.75, core: h.core * 0.5, drawing: D_BRIAR, layer: 0, ..print() })
@@ -141,7 +144,7 @@ fn overgrow(mut x: Fx, w: World, who: i32, at: vec3, mid: vec3, clear: f32, much
         let outer = i % 2 == 0
         let high = (if b > 0.2 { x.dice.span(2.4, 3.2) } else if b > -0.3 { x.dice.span(1.4, 1.9) } else { x.dice.span(0.50, 0.75) }) * much * (if outer { 1.0 } else { 0.68 })
         x.wait = began + 0.05 * (1.0 - b) + (if outer { 0.03 } else { 0.0 })
-        let p = over(flat(at) + d * (clear + (if outer { 0.75 } else { 0.25 })), 0.0)
+        let p = over(map, flat(at) + d * (clear + (if outer { 0.75 } else { 0.25 })), 0.0)
         let f = Form { at: p - UP * (high * 0.08), face: turn(UP, heading(d * -1.0)), wide: high * 0.95 + 0.5, wide_to: high * 0.95 + 0.5, high: high, high_to: high * 1.05, life: x.dice.span(0.85, 1.05), rise: 0.12, hold: 0.72,
             ink: hex(0x5f8a34u32) * 1.35, core: h.core * 0.9, cover: 0.97, mesh: MESH_FANG, pattern: G_BARK, seed: x.dice.unit(), ..form() }
         x.conjure(f) }
@@ -178,19 +181,20 @@ pub fn bless(mut x: Fx, w: World, i: i32) { let at = part(x, w, i, 0.0)
 /// Realign: rays of starlight fall straight out of the sky round the target, one after the other, each onto its own star on the ground, the
 /// thickest last and right behind it. Three stars go home to the finisher.
 fn realign(mut x: Fx, w: World, who: i32, at: vec3, mid: vec3, much: f32) {
+    let map = x.map
     let h = hue(ASTRAL)
     let began = x.wait
     let tilt = behind(x, vec3(0.0), 1.2)
     for i in 0..7 { let a = i.to_f32() * TAU / 7.0 * 3.0 + 0.45
         let d = vec2(sine(a), cosine(a))
         let b = rear(x, d)
-        let p = over(flat(at) + d * (if b > -0.2 { 2.1 } else { 2.5 }), 0.05)
+        let p = over(map, flat(at) + d * (if b > -0.2 { 2.1 } else { 2.5 }), 0.05)
         x.wait = began + 0.026 * i.to_f32()
         // before the target only the stars on the ground, so that nothing stands in front of it
         if b > -0.2 { beam(mut x, p + UP * 9.0 + tilt, p, ASTRAL, 0.40 * much, 0.28) }
         x.lay(Print { at: p, radius: 0.75 * much, life: 0.55, rise: 0.05, hold: 0.45, grow: 0.3, ink: h.ink, core: h.core, drawing: D_BLAST, number: 4.0, seed: 0.0, ..print() }) }
     x.wait = began + 0.17
-    let foot = over(flat(behind(x, at, 0.9)), 0.0)
+    let foot = over(map, flat(behind(x, at, 0.9)), 0.0)
     beam(mut x, foot + UP * 11.0 + tilt, foot, ASTRAL, 1.10 * much, 0.36)
     let back = behind(x, mid, 0.7)
     burst(mut x, back, ASTRAL, 9, 8.5, 0.56)
@@ -208,6 +212,7 @@ fn realign(mut x: Fx, w: World, who: i32, at: vec3, mid: vec3, much: f32) {
 }
 /// Hex: leaves of dusk rise round the target and fold shut over it like a flower at night, an eye opens where they meet, and they are gone.
 fn hex_eye(mut x: Fx, on: i32, at: vec3, clear: f32, tall: f32, much: f32) {
+    let map = x.map
     let h = hue(SHADE)
     let began = x.wait
     x.lay(Print { at: at, radius: 2.4 * much, life: 0.95, rise: 0.20, hold: 0.45, ink: h.ink * 0.8, core: h.ink, drawing: D_POOL, number: 5.0, seed: 0.3, layer: 0, ..print() })
@@ -218,7 +223,7 @@ fn hex_eye(mut x: Fx, on: i32, at: vec3, clear: f32, tall: f32, much: f32) {
         // laid open at first, then swung up and in: the turn dies away as it closes
         let side_of = vec3(d.y, 0.0, 0.0 - d.x)
         x.wait = began + 0.012 * i.to_f32()
-        let f = Form { at: over(flat(at) + d * (clear + 0.55), 0.0), face: qmul(turn(side_of, 1.15), turn(UP, heading(d * -1.0))), roll: side_of * -13.0, drag: 10.0, wide: high * 0.80 + 0.35, wide_to: high * 0.80 + 0.35, high: high * 0.7, high_to: high,
+        let f = Form { at: over(map, flat(at) + d * (clear + 0.55), 0.0), face: qmul(turn(side_of, 1.15), turn(UP, heading(d * -1.0))), roll: side_of * -13.0, drag: 10.0, wide: high * 0.80 + 0.35, wide_to: high * 0.80 + 0.35, high: high * 0.7, high_to: high,
             life: 0.62, rise: 0.10, hold: 0.62, ink: h.ink, core: h.ink * 1.5, cover: 0.97, mesh: MESH_FANG, pattern: G_SHADOW, seed: x.dice.unit(), ..form() }
         x.conjure(f) }
     x.on = on

@@ -54,6 +54,7 @@ pub const KEY_COUNT: usize = 15usize  // events
 pub const KEY_EVENTS: usize = 16usize // four numbers each: kind (1 key down, 2 key up, 3 button down, 4 button up, 5 wheel, 6 letter, 7 focus lost, 8 finger down, 9 finger up, 10 finger lost), code, x, y
 pub const KEY_EDGES: usize = 900usize // pixels at the left, top, right and bottom that a notch or a bar takes
 pub const KEY_FINGERS: usize = 904usize // five fingers, three numbers each: down, x, y
+pub const KEY_LAND: usize = 920usize  // which land is drawn, a number of `field`; then how much of the one asked for is done, 0..1
 pub const KEY_FILL: usize = 919usize  // 1 when the browser can give the page the whole screen
 
 @export("boot")
@@ -76,6 +77,7 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
     g.deck.clear()
     g.stage.light = keys[KEY_LIGHT] > 0.5
     g.stage.share = keys[KEY_SHARE]
+    if g.scene != 0 { g.stage.place = keys[KEY_LAND].trunc_i32() }
     if g.scene == MODEL { portrait(mut g.stage, mut g.deck, g.model, wide, high)
         return }
     if g.scene == SHOW { g.debt += dt
@@ -101,6 +103,8 @@ pub fn frame(mut g: Game, keys: [f32], post: [u32]) {
     g.front.ready = keys[KEY_READY]
     g.front.tabs = keys[KEY_TABS] >= 1.0
     g.front.sealed = keys[KEY_TABS] == 2.0
+    g.front.drawn = keys[KEY_LAND].trunc_i32()
+    g.front.way = keys[KEY_LAND + 1usize]
     game_frame(mut g, post, dt, wide, high)
 }
 fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
@@ -113,7 +117,9 @@ fn game_frame(mut g: Game, post: [u32], dt: f32, wide: i32, high: i32) {
     if playing && g.front.sheet == SHEET_NONE { control(mut g.desk, g.world, mut g.stage, mut g.pen, g.seat, g.link.between, alone) } else { let_go(mut g.desk) }
     // while a made-up moment stands still, orders wait where tools/hands.mjs reads them
     if !g.frozen { for o in orders_of(mut g.desk, g.seat) { g.link.order(o) } }
-    g.link.paused = alone && playing && (g.desk.paused || g.front.sheet != SHEET_NONE)
+    // a match waits for its land
+    let elsewhere = g.link.playing && g.front.drawn != g.link.lobby.setup.land
+    g.link.paused = alone && (elsewhere || playing && (g.desk.paused || g.front.sheet != SHEET_NONE))
     // a hard blow holds time for a moment, as long as nobody else has to wait for it
     let slow = if alone && g.stage.fx.freeze > 0.0 { 0.15 } else { 1.0 }
     let ticks = if g.frozen { 0 } else { g.link.advance(dt * slow, mut g.log) }
@@ -287,6 +293,7 @@ pub fn begin(mut g: Game, champ: i32, bot: i32, seed: u32) {
     for i in 0usize..10usize { if s.champs[i] == champ { s.champs[i] = s.champs[0] } }
     s.champs[0] = champ
     s.bots[0] = bot
+    s.land = g.front.to_land
     g.scene = 0
     g.frozen = false
     g.link.alone_with(s)
@@ -338,9 +345,11 @@ pub fn gallery_scene(mut g: Game, n: i32) { g.scene = SHEETS + n }
 /// A made-up moment of a match (trial.slime), standing still so the glass can be judged. `mood` 0 is the fight itself.
 @export("moment")
 pub fn moment(mut g: Game, seat: i32, champ: i32, mood: i32) {
-    open_match(mut g.world, setup())
+    let mut s = setup()
+    s.land = g.front.to_land
+    open_match(mut g.world, s)
     g.scene = 0
-    g.link.alone_with(setup())   // whoever thaws it finds a match at home
+    g.link.alone_with(s)   // whoever thaws it finds a match at home
     let _ = g.link.opens()       // which must not open over the moment
     g.seat = seat
     g.frozen = true
@@ -371,7 +380,16 @@ pub fn ordered(mut g: Game, i: i32, part: i32) -> f32 {
 /// The graphics card has lost everything it held: what the game itself has put there is put there again with the next picture.
 @export("renew")
 pub fn renew(mut g: Game) { g.stage.made = false
-    g.stage.fx.made = false }
+    g.stage.fx.lie_of = 0 }
+/// Which land should be drawn: the page has it made, and says so in KEY_LAND.
+@export("wants_land")
+pub fn wants_land(g: Game) -> i32 { wants(g.front, g.link) }
+/// For tools: play there.
+@export("settle_on")
+pub fn settle_on(mut g: Game, map: i32) { g.front.to_land = map
+    g.front.drawn = map
+    g.stage.place = map
+    if g.link.lobby.me >= 0 { g.link.land(map) } }
 /// Numbers of unit `i` for tools/fingers.mjs: 0 and 1 where it stands, 2 its health, 3 its kind, 4 its side, 5 what it wants, 6 how many blows it began, 7 its wait for the next,
 /// 8 the ability that waits, 9 how far the nearest rock is, 10 its radius, 11 whom it goes for, 12 runelings felled, 13 its gold, 14 its mana, 15 and 16 where it walks to, 17 in how many bends; from 20 on the waits of its seven slots, from 30 on how many uses each has left.
 /// From 40 on: its level, takedowns, falls, help, harm done and taken, healing done, seconds until it is back, most health, 1 when the player's side sees it, whether it is in reach of the player's attack,

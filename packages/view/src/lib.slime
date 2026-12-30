@@ -21,7 +21,6 @@ pub mod camera
 pub use camera.*
 
 const GLOWS: i32 = 6
-const LEYFALL: f32 = 840.0
 /// The light picture: side of the shadow map, samples of the scene, how many pixels of the scene there are for one of the effects (each way), and
 /// steps of the glow, the first a quarter as large as the scene.
 const LIGHT_SHADE: i32 = 1024
@@ -41,6 +40,7 @@ pub const FACE: i32 = 256
 
 pub struct Stage {
     pub air: Air, pub fx: Fx, pub ear: Ear, pub camera: Camera, pub troupe: Troupe, pub yard: Yard,
+    pub place: i32,         // the land that is drawn, a number of `field`: whoever changes it has had the forge make its models first
     pub w: i32, pub h: i32, pub made: bool,
     pub hover: i32,         // the unit to outline, plus one; 0 for none
     pub seat: i32,          // whose eyes these are
@@ -81,15 +81,22 @@ fn tables(mut s: Stage, mut d: Deck, w: i32, h: i32) {
         d.tap(3, X_BONES)
         d.tap(4, X_SHADE)
         d.tap(7, X_PIGMENT)
-        open_yard(mut s.yard)
+        settle_in(mut s)
         faces(mut s, mut d)
     }
+    if s.yard.map != s.place { settle_in(mut s) }
     let share = if s.light && s.share > 0.0 { s.share } else { 1.0 }
     let tw = max((w.to_f32() * share + 0.5).trunc_i32(), 2)
     let th = max((h.to_f32() * share + 0.5).trunc_i32(), 2)
     if s.w != w || s.h != h || s.tw != tw || s.th != th { d.canvas(w, h)
         easel(mut s, mut d, w, h, tw, th) }
 }
+/// The land is another one from now on.
+fn settle_in(mut s: Stage) { let place = s.place
+    open_yard(mut s.yard, place)
+    s.fx.map = place
+    s.troupe.map = place
+    s.air.map = place }
 /// Makes everything that has the size of the picture. `w` by `h` is the screen, `tw` by `th` the picture of the world on it.
 fn easel(mut s: Stage, mut d: Deck, w: i32, h: i32, tw: i32, th: i32) {
     s.w = w
@@ -186,7 +193,7 @@ fn weather(mut s: Stage, w: World, seat: i32, dt: f32) {
     let dead = me.act == A_DEATH
     s.air.hurt = if s.nobody { 0.0 } else { near(s.air.hurt, if dead || me.kind == K_NONE { 0.0 } else { 0.55 * ramp(0.30, 0.08, hp) * (0.75 + 0.25 * sine(s.air.time * 5.5)) }, dt * 1.5) }
     s.air.grey = if s.nobody { 0.0 } else { near(s.air.grey, if dead { 0.78 } else { 0.0 }, dt * (if dead { 0.9 } else { 2.5 })) }
-    s.air.leyfall = ramp(LEYFALL - 2.0, LEYFALL + 9.0, w.clock)
+    s.air.leyfall = ramp(leyfall(w.map) - 2.0, leyfall(w.map) + 9.0, w.clock)
     // the sky strikes when it likes: two quick flares, then dark
     if s.air.leyfall > 0.2 && s.air.time > s.next_bolt { s.next_bolt = s.air.time + 2.4 + 7.0 * hash1((s.air.time * 10.0).trunc_i32(), 71u32)
         s.crackle = 1.0 }

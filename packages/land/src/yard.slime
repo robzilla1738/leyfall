@@ -7,11 +7,15 @@ use wire.*
 use field.*
 use crate.plot.*
 use crate.meadow.*
+use crate.cinder.{EXTENT as CROWN_EXTENT, SAVES as CROWN_SAVES, casts as crown_casts, prop_casts as crown_prop_casts, stays as crown_stays}
+use crate.frozen.{EXTENT as PALE_EXTENT, SAVES as PALE_SAVES, casts as pale_casts, prop_casts as pale_prop_casts, stays as pale_stays}
+use crate.lands.*
 
 // how many the yard has room for
 const MANY_STANDS: i32 = 2600
 const MANY_SPRIGS: i32 = 24000
 pub struct Yard {
+    pub map: i32,                                  // which land it is
     stand: [vec4; 5200], stand_n: i32,             // place and size; sine and cosine of the heading, kind, phase
     sprig: [vec4; 48000], sprig_n: i32,            // place xz, size, heading; side, hue, phase, height
     kind_of: [i32; 24000],
@@ -38,11 +42,14 @@ impl Post {
 pub const NEVER: f32 = 9999.0
 /// Between these distances small plants sink into the ground, in the mist, where nobody sees them go. Only where there are levels at all.
 const SINK: vec2 = vec2(54.0, 70.0)
-/// Fills a yard that starts out as zeros.
-pub fn open_yard(mut y: Yard) {
-    let lie = survey()
+/// Fills a yard, one that starts out as zeros or one that held another land.
+pub fn open_yard(mut y: Yard, map: i32) {
+    y.map = map
+    y.from = vec3(NEVER)
+    y.watched = false
+    let lie = survey(map)
     let mut all: Vec<Stand> = Vec.new()
-    settle(lie, mut all)
+    settle(map, lie, mut all)
     y.stand_n = 0
     for kind in 0..PROPS {
         for i in 0usize..all.len() { let g = all[i]
@@ -52,7 +59,7 @@ pub fn open_yard(mut y: Yard) {
         y.stand[k + 1usize] = vec4(sine(g.yaw), cosine(g.yaw), kind.to_f32(), hash1(i.to_i32(), 3u32))
         y.stand_n += 1 } }
     let mut small: Vec<Sprig> = Vec.new()
-    grow(lie, all, mut small)
+    grow(map, lie, all, mut small)
     y.sprig_n = 0
     for kind in 0..FLORAS {
         for i in 0usize..small.len() { let g = small[i]
@@ -74,13 +81,19 @@ pub fn stir(mut y: Yard, land: [f32; 9216], dt: f32) {
     y.watched = true
 }
 /// How far each kind of prop reaches to the sides and up, at size 1.
+pub fn extent(map: i32, kind: i32) -> vec2 { let k = kind.to_usize()
+    match map { 1 => CROWN_EXTENT[k], 2 => PALE_EXTENT[k], _ => EXTENT[k] } }
 pub const EXTENT: [vec2; 40] = [vec2(1.26, 1.16), vec2(1.14, 1.22), vec2(1.33, 1.31), vec2(1.16, 0.67), vec2(1.89, 2.27), vec2(0.72, 0.57), vec2(0.98, 2.91), vec2(1.00, 1.73),
     vec2(1.02, 2.91), vec2(1.03, 2.90), vec2(1.75, 1.34), vec2(1.76, 1.33), vec2(1.76, 1.33), vec2(0.89, 2.17), vec2(0.89, 3.39), vec2(0.89, 3.19),
     vec2(0.88, 2.46), vec2(0.90, 2.33), vec2(1.39, 0.78), vec2(2.26, 4.49), vec2(1.38, 3.20), vec2(2.09, 2.41), vec2(1.74, 3.03), vec2(1.86, 4.17),
     vec2(1.00, 3.93), vec2(0.99, 3.18), vec2(2.09, 4.40), vec2(2.02, 3.59), vec2(1.52, 3.43), vec2(1.68, 1.14), vec2(2.05, 0.47), vec2(1.42, 2.89),
     vec2(1.72, 2.80), vec2(1.22, 1.10), vec2(0.87, 1.22), vec2(1.06, 1.31), vec2(1.28, 1.11), vec2(0.46, 1.00), vec2(0.80, 1.04), vec2(1.09, 0.54)]
+/// Small plants that never sink into the ground far off, because they are high or give light.
+fn stays(map: i32, kind: i32) -> bool { match map { 1 => crown_stays(kind), 2 => pale_stays(kind), _ => kind == REED || kind >= GLOWCAPS && kind <= SHARDLINGS } }
 /// How many triangles one prop of each kind saves with its middle level, and how many more with its far one; then the same for plants, which
 /// have no far one. The forge tests it.
+pub fn saves(map: i32, kind: i32) -> vec2 { let k = kind.to_usize()
+    match map { 1 => CROWN_SAVES[k], 2 => PALE_SAVES[k], _ => SAVES[k] } }
 pub const SAVES: [vec2; 60] = [vec2(290.0, 140.0), vec2(360.0, 370.0), vec2(390.0, 160.0), vec2(250.0, 220.0), vec2(500.0, 890.0), vec2(10.0, 30.0), vec2(440.0, 210.0), vec2(370.0, 180.0),
     vec2(40.0, 180.0), vec2(60.0, 180.0), vec2(370.0, 330.0), vec2(40.0, 110.0), vec2(40.0, 140.0), vec2(410.0, 310.0), vec2(620.0, 440.0), vec2(260.0, 310.0),
     vec2(40.0, 130.0), vec2(10.0, 80.0), vec2(360.0, 210.0), vec2(1020.0, 980.0), vec2(570.0, 400.0), vec2(2020.0, 1410.0), vec2(1200.0, 420.0), vec2(1170.0, 480.0),
@@ -92,15 +105,16 @@ pub const SAVES: [vec2; 60] = [vec2(290.0, 140.0), vec2(360.0, 370.0), vec2(390.
 const WORTH: f32 = 2400.0
 const MOST: i32 = 76
 /// Does plant `kind` throw a shadow worth drawing? The small ones and the reeds do not.
-pub fn casts(kind: i32) -> bool { kind >= CROWN && kind != FRINGE && kind != PADS && kind != REED }
+pub fn casts(map: i32, kind: i32) -> bool { match map { 1 => crown_casts(kind), 2 => pale_casts(kind), _ => kind >= LEAVES && kind != FRINGE && kind != PADS && kind != REED } }
 /// Does a middle level of plant `kind` save anything?
-pub fn thins(kind: i32) -> bool { SAVES[(40 + kind).to_usize()].x > 0.0 }
+pub fn thins(map: i32, kind: i32) -> bool { saves(map, 40 + kind).x > 0.0 }
 /// The same for props: what lies low is grounded by the shade the ground paints at a wall's foot.
-pub fn prop_casts(kind: i32) -> bool { kind >= CRAG && kind != RIVER_STONE && kind != CANDLES && kind != NEST && kind != FALLEN }
+pub fn prop_casts(map: i32, kind: i32) -> bool { match map { 1 => crown_prop_casts(kind), 2 => pale_prop_casts(kind), _ => kind >= CRAG && kind != RIVER_STONE && kind != CANDLES && kind != NEST && kind != FALLEN } }
 /// Picks what the picture needs and sends it. `land` is the match's field, -1 Dusk to +1 Dawn: plants of a side that does not hold
 /// their place are left out.
 pub fn gather(mut y: Yard, mut d: Deck, o: Outlook, land: [f32; 9216]) {
-    let mut e = edges(o)
+    let map = y.map
+    let mut e = edges(o, map)
     let moved = o.post.eye - y.from
     if dot3(moved, moved) > 0.0001 { merge_lists(mut y, e, o)
         y.from = o.post.eye }
@@ -108,8 +122,8 @@ pub fn gather(mut y: Yard, mut d: Deck, o: Outlook, land: [f32; 9216]) {
         y.flora_n[k] = 0 }
     for i in 0usize..y.stand_n.to_usize() { let a = y.stand[i * 2usize]
         let kind = y.stand[i * 2usize + 1usize].z.trunc_i32()
-        let ball = ball_of(a, kind)
-        y.mark[i] = e.lists(ball.xyz, ball.w, vec2(o.middle, o.far), prop_casts(kind))
+        let ball = ball_of(map, a, kind)
+        y.mark[i] = e.lists(ball.xyz, ball.w, vec2(o.middle, o.far), prop_casts(map, kind))
         for l in 0..4 { if on_list(y.mark[i], l) { y.prop_n[(kind * 4 + l).to_usize()] += 1 } } }
     for k in 0usize..160usize { let to = y.goes[k].to_usize()
         if to != k { y.prop_n[to] += y.prop_n[k]
@@ -126,7 +140,7 @@ pub fn gather(mut y: Yard, mut d: Deck, o: Outlook, land: [f32; 9216]) {
     let mut off = [vec2(NEVER); 20]
     let mut cast = [false; 20]
     for kind in 0..FLORAS { off[kind.to_usize()] = e.plant_off(kind, o.middle)
-        cast[kind.to_usize()] = casts(kind) }
+        cast[kind.to_usize()] = casts(map, kind) }
     for i in 0usize..y.sprig_n.to_usize() { let a = y.sprig[i * 2usize]
         let b = y.sprig[i * 2usize + 1usize]
         let kind = y.kind_of[i]
@@ -155,13 +169,13 @@ pub fn gather(mut y: Yard, mut d: Deck, o: Outlook, land: [f32; 9216]) {
     d.buffer(B_FLORA, bt, plants * 8)
 }
 /// The ball round a thing at `a`.
-fn ball_of(a: vec4, kind: i32) -> vec4 { let size = EXTENT[kind.to_usize()] * a.w
+fn ball_of(map: i32, a: vec4, kind: i32) -> vec4 { let size = extent(map, kind) * a.w
     vec4(a.x, a.y + size.y * 0.5, a.z, sqrt(size.x * size.x + size.y * size.y * 0.25)) }
 /// The lists that would save least with a level of their own go to the next finer one. What `post` sees decides.
 fn merge_lists(mut y: Yard, e: Edges, o: Outlook) {
     let mut n = [0; 320]
     for i in 0usize..y.stand_n.to_usize() { let kind = y.stand[i * 2usize + 1usize].z.trunc_i32()
-        let ball = ball_of(y.stand[i * 2usize], kind)
+        let ball = ball_of(y.map, y.stand[i * 2usize], kind)
         if o.post.sees(ball.xyz, ball.w, o.wide) { n[(kind * 4 + level_at(e.off(ball.xyz), vec2(o.middle, o.far))).to_usize()] += 1 } }
     for i in 0usize..y.sprig_n.to_usize() { let a = y.sprig[i * 2usize]
         let p = vec3(a.x, y.sprig[i * 2usize + 1usize].w, a.y)
@@ -173,7 +187,7 @@ fn merge_lists(mut y: Yard, e: Edges, o: Outlook) {
         let mut from = 0usize
         let mut to = 0usize
         for kind in 0usize..60usize { let k = kind * 4usize
-            let saves = SAVES[kind]
+            let saves = saves(y.map, kind.to_i32())
             for l in 0usize..3usize { if n[k + l] > 0 { lists += 1 } }
             for l in 1usize..3usize { let finer = if n[k + l - 1usize] > 0 { l - 1usize } else { 0usize }
                 if n[k + l] == 0 || n[k + finer] == 0 { continue }
@@ -203,7 +217,7 @@ pub fn hides(y: Yard, eye: vec3, p: vec3, r: f32) -> bool {
     let u = to * (1.0 / l)
     for i in 0usize..y.stand_n.to_usize() { if y.mark[i] & 7 == 0 { continue }
         let a = y.stand[i * 2usize]
-        let size = EXTENT[y.stand[i * 2usize + 1usize].z.trunc_i32().to_usize()] * a.w
+        let size = extent(y.map, y.stand[i * 2usize + 1usize].z.trunc_i32()) * a.w
         let q = a.xyz + vec3(0.0, size.y * 0.5, 0.0) - p
         let far = sqrt(size.x * size.x + size.y * size.y * 0.25)
         let t = dot3(q, u)
@@ -220,12 +234,12 @@ fn land_at(land: [f32; 9216], x: f32, z: f32) -> f32 {
 @copy
 /// The level at distance `z`.
 fn level_at(z: f32, off: vec2) -> i32 { if z < off.x { 0 } else if z < off.y { 1 } else { 2 } }
-struct Edges { x: vec4, y: vec4, z: vec4, wide: f32, tall: f32, sx: vec4, sy: vec4, share: f32, back: vec3, post: Post, words: f32, far: f32 }
+struct Edges { map: i32, x: vec4, y: vec4, z: vec4, wide: f32, tall: f32, sx: vec4, sy: vec4, share: f32, back: vec3, post: Post, words: f32, far: f32 }
 fn row(m: [f32; 16], i: usize) -> vec4 { vec4(m[i], m[i + 4usize], m[i + 8usize], m[i + 12usize]) }
-fn edges(o: Outlook) -> Edges {
+fn edges(o: Outlook, map: i32) -> Edges {
     let x = row(o.view, 0usize)
     let y = row(o.view, 1usize)
-    Edges { x: x, y: y, z: row(o.view, 3usize), wide: sqrt(dot3(x.xyz, x.xyz) + 1.0), tall: sqrt(dot3(y.xyz, y.xyz) + 1.0),
+    Edges { map: map, x: x, y: y, z: row(o.view, 3usize), wide: sqrt(dot3(x.xyz, x.xyz) + 1.0), tall: sqrt(dot3(y.xyz, y.xyz) + 1.0),
         sx: row(o.shade, 0usize), sy: row(o.shade, 1usize), share: 0.5 / o.reach, back: o.key * (1.0 / o.key.y), post: o.post, words: o.post.words - o.wide, far: o.far } }
 fn over(r: vec4, p: vec3) -> f32 { r.x * p.x + r.y * p.y + r.z * p.z + r.w }
 impl Edges {
@@ -244,8 +258,8 @@ impl Edges {
     /// all of this from being copied for each of thousands of plants.
     fn lists(mut self, p: vec3, r: f32, off: vec2, casts: bool) -> i32 {
         (if self.sees(p, r) { 1 << level_at(self.off(p), off).to_u32() } else { 0 }) + if casts && self.lights(p, r) { 8 } else { 0 } }
-    fn plant_off(self, kind: i32, middle: f32) -> vec2 { vec2(if !thins(kind) { NEVER } else if casts(kind) { self.far } else { middle }, NEVER) }
+    fn plant_off(self, kind: i32, middle: f32) -> vec2 { vec2(if !thins(self.map, kind) { NEVER } else if casts(self.map, kind) { self.far } else { middle }, NEVER) }
     /// How far a plant has sunk: 0 not at all, 1 gone. Only the small ones without a light do.
     fn sunk(self, p: vec3, kind: i32) -> f32 {
-        if self.far == NEVER || casts(kind) || kind == REED || kind >= GLOWCAPS && kind <= SHARDLINGS { 0.0 } else { sat((self.off(p) - SINK.x) / (SINK.y - SINK.x)) } }
+        if self.far == NEVER || casts(self.map, kind) || stays(self.map, kind) { 0.0 } else { sat((self.off(p) - SINK.x) / (SINK.y - SINK.x)) } }
 }

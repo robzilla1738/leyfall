@@ -1,6 +1,7 @@
 //! Built as its own small program and run in the browser's background workers: makes every model and picture once, at the start.
 use kit.*
 use wire.*
+use field.{VALE}
 use sculpt.*
 use cast.{model as creature}
 use land.{model as scenery, PROPS, FLORAS}
@@ -13,18 +14,26 @@ pub mod letters
 pub mod signs
 pub mod sprites
 pub mod ground
+pub mod ashes
+pub mod snows
 pub mod leaves
 pub mod levels
 
-/// Makes model `mesh`. Fills corners (eight words each) and indices, and answers in `told`: corner count, index count.
+/// A job says what to make: a model by its number, a picture as `1000 + id`. What belongs to a land differs from land to land, and
+/// `10000 * land` is added to it; the land takes the place of the one before it.
+const OF_LAND: i32 = 10000
+
+/// Makes model `job`. Fills corners (eight words each) and indices, and answers in `told`: corner count, index count.
 /// Too big for the room given: both are zero, and the third number is 1. Then how many of the indices make the whole model at its finest,
 /// how many pieces there are (see wire), where each begins, and where the last ends.
 @export("model")
-pub fn model(mesh: i32, mut corners: [u32], mut indices: [u32], mut told: [i32]) {
+pub fn model(job: i32, mut corners: [u32], mut indices: [u32], mut told: [i32]) {
+    let map = job / OF_LAND
+    let mesh = job % OF_LAND
     let mut s = shape()
-    if mesh == MESH_SWATCH { swatch.model(mut s) } else if mesh < 56 || mesh >= LATER && mesh < LATER_END { creature(mesh, mut s) } else if mesh < 64 || mesh > MESH_WATER && mesh < mesh_prop(0) { shapes.model(mesh, mut s) } else { scenery(mesh, mut s) }
+    if mesh == MESH_SWATCH { swatch.model(mut s) } else if mesh < 56 || mesh >= LATER && mesh < LATER_END { creature(mesh, mut s) } else if mesh < 64 || mesh > MESH_WATER && mesh < mesh_prop(0) { shapes.model(mesh, mut s) } else { scenery(map, mesh, mut s) }
     let mut cuts: Vec<i32> = Vec.new()
-    levels.cut(mesh, mut s, mut cuts)
+    levels.cut(map, mesh, mut s, mut cuts)
     for i in 0usize..5usize { told[i] = 0 }
     if s.corners.len() > corners.len() || s.indices.len() > indices.len() { told[2usize] = 1
         return }
@@ -36,21 +45,29 @@ pub fn model(mesh: i32, mut corners: [u32], mut indices: [u32], mut told: [i32])
     told[4usize] = max(cuts.len().to_i32() - 1, 0)
     for i in 0usize..cuts.len() { told[5usize + i] = cuts[i] }
 }
-/// Paints texture `id` into `words`. Answers in `told`: format, width, height, levels, traits.
+/// Paints texture `job` into `words`. Answers in `told`: format, width, height, levels, traits.
 @export("picture")
-pub fn picture(id: i32, mut words: [u32], mut told: [i32]) {
+pub fn picture(job: i32, mut words: [u32], mut told: [i32]) {
+    let map = job / OF_LAND
+    let id = job % OF_LAND
     let a = match id { 4 => pigment.about(), 5 => letters.about(), 6 => signs.about(), 7 => sprites.about(), 8 => ground.about(), 16 => ground.turf_about(), 17 => ground.paving_about(), 18 => ground.veil_about(), 19 => leaves.about(), _ => ground.chart_about() }
     for i in 0usize..5usize { told[i] = a[i] }
-    match id { 4 => pigment.paint(mut words), 5 => letters.paint(mut words), 6 => signs.paint(mut words), 7 => sprites.paint(mut words), 8 => ground.paint(mut words), 16 => ground.turf(mut words), 17 => ground.paving(mut words), 18 => ground.veil(mut words), 19 => leaves.paint(mut words), _ => ground.chart(mut words) }
+    match id { 4 => pigment.paint(mut words), 5 => letters.paint(mut words), 6 => signs.paint(mut words), 7 => sprites.paint(mut words), 8 => ground.paint(map, mut words), 16 => turf(map, mut words), 17 => paving(map, mut words), 18 => veil(map, mut words), 19 => leaves.paint(mut words), _ => chart(map, mut words) }
 }
-/// The work list: models by their number, pictures as `1000 + id`. Returns how many there are. Workers take from the end, so what takes
-/// longest comes last: then they all finish at about the same time.
+/// What only a land has: `ground` for the Veilwood, `ashes` for the Cinder Crown, `snows` for the Pale Reach. All answer to the same `about`.
+fn turf(map: i32, mut words: [u32]) { match map { 1 => ashes.turf(mut words), 2 => snows.turf(mut words), _ => ground.turf(mut words) } }
+fn paving(map: i32, mut words: [u32]) { match map { 1 => ashes.paving(mut words), 2 => snows.paving(mut words), _ => ground.paving(mut words) } }
+fn veil(map: i32, mut words: [u32]) { match map { 1 => ashes.veil(mut words), 2 => snows.veil(mut words), _ => ground.veil(mut words) } }
+fn chart(map: i32, mut words: [u32]) { match map { 1 => ashes.chart(mut words), 2 => snows.chart(mut words), _ => ground.chart(VALE, mut words) } }
+/// The work list for land `map`: with `all` everything there is, without it only what differs from land to land. Returns how many jobs there
+/// are. Workers take from the end, so what takes longest comes last: then they all finish at about the same time.
 @export("jobs")
-pub fn jobs(mut list: [i32]) -> i32 {
+pub fn jobs(map: i32, all: i32, mut list: [i32]) -> i32 {
     let mut n = 0usize
-    for part in [[mesh_flora(0), FLORAS], [mesh_prop(0), PROPS], [55, 15], [10, 43], [LATER, (CHAMPS_MADE - 10) * 3], [0, 10], [1000 + X_TURF, X_SPRAY + 1 - X_TURF], [1004, 7]] {
-        for k in part[0]..part[0] + part[1] { if k == 1000 + X_FACES { continue }
-            list[n] = k
+    for part in [[mesh_flora(0), FLORAS, 1], [mesh_prop(0), PROPS, 1], [55, MESH_GROUND - 55, 0], [MESH_WATER + 1, 4, 0], [MESH_GROUND, 2, 1], [10, 43, 0], [LATER, (CHAMPS_MADE - 10) * 3, 0], [0, 10, 0],
+        [1000 + X_TURF, 3, 1], [1000 + X_SPRAY, 1, 0], [1004, 4, 0], [1000 + X_GROUND, 1, 1], [1000 + X_CHART, 1, 1]] {
+        if all == 0 && part[2] == 0 { continue }
+        for k in part[0]..part[0] + part[1] { list[n] = k + if part[2] == 1 { map * OF_LAND } else { 0 }
             n += 1usize } }
     n.to_i32()
 }

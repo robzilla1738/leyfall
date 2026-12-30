@@ -1,9 +1,10 @@
-//! Where the ley lines run: under each lane one, wandering and forking, from Heartwell to Heartwell.
+//! Where the ley lines run: under each lane one, wandering and forking, from Heartwell to Heartwell. In the later lands they follow `field.road`.
 use kit.*
 use field.*
 
 /// The three lines as corners of a road. Line 0 is the top lane, 1 mid, 2 the bottom lane.
-fn bend(line: i32, i: i32) -> vec2 {
+fn bend(map: i32, line: i32, i: i32) -> vec2 {
+    if map != VALE { return if i == 0 { HEART } else if i == 5 { half_turn(HEART) } else { road(map, 0, line, i) } }
     match line {
         0 => match i { 0 => vec2(-46.0, 46.0), 1 => vec2(-45.5, 36.0), 2 => vec2(-45.5, -37.0), 3 => vec2(-37.0, -45.5), 4 => vec2(36.0, -45.5), _ => vec2(46.0, -46.0) },
         1 => match i { 0 => vec2(-46.0, 46.0), 1 => vec2(-30.0, 30.0), 2 => vec2(-10.0, 10.0), 3 => vec2(10.0, -10.0), 4 => vec2(30.0, -30.0), _ => vec2(46.0, -46.0) },
@@ -11,14 +12,15 @@ fn bend(line: i32, i: i32) -> vec2 {
     }
 }
 /// Distance from `p` to the nearest crack that carries ley light, in units, never more than `3`.
-pub fn ley(p: vec2) -> f32 {
+pub fn ley(map: i32, p: vec2) -> f32 {
     let w = vec2(noise2(p.x * 0.16, p.y * 0.16, 311u32) + 0.4 * noise2(p.x * 0.7, p.y * 0.7, 313u32) - 0.7,
         noise2(p.x * 0.16 + 50.0, p.y * 0.16, 317u32) + 0.4 * noise2(p.x * 0.7, p.y * 0.7 + 50.0, 319u32) - 0.7)
     let q = p + w * 3.4
     let mut d = 3.0
-    for line in 0..3 { for i in 0..5 {
-        let a = bend(line, i)
-        let b = bend(line, i + 1)
+    for line in 0..3 { if !lane_there(map, line) { continue }
+        for i in 0..5 {
+        let a = bend(map, line, i)
+        let b = bend(map, line, i + 1)
         if seg_dist(p, a, b) > 9.0 { continue }
         d = min(d, seg_dist(q, a, b))
         // forks leave the line every few steps, alternating sides, and thin out

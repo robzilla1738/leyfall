@@ -55,12 +55,12 @@ fn wood(p: vec2) -> f32 { layers(p.x * 0.075 + 20.0, p.y * 0.075 + 3.0, 2, 801u3
 
 const BINS: i32 = 80
 /// `field.open` measured once on a grid of half units, read back smoothly: placing asks for it very often.
-pub fn survey() -> Vec<f32> { let mut g: Vec<f32> = Vec.new()
-    for j in 0..321 { for i in 0..321 { g.push(open(vec2(i.to_f32() * 0.5 - 80.0, j.to_f32() * 0.5 - 80.0))) } }
+pub fn survey(map: i32) -> Vec<f32> { let mut g: Vec<f32> = Vec.new()
+    for j in 0..321 { for i in 0..321 { g.push(open(map, vec2(i.to_f32() * 0.5 - 80.0, j.to_f32() * 0.5 - 80.0))) } }
     g }
 /// The lie of the land, which ground is taken already, and the dice.
-pub struct Plot { lie: Vec<f32>, taken: Vec<vec3>, next: Vec<i32>, head: Vec<i32>, pub dice: Dice }
-pub fn plot(lie: Vec<f32>, seed: u32) -> Plot { let mut t = Plot { lie: lie.clone(), taken: Vec.new(), next: Vec.new(), head: Vec.new(), dice: dice(seed) }
+pub struct Plot { pub map: i32, lie: Vec<f32>, taken: Vec<vec3>, next: Vec<i32>, head: Vec<i32>, pub dice: Dice }
+pub fn plot(map: i32, lie: Vec<f32>, seed: u32) -> Plot { let mut t = Plot { map: map, lie: lie.clone(), taken: Vec.new(), next: Vec.new(), head: Vec.new(), dice: dice(seed) }
     for i in 0..BINS * BINS { t.head.push(-1) }
     t }
 fn bin(v: f32) -> i32 { clamp((v + 80.0) * 0.5, 0.0, 79.0).trunc_i32() }
@@ -89,10 +89,10 @@ impl Plot {
         true
     }
     /// The same for a whole tree of `size`, whose crown also reaches north of its foot.
-    fn crown_leaves_sight(self, p: vec2, base: f32, size: f32) -> bool {
+    pub fn crown_leaves_sight(self, p: vec2, base: f32, size: f32) -> bool {
         self.leaves_sight(p, base, 5.1 * size, 1.6 * size) && self.leaves_sight(p - vec2(0.0, 1.9 * size), base, 4.2 * size, 1.9 * size) }
     /// Walks from `c` along `a` until the ground ends, and `past` further.
-    fn brink(self, c: vec2, a: f32, past: f32) -> vec2 { let d = from_heading(a)
+    pub fn brink(self, c: vec2, a: f32, past: f32) -> vec2 { let d = from_heading(a)
         let mut r = 1.0
         while r < 12.0 && self.open(c + d * r) > 0.0 { r += 0.2 }
         c + d * (r + past) }
@@ -110,14 +110,13 @@ impl Plot {
         self.head[b] = self.taken.len().to_i32()
         self.taken.push(vec3(p.x, p.y, r)) }
     /// Puts `kind` at `p`, `sunk` into the ground, turned `yaw`, and claims a round of `r`.
-    fn put(mut self, mut out: Vec<Stand>, kind: i32, p: vec2, yaw: f32, size: f32, sunk: f32, r: f32) {
-        out.push(Stand { kind: kind, at: vec3(p.x, rise(p) - sunk, p.y), yaw: yaw, size: size })
+    pub fn put(mut self, mut out: Vec<Stand>, kind: i32, p: vec2, yaw: f32, size: f32, sunk: f32, r: f32) {
+        out.push(Stand { kind: kind, at: vec3(p.x, rise(self.map, p) - sunk, p.y), yaw: yaw, size: size })
         if r > 0.0 { self.claim(p, r) } }
 }
-/// All stones, trunks and ruins. The view draws them grouped by kind.
-pub fn stands(mut out: Vec<Stand>) { settle(survey(), mut out) }
-pub fn settle(lie: Vec<f32>, mut out: Vec<Stand>) {
-    let mut t = plot(lie, 4021u32)
+/// All stones, trunks and ruins of the Veilwood.
+pub fn settle_vale(lie: Vec<f32>, mut out: Vec<Stand>) {
+    let mut t = plot(VALE, lie, 4021u32)
     landmarks(mut t, mut out)
     camps(mut t, mut out)
     homes(mut t, mut out)
@@ -125,9 +124,9 @@ pub fn settle(lie: Vec<f32>, mut out: Vec<Stand>) {
     inside(mut t, mut out)
     rim(mut t, mut out)
     let mut wet_ones: Vec<Stone> = Vec.new()
-    stones(mut wet_ones)
+    stones(VALE, mut wet_ones)
     for i in 0usize..wet_ones.len() { let k = wet_ones[i]
-        out.push(Stand { kind: RIVER_STONE, at: vec3(k.at.x, WATERLINE - 0.02, k.at.y), yaw: k.r * 40.0, size: k.r }) }
+        out.push(Stand { kind: RIVER_STONE, at: vec3(k.at.x, waterline(VALE) - 0.02, k.at.y), yaw: k.r * 40.0, size: k.r }) }
 }
 /// Hand-placed, one or two in every view: the pieces of the colossal king, arches, great trees.
 fn landmarks(mut t: Plot, mut out: Vec<Stand>) {
@@ -155,12 +154,13 @@ fn hollow(mut t: Plot, mut out: Vec<Stand>) {
         let kind = g.x.trunc_i32()
         let high = if kind == DEAD_TREE { 2.9 } else { 0.9 }
         let mut size = g.w
-        while size > 0.5 && !t.leaves_sight(p, rise(p) - height(p), high * size - 0.4, 0.4) { size -= 0.08 }
+        while size > 0.5 && !t.leaves_sight(p, rise(t.map, p) - height(t.map, p), high * size - 0.4, 0.4) { size -= 0.08 }
         t.put(mut out, kind, p, hash1(i.to_i32(), 5u32) - 0.5, size, 0.12, if kind == DEAD_TREE { 1.0 } else { 0.7 } * size) }
 }
-fn camps(mut t: Plot, mut out: Vec<Stand>) {
+pub fn camps(mut t: Plot, mut out: Vec<Stand>) {
     hollow(mut t, mut out)
-    for i in 0..CAMPS { let c = camp(i)
+    for i in 0..CAMPS { if !camp_there(t.map, i) { continue }
+        let c = camp(t.map, i)
         let beast = camp_beast(i)
         let n = match beast { 4 => 11, 5 => 0, _ => 7 }
         for k in 0..n { let a = (k.to_f32() + t.dice.span(-0.25, 0.25)) / n.to_f32() * TAU + 0.4
@@ -182,12 +182,12 @@ fn camps(mut t: Plot, mut out: Vec<Stand>) {
             if !t.leaves_sight(p, 0.0, high * size - 0.5, 0.4) { continue }
             let r = match kind { COLUMN_WYRM => 0.8, SCORCH => 1.1, _ => 0.8 } * size
             if !t.free(p, r * 0.7) { continue }
-            let sunk = if beast == 4 { max(rise(p) - height(p) - 0.2, 0.0) } else { max(rise(p) - height(p) - 0.35, 0.0) }
+            let sunk = if beast == 4 { max(rise(t.map, p) - height(t.map, p) - 0.2, 0.0) } else { max(rise(t.map, p) - height(t.map, p) - 0.35, 0.0) }
             let yaw = if kind == COLUMN_WYRM { t.dice.span(-0.6, 0.6) } else { heading(c - p) * 0.35 }
             t.put(mut out, kind, p, yaw, size, sunk, r) } }
 }
 /// The walls of the two homes: a row of sun gates and gilded columns behind Dawn's, of moon claws and slate behind Dusk's.
-fn homes(mut t: Plot, mut out: Vec<Stand>) {
+pub fn homes(mut t: Plot, mut out: Vec<Stand>) {
     for team in 0..2 { let gate = if team == 0 { SUN_GATE } else { MOON_CLAW }
         let post = if team == 0 { COLUMN_SUN } else { COLUMN_MOON }
         let out_of = if team == 0 { 1.0 } else { -1.0 }
@@ -196,7 +196,7 @@ fn homes(mut t: Plot, mut out: Vec<Stand>) {
             // side walls stand close, those toward the camera further back so they hide nobody
             let p = if wall == 0 { vec2((0.0 - 59.3) * out_of, u) } else { vec2(0.0 - u, (if team == 0 { 61.8 } else { 59.4 }) * out_of) }
             let mut size = if kind == gate { 1.25 } else { 1.12 }
-            while size > 0.5 && !t.leaves_sight(p, rise(p) - height(p), 3.7 * size, 0.7) { size -= 0.1 }
+            while size > 0.5 && !t.leaves_sight(p, rise(t.map, p) - height(t.map, p), 3.7 * size, 0.7) { size -= 0.1 }
             if size > 0.5 && t.free(p, 0.8) {
                 let yaw = t.dice.span(-0.08, 0.08)
                 t.put(mut out, kind, p, yaw, size, 0.3, 1.0) } } }
@@ -206,10 +206,10 @@ fn homes(mut t: Plot, mut out: Vec<Stand>) {
             let p = t.brink(heart, a, 1.0)
             if dist(p, heart) > 15.2 || t.open(p) > -0.7 || k % 3 != 1 { continue }
             let mut size = 1.1
-            while size > 0.5 && !t.leaves_sight(p, rise(p) - height(p), 3.6 * size, 0.6) { size -= 0.1 }
+            while size > 0.5 && !t.leaves_sight(p, rise(t.map, p) - height(t.map, p), 3.6 * size, 0.6) { size -= 0.1 }
             if size > 0.5 && t.free(p, 0.9) { t.put(mut out, if k % 2 == 0 { gate } else { post }, p, 0.0, size, 0.3, 1.0) } } }
 }
-fn edges(mut t: Plot, mut out: Vec<Stand>) {
+pub fn edges(mut t: Plot, mut out: Vec<Stand>) {
     course(mut t, mut out)
     // gaps are closed with smaller stones
     for j in 0..232 { for i in 0..232 {
@@ -221,11 +221,11 @@ fn edges(mut t: Plot, mut out: Vec<Stand>) {
         let size = t.dice.span(0.42, 0.62)
         if abs(t.open(p) + 0.30) > 0.2 || !t.free(p, 0.72 * size) || t.dice.luck(0.25) { continue }
         let yaw = heading(n) + t.dice.span(-0.3, 0.3)
-        out.push(Stand { kind: EDGE + t.dice.below(4), at: vec3(p.x, height(p) - 0.05, p.y), yaw: yaw, size: size })
+        out.push(Stand { kind: EDGE + t.dice.below(4), at: vec3(p.x, height(t.map, p) - 0.05, p.y), yaw: yaw, size: size })
         t.claim(p, 0.72 * size) } }
 }
 /// The main course of stones, walls and roots along every edge.
-fn course(mut t: Plot, mut out: Vec<Stand>) {
+pub fn course(mut t: Plot, mut out: Vec<Stand>) {
     for j in 0..232 { for i in 0..232 {
         let mut p = vec2(i.to_f32() * 0.5 - 57.75 + t.dice.span(-0.2, 0.2), j.to_f32() * 0.5 - 57.75 + t.dice.span(-0.2, 0.2))
         let o = t.open(p)
@@ -233,12 +233,12 @@ fn course(mut t: Plot, mut out: Vec<Stand>) {
         let n = t.outward(p)
         p = p + n * (-0.42 - o)
         if abs(t.open(p) + 0.42) > 0.2 { continue }
-        let room = headroom(p)
+        let room = headroom(t.map, p)
         let side_of = home(p)
         let w = wood(p) + t.dice.span(-0.12, 0.12)
         let mut size = t.dice.span(0.82, 1.12)
         let kind = if side_of > 0 && t.dice.luck(0.72) { if side_of == 1 { WALL_SUN } else { WALL_MOON } }
-            else if river(p) < 8.0 { if t.dice.luck(0.7) { EDGE + t.dice.below(4) } else { ROOT + t.dice.below(2) } }
+            else if river(t.map, p) < 8.0 { if t.dice.luck(0.7) { EDGE + t.dice.below(4) } else { ROOT + t.dice.below(2) } }
             else if w > 0.53 { if t.dice.luck(0.58) { ROOT + t.dice.below(2) } else { EDGE + t.dice.below(4) } }
             else if w < 0.45 { if t.dice.luck(0.55) { WALL } else if t.dice.luck(0.3) { FALLEN } else { EDGE + t.dice.below(4) } }
             else { EDGE + t.dice.below(4) }
@@ -248,10 +248,10 @@ fn course(mut t: Plot, mut out: Vec<Stand>) {
             sunk = max(high * size - max(room, 0.55), 0.12) }
         let r = 0.80 * size
         if !t.free(p, r) { continue }
-        out.push(Stand { kind: kind, at: vec3(p.x, height(p) - sunk, p.y), yaw: heading(n) + t.dice.span(-0.22, 0.22), size: size })
+        out.push(Stand { kind: kind, at: vec3(p.x, height(t.map, p) - sunk, p.y), yaw: heading(n) + t.dice.span(-0.22, 0.22), size: size })
         t.claim(p, r) } }
 }
-fn inside(mut t: Plot, mut out: Vec<Stand>) {
+pub fn inside(mut t: Plot, mut out: Vec<Stand>) {
     // trees first: they need the most room
     for k in 0..5200 { let p = vec2(t.dice.span(-57.0, 57.0), t.dice.span(-57.0, 57.0))
         let deep = 0.0 - t.open(p)
@@ -261,7 +261,7 @@ fn inside(mut t: Plot, mut out: Vec<Stand>) {
         if w < 0.40 && side_of == 0 { continue }
         let mut size = t.dice.span(0.72, 1.12)
         let kind = if side_of > 0 { TRUNK + 2 } else { TRUNK + t.dice.below(3) }
-        let base = rise(p) - height(p)
+        let base = rise(t.map, p) - height(t.map, p)
         while size > 0.5 && !t.crown_leaves_sight(p, base, size) { size -= 0.1 }
         if size < 0.55 || !t.free(p, 1.35 * size) { continue }
         let yaw = t.dice.span(-1.2, 1.2)
@@ -283,7 +283,7 @@ fn inside(mut t: Plot, mut out: Vec<Stand>) {
         let high = match kind { MUSHROOMS => 2.8, CRAG => 2.5, MENHIR => 2.9, MENHIR_BROKEN => 1.7, MENHIR_SUN => 2.9, MENHIR_MOON => 2.9, COLUMN => 3.4, COLUMN_BROKEN => 2.3, COLUMN_SUN => 3.2, COLUMN_MOON => 2.6, ADRIFT => 3.4, _ => 1.4 }
         let wide = match kind { CRAG => 1.3, MUSHROOMS => 1.05, ADRIFT => 1.1, TANGLE => 1.3, WALL_SUN => 1.4, _ => 0.75 }
         let mut size = t.dice.span(0.75, 1.2)
-        let base = rise(p) - height(p)
+        let base = rise(t.map, p) - height(t.map, p)
         while size > 0.4 && !t.leaves_sight(p, base, high * size, wide * 0.6 * size) { size -= 0.12 }
         if size < 0.5 || deep < wide * size * 0.8 || !t.free(p, wide * size) { continue }
         // some standing stones show their blank side
@@ -292,38 +292,17 @@ fn inside(mut t: Plot, mut out: Vec<Stand>) {
         t.put(mut out, kind, p, yaw, size, 0.15, wide * size * 1.1) }
 }
 /// The ring of forest and ruin beyond the last wall.
-fn rim(mut t: Plot, mut out: Vec<Stand>) {
+pub fn rim(mut t: Plot, mut out: Vec<Stand>) {
     for k in 0..2600 { let p = vec2(t.dice.span(-73.0, 73.0), t.dice.span(-70.0, 72.0))
         let far = max(abs(p.x), abs(p.y))
         if far < 57.5 { continue }
         let luck = t.dice.unit()
         let kind = if luck < 0.74 { TRUNK + t.dice.below(3) } else if luck < 0.86 { CRAG } else if luck < 0.94 { COLUMN } else { MENHIR }
         let mut size = t.dice.span(1.0, 1.35) + max(far - 60.0, 0.0) * 0.045
-        let base = max(rise(p) - height(p), 0.0)
+        let base = max(rise(t.map, p) - height(t.map, p), 0.0)
         while size > 0.5 && !(if kind >= TRUNK { t.crown_leaves_sight(p, base, size) } else { t.leaves_sight(p, base, 3.2 * size, 1.2 * size) }) { size -= 0.12 }
         let r = if kind >= TRUNK { 1.55 } else { 1.2 } * size
         if size < 0.55 || !t.free(p, r) { continue }
         let yaw = t.dice.span(-0.8, 0.8)
         t.put(mut out, kind, p, yaw, size, 0.2, r) }
-}
-
-test "nothing solid stands on open ground, and it is not too many" {
-    let mut all: Vec<Stand> = Vec.new()
-    stands(mut all)
-    let mut n = [0; 40]
-    for i in 0usize..all.len() { let a = all[i]
-        n[a.kind.to_usize()] += 1
-        if a.kind != RIVER_STONE { assert open(vec2(a.at.x, a.at.z)) < 0.3 } }
-    println("{all.len()} stands")
-    for i in 0..40 { println("  {i}: {n[i.to_usize()]}") }
-    assert all.len() < 2600usize
-}
-test "no tree hides who walks behind it" {
-    let mut all: Vec<Stand> = Vec.new()
-    stands(mut all)
-    for i in 0usize..all.len() { let a = all[i]
-        if a.kind < TRUNK || a.kind > TRUNK + 2 { continue }
-        for k in 0..12 { let o = from_heading(k.to_f32() / 12.0 * TAU) * (2.0 * a.size)
-            let up = a.at.y - height(vec2(a.at.x, a.at.z)) + 4.1 * a.size
-            assert open(vec2(a.at.x + o.x, a.at.z + o.y - 0.7 * up)) < 1.2 } }
 }

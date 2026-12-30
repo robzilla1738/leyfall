@@ -26,9 +26,9 @@ pub const GLOWCAPS: i32 = 8
 pub const STARFLOWERS: i32 = 9
 pub const SHARDLINGS: i32 = 10
 // always there, in the land's colours
-pub const CROWN: i32 = 11
-pub const CROWN_SMALL: i32 = 12
-pub const CROWN_FAR: i32 = 13
+pub const LEAVES: i32 = 11
+pub const LEAVES_SMALL: i32 = 12
+pub const LEAVES_FAR: i32 = 13
 pub const REED: i32 = 14
 pub const BUSH: i32 = 15
 pub const OUTCROP: i32 = 16
@@ -40,14 +40,14 @@ pub const FLORAS: i32 = 20
 /// How far a stand keeps bushes and crystal away, at size 1.
 fn foot(kind: i32) -> f32 { if kind >= TRUNK && kind < TRUNK + 3 { 0.9 } else if kind == KING || kind == ARCH { 2.0 } else if kind == CRAG || kind == HAND || kind == ADRIFT { 1.2 } else { 0.75 } }
 /// All that grows, given the survey of the land and all that stands.
-pub fn grow(lie: Vec<f32>, all: Vec<Stand>, mut out: Vec<Sprig>) {
-    let mut t = plot(lie, 77u32)
+pub fn grow_vale(lie: Vec<f32>, all: Vec<Stand>, mut out: Vec<Sprig>) {
+    let mut t = plot(VALE, lie, 77u32)
     for i in 0usize..all.len() { let s = all[i]
         let p = vec2(s.at.x, s.at.z)
         t.claim(p, foot(s.kind) * s.size)
         if s.kind >= TRUNK && s.kind < TRUNK + 3 {
             let far = max(abs(p.x), abs(p.y)) > 62.0
-            out.push(Sprig { kind: if far { CROWN_FAR } else if s.kind == TRUNK + 2 { CROWN_SMALL } else { CROWN }, at: s.at + vec3(0.0, 3.3 * s.size, 0.0), yaw: t.dice.span(0.0, TAU), size: s.size, side: always(p), hue: t.dice.unit(), phase: t.dice.unit() }) } }
+            out.push(Sprig { kind: if far { LEAVES_FAR } else if s.kind == TRUNK + 2 { LEAVES_SMALL } else { LEAVES }, at: s.at + vec3(0.0, 3.3 * s.size, 0.0), yaw: t.dice.span(0.0, TAU), size: s.size, side: always(p), hue: t.dice.unit(), phase: t.dice.unit() }) } }
     thicket(mut t, mut out)
     foots(mut t, mut out)
     beds(mut t, mut out)
@@ -55,19 +55,19 @@ pub fn grow(lie: Vec<f32>, all: Vec<Stand>, mut out: Vec<Sprig>) {
     afloat(mut t, mut out)
 }
 /// Which colours something takes that is always there: its home's, or those of whoever holds the land.
-fn always(p: vec2) -> f32 { 3.0 + home(p).to_f32() }
-fn sow(mut t: Plot, mut out: Vec<Sprig>, kind: i32, p: vec2, y: f32, size: f32, side_of: f32) {
+pub fn always(p: vec2) -> f32 { 3.0 + home(p).to_f32() }
+pub fn sow(mut t: Plot, mut out: Vec<Sprig>, kind: i32, p: vec2, y: f32, size: f32, side_of: f32) {
     let a = t.dice.span(0.0, TAU)
     let b = t.dice.unit()
     let c = t.dice.unit()
     out.push(Sprig { kind: kind, at: vec3(p.x, y, p.y), yaw: a, size: size, side: side_of, hue: b, phase: c }) }
 /// Bushes and raw crystal on the solid ground between the trees.
-fn thicket(mut t: Plot, mut out: Vec<Sprig>) {
+pub fn thicket(mut t: Plot, mut out: Vec<Sprig>) {
     for k in 0..9000 { let p = vec2(t.dice.span(-62.0, 62.0), t.dice.span(-62.0, 62.0))
         let deep = 0.0 - t.open(p)
         if deep < 0.45 { continue }
         let gems = layers(p.x * 0.11 + 7.0, p.y * 0.11 + 31.0, 2, 811u32)
-        let base = rise(p) - height(p)
+        let base = rise(t.map, p) - height(t.map, p)
         let mut size = min(t.dice.span(0.75, 1.25), 0.45 + 0.5 * deep)
         let kind = if gems > 0.60 { if t.dice.luck(0.45) { OUTCROP } else { SHARDS } } else { BUSH }
         let high = match kind { OUTCROP => 2.3, SHARDS => 1.0, _ => 0.75 }
@@ -75,10 +75,11 @@ fn thicket(mut t: Plot, mut out: Vec<Sprig>) {
         while size > 0.4 && !t.leaves_sight(p, base, high * size, wide * size) { size -= 0.12 }
         if size < 0.5 || deep < wide * size * 0.7 || !t.free(p, wide * size * 0.85) { continue }
         t.claim(p, wide * size * 0.85)
-        sow(mut t, mut out, kind, p, rise(p) - 0.05, size, always(p)) }
+        let y = rise(t.map, p) - 0.05
+        sow(mut t, mut out, kind, p, y, size, always(p)) }
 }
 /// Low growth along the foot of every wall.
-fn foots(mut t: Plot, mut out: Vec<Sprig>) {
+pub fn foots(mut t: Plot, mut out: Vec<Sprig>) {
     for j in 0..290 { for i in 0..290 { if !t.dice.luck(0.42) { continue }
         let p = vec2(i.to_f32() * 0.4 - 57.8 + t.dice.span(-0.2, 0.2), j.to_f32() * 0.4 - 57.8 + t.dice.span(-0.2, 0.2))
         let o = t.open(p)
@@ -86,28 +87,29 @@ fn foots(mut t: Plot, mut out: Vec<Sprig>) {
         let n = t.outward(p)
         let h = heading(n) + t.dice.span(-0.4, 0.4)
         let size = t.dice.span(0.7, 1.15)
-        out.push(Sprig { kind: FRINGE, at: vec3(p.x, height(p) - 0.02, p.y), yaw: h, size: size, side: always(p), hue: t.dice.unit(), phase: t.dice.unit() }) } }
+        out.push(Sprig { kind: FRINGE, at: vec3(p.x, height(t.map, p) - 0.02, p.y), yaw: h, size: size, side: always(p), hue: t.dice.unit(), phase: t.dice.unit() }) } }
 }
-fn beds(mut t: Plot, mut out: Vec<Sprig>) {
+pub fn beds(mut t: Plot, mut out: Vec<Sprig>) {
     for j in 0..300 { for i in 0..300 {
         let p = vec2(i.to_f32() * 0.4 - 60.0 + t.dice.span(-0.17, 0.17), j.to_f32() * 0.4 - 60.0 + t.dice.span(-0.17, 0.17))
-        if reeds(p) == 0 || t.open(p) < 0.1 { continue }
+        if reeds(t.map, p) == 0 || t.open(p) < 0.1 { continue }
         let size = t.dice.span(0.82, 1.12)
-        sow(mut t, mut out, REED, p, height(p) - 0.03, size, 3.0) } }
+        let y = height(t.map, p) - 0.03
+        sow(mut t, mut out, REED, p, y, size, 3.0) } }
 }
 /// The three families of small plants, all in the same places: whoever holds the land decides which are up.
-fn open_ground(mut t: Plot, mut out: Vec<Sprig>) {
+pub fn open_ground(mut t: Plot, mut out: Vec<Sprig>) {
     for k in 0..30000 { let p = vec2(t.dice.span(-58.0, 58.0), t.dice.span(-58.0, 58.0))
         let o = t.open(p)
-        if o < 0.22 && o > -0.75 || river(p) < 5.0 || reeds(p) > 0 || o < 0.0 && !t.free(p, 0.12) { continue }
+        if o < 0.22 && o > -0.75 || river(t.map, p) < 5.0 || reeds(t.map, p) > 0 || o < 0.0 && !t.free(p, 0.12) { continue }
         if dist(p, HEART) < 9.6 || dist(half_turn(p), HEART) < 9.6 { continue }
-        let wear = if o > 0.0 { lane_wear(p) } else { 0.0 }
+        let wear = if o > 0.0 { lane_wear(t.map, p) } else { 0.0 }
         // thick by the walls and in drifts, thin in the open, next to nothing where feet have worn the ground
         let drift = layers(p.x * 0.22 + 50.0, p.y * 0.22, 3, 821u32)
         let much = (0.16 + 0.75 * ramp(2.6, 0.3, abs(o)) + 0.8 * ramp(0.50, 0.68, drift)) * (1.0 - 0.93 * ramp(0.15, 0.6, wear))
         if !t.dice.luck(much * 0.62) { continue }
         let sort = layers(p.x * 0.35, p.y * 0.35 + 90.0, 2, 822u32) + t.dice.span(-0.08, 0.08)
-        let y = rise(p) - 0.02
+        let y = rise(t.map, p) - 0.02
         let size = t.dice.span(0.8, 1.2)
         let family = t.dice.below(5)
         if family == 0 { sow(mut t, mut out, if sort > 0.58 { CLOVER } else if sort < 0.42 { FERN } else { TUFT }, p, y, size, 0.0) }
@@ -115,25 +117,10 @@ fn open_ground(mut t: Plot, mut out: Vec<Sprig>) {
         else { sow(mut t, mut out, if sort > 0.61 { GLOWCAPS } else if sort > 0.52 { STARFLOWERS } else if sort < 0.35 { SHARDLINGS } else { NIGHT_GRASS }, p, y, size, 2.0) } }
 }
 /// Leaves on still water, close to its banks and stones.
-fn afloat(mut t: Plot, mut out: Vec<Sprig>) {
+pub fn afloat(mut t: Plot, mut out: Vec<Sprig>) {
     for k in 0..4200 { let p = vec2(t.dice.span(-58.0, 58.0), t.dice.span(-58.0, 58.0))
-        let r = river(p)
+        let r = river(t.map, p)
         if r > 2.9 || r < 1.4 || t.open(p) < 0.5 || layers(p.x * 0.2, p.y * 0.2, 2, 831u32) < 0.56 { continue }
         let size = t.dice.span(0.8, 1.25)
-        sow(mut t, mut out, PADS, p, WATERLINE + 0.01, size, 3.0) }
-}
-/// The same for callers that have neither.
-pub fn sprigs(mut out: Vec<Sprig>) { let lie = survey()
-    let mut all: Vec<Stand> = Vec.new()
-    settle(lie, mut all)
-    grow(lie, all, mut out) }
-
-test "not too much grows, and all of it has a place" {
-    let mut all: Vec<Sprig> = Vec.new()
-    sprigs(mut all)
-    let mut n = [0; 20]
-    for i in 0usize..all.len() { n[all[i].kind.to_usize()] += 1 }
-    println("{all.len()} plants")
-    for i in 0..20 { println("  {i}: {n[i.to_usize()]}") }
-    assert all.len() < 24000usize
+        sow(mut t, mut out, PADS, p, waterline(VALE) + 0.01, size, 3.0) }
 }

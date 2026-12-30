@@ -24,21 +24,22 @@ fn splash(mut x: Fx, at: vec3, r: f32, secs: f32) { let h = hue(SLIME)
     x.lay(m) }
 /// What something so heavy throws up where it lands: a low wave runs outward, and behind the fight and beside it points stand up out of it like those of
 /// a crown, a gob flying off each; then it all falls back into itself.
-fn coronet(mut x: Fx, at: vec3, r: f32, high: f32, secs: f32) { let h = hue(SLIME)
+fn coronet(mut x: Fx, at: vec3, r: f32, high: f32, secs: f32) { let map = x.map
+    let h = hue(SLIME)
     let a0 = x.dice.span(0.0, 0.4)
     let ink = h.ink * 0.62
     let core = h.core * 0.85
     for i in 0..9 { let a = a0 + i.to_f32() * TAU / 9.0
         let d = vec2(sine(a), cosine(a))
         let tall = high * (if rear(x, d) > -0.3 { 0.28 } else { 0.12 }) * x.dice.span(0.85, 1.15)
-        let f = Form { at: over(flat(at) + d * (r * 0.60), 0.0), go: wayward(d, 0.0) * (r * 1.4), drag: 3.6, face: turn(UP, a), wide: r * 0.34, wide_to: r * 0.46, high: tall, high_to: tall * 0.25, life: secs, rise: 0.08, hold: 0.55, ink: ink, core: core, cover: 2.72, mesh: MESH_SURF, pattern: G_ICE, seed: x.dice.unit(), ..form() }
+        let f = Form { at: over(map, flat(at) + d * (r * 0.60), 0.0), go: wayward(d, 0.0) * (r * 1.4), drag: 3.6, face: turn(UP, a), wide: r * 0.34, wide_to: r * 0.46, high: tall, high_to: tall * 0.25, life: secs, rise: 0.08, hold: 0.55, ink: ink, core: core, cover: 2.72, mesh: MESH_SURF, pattern: G_ICE, seed: x.dice.unit(), ..form() }
         x.conjure(f) }
     for i in 0..13 { let a = a0 + 0.1 + i.to_f32() * TAU / 13.0
         let d = vec2(sine(a), cosine(a))
         let b = rear(x, d)
         if b < -0.35 { continue }
         let tall = high * (0.80 + 0.20 * b) * (if i % 2 == 0 { 1.0 } else { 0.62 }) * x.dice.span(0.92, 1.08)
-        let foot = over(flat(at) + d * (r * 0.62), 0.0)
+        let foot = over(map, flat(at) + d * (r * 0.62), 0.0)
         let f = Form { at: foot, go: wayward(d, 0.0) * (r * 1.3), drag: 3.6, face: turn(UP, a), wide: r * 0.40, wide_to: r * 0.46, high: tall, high_to: tall * 0.20, life: secs * 0.92, rise: 0.10, hold: 0.60, ink: ink, core: core, cover: 2.72, mesh: MESH_PETAL, pattern: G_ICE, seed: x.dice.unit(), ..form() }
         x.conjure(f)
         if i % 2 == 0 { x.wait += 0.06
@@ -53,9 +54,10 @@ fn drip(mut x: Fx, at: vec3, rate: f32, size: f32) { let h = hue(SLIME)
     for _k in 0..x.many(rate) { let o = x.any_way()
         let s = Speck { at: at + vec3(o.x, 0.0, o.z) * 0.22, go: vec3(o.x * 0.5, 0.2, o.z * 0.5), fall: 11.0, life: x.dice.span(0.7, 1.1), hold: 0.75, size: size * x.dice.span(0.6, 1.0), grow: size * 0.8, long: 0.05, ink: h.ink * 0.9, core: h.core, cover: 0.93, shape: SPR_SPLAT, floor: 2, ..speck() }
         x.fling(s) } }
-fn bubbles(mut x: Fx, at: vec3, r: f32, rate: f32) { let h = hue(SLIME)
+fn bubbles(mut x: Fx, at: vec3, r: f32, rate: f32) { let map = x.map
+    let h = hue(SLIME)
     for _k in 0..x.many(rate) { let p = x.somewhere(flat(at), r * 0.85)
-        let s = Speck { at: over(p, 0.1), go: UP * 0.7, curl: 0.6, life: x.dice.span(0.7, 1.4), hold: 0.85, size: 0.05, grow: x.dice.span(0.14, 0.26), ink: h.ink * 1.2, core: h.core, cover: 0.45, shape: SPR_BUBBLE, ..speck() }
+        let s = Speck { at: over(map, p, 0.1), go: UP * 0.7, curl: 0.6, life: x.dice.span(0.7, 1.4), hold: 0.85, size: 0.05, grow: x.dice.span(0.14, 0.26), ink: h.ink * 1.2, core: h.core, cover: 0.45, shape: SPR_BUBBLE, ..speck() }
         x.fling(s) } }
 
 pub fn cast(mut x: Fx, w: World, e: Event) {
@@ -96,8 +98,9 @@ pub fn hit(mut x: Fx, w: World, e: Event) {
 }
 /// He comes down like a dropped pond.
 pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
+    let map = x.map
     if e.a != 91 { return }
-    let at = over(e.at, 0.0)
+    let at = over(map, e.at, 0.0)
     let r = max(e.amount, 1.4)
     shake(mut x, at, 0.20)
     splash(mut x, at, r, 1.2)
@@ -109,12 +112,13 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
 }
 /// 0 a droplet comes home, 1 he melts, 2 he rises, 3 he spits, 4 he sheds a droplet, 5 the hand has somebody.
 pub fn kit(mut x: Fx, w: World, e: Event) {
+    let map = x.map
     let at = part(x, w, e.who, 0.0)
     let mid = part(x, w, e.who, 0.45)
     match e.a {
-        0 => { let from = over(e.at, 0.3)
+        0 => { let from = over(map, e.at, 0.3)
             stream(mut x, from, mid, e.who, LIFE, 5, 0.4)
-            shock(mut x, over(e.at, 0.0), LIFE, 0.8, 0.22) }
+            shock(mut x, over(map, e.at, 0.0), LIFE, 0.8, 0.22) }
         1 => { // he is not dead: he lies there, and `body` shows how long
             x.lay(Print { life: 3.6, rise: 0.3, hold: 0.85, ..mire(at, 2.0) })
             coronet(mut x, at, 1.8, 2.2, 0.50)
@@ -129,18 +133,18 @@ pub fn kit(mut x: Fx, w: World, e: Event) {
             spray(mut x, p, d, SLIME, 7, 9.0, 0.42, 0.24)
             spray(mut x, p, d, ASTRAL, 3, 8.0, 0.30, 0.22)
             // and where they come down
-            let to = over(e.at + dir2(e.dir) * 4.5, 0.0)
+            let to = over(map, e.at + dir2(e.dir) * 4.5, 0.0)
             x.wait = 0.41
             splash(mut x, to, 1.2, 0.9)
             burst(mut x, to + UP * 0.2, SLIME, 5, 4.5, 0.38) }
         4 => { let o = wayward(dir2(e.dir), 0.6)
             spray(mut x, mid, o, SLIME, 4, 6.0, 0.36, 0.3)
             x.wait = 0.3
-            splash(mut x, over(e.at, 0.0), 0.42, 0.6) }
-        _ => { let p = over(e.at, 0.8)
+            splash(mut x, over(map, e.at, 0.0), 0.42, 0.6) }
+        _ => { let p = over(map, e.at, 0.8)
             flash(mut x, p, SLIME, 0.9)
             burst(mut x, p, SLIME, 5, 6.0, 0.50)
-            splash(mut x, over(e.at, 0.0), 1.2, 0.6) }
+            splash(mut x, over(map, e.at, 0.0), 1.2, 0.6) }
     }
 }
 /// The hand on its way: drops fall off all along the arm.
@@ -152,8 +156,9 @@ pub fn bolt(mut x: Fx, w: World, b: Bolt, i: i32, at: vec3, go: vec3) {
     x.light(at, 3.0, hue(SLIME).ink, 0.0)
 }
 /// It met nobody.
-pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { burst(mut x, at, SLIME, 4, 4.0, 0.34)
-    splash(mut x, over(flat(at), 0.0), 0.7, 0.6) }
+pub fn lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) { let map = x.map
+    burst(mut x, at, SLIME, 4, 4.0, 0.34)
+    splash(mut x, over(map, flat(at), 0.0), 0.7, 0.6) }
 /// The ground of Royal Jelly.
 pub fn zone(mut x: Fx, w: World, z: Zone, at: vec3, age: f32) {
     if z.look != 92 { return }

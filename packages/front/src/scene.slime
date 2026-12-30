@@ -18,14 +18,17 @@ pub const SET_MATCH: i32 = 3       // the player's own
 const OLD: f32 = 150.0             // how far on a dream is when one begins to see it
 const STAY: f32 = 17.0             // seconds at one place
 const MELT: f32 = 0.9              // and how long one place takes to go down in dusk before the next
-/// The clearing where a champion stands to be looked at.
-const CLEARING: vec2 = vec2(-5.0, 3.0)
+/// The clearing where a champion stands to be looked at: on the crossroads, on an isle in the burning lake, on the ice of the lane.
+fn clearing(map: i32) -> vec2 { match map { 1 => vec2(7.4, 8.6), 2 => vec2(-1.0, 2.5), _ => vec2(-5.0, 3.0) } }
 
 fn wanted(page: i32, l: Link) -> i32 { if l.playing { return SET_MATCH }
     match page { AT_CHOOSE => SET_STAND, AT_FACES | AT_MATCH | AT_RESULT => SET_MATCH, _ => SET_DREAM } }
 
 /// Prepares the land for the page that is open and lets time pass on it. Call it after `follow`, before `view.draw`. Returns how far between two ticks the picture is.
 pub fn dress(mut f: Front, l: Link, mut w: World, mut s: Stage, mut deck: Deck, dt: f32) -> f32 {
+    // another land has been drawn: nobody of the old one stays
+    if s.place != f.drawn { s.place = f.drawn
+        if f.set == SET_DREAM || f.set == SET_STAND { f.set = SET_NONE } }
     let want = wanted(f.page, l)
     if want != f.set { f.set = want
         f.debt = 0.0
@@ -34,7 +37,7 @@ pub fn dress(mut f: Front, l: Link, mut w: World, mut s: Stage, mut deck: Deck, 
         s.nobody = want != SET_MATCH
         s.air.exposure = if want == SET_DREAM { 1.16 } else { 1.0 }
         s.air.colourful = if want == SET_DREAM { 1.12 } else { 1.0 }
-        if want == SET_DREAM { if f.land.clock == 0.0 || f.land.winner >= 0 { dream(mut f) }
+        if want == SET_DREAM { if f.land.clock == 0.0 || f.land.winner >= 0 || f.land.map != s.place { dream(mut f) }
             f.station_t = 0.0
             f.veil = 1.0 }
         if want == SET_STAND { clear(mut w, mut s, f)
@@ -63,7 +66,7 @@ pub fn gaze(f: Front, mut s: Stage, w: World, seat: i32) {
     if w.winner >= 0 && !f.gaze { let t = ease(sat(w.over_t / 1.3))
         let slow = w.over_t + f.t * flag(f.page == AT_RESULT)
         let at = if w.winner == 1 { HEART } else { half_turn(HEART) }
-        let to = vec3(at.x, height(at) + 1.4, at.y)
+        let to = vec3(at.x, height(w.map, at) + 1.4, at.y)
         s.air.lens = Lens { focus: blend3(l.focus, to, t), yaw: t * 0.05 * slow * 0.4, pitch: blend(l.pitch, 0.52, t), away: blend(l.away, 27.0, t), fov: l.fov } }
     if f.gaze { s.air.lens = f.lens }
 }
@@ -75,6 +78,7 @@ fn dream(mut f: Front) {
     let mut set = setup()
     set.seed = f.seeds
     set.bots = [3; 10]
+    set.land = f.drawn
     open_match(mut f.land, set)
     f.dark_t = 0.0
 }
@@ -103,13 +107,25 @@ fn dreaming(mut f: Front, mut s: Stage, mut deck: Deck, dt: f32) {
         f.veil = max(1.0 - f.station_t / (MELT * 1.6), 1.0 - (STAY - f.station_t) / MELT)
         f.veil = ease(sat(f.veil)) }
     f.between = f.debt / DT
-    s.air.lens = station(f.station, f.station_t / STAY)
+    s.air.lens = station(s.place, f.station, f.station_t / STAY)
     // the words of the title stand in dusk
-    s.post = station(f.station, 1.0).post(0.98)
+    s.post = station(s.place, f.station, 1.0).post(0.98)
 }
 const STATIONS: i32 = 5
 /// The most beautiful places, and how the eye glides past them. `t` runs from 0 to 1.
-fn station(i: i32, t: f32) -> Lens {
+fn station(map: i32, i: i32, t: f32) -> Lens {
+    if map == CROWN { return match i {
+        0 => gliding(vec3(3.0, 2.4, 3.0), vec3(-1.0, 2.6, 5.0), 0.0, 0.27, 0.22, 34.0, 30.0, t),
+        1 => gliding(vec3(-39.0, 3.8, 40.0), vec3(-40.8, 3.8, 41.6), 3.40, 0.24, 0.20, 30.0, 26.5, t),
+        2 => gliding(vec3(-9.0, 3.0, -10.0), vec3(-6.4, 3.0, -8.0), 0.30, 0.24, 0.20, 28.0, 24.0, t),
+        3 => gliding(vec3(38.5, 3.8, -39.5), vec3(40.5, 3.8, -41.5), 0.22, 0.22, 0.19, 30.0, 26.5, t),
+        _ => gliding(vec3(18.0, 3.2, 17.0), vec3(16.0, 3.2, 19.0), -0.30, 0.24, 0.21, 30.0, 26.0, t) } }
+    if map == PALE { return match i {
+        0 => gliding(vec3(2.0, 2.6, -1.0), vec3(-1.5, 2.8, 1.5), 0.0, 0.25, 0.20, 33.0, 29.5, t),
+        1 => gliding(vec3(-39.0, 3.8, 40.0), vec3(-40.8, 3.8, 41.6), 3.40, 0.24, 0.20, 30.0, 26.5, t),
+        2 => gliding(vec3(-18.0, 3.2, -20.0), vec3(-16.0, 3.2, -18.0), 0.26, 0.21, 0.18, 26.0, 22.5, t),
+        3 => gliding(vec3(38.5, 3.8, -39.5), vec3(40.5, 3.8, -41.5), 0.22, 0.22, 0.19, 30.0, 26.5, t),
+        _ => gliding(vec3(21.0, 3.0, 22.0), vec3(19.0, 3.0, 20.0), -2.2, 0.24, 0.20, 30.0, 26.0, t) } }
     match i {
         0 => gliding(vec3(1.5, 2.6, -1.0), vec3(-1.5, 2.8, 1.0), 0.0, 0.25, 0.20, 33.0, 29.5, t),
         1 => gliding(vec3(-39.0, 3.8, 40.0), vec3(-40.8, 3.8, 41.6), 3.40, 0.24, 0.20, 30.0, 26.5, t),
@@ -126,6 +142,7 @@ fn gliding(a: vec3, b: vec3, yaw: f32, low: f32, high: f32, far: f32, close: f32
 fn clear(mut w: World, mut s: Stage, f: Front) {
     let mut set = setup()
     set.champs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    set.land = s.place
     open_match(mut w, set)
     for i in 0usize..300usize { w.units[i].kind = K_NONE }
     see_all(mut w)
@@ -139,7 +156,7 @@ fn call(mut w: World, mut s: Stage, champ: i32, team: i32) {
     u.form = champ
     u.id = id
     u.team = team
-    u.pos = CLEARING
+    u.pos = clearing(w.map)
     u.old = u.pos
     u.act = A_JOY
     u.act_n = id
@@ -152,7 +169,8 @@ fn standing(mut f: Front, mut w: World, mut s: Stage, mut deck: Deck, dt: f32) {
     if w.units[0].form != f.pick { call(mut w, mut s, f.pick, w.units[0].team)
         f.pick_t = 0.0 }
     let m = main_magic(f.pick)
-    let at = over(CLEARING, 0.0)
+    let spot = clearing(s.place)
+    let at = over(s.place, spot, 0.0)
     f.debt = min(f.debt + dt, 0.2)
     while f.debt >= DT { f.debt -= DT
         w.tick += 1
@@ -180,16 +198,17 @@ fn standing(mut f: Front, mut w: World, mut s: Stage, mut deck: Deck, dt: f32) {
     let breath = 1.0 + 0.12 * sine(f.pick_t * 1.7)
     s.fx.light(at + vec3(2.1, l.focus.y * 1.9, -1.9), 6.5, hue(m).ink * (1.5 * breath), 0.0)
     s.fx.light(at + vec3(-2.3, 0.7, 1.5), 4.6, hue(second_magic(f.pick)).ink * (0.75 * breath), 0.0)
-    s.air.lens = Lens { focus: vec3(CLEARING.x, height(CLEARING) + l.focus.y * 0.86, CLEARING.y), yaw: 0.0, pitch: 0.16, away: l.away * 1.22, fov: l.fov }
+    s.air.lens = Lens { focus: vec3(spot.x, height(s.place, spot) + l.focus.y * 0.86, spot.y), yaw: 0.0, pitch: 0.16, away: l.away * 1.22, fov: l.fov }
     s.post = s.air.lens.post(0.0)
     f.veil = near(f.veil, 0.0, dt / 0.35)
 }
 /// The ground around it takes the colour of its side of the land.
 fn ring_of_land(mut w: World, magic: i32) {
     let to = match magic { 0 | 2 | 3 => 1.0, _ => -1.0 }
-    let i0 = ((CLEARING.x + 60.0) / 1.25).trunc_i32()
-    let j0 = ((CLEARING.y + 60.0) / 1.25).trunc_i32()
+    let spot = clearing(w.map)
+    let i0 = ((spot.x + 60.0) / 1.25).trunc_i32()
+    let j0 = ((spot.y + 60.0) / 1.25).trunc_i32()
     for j in j0 - 5..j0 + 6 { for i in i0 - 5..i0 + 6 { let p = vec2((i.to_f32() + 0.5) * 1.25 - 60.0, (j.to_f32() + 0.5) * 1.25 - 60.0)
             let k = (j * 96 + i).to_usize()
-            w.land[k] = near(w.land[k], to * ramp(5.6, 2.6, dist(p, CLEARING)), DT * 2.2) } }
+            w.land[k] = near(w.land[k], to * ramp(5.6, 2.6, dist(p, spot)), DT * 2.2) } }
 }

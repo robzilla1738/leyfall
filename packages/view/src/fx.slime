@@ -81,10 +81,11 @@ pub fn feel(mut x: Fx, w: World, seat: i32) {
     for i in 0usize..w.event_n.to_usize() { happened(mut x, w, w.events[i])
         x.rest() }
     world.land_turns(mut x, w)
-    if w.clock >= world.LEYFALL_AT && w.clock - DT < world.LEYFALL_AT { world.leyfall(mut x, w) }
+    if w.clock >= leyfall(w.map) && w.clock - DT < leyfall(w.map) { world.breaks_open(mut x, w) }
     x.rest()
 }
 fn happened(mut x: Fx, w: World, e: Event) {
+    let map = x.map
     if e.kind == E_END { for i in 0..300 { let u = w.units[i.to_usize()]
             if u.kind == K_WELL && u.team != e.a { spires.well_breaks(mut x, w, i) } }
         return }
@@ -95,7 +96,7 @@ fn happened(mut x: Fx, w: World, e: Event) {
     if about >= 0 { if !visible(x, w, about) && !(e.kind == E_DEATH && in_sight(w, p, x.team)) { return } }
     else if e.kind != E_PING && !(e.who >= 0 && e.who < 300 && w.units[e.who.to_usize()].team == x.team) && !in_sight(w, p, x.team) { return }
     // a unit that has only just appeared has not been drawn yet
-    if about >= 0 && dist(flat(x.stood[about.to_usize()]), p) > 3.0 { x.stood[about.to_usize()] = over(p, w.units[about.to_usize()].lift) }
+    if about >= 0 && dist(flat(x.stood[about.to_usize()]), p) > 3.0 { x.stood[about.to_usize()] = over(map, p, w.units[about.to_usize()].lift) }
     let first = rank(x, w, e.who, e.target)
     x.speaks(first)
     told_by(mut x, w, e.who)
@@ -127,7 +128,7 @@ fn happened(mut x: Fx, w: World, e: Event) {
         E_LEVEL => { common.risen(mut x, w, e) }
         E_TAKEDOWN => { common.takedown(mut x, w, e) }
         E_TOWER => { spires.spire_falls(mut x, w, e) }
-        E_BEAST => { let at = over(e.at, 0.0)
+        E_BEAST => { let at = over(map, e.at, 0.0)
             if e.b == 4 { wyrm.taken(mut x, w, e)
                 return }
             verbs.pillar(mut x, at, verbs.side_hue(e.a), 1.6, 12.0, 1.8)
@@ -137,10 +138,10 @@ fn happened(mut x: Fx, w: World, e: Event) {
         E_RELIC => { common.relic_wakes(mut x, w, e) }
         E_BLINK => { common.blinked(mut x, w, e) }
         E_HOME => { common.home(mut x, w, e) }
-        E_SPAWN => { if e.a == CHILD_SENTRY && form_of(w, e.target) == 7 { tock.planted(mut x, w, e) } else if w.units[max(e.who, 0).to_usize()].kind == K_MINION { common.mustered(mut x, over(p, 0.0), verbs.side_hue(w.units[e.who.to_usize()].team)) } else { common.arrive(mut x, over(p, 0.0), verbs.side_hue(max(w.units[max(e.who, 0).to_usize()].team, 0))) } }
+        E_SPAWN => { if e.a == CHILD_SENTRY && form_of(w, e.target) == 7 { tock.planted(mut x, w, e) } else if w.units[max(e.who, 0).to_usize()].kind == K_MINION { common.mustered(mut x, over(map, p, 0.0), verbs.side_hue(w.units[e.who.to_usize()].team)) } else { common.arrive(mut x, over(map, p, 0.0), verbs.side_hue(max(w.units[max(e.who, 0).to_usize()].team, 0))) } }
         E_PING => { common.called(mut x, w, e) }
         E_BLOCK => { common.parried(mut x, w, e) }
-        E_WAKE => { if is_wyrm(w, e.who) { wyrm.wake(mut x, w, e) } else if hollow(w, e.who) { hollowhorn.wake(mut x, w, e) } else { beasts.wakes(mut x, e.a, over(e.at, 0.0)) } }
+        E_WAKE => { if is_wyrm(w, e.who) { wyrm.wake(mut x, w, e) } else if hollow(w, e.who) { hollowhorn.wake(mut x, w, e) } else { beasts.wakes(mut x, e.a, over(map, e.at, 0.0)) } }
         E_SIGIL => { common.sealed(mut x, w, e) }
         E_KIT => { match form_of(w, e.who) { 0 => { kessa.kit(mut x, w, e) }
             1 => { mossgar.kit(mut x, w, e) }
@@ -206,6 +207,7 @@ fn champ_hit(mut x: Fx, w: World, e: Event) {
 }
 /// A place goes off. Its look says whose it is: champion * 10 + number, from 200 on it belongs to everyone.
 fn went_off(mut x: Fx, w: World, e: Event, z: Zone) {
+    let map = x.map
     match e.a / 10 {
         0 => { kessa.fire(mut x, w, e, z) }
         1 => { mossgar.fire(mut x, w, e, z) }
@@ -223,7 +225,7 @@ fn went_off(mut x: Fx, w: World, e: Event, z: Zone) {
         _ => { match z.look { L_BEAST => { beasts.fire(mut x, w, e, z) }
             L_WYRM => { wyrm.fire(mut x, w, e, z) }
             L_HOLLOWHORN => { hollowhorn.fire(mut x, w, e, z) }
-            _ => { common.school_fire(mut x, over(e.at, 0.0), dir2(e.dir), max(e.amount, 1.0), z.reach, common.own_magic(w, z.look, z.owner, z.team)) } } }
+            _ => { common.school_fire(mut x, over(map, e.at, 0.0), dir2(e.dir), max(e.amount, 1.0), z.reach, common.own_magic(w, z.look, z.owner, z.team)) } } }
     }
 }
 
@@ -231,6 +233,7 @@ fn went_off(mut x: Fx, w: World, e: Event, z: Zone) {
 /// Once per picture, before the camera is sent: moves everything on by `dt`, draws what follows from the state of the match,
 /// and lights the lamps in `air`. `k` is how far between the last two ticks we are.
 pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
+    let map = x.map
     x.team = if seat >= 5 { 1 } else { 0 }
     x.seat = seat
     x.dt = dt
@@ -250,7 +253,7 @@ pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
             x.gone[i] = 0.0
             continue }
         let p = u.old + (u.pos - u.old) * k
-        let at = over(p, u.old_lift + (u.lift - u.old_lift) * k)
+        let at = over(map, p, u.old_lift + (u.lift - u.old_lift) * k)
         let by = at - x.stood[i]
         // a jump through space takes nothing along
         x.shift[i] = if dot3(by, by) < 6.0 { by } else { vec3(0.0) }
@@ -324,6 +327,7 @@ fn attend(mut x: Fx, w: World, i: i32, u: Unit) {
 const HOME_WAY: f32 = 7.0       // seconds the way home takes
 /// One bolt: drawn where it is now, and mourned when it is gone.
 fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
+    let map = x.map
     let n = i.to_usize()
     let b = w.bolts[n]
     let was = x.flew[n]
@@ -340,7 +344,7 @@ fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
     let step = b.pos - b.old
     let way = if len2(step) > 0.001 { dir2(step) } else { dir2(b.dir + vec2(0.0001, 0.0)) }
     let up = if b.lift > 0.01 { b.lift } else { flight(w, b, p) }
-    let at = over(p, up)
+    let at = over(map, p, up)
     // what flew in this place before keeps its own wake
     if !x.flew[n].live { x.part_with(verbs.bolt_key(i, 0), 4) }
     // which way it points: with its rise or fall, once it has been seen before
@@ -358,7 +362,7 @@ fn fly_on(mut x: Fx, w: World, i: i32, k: f32) {
     // what a foe has loosed and one can still step aside from
     if x.foe && b.slot >= 0 && b.target < 0 && b.arc <= 0.0 { let long = b.radius * 2.0 + 1.6
         let d = verbs.hue(verbs.DANGER)
-        x.lay(Print { at: over(p - way * (long - b.radius), 0.0), dir: way, long: long, radius: b.radius, life: 0.0, grow: 1.0, ink: d.ink, core: d.core, drawing: D_DART, layer: 2, ..print() }) }
+        x.lay(Print { at: over(map, p - way * (long - b.radius), 0.0), dir: way, long: long, radius: b.radius, life: 0.0, grow: 1.0, ink: d.ink, core: d.core, drawing: D_DART, layer: 2, ..print() }) }
     match b.look / 10 {
         0 => { kessa.bolt(mut x, w, b, i, at, go) }
         1 => { mossgar.bolt(mut x, w, b, i, at, go) }
@@ -412,6 +416,7 @@ fn bolt_lost(mut x: Fx, w: World, b: Bolt, at: vec3, go: vec3) {
 }
 /// One place: its warning while the fuse burns, then whatever lasts of it.
 fn hold(mut x: Fx, w: World, i: i32, k: f32) {
+    let map = x.map
     let n = i.to_usize()
     let z = w.zones[n]
     if !z.live { x.met[n] = -1.0
@@ -421,7 +426,7 @@ fn hold(mut x: Fx, w: World, i: i32, k: f32) {
     let fresh = before < 0.0 || age + DT < before
     x.met[n] = age
     if !close_by(x, z.pos, z.radius + z.reach) || z.team != x.team && !in_sight(w, z.pos, x.team) && !in_sight(w, z.pos + z.dir * z.reach, x.team) { return }
-    let at = over(z.pos, 0.0)
+    let at = over(map, z.pos, 0.0)
     told_by(mut x, w, z.owner)
     if (z.look < 70 || z.look >= 100 && z.look < 200) && z.slot >= 0 && z.slot < 4 { x.brew = magic_of(z.look / 10, z.slot) }
     if age < z.fuse && z.fuse > 0.1 { let t = age / z.fuse
@@ -470,19 +475,20 @@ fn covered(x: Fx, w: World, i: i32, wide: f32) -> bool { let z = w.zones[i.to_us
 /// While a player holds an ability: what it would do. Call every picture before `draw`.
 /// `from` is the caster, `to` the pointer; beyond the range it stops at the range, and a dash that always goes its whole way is drawn whole.
 pub fn show_aim(mut x: Fx, a: Aim, from: vec2, to: vec2) {
+    let map = x.map
     let d = to - from
     let l = len2(d)
     let way = if l > 0.05 { d * (1.0 / l) } else { vec2(0.0, 1.0) }
     let far = if a.whole { a.range } else { min(l, a.range) }
-    let end = over(from + way * far, 0.0)
-    let foot = over(from, 0.0)
+    let end = over(map, from + way * far, 0.0)
+    let foot = over(map, from, 0.0)
     if a.shape != AIM_SELF && a.shape != AIM_LINE && a.shape != AIM_FAN && !a.whole { verbs.aim_reach(mut x, foot, a.range) }
     match a.shape {
         AIM_LINE => { verbs.aim_lane(mut x, foot, way, a.range, a.width) }
         AIM_DASH => { let left = far - a.width
             // a strike in a circle has the way as a narrow path beside it
             if a.blow == BLOW_WAY { verbs.aim_lane(mut x, foot, way, max(far, 0.6), a.width) } else { verbs.aim_disc(mut x, if a.blow == BLOW_END { end } else { foot }, a.width)
-                if left > 0.3 { verbs.aim_lane(mut x, if a.blow == BLOW_END { foot } else { over(from + way * a.width, 0.0) }, way, left, PATH) } } }
+                if left > 0.3 { verbs.aim_lane(mut x, if a.blow == BLOW_END { foot } else { over(map, from + way * a.width, 0.0) }, way, left, PATH) } } }
         AIM_SPOT => { verbs.aim_disc(mut x, end, a.width) }
         AIM_FAN => { verbs.aim_fan(mut x, foot, way, a.range, a.width) }
         _ => {}
