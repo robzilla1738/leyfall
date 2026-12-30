@@ -1,0 +1,153 @@
+//! What only one land has: ash and sparks over the Cinder Crown and its lake that cools and breaks, snow over the Pale Reach and the
+//! northern lights that come down there. And in every land the light that runs along with whoever rides the ley.
+//! The rules are in sim/tides; everything here follows from the clock and the state, so it is right wherever one looks and whenever one joins.
+use kit.*
+use wire.*
+use field.*
+use sim.*
+use land.floor.{waterline}
+use crate.fx.engine.*
+use crate.fx.verbs.*
+
+const UP: vec3 = vec3(0.0, 1.0, 0.0)
+
+/// Somewhere in the picture. Seen from low down most of it lies ahead.
+pub fn in_view(mut x: Fx) -> vec2 {
+    let l = max(len2(vec2(x.front.x, x.front.z)), 0.01)
+    let low = ramp(-0.75, -0.45, x.front.y)
+    let aside = vec2(x.dice.span(-0.44, 0.44), x.dice.span(-0.36 - 0.08 * low, 0.30 + 0.14 * low))
+    flat(x.focus) + vec2(x.front.x, x.front.z) * (low * x.away * 0.24 / l) + aside * x.away }
+/// The top of whatever is there: ground, fire or ice.
+fn surface(map: i32, p: vec2, h: f32) -> vec3 { let a = over(map, p, h)
+    if pool(map, p) > 0.0 { vec3(a.x, max(a.y, waterline(map) + h), a.z) } else { a } }
+
+// ---------------------------------------------------------------- the Cinder Crown
+pub fn over_cinders(mut x: Fx, w: World, blow: vec3) {
+    let map = x.map
+    let l = lake(map, w.clock)
+    let g = hue(EMBER)
+    for _k in 0..x.many(30.0) {
+        let p = in_view(mut x)
+        let deep = pool(map, p)
+        let kind = x.dice.unit()
+        let burning = deep > -3.5 && (len2(p) > 30.0 || l.skin < 0.5)
+        if burning && kind < 0.62 { // sparks climb out of the fire
+            let s = Speck { at: surface(map, p, 0.1), go: UP * x.dice.span(1.0, 2.6) + blow * 0.6, curl: 2.4, drag: 0.25, life: x.dice.span(1.4, 3.0), hold: 0.3, size: x.dice.span(0.05, 0.10), grow: 0.02, ink: g.two * 1.6, tail: g.ink, core: g.core, cover: 0.0, shape: SPR_EMBER, ..speck() }
+            x.fling(s) }
+        else if deep > 0.6 && burning && kind < 0.72 { // and now and then a bubble bursts
+            let at = surface(map, p, 0.05)
+            for _i in 0..5 { let o = x.any_way()
+                let one = Speck { at: at, go: vec3(o.x * 1.6, x.dice.span(2.4, 4.4), o.z * 1.6), fall: 9.0, life: 0.75, hold: 0.5, size: x.dice.span(0.07, 0.15), grow: 0.04, long: 0.05, ink: g.ink * 1.6, core: g.core, cover: 0.2, shape: SPR_DROP, ..speck() }
+                x.fling(one) }
+            x.fling(Speck { at: at, life: 0.4, hold: 0.1, size: 0.2, grow: 0.75, ink: g.two * 1.3, core: g.core, cover: 0.0, shape: SPR_RING, ..speck() }) }
+        else if kind < 0.93 { // ash comes down, a little of it still aglow
+            let aglow = x.dice.luck(0.16)
+            let s = Speck { at: surface(map, p, x.dice.span(1.6, 4.6)), go: blow * x.dice.span(0.5, 1.1) - UP * 0.35, fall: 0.10, curl: 1.3, drag: 0.4, life: x.dice.span(3.0, 5.5), hold: 0.7, size: 0.02, grow: x.dice.span(0.05, 0.10), turn: x.dice.span(0.0, TAU), spin: x.dice.span(-1.6, 1.6),
+                ink: if aglow { g.ink * 1.3 } else { vec3(0.20, 0.16, 0.17) }, core: if aglow { g.core } else { vec3(0.34, 0.28, 0.28) }, cover: if aglow { 0.2 } else { 0.9 }, shape: SPR_ASH, floor: 2, ..speck() }
+            x.fling(s) }
+        else { let s = Speck { at: surface(map, p, 0.4), go: blow * 0.5, life: 6.0, hold: 0.0, size: 1.4, grow: 2.4, turn: x.dice.span(-0.1, 0.1), ink: vec3(0.060, 0.034, 0.034), core: vec3(0.085, 0.045, 0.040), cover: 0.30, shape: SPR_PUFF, ..speck() }
+            x.fling(s) } }
+    // a skin grows on the lake: it steams
+    if l.skin > 0.0 && l.skin < 1.0 && !l.carries { for _k in 0..x.many(46.0) { let p = x.somewhere(vec2(0.0), 21.0)
+            if pool(map, p) < 0.3 { continue }
+            let s = Speck { at: surface(map, p, 0.2), go: UP * x.dice.span(0.8, 1.8) + blow * 0.7, curl: 1.2, drag: 0.5, life: x.dice.span(1.2, 2.2), hold: 0.0, size: 0.5, grow: x.dice.span(1.2, 2.0), turn: x.dice.span(0.0, TAU), spin: 0.4, ink: vec3(0.42, 0.33, 0.32), core: vec3(0.62, 0.50, 0.46), cover: 0.55, shape: SPR_PUFF, ..speck() }
+            x.fling(s) } }
+    // it is about to break: light stands in the cracks
+    if l.crack > 0.0 && l.carries { for _k in 0..x.many(5.0 + 15.0 * l.crack) { let p = x.somewhere(vec2(0.0), 21.0)
+            if pool(map, p) < 0.3 { continue }
+            let at = surface(map, p, 0.03)
+            let a = x.dice.span(0.0, TAU)
+            fissure(mut x, at, vec2(sine(a), cosine(a)), EMBER, 2.0 + 2.6 * l.crack, 0.25 + 0.5 * l.crack, 1.3)
+            if x.dice.luck(l.crack) { climb(mut x, at, 0.8, EMBER, 3, 2.4, 0.9) } } }
+}
+/// Once a tick. The moment the lake carries, and the moment it breaks open: from the middle outward.
+pub fn lake_turns(mut x: Fx, w: World) {
+    if x.map != CROWN { return }
+    let map = x.map
+    let now = lake(map, w.clock)
+    let was = lake(map, w.clock - DT)
+    if now.carries == was.carries { return }
+    let began = x.wait
+    for i in 0..44 { let a = i.to_f32() * 2.39996
+        let p = vec2(sine(a), cosine(a)) * (3.4 * sqrt(i.to_f32() + 0.5))
+        if pool(map, p) < 0.4 { continue }
+        x.wait = began + len2(p) * 0.028
+        let at = surface(map, p, 0.05)
+        if now.carries { powder(mut x, at, 3, 1.8, 0.5, vec3(0.30, 0.22, 0.21), vec3(0.50, 0.38, 0.34))
+            sheen(mut x, at, EARTH, 2.4, 0.7) }
+        else { shock(mut x, at, EMBER, 2.6, 0.45)
+            burst(mut x, at + UP * 0.3, EMBER, 5, 6.5, 0.34)
+            if i % 3 == 0 { pillar(mut x, at, EMBER, 0.55, 6.5, 0.9)
+                chunks(mut x, at, EMBER, 4, 7.0, 0.55)
+                glow(mut x, at + UP, EMBER, 6.0, 0.9) }
+            if i % 4 == 1 { billow(mut x, at + UP * 0.6, UP * 2.6, EMBER, 1.5, 0.8) } } }
+    x.wait = began
+    if len2(flat(x.focus)) < 34.0 { x.shake = max(x.shake, if now.carries { 0.10 } else { 0.34 }) }
+}
+
+// ---------------------------------------------------------------- the Pale Reach
+pub fn over_snow(mut x: Fx, w: World, blow: vec3) {
+    let map = x.map
+    // it snows in gusts
+    let gust = 0.55 + 0.45 * sine(x.time * 0.11) * sine(x.time * 0.043 + 1.0)
+    for _k in 0..x.many(58.0) {
+        let p = in_view(mut x)
+        let kind = x.dice.unit()
+        if kind < 0.84 * (0.45 + 0.55 * gust) { let near = x.dice.unit()
+            let s = Speck { at: surface(map, p, x.dice.span(2.0, 5.4)), go: blow * x.dice.span(0.9, 1.7) - UP * x.dice.span(0.9, 1.5), curl: 1.1, life: x.dice.span(2.4, 4.0), hold: 0.75, size: 0.03, grow: 0.035 + 0.05 * near * near, turn: x.dice.span(0.0, TAU), spin: x.dice.span(-1.0, 1.0),
+                ink: vec3(0.62, 0.72, 0.88), core: vec3(0.86, 0.93, 1.05), cover: 0.75, shape: if near > 0.86 { SPR_SNOW } else { SPR_MOTE }, floor: 2, ..speck() }
+            x.fling(s) }
+        else if kind < 0.93 { // the wind lifts a veil of it off the ground
+            if open(map, p) < 0.4 { continue }
+            for _i in 0..3 { let q = x.somewhere(p, 0.9)
+                let s = Speck { at: over(map, q, x.dice.span(0.04, 0.30)), go: blow * x.dice.span(2.6, 4.6), curl: 0.7, life: x.dice.span(0.9, 1.7), hold: 0.4, size: 0.02, grow: x.dice.span(0.03, 0.055), long: 0.10, ink: vec3(0.66, 0.76, 0.92), core: vec3(0.90, 0.97, 1.08), cover: 0.55, shape: SPR_MOTE, ..speck() }
+                x.fling(s) } }
+        else { let s = Speck { at: over(map, p, x.dice.span(0.05, 0.4)), life: x.dice.span(0.4, 0.9), hold: 0.3, size: 0.02, grow: x.dice.span(0.10, 0.22), turn: x.dice.span(0.0, 0.8), ink: vec3(0.70, 0.90, 1.25), core: vec3(1.5, 1.8, 2.2), cover: 0.0, shape: SPR_GLINT, ..speck() }
+            x.fling(s) } }
+    lights_down(mut x, w)
+}
+const GREEN: vec3 = vec3(0.10, 1.05, 0.60)
+const VIOLET: vec3 = vec3(0.60, 0.24, 1.20)
+/// The lights where they stand: first a thread and a ring that say where, then curtains round the whole place.
+fn lights_down(mut x: Fx, w: World) {
+    let map = x.map
+    let l = lights(map, w.clock)
+    if l.age < 0.0 { return }
+    let much = sat((l.near - 0.30) / 0.70)
+    for half in 0..(if w.lights == 0 { 1 } else { 2 }) { let p = lights_at(w, half)
+        if abs(p.x - x.focus.x) > x.away * 0.75 + 5.0 || abs(p.y - x.focus.z) > x.away * 0.75 + 5.0 { continue }
+        let at = over(map, p, 0.0)
+        let beat = 0.80 + 0.20 * sine(x.time * (if l.down { 1.6 } else { 5.0 }))
+        x.lay(Print { at: at, radius: LIGHTS_R, life: 0.0, grow: 1.0, ink: GREEN * (0.35 + 0.65 * much) * beat, core: vec3(0.55, 1.5, 1.1) * (0.4 + 0.6 * much), much: 0.5 + 0.5 * much, drawing: D_BORDER, layer: 1, seed: 0.41, ..print() })
+        x.lay(Print { at: at, radius: LIGHTS_R * (0.55 + 0.45 * max(much, sat(l.near * 2.0))), life: 0.0, grow: 1.0, wear: 0.55 - 0.25 * much, ink: (GREEN * 0.55 + VIOLET * 0.35) * beat, core: vec3(0.5, 1.2, 1.0) * 0.5, drawing: D_SHEEN, layer: 0, seed: 0.13, ..print() })
+        // the thread they come down on
+        if !l.down { let one = Form { at: at, wide: 0.30, wide_to: 0.30, high: 13.0, high_to: 13.0, life: 0.0, wear: 0.25, ink: GREEN * beat, core: vec3(0.7, 1.7, 1.3), cover: 0.0, mesh: MESH_TUBE, pattern: G_COLUMN, seed: 0.2, face: turn(UP, x.time * 0.7), ..form() }
+            x.conjure(one) }
+        if much > 0.0 { for k in 0..3 { let t = k.to_f32()
+                let r = LIGHTS_R * (1.0 - 0.23 * t) * (0.94 + 0.05 * sine(x.time * 0.8 + t * 2.1))
+                let high = (7.5 - 1.2 * t) * much
+                let one = Form { at: at, wide: r, wide_to: r, high: high, high_to: high, life: 0.0, wear: 0.42 + 0.10 * t, ink: (if k == 1 { VIOLET } else { GREEN }) * (0.75 * beat), core: if k == 1 { vec3(0.9, 0.7, 1.5) } else { vec3(0.6, 1.4, 1.1) }, cover: 0.0, mesh: MESH_TUBE, pattern: G_VEIL, seed: 0.11 + 0.31 * t, face: turn(UP, x.time * (if k == 1 { -0.16 } else { 0.11 }) + t), ..form() }
+                x.conjure(one) }
+            for _k in 0..x.many(20.0 * much) { let q = x.somewhere(p, LIGHTS_R * 0.95)
+                let green = x.dice.luck(0.62)
+                let one = Speck { at: over(map, q, 0.1), go: UP * x.dice.span(1.2, 2.6), curl: 0.9, life: x.dice.span(1.2, 2.2), hold: 0.4, size: 0.03, grow: x.dice.span(0.10, 0.22), ink: (if green { GREEN } else { VIOLET }) * 1.3, core: vec3(1.2, 1.9, 1.8), cover: 0.0, shape: if x.dice.luck(0.4) { SPR_GLINT } else { SPR_MOTE }, ..speck() }
+                x.fling(one) }
+            if x.many(5.0) > 0 { x.light(at + UP * 2.2, 8.0, (GREEN * 0.9 + VIOLET * 0.5) * much, 0.45) } } }
+}
+
+// ---------------------------------------------------------------- riding the ley
+/// A line of light under whoever rides, and sparks that stay behind; the faster, the brighter.
+pub fn riders(mut x: Fx, w: World) {
+    let map = x.map
+    for i in 0..10 { let k = i.to_usize()
+        let much = ramp(0.12, 1.0, w.seats[k].ride)
+        let u = w.units[k]
+        if much <= 0.0 || u.hp <= 0.0 || u.kind != K_CHAMP || !u.seen[x.team] { continue }
+        let at = x.stood[k]
+        if abs(at.x - x.focus.x) > x.away * 0.7 || abs(at.z - x.focus.z) > x.away * 0.7 { continue }
+        let h = hue(side_hue(u.team))
+        x.wake(3300 + i, over(map, flat(at), 0.05), 0.26 + 0.40 * much, 0.35 + 0.75 * much, h.ink * (0.55 + 0.75 * much), 0.12, R_BRUSH, true)
+        for _k in 0..x.many(4.0 + 16.0 * much) { let q = x.somewhere(flat(at), 0.55)
+            let one = Speck { at: over(map, q, 0.08), go: UP * x.dice.span(0.5, 1.7), curl: 1.5, drag: 0.7, life: x.dice.span(0.5, 1.1), hold: 0.3, size: x.dice.span(0.10, 0.22), grow: 0.03, turn: x.dice.span(0.0, 0.8), ink: if x.dice.luck(0.4) { h.two } else { h.ink }, core: h.core, cover: 0.0, shape: if x.dice.luck(0.5) { SPR_GLINT } else { SPR_MOTE }, ..speck() }
+            x.fling(one) } }
+}

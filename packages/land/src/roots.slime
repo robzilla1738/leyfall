@@ -1,0 +1,112 @@
+//! What stands on the land goes down into it. Models end where they meet flat ground and are open below; on a slope, or seen from as low as
+//! over a champion's shoulder, their lower rim would hang in the air. So whatever is open near the ground is drawn on downward, in its own
+//! paint, deep enough for any slope it may stand on.
+//! Feel: `DEEP` how far down, `HIGH` up to where a rim counts as one that meets the ground, `FLARE` how much wider it gets on the way.
+use kit.*
+use sculpt.{Shape, shape, glaze}
+use crate.spare.{where_is, normal_of}
+
+const DEEP: f32 = 2.0
+const HIGH: f32 = 0.34
+const FLARE: f32 = 0.10
+
+/// Added to places before they are mixed: no number below zero is left.
+const HALF: i32 = 1000000
+
+/// A table from a pair of numbers to how often it came: open addressing, for a number of entries known before.
+struct Tally { key: Vec<i32>, val: Vec<i32>, mask: i32 }
+fn tally(n: i32) -> Tally { let mut m = 64
+    while m < n * 2 { m *= 2 }
+    let mut key: Vec<i32> = Vec.with_capacity((m * 3).to_usize())
+    let mut val: Vec<i32> = Vec.with_capacity(m.to_usize())
+    for i in 0..m { val.push(-1)
+        for k in 0..3 { key.push(0) } }
+    Tally { key: key, val: val, mask: m - 1 } }
+impl Tally {
+    /// Where (x, y, z) is, or the free place for it.
+    fn find(self, x: i32, y: i32, z: i32) -> usize {
+        let mut h = (x + HALF).to_u32().wrapping_mul(73856093u32) ^ (y + HALF).to_u32().wrapping_mul(19349663u32) ^ (z + HALF).to_u32().wrapping_mul(83492791u32)
+        h = h ^ (h >> 15u32)
+        let mut i = (h & self.mask.to_u32()).to_i32()
+        loop { let k = (i * 3).to_usize()
+            if self.val[i.to_usize()] < 0 || self.key[k] == x && self.key[k + 1usize] == y && self.key[k + 2usize] == z { return i.to_usize() }
+            i = (i + 1) & self.mask } }
+    fn put(mut self, i: usize, x: i32, y: i32, z: i32, v: i32) { self.key[i * 3usize] = x
+        self.key[i * 3usize + 1usize] = y
+        self.key[i * 3usize + 2usize] = z
+        self.val[i] = v }
+}
+fn grain(x: f32) -> i32 { floor(x * 800.0 + 0.5).trunc_i32() }
+
+/// Draws every rim near the ground on downward.
+pub fn rooted(mut s: Shape) {
+    let n = s.count()
+    // corners in the same place are one for this
+    let mut places = tally(n)
+    let mut same: Vec<i32> = Vec.with_capacity(n.to_usize())
+    for i in 0..n { let p = where_is(s, i)
+        let x = grain(p.x)
+        let y = grain(p.y)
+        let z = grain(p.z)
+        let k = places.find(x, y, z)
+        if places.val[k] < 0 { places.put(k, x, y, z, i) }
+        same.push(places.val[k]) }
+    let total = s.indices.len()
+    let mut sides = tally(total.to_i32())
+    for t in 0usize..total { let a = same[s.indices[t].to_usize()]
+        let b = same[s.indices[if t % 3usize == 2usize { t - 2usize } else { t + 1usize }].to_usize()]
+        let k = sides.find(min(a, b), max(a, b), 0)
+        let many = max(sides.val[k], 0) + 1
+        sides.put(k, min(a, b), max(a, b), 0, many) }
+    let mut below: Vec<i32> = Vec.with_capacity(n.to_usize())
+    for i in 0..n { below.push(-1) }
+    for t in 0usize..total { let i = s.indices[t].to_i32()
+        let j = s.indices[if t % 3usize == 2usize { t - 2usize } else { t + 1usize }].to_i32()
+        let a = same[i.to_usize()]
+        let b = same[j.to_usize()]
+        if a == b || sides.val[sides.find(min(a, b), max(a, b), 0)] != 1 { continue }
+        if where_is(s, i).y > HIGH || where_is(s, j).y > HIGH { continue }
+        let u = under(mut s, mut below, i, a)
+        let v = under(mut s, mut below, j, b)
+        s.quad(j, i, u, v) }
+}
+/// The corner under corner `i`. Its place follows from `first`, the first corner that lies where `i` lies, so that no slit opens between two paints.
+fn under(mut s: Shape, mut below: Vec<i32>, i: i32, first: i32) -> i32 {
+    if below[i.to_usize()] >= 0 { return below[i.to_usize()] }
+    let p = where_is(s, first)
+    let m = normal_of(s, first)
+    let l = max(sqrt(m.x * m.x + m.z * m.z), 0.0001)
+    // outward along the wall where it has one, else away from the middle
+    let out = if l > 0.25 { vec2(m.x / l, m.z / l) } else { dir2(vec2(p.x, p.z)) }
+    let q = vec3(p.x + out.x * FLARE, min(p.y, 0.0) - DEEP, p.z + out.y * FLARE)
+    let to = s.count()
+    for x in [q.x, q.y, q.z] { s.corners.push(x.to_bits()) }
+    for k in 3usize..8usize { let w = s.corners[i.to_usize() * 8usize + k]
+        s.corners.push(w) }
+    below[i.to_usize()] = to
+    to
+}
+
+test "a rim is drawn on downward and closes round" {
+    // an open box without a bottom: four walls and a lid
+    let mut s = shape()
+    let g = glaze(0xffffffu32, 0, 0)
+    let mut c = [0; 8]
+    for i in 0..8 { let p = vec3(if i % 4 == 1 || i % 4 == 2 { 1.0 } else { -1.0 }, if i < 4 { 0.02 } else { 2.0 }, if i % 4 >= 2 { 1.0 } else { -1.0 })
+        c[i.to_usize()] = s.corner(p, dir3(p), g, 1.0, 0.0) }
+    for i in 0usize..4usize { let j = (i + 1usize) % 4usize
+        s.quad(c[i], c[i + 4usize], c[j + 4usize], c[j]) }
+    s.quad(c[4usize], c[7usize], c[6usize], c[5usize])
+    let before = s.indices.len()
+    rooted(mut s)
+    assert s.indices.len() == before + 24usize
+    let mut low = 9.0
+    for i in 0..s.count() { low = min(low, where_is(s, i).y) }
+    assert abs(low + DEEP) < 0.001
+    // once more finds the new rim far below the ground and leaves it alone
+    let after = s.indices.len()
+    let mut lifted = 0
+    for i in 0..s.count() { if where_is(s, i).y > -0.5 { lifted += 1 } }
+    assert lifted == 8
+    assert after == before + 24usize
+}

@@ -52,6 +52,7 @@ pub struct Husk { pub live: bool, pub body: Body, pub cue: Cue }
 
 pub struct Troupe {
     pub map: i32,               // the land it stands on
+    pub faint: f32,             // how much the player's own figure lets one see through it: the lens stands right behind it
     pub body: [Body; 300], pub now: [Pose; 300], pub was: [Pose; 300],
     pub husk: [Husk; 40], pub husk_i: i32,
     pub thing: [Thing; 420], pub thing_n: i32,
@@ -365,6 +366,11 @@ fn cue_of(b: Body, u: Unit, time: f32, i: i32) -> Cue {
     c.lift = u.lift
     c
 }
+/// Two slopes, along x and z, in one number for the shader; 0 says level ground and leaves everything as it is.
+fn lean_of(slope: vec2) -> f32 {
+    let u = floor(clamp(slope.x + 0.5, 0.0, 1.0) * 2047.0 + 0.5)
+    let v = floor(clamp(slope.y + 0.5, 0.0, 1.0) * 2047.0 + 0.5)
+    u * 2048.0 + v + 1.0 }
 /// Puts one figure on the list. Colour and depth of a magic lying on it travel in the whole part of `tint.w`.
 fn show(mut t: Troupe, i: usize, w: World, seat: i32, seen: bool, lit: bool) {
     if t.thing_n >= THINGS { return }
@@ -375,13 +381,15 @@ fn show(mut t: Troupe, i: usize, w: World, seat: i32, seen: bool, lit: bool) {
     // a double is all foxfire
     let coat = if u.kind == K_CHILD && u.form == CHILD_DOUBLE { 79.0 } else if b.coat_much > 0.05 { b.coat.to_f32() * 10.0 + floor(b.coat_much * 9.0 + 0.5) } else { 0.0 }
     let mine = i == seat.to_usize()
-    let clear = b.show * (1.0 - (if mine { 0.34 } else { 0.58 }) * b.veil)
+    let clear = b.show * (1.0 - (if mine { 0.34 } else { 0.58 }) * b.veil) * (if mine { 1.0 - 0.72 * t.faint } else { 1.0 })
     let me = seat / 5
     let live = 1.0 - sat(b.dead * 3.0)
     // the steps of a Spire or a Heartwell reach well beyond the round that stops a walker
     let wide = if b.kind == K_CHAMP { max(u.radius, 0.45) * 1.35 } else if b.kind == K_TOWER || b.kind == K_WELL { u.radius * 2.6 } else { u.radius * 1.15 }
     let map = t.map
-    let slope = vec2(height(map, vec2(b.at.x + 0.5, b.at.z)) - height(map, vec2(b.at.x - 0.5, b.at.z)), height(map, vec2(b.at.x, b.at.z + 0.5)) - height(map, vec2(b.at.x, b.at.z - 0.5)))
+    // measured as far out as it stands: a wide one bridges what a narrow one steps into
+    let reach = clamp(wide * u.grow * 0.7, 0.4, 2.4)
+    let slope = vec2(height(map, vec2(b.at.x + reach, b.at.z)) - height(map, vec2(b.at.x - reach, b.at.z)), height(map, vec2(b.at.x, b.at.z + reach)) - height(map, vec2(b.at.x, b.at.z - reach))) * (0.5 / reach)
     let hot = i.to_i32() + 1 == t.hover
     let ring = if b.kind == K_CHAMP || hot && b.kind != K_TOWER && b.kind != K_WELL { wide * (if b.kind == K_CHAMP { 1.12 } else { 1.25 }) } else { 0.0 }
     // the ring itself says whose it is: 0 friend, 2 foe, 4 oneself, added to its strength
@@ -391,7 +399,7 @@ fn show(mut t: Troupe, i: usize, w: World, seat: i32, seen: bool, lit: bool) {
     let circle = if mine { hex(0xfff4d6u32) * 1.9 } else { told * (if hot { 2.0 } else if foe { 1.35 } else { 1.05 }) }
     if hot && b.show > 0.5 && b.dead <= 0.0 { t.edge = t.thing_n + 1 }
     t.thing[t.thing_n.to_usize()] = Thing { mesh: b.mesh, ghost: clear < 0.995 || b.gone > 0.0,
-        a: on(b.at, b.size), b: vec4(sine(b.yaw), cosine(b.yaw), t.row.to_f32(), 0.0),
+        a: on(b.at, b.size), b: vec4(sine(b.yaw), cosine(b.yaw), t.row.to_f32(), lean_of(slope * sat(1.0 - u.lift * 1.5))),
         tint: on(ink, coat + 0.99), fx: vec4(b.flash, b.gone, b.power, clear),
         foot: vec4(slope.x, slope.y, ring * u.grow, wide * u.grow), ring: on(circle, whose + 0.99 * live * b.show * (if mine { 1.0 } else { 1.0 - 0.5 * b.veil }) * (if me == b.team || b.team > 1 || hot || mine { 0.85 } else { 1.0 })),
         who: if champ_of_mesh(b.mesh) >= 0 && (b.kind == K_CHAMP || b.kind == K_CHILD) { vec4((if foe { 0.5 } else { 0.0 }) + 0.05 * (i % 10usize).to_f32(), if mine { 1.0 } else { 0.0 }, live * line_of(t, i, foe), b.show) } else { vec4(0.0) }, seen: seen, lit: lit }
@@ -456,8 +464,10 @@ fn crumble(mut t: Troupe, i: usize, air: Air, mut d: Deck, bones: i32, dt: f32) 
 
 /// Writes the instances, solids first, then ghosts, each kind of model together: what throws no shadow into the picture, what does and is
 /// seen, and what only throws one. Returns how many there are.
-pub fn line_up(mut t: Troupe, mut d: Deck, at: i32) -> i32 {
+/// `low` 1 when one looks from as low as they stand: then the shade under them has to carry more of the weight.
+pub fn line_up(mut t: Troupe, mut d: Deck, at: i32, low: f32) -> i32 {
     let mut n = 0
+    let depth = 0.55 + 0.30 * low
     t.edge_mesh = -1
     let edge = t.edge - 1
     let mut any = [false; 74]
@@ -479,7 +489,7 @@ pub fn line_up(mut t: Troupe, mut d: Deck, at: i32) -> i32 {
         if g.foot.w <= 0.0 || !g.seen { continue }
         let ground = height(t.map, vec2(g.a.x, g.a.z))
         let up = sat(1.0 - (g.a.y - ground) * 0.28)
-        put_thing(mut d, at + n * 16, vec4(g.a.x, ground, g.a.z, g.foot.w * (1.15 - 0.15 * up)), vec4(g.foot.x, g.foot.y, g.foot.z, g.a.x * 0.37 + g.a.z * 0.21), g.ring, vec4(0.55 * up, 0.0, 0.0, max(g.fx.w, g.who.w) * (1.0 - g.fx.y)))
+        put_thing(mut d, at + n * 16, vec4(g.a.x, ground, g.a.z, g.foot.w * (1.15 - 0.15 * up)), vec4(g.foot.x, g.foot.y, g.foot.z, g.a.x * 0.37 + g.a.z * 0.21), g.ring, vec4(depth * up, 0.0, 0.0, max(g.fx.w, g.who.w) * (1.0 - g.fx.y)))
         n += 1 }
     t.foot_n = n - t.foot_first
     t.roll_first = n

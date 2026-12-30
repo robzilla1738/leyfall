@@ -1,10 +1,11 @@
 //! The life of the place itself: what drifts over the ground of each side, the land as it changes hands, wells, and the Leyfall.
 use kit.*
 use wire.*
-use field.{lane_wear, wet, lane_there, VALE}
+use field.{lane_wear, wet, lane_there, VALE, CROWN, PALE}
 use sim.*
 use crate.fx.engine.*
 use crate.fx.verbs.*
+use crate.fx.lands.{in_view, over_cinders, over_snow}
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
 
@@ -18,11 +19,15 @@ pub fn ambient(mut x: Fx, w: World, wind: vec2) {
     let map = x.map
     let time = x.time
     let blow = vec3(wind.x, 0.0, wind.y)
-    for _k in 0..x.many(23.0) {
-        let p = flat(x.focus) + vec2(x.dice.span(-0.44, 0.44), x.dice.span(-0.36, 0.30)) * x.away
+    if x.map == CROWN { over_cinders(mut x, w, blow) }
+    if x.map == PALE { over_snow(mut x, w, blow) }
+    // whose land it is shows in every land; the Vale has nothing else in the air
+    let rate = if x.map == VALE { 23.0 } else { 11.0 }
+    for _k in 0..x.many(rate) {
+        let p = in_view(mut x)
         let v = land_at(w, p)
         let kind = x.dice.unit()
-        if wet(x.map, p) > 0.7 { if kind < 0.35 { x.fling(Speck { at: over(map, p, 0.05), life: 0.9, hold: 0.0, size: 0.05, grow: 0.30, ink: vec3(0.35, 0.55, 0.62), core: vec3(1.2, 1.4, 1.4), cover: 0.0, shape: SPR_GLINT, traits: AFLOAT, ..speck() }) }
+        if wet(x.map, p) > 0.7 { if kind < 0.35 && x.map == VALE { x.fling(Speck { at: over(map, p, 0.05), life: 0.9, hold: 0.0, size: 0.05, grow: 0.30, ink: vec3(0.35, 0.55, 0.62), core: vec3(1.2, 1.4, 1.4), cover: 0.0, shape: SPR_GLINT, traits: AFLOAT, ..speck() }) }
             continue }
         if v > 0.25 {
             if kind < 0.45 { let s = Speck { at: over(map, p, x.dice.span(0.8, 3.0)), go: blow * x.dice.span(0.6, 1.4), fall: 0.18, curl: 0.9, drag: 0.4, life: x.dice.span(3.0, 5.5), hold: 0.75, size: 0.02, grow: x.dice.span(0.17, 0.27), turn: x.dice.span(0.0, TAU), spin: x.dice.span(-2.0, 2.0),
@@ -40,6 +45,7 @@ pub fn ambient(mut x: Fx, w: World, wind: vec2) {
                 x.wait = 0.0 }
             else { let s = Speck { at: over(map, p, x.dice.span(1.0, 3.4)), go: blow * 0.25, fall: 0.10, curl: 0.4, life: x.dice.span(2.5, 4.5), hold: 0.4, size: 0.02, grow: x.dice.span(0.14, 0.26), spin: 0.6, ink: if x.dice.luck(0.5) { hex(0x8f6bffu32) * 1.5 } else { hex(0xc77bffu32) * 1.3 }, core: hex(0xe8e0ffu32) * 2.0, cover: 0.0, shape: if x.dice.luck(0.4) { SPR_STAR } else { SPR_GLINT }, ..speck() }
                 x.fling(s) } }
+        else if x.map != VALE { continue }
         else if kind < 0.40 { let s = Speck { at: over(map, p, x.dice.span(1.2, 3.4)), go: blow * x.dice.span(0.8, 1.6), fall: 0.35, curl: 1.6, drag: 0.5, life: x.dice.span(2.5, 4.5), hold: 0.8, size: 0.02, grow: x.dice.span(0.17, 0.25), turn: x.dice.span(0.0, TAU), spin: x.dice.span(-3.0, 3.0), ink: blend3(hex(0x7c8a4au32), hex(0xa9743cu32), x.dice.unit()), core: hex(0xc8cc90u32), cover: 0.95, shape: SPR_LEAF, floor: 2, ..speck() }
             x.fling(s) }
         else if kind < 0.47 { let s = Speck { at: over(map, p, 0.35), go: blow * 0.4, life: 6.0, hold: 0.0, size: 1.3, grow: 2.1, turn: x.dice.span(-0.1, 0.1), ink: hex(0xa9b8c9u32) * 0.05, core: hex(0xa9b8c9u32) * 0.05, cover: 0.03, shape: SPR_CLOUD, ..speck() }

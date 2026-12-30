@@ -4,7 +4,7 @@ use wire.*
 use field.{VALE}
 use sculpt.*
 use cast.{model as creature}
-use land.{model as scenery, PROPS, FLORAS}
+use land.{model as scenery, PROPS, FLORAS, Stand, Sprig, stands, sprigs}
 pub mod shapes
 pub mod swatch
 pub mod pigment
@@ -44,6 +44,22 @@ pub fn model(job: i32, mut corners: [u32], mut indices: [u32], mut told: [i32]) 
     told[3usize] = if cuts.len() == 0usize || mesh == MESH_GROUND { s.indices.len().to_i32() } else { cuts[2usize] }
     told[4usize] = max(cuts.len().to_i32() - 1, 0)
     for i in 0usize..cuts.len() { told[5usize + i] = cuts[i] }
+}
+/// For tools/feet.mjs: everything that stands (`what` 0) or grows (1) in land `map`, six numbers each: kind, place, heading, size. Returns how many.
+@export("standing")
+pub fn standing(map: i32, what: i32, mut out: [f32]) -> i32 {
+    let mut n = 0
+    if what == 0 { let mut all: Vec<Stand> = Vec.new()
+        stands(map, mut all)
+        for i in 0usize..all.len() { let a = all[i]
+            for x in [a.kind.to_f32(), a.at.x, a.at.y, a.at.z, a.yaw, a.size] { if n < out.len().to_i32() { out[n.to_usize()] = x }
+                n += 1 } } }
+    else { let mut all: Vec<Sprig> = Vec.new()
+        sprigs(map, mut all)
+        for i in 0usize..all.len() { let a = all[i]
+            for x in [a.kind.to_f32(), a.at.x, a.at.y, a.at.z, a.yaw, a.size] { if n < out.len().to_i32() { out[n.to_usize()] = x }
+                n += 1 } } }
+    n / 6
 }
 /// Paints texture `job` into `words`. Answers in `told`: format, width, height, levels, traits.
 @export("picture")

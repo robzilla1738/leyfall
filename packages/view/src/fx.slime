@@ -14,6 +14,7 @@ pub mod verbs
 pub mod surges
 pub mod common
 pub mod world
+pub mod lands
 pub mod spires
 pub mod kessa
 pub mod mossgar
@@ -81,6 +82,7 @@ pub fn feel(mut x: Fx, w: World, seat: i32) {
     for i in 0usize..w.event_n.to_usize() { happened(mut x, w, w.events[i])
         x.rest() }
     world.land_turns(mut x, w)
+    lands.lake_turns(mut x, w)
     if w.clock >= leyfall(w.map) && w.clock - DT < leyfall(w.map) { world.breaks_open(mut x, w) }
     x.rest()
 }
@@ -240,7 +242,8 @@ pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
     x.between = k
     x.time += dt
     sway(mut x, mut air, dt)
-    x.away = air.lens.away
+    // from low down one sees far ahead, however near the lens is to the champion
+    x.away = blend(air.lens.away, max(air.lens.away, 46.0), air.low)
     let c = cosine(air.lens.pitch)
     x.front = vec3(0.0 - sine(air.lens.yaw) * c, 0.0 - sine(air.lens.pitch), 0.0 - cosine(air.lens.yaw) * c)
     x.rest()
@@ -277,6 +280,9 @@ pub fn drift(mut x: Fx, w: World, mut air: Air, dt: f32, k: f32, seat: i32) {
     x.rest()
     x.speaks(FOR_SHOW)
     world.ambient(mut x, w, air.wind)
+    x.rest()
+    x.speaks(FOR_SHOW)
+    lands.riders(mut x, w)
     x.rest()
     x.turn_over()
     shine(mut x, mut air)
