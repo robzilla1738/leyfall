@@ -21,6 +21,8 @@ const FOUND: f32 = 3.5          // who comes this near sees through the flower
 const GRASP: f32 = 2.6          // Carry Off takes from here
 const RISEN: f32 = 0.28         // how long it is announced
 
+/// Her own ribbons: those of `unit_key` are taken by whoever makes her quick.
+fn silk_key(i: i32, k: i32) -> i32 { 6000 + i * 4 + k }
 /// Petals that are torn loose: they fly, turn over and rock down to the ground.
 fn petals(mut x: Fx, at: vec3, go: vec3, n: i32, speed: f32, size: f32) {
     for i in 0..n { let o = x.any_way()
@@ -155,10 +157,11 @@ pub fn fire(mut x: Fx, w: World, e: Event, z: Zone) {
             let d = if e.who >= 0 && e.who < 10 { from_heading(w.units[e.who.to_usize()].face) } else { vec2(0.0, 1.0) }
             let h = hue(SHADE)
             for k in 0..2 { let o = 1.0 - 2.0 * k.to_f32()
-                // they lie on each other like the halves of a pair of shears
-                let lean = turn(vec3(0.0, 0.0, 1.0), if k == 0 { 0.80 } else { PI - 0.80 })
-                for j in 0..2 { let s = Form { at: at + UP * 1.05 - turned(d, 0.0) * 1.1 + turned(d, 1.57 * o) * 0.55, go: turned(d, -1.57 * o) * 5.0, drag: 5.0, face: qmul(turn(UP, heading(d)), lean), wide: 2.7 - 0.35 * j.to_f32(), wide_to: 2.4 - 0.3 * j.to_f32(), high: 2.3 - 0.9 * j.to_f32(), high_to: 2.2 - 0.9 * j.to_f32(), life: 0.30, hold: 0.4,
-                    ink: if j == 0 { PLUM * 2.4 + h.ink * 0.25 } else { EDGE }, core: if j == 0 { h.ink } else { vec3(3.2, 2.0, 2.5) }, cover: if j == 0 { 0.92 } else { 0.2 }, mesh: MESH_CRESCENT, pattern: G_BLADE, seed: x.dice.unit(), ..form() }
+                // a pair of shears: they come round from both sides, one a little higher, and pass each other in the middle of him
+                let open = turn(UP, heading(d) + 1.20 * o)
+                let lean = turn(vec3(0.0, 0.0, 1.0), if k == 0 { 0.22 } else { PI - 0.22 })
+                for j in 0..2 { let s = Form { at: at + UP * (1.10 + 0.28 * o) - turned(d, 0.0) * 0.75, spin: -8.0 * o, face: qmul(open, lean), wide: 2.5 - 0.3 * j.to_f32(), wide_to: 2.6 - 0.3 * j.to_f32(), high: 2.2 - 0.9 * j.to_f32(), high_to: 2.3 - 0.9 * j.to_f32(), life: 0.28, hold: 0.55,
+                        ink: if j == 0 { PLUM * 2.4 + h.ink * 0.25 } else { EDGE }, core: if j == 0 { h.ink } else { vec3(3.2, 2.0, 2.5) }, cover: if j == 0 { 0.92 } else { 0.2 }, mesh: MESH_CRESCENT, pattern: G_BLADE, seed: x.dice.unit(), ..form() }
                     x.conjure(s) } }
             let _ = peak(mut x, at, SHADE, 0.7)
             petals(mut x, at + UP * 1.0, UP * 1.5, 16, 5.5, 0.24)
@@ -221,14 +224,14 @@ pub fn body(mut x: Fx, w: World, i: i32, at: vec3) {
     let flying = u.dash_t > 0.0
     if flying { let quick = u.act == A_E
         for k in 0..2 { let o = 1.0 - 2.0 * k.to_f32()
-            x.wake(unit_key(i, k), mid + side * (0.55 * o) - on * 0.5, if quick { 0.26 } else { 0.34 }, 0.32, if k == 0 { ROSE } else { vec3(0.52, 0.13, 0.42) }, 0.75, R_BRUSH, false) }
+            x.wake(silk_key(i, k), mid + side * (0.55 * o) - on * 0.5, if quick { 0.26 } else { 0.34 }, 0.32, if k == 0 { ROSE } else { vec3(0.52, 0.13, 0.42) }, 0.75, R_BRUSH, false) }
         for _k in 0..x.many(34.0) { petals(mut x, mid - on * 0.4, on * 1.0, 1, 1.2, 0.18) } }
     // the first strike out of the flower is still in her
     let fresh = u.own[1usize]
     if fresh > 0.05 && shut < 0.9 { for _k in 0..x.many(26.0 * fresh) { petals(mut x, mid, vec3(0.0), 1, 1.4, 0.16) }
         x.light(mid, 2.8, EDGE * (0.65 * fresh), 0.0)
         for k in 0..2 { let o = 1.0 - 2.0 * k.to_f32()
-            x.wake(unit_key(i, 2 + k), mid + side * (0.7 * o) + UP * 0.2, 0.10 * fresh, 0.22, EDGE, 0.2, R_BRUSH, false) } }
+            x.wake(silk_key(i, 2 + k), mid + side * (0.7 * o) + UP * 0.2, 0.10 * fresh, 0.22, EDGE, 0.2, R_BRUSH, false) } }
     if shut > 0.9 { if x.many(2.2) > 0 { petals(mut x, mid + UP * 0.4, vec3(0.0), 1, 0.4, 0.13) }
         if x.many(5.0) > 0 { pollen(mut x, mid + UP * 0.2, UP * 0.3, 1, 0.5) }
         if i == x.seat { x.lay(Print { at: at, radius: FOUND, life: 0.0, grow: 1.0, ink: ROSE * 0.55, core: CREAM * 0.4, much: 0.5, drawing: D_BORDER, layer: 1, ..print() }) } }
