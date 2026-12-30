@@ -9,6 +9,8 @@ use crate.shape.*
 const LEAN: f64 = 2.0
 const PAINT: f64 = 2.86
 const LIMB: f32 = 0.04
+/// Below this lies only what is out of sight, see roots.slime in `land`.
+const UNDER: f32 = -1.0
 /// Numbers of a look: normal, painted colour, gloss, glow, thin.
 const LOOKS: usize = 9usize
 /// Numbers of a sum of planes: ten, and how much went into it. After that a look has four for each of its own.
@@ -326,6 +328,8 @@ fn weigh(n: Net, limit: f32) -> Vec<Pull> {
         for way in 0..2 { let a = if way == 0 { p } else { q }
             let b = if way == 0 { q } else { p }
             if rim[a.to_usize()] && !open { continue }
+            // what goes down into the ground stays as deep as it is, or it would end above a slope
+            if (n.at[a.to_usize()].y < UNDER) != (n.at[b.to_usize()].y < UNDER) { continue }
             let c = bond(n, a, b, best.cost.to_f64(), limit.to_f64()).cost.to_f32()
             if c < best.cost { best = Pull { cost: c, from: a, to: b } } }
         if best.from >= 0 { all.push(best) } }

@@ -14,16 +14,21 @@ pub fn settle(map: i32, lie: Vec<f32>, mut out: Vec<Stand>) { match map { 1 => s
 /// All that grows, given the survey of the land and all that stands.
 pub fn grow(map: i32, lie: Vec<f32>, all: Vec<Stand>, mut out: Vec<Sprig>) {
     match map { 1 => grow_crown(lie, all, mut out), 2 => grow_pale(lie, all, mut out), _ => grow_vale(lie, all, mut out) }
-    for i in 0usize..out.len() { let p = out[i]
+    // each is set down at the lowest edge of the round it covers, or on a slope one side of it hangs in the air; none grows out of a cliff
+    let mut kept = 0usize
+    for i in 0usize..out.len() { let mut p = out[i]
         let q = vec2(p.at.x, p.at.z)
         let y = rise(map, q)
         // leaves on trees and on water are not of this
-        if abs(p.at.y - y) > 0.16 { continue }
-        // down to the lowest edge of the round it covers, or on a slope one side of it hangs in the air
-        let r = match p.kind { BUSH => 0.55, OUTCROP => 0.75, SHARDS => 0.40, _ => 0.26 } * p.size
-        let fall = min(y, min(min(rise(map, q + vec2(r, 0.0)), rise(map, q - vec2(r, 0.0))), min(rise(map, q + vec2(0.0, r)), rise(map, q - vec2(0.0, r)))))
-        out[i].at.y = min(p.at.y, max(fall, y - 0.45 * p.size) - 0.015) }
-}
+        if abs(p.at.y - y) <= 0.16 {
+            let r = match p.kind { BUSH => 0.55, OUTCROP => 0.75, SHARDS => 0.40, _ => 0.26 } * p.size
+            let mut fall = y
+            for k in 0..8 { fall = min(fall, rise(map, q + from_heading(k.to_f32() * TAU / 8.0) * (if k % 2 == 0 { r } else { max(r, 0.45) }))) }
+            if y - fall > 0.30 + 0.30 * p.size { continue }
+            p.at.y = min(p.at.y, fall - 0.015) }
+        out[kept] = p
+        kept += 1usize }
+    out.truncate(kept) }
 /// The same for callers that have neither.
 pub fn sprigs(map: i32, mut out: Vec<Sprig>) { let lie = survey(map)
     let mut all: Vec<Stand> = Vec.new()

@@ -2,7 +2,7 @@
 // that hang in the air: seen from high above nobody notices, over a champion's shoulder everybody does.
 //   node tools/feet.mjs [LAND...]       a list of the worst; fails when a gap is wider than GAP
 import fs from 'node:fs'
-const GAP = .02, HIGH = .33, lands = process.argv.slice(2).map(Number)
+const GAP = .02, HIGH = .33, SLIT = .12, lands = process.argv.slice(2).map(Number)
 const {instance:{exports:x}} = await WebAssembly.instantiate(fs.readFileSync(process.env.FORGE ?? 'build/forge.wasm'))
 const slice = (n, T) => { const at = x.__slime_bump_alloc(n * 4, 16), ref = x.__slime_bump_alloc(8, 8); new Uint32Array(x.memory.buffer, ref, 2).set([at, n]); return {ref, get data() { return new T(x.memory.buffer, at, n) }} }
 const corners = slice(8 * 130000, Uint32Array), indices = slice(800000, Uint32Array), told = slice(256, Int32Array), list = slice(6 * 26000, Float32Array)
@@ -21,7 +21,9 @@ function floor(land) { const {f, ix, whole} = make(10000 * land + 64), N = 200, 
 function rim({f, ix}, from, to) { const id = new Map(), at = [], sides = new Map()
   const spot = i => { const k = [0, 1, 2].map(j => Math.round(f[i * 8 + j] * 800)).join(); let v = id.get(k); if (v === undefined) { id.set(k, v = at.length); at.push([f[i * 8], f[i * 8 + 1], f[i * 8 + 2]]) } return v }
   for (let t = from; t < to; t += 3) { const v = [0, 1, 2].map(j => spot(ix[t + j])); for (let j = 0; j < 3; j++) { const [p, q] = [v[j], v[(j + 1) % 3]]; if (p !== q) { const k = p < q ? p * 1e6 + q : q * 1e6 + p; sides.set(k, (sides.get(k) ?? 0) + 1) } } }
-  const open = new Set(); for (const [k, n] of sides) if (n === 1) { open.add(Math.floor(k / 1e6)); open.add(k % 1e6) }
+  const open = new Set(); for (const [k, n] of sides) if (n === 1) { const p = Math.floor(k / 1e6), q = k % 1e6
+    // a slit narrower than a hand is not seen
+    if (Math.hypot(at[p][0] - at[q][0], at[p][2] - at[q][2]) > SLIT) { open.add(p); open.add(q) } }
   return [...open].map(v => at[v]).filter(p => p[1] < HIGH) }
 let bad = 0
 for (const land of lands.length ? lands : [0, 1, 2]) { const ground = floor(land)
