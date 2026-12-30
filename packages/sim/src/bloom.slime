@@ -3,6 +3,7 @@
 use kit.*
 use field.*
 use crate.types.*
+use crate.lands.*
 use crate.relics.*
 use crate.body.*
 
@@ -14,7 +15,6 @@ const OWNED: f32 = 0.22        // from here on a square counts as somebody's
 const HELD: f32 = 0.85         // what a tower keeps up around itself
 const HELD_R: f32 = 6.5
 const HOME_R: f32 = 19.0
-pub const LEYFALL: f32 = 840.0 // the clock when the ley lines overload
 
 fn cell(p: vec2) -> i32 { let x = clamp((p.x + 60.0) * 0.8, 0.0, 95.0).trunc_i32()
     let y = clamp((p.y + 60.0) * 0.8, 0.0, 95.0).trunc_i32()
@@ -34,7 +34,8 @@ pub fn sow(mut w: World) {
         let a = 1.0 - sat((dist(p, HEART) - 9.0) / (HOME_R - 9.0))
         let b = 1.0 - sat((dist(p, half_turn(HEART)) - 9.0) / (HOME_R - 9.0))
         w.land[c] = if w.soil[c] == 0 { 0.0 } else { a - b } }
-    for t in 0..2 { for i in 0..TOWERS { let p = tower(t, i)
+    for t in 0..2 { for i in 0..TOWERS { if !tower_there(w.map, i) { continue }
+        let p = tower(w.map, t, i)
         spill(mut w, t, p, HELD_R, 0.9, HELD) } }
     count_all(mut w)
 }
@@ -97,7 +98,7 @@ pub fn tend_land(mut w: World) {
             5 => { let _ = spill(mut w, t, p, HOME_R, 0.3 * k, 1.0) }
             _ => {}
         } }
-    let fast = if w.clock > LEYFALL { 2.0 } else { 1.0 }
+    let fast = if w.clock > leyfall(w.map) { 2.0 } else { 1.0 }
     let part = w.tick % 32
     if part == 0 { w.share = [w.tides[0] / max(w.tides[2], 1.0), w.tides[1] / max(w.tides[2], 1.0)]
         w.tides = [0.0; 3] }

@@ -143,6 +143,7 @@ pub struct Seat {
     pub bane: i32,                                      // the seat that took this one down last, -1 none
     pub slump: i32,                                     // deaths since the last takedown
     pub gave_up: bool,                                  // this person has asked to end it
+    pub ride: f32,                                      // how much the ley carries it, 0..1: see tides
     pub powers: u32, pub signs: u32,                    // one bit for each Z_* and SIG_* it has, kept up to date by growth
 }
 
@@ -291,6 +292,9 @@ pub const SAY_LEYFALL_SOON: i32 = 16
 pub const SAY_LEYFALL: i32 = 17
 pub const SAY_TOWER: i32 = 18
 pub const SAY_HEART: i32 = 19      // a Heartwell can now be hurt
+pub const SAY_COOLS: i32 = 20      // the lake of the Cinder Crown carries
+pub const SAY_CRACKS: i32 = 21     // it is about to break
+pub const SAY_LIGHTS: i32 = 22     // the lights of the Pale Reach come down for the first time
 @copy
 pub struct Event { pub kind: i32, pub who: i32, pub target: i32, pub a: i32, pub b: i32, pub amount: f32, pub at: vec2, pub dir: vec2 }
 
@@ -316,6 +320,7 @@ pub struct Order { pub seat: i32, pub kind: i32, pub a: i32, pub target: i32, pu
 // No `[u8; N]` in here: the compiler gives every cell four bytes and `slime inspect layout`, which tells the page how much
 // room the game needs, counts one. The page would then hand out too little.
 pub struct World {
+    pub map: i32,                      // which land this is, see `field`
     pub tick: i32, pub clock: f32, pub winner: i32, pub over_t: f32, pub started: bool,
     pub dice: Dice,
     pub seats: [Seat; 10],
@@ -332,6 +337,8 @@ pub struct World {
     pub wyrm_magic: i32,               // which magic the Wyrm carries now or next
     pub down: [[bool; 8]; 2],          // towers fallen
     pub score: [i32; 2], pub first: bool,
+    pub crust: bool,                   // the lake of the Cinder Crown carries
+    pub lights: i32,                   // where the lights of the Pale Reach come down now or came down last, see tides
     pub paths: [[vec2; 48]; 300],
     pub walk: [i32; 57600],             // 1 where one can stand: made once from `field`
     pub next_id: i32, pub level: i32,
@@ -340,6 +347,7 @@ pub struct World {
     pub wide: [i32; 14400],             // the same, one cell a unit, for finding the way
     pub reed: [i32; 57600],             // what blocks the view: number of the bed of tall grass, ROCK for solid ground, 0 for nothing
     pub soil: [i32; 9216],              // 1 where Bloom can grow
+    pub lake: [i32; 10816],             // in the Cinder Crown: `room` round the lake while it burns, see tides
     pub finder: Finder,
     pub cell_at: [i32; 577], pub cell_id: [i32; 300],  // who is where, by squares of five units
     pub sight_next: [i32; 9216],        // the picture of what is seen, being drawn

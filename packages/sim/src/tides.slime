@@ -1,0 +1,155 @@
+//! What is alive in the lands.
+//! Everywhere: whoever has rested and runs along a lane on Bloom of the own side rides the ley, faster and faster (`ride`).
+//! The Cinder Crown: now and then the lake of fire cools and carries. When it breaks, whoever stands on it is burnt and thrown ashore.
+//! The Pale Reach: now and then the northern lights come down in two places, one the half turn of the other. Whoever stands in them is healed, and their
+//! abilities rest faster; the land there turns to the side that has them for itself.
+//! `lake` and `lights` follow from the clock alone, so pictures, bots and the map ask them as well.
+//! Feel: the times of the lake and of the lights, RIDE and how long it takes to get there.
+use kit.*
+use field.*
+use crate.types.*
+use crate.body.*
+use crate.ground.*
+use crate.state.*
+use crate.fight.*
+use crate.walk.*
+use crate.bloom.*
+use crate.verbs.*
+
+// ---------------------------------------------------------------- riding the ley
+pub const RIDE: f32 = 0.42             // so much faster in the end
+const RIDE_UP: f32 = 2.2               // seconds until then
+const RIDE_DOWN: f32 = 0.6
+const RIDE_REST: f32 = 3.0             // seconds without a fight before it begins
+pub const RIDE_HALF: f32 = 3.6         // how far from the middle of the lane it carries
+/// One tick for a champion: does the ley carry it?
+pub fn ride(mut w: World, i: i32) {
+    let s = w.seats[i].ride
+    let on = w.units[i].quiet > RIDE_REST && w.units[i].struck > RIDE_REST && w.units[i].dash_t <= 0.0 && walking(w, i) && own_ground(w, i) && lane_off(w.map, w.units[i].pos) < RIDE_HALF
+    // a blow ends it at once
+    w.seats[i].ride = if w.units[i].struck < 0.1 { 0.0 } else if on { min(s + DT / RIDE_UP, 1.0) } else { max(s - DT / RIDE_DOWN, 0.0) }
+}
+
+// ---------------------------------------------------------------- the lake of the Cinder Crown
+const COOL_FROM: f32 = 105.0
+const COOL_EVERY: f32 = 120.0
+pub const COOL_FOR: f32 = 40.0
+pub const CRACKS: f32 = 6.0            // the last seconds, when one sees it break
+const SKIN: f32 = 3.0                  // seconds in which it grows a skin before it carries
+/// What the lake is doing: whether it carries, how much of it is crust to look at, how far that is broken, and seconds until it changes.
+@copy
+pub struct Lake { pub carries: bool, pub skin: f32, pub crack: f32, pub left: f32 }
+pub fn lake(land: i32, clock: f32) -> Lake {
+    if land != CROWN { return Lake { carries: false, skin: 0.0, crack: 0.0, left: 999.0 } }
+    let t = clock - COOL_FROM
+    if t < 0.0 { return Lake { carries: false, skin: ramp(SKIN, 0.0, 0.0 - t), crack: 0.0, left: 0.0 - t } }
+    let u = t - floor(t / COOL_EVERY) * COOL_EVERY
+    if u < COOL_FOR { return Lake { carries: true, skin: 1.0, crack: sat((u - COOL_FOR + CRACKS) / CRACKS), left: COOL_FOR - u } }
+    Lake { carries: false, skin: max(ramp(1.2, 0.0, u - COOL_FOR), ramp(SKIN, 0.0, COOL_EVERY - u)), crack: if u < COOL_FOR + 1.5 { 1.0 } else { 0.0 }, left: COOL_EVERY - u }
+}
+/// The square of the walking grid with the lake in it.
+const LAKE_AT: i32 = 68
+const LAKE_N: i32 = 104
+fn lake_cell(j: i32) -> i32 { (LAKE_AT + j / LAKE_N) * NAV + LAKE_AT + j % LAKE_N }
+/// Keeps the ground as it is while the lake burns. Right after `lay_ground`.
+pub fn fill_lake(mut w: World) { w.crust = false
+    if w.map == CROWN { for j in 0..LAKE_N * LAKE_N { w.lake[j] = w.room[lake_cell(j)] } } }
+fn turn_lake(mut w: World, carries: bool) {
+    w.crust = carries
+    for j in 0..LAKE_N * LAKE_N { let k = lake_cell(j)
+        w.room[k] = if carries { joined(w.lake[j], 26.0 - len2(nav_mid(k))) } else { w.lake[j] } }
+    tidy(mut w, LAKE_AT, LAKE_AT, LAKE_AT + LAKE_N - 1, LAKE_AT + LAKE_N - 1)
+    // whoever is on the way looks again
+    for i in 0..UNITS { if w.units[i].hp <= 0.0 || w.units[i].kind == K_NONE || !walking(w, i) || len2(w.units[i].pos) > 60.0 { continue }
+        halt(mut w, i)
+        if i < SEATS && w.units[i].want == W_GO { let goal = w.units[i].goal
+            w.units[i].goal = seek(mut w, i, goal) } }
+}
+/// Is unit `i` out on the lake, where nothing holds it once it burns?
+fn afloat(w: World, i: i32) -> bool { len2(w.units[i].pos) < 27.0 && pool(w.map, w.units[i].pos) > -0.25 }
+fn burn(mut w: World, i: i32) {
+    let p = w.units[i].pos
+    let to = open_spot(w, p, w.units[i].radius)
+    break_off(mut w, i)
+    fling(mut w, i, (to - p) * (1.0 / 0.6), 0.6, D_FORCED + D_LEAP + D_OVER)
+    let hp = w.units[i].hp_max
+    if w.units[i].kind == K_CHAMP { give(mut w, i, S_BURN, 3.0, hp * 0.03, -1)
+        give(mut w, i, S_SLOW, 1.5, 0.35, -1) }
+    let x = hp * (if w.units[i].kind == K_CHAMP { 0.16 } else { 0.7 })
+    harm(mut w, -1, i, x, H_TRUE, ASIDE, B_BURN)
+}
+fn lake_goes_on(mut w: World) {
+    let l = lake(w.map, w.clock)
+    let before = lake(w.map, w.clock - DT)
+    if l.carries && !w.crust { turn_lake(mut w, true)
+        say(mut w, SAY_COOLS, -1, -1, 0.0) }
+    if l.crack > 0.0 && before.crack <= 0.0 { say(mut w, SAY_CRACKS, -1, -1, 0.0) }
+    if !l.carries && w.crust { turn_lake(mut w, false)
+        for i in 0..UNITS { if w.units[i].kind != K_NONE && w.units[i].hp > 0.0 && !stone(w, i) && afloat(w, i) { burn(mut w, i) } } }
+}
+/// The closest place on land for whoever is out on the lake while it still carries.
+pub fn ashore(w: World, p: vec2) -> vec2 {
+    let need = as_room(1.0)
+    let mut best = p
+    let mut low = 999.0
+    for j in 0..LAKE_N * LAKE_N { if w.lake[j] < need { continue }
+        let q = nav_mid(lake_cell(j))
+        let d = dist_sq(q, p)
+        if d < low { low = d
+            best = q } }
+    best
+}
+pub fn on_lake(w: World, p: vec2) -> bool { w.map == CROWN && len2(p) < 23.0 && pool(w.map, p) > 0.0 }
+
+// ---------------------------------------------------------------- the lights of the Pale Reach
+const LIGHTS_FROM: f32 = 65.0
+const LIGHTS_EVERY: f32 = 42.0
+pub const LIGHTS_WARN: f32 = 4.0       // seconds in which one sees where they will come down
+pub const LIGHTS_FOR: f32 = 13.0
+pub const LIGHTS_R: f32 = 4.4
+const LIGHTS_HEAL: f32 = 0.055         // of all health, and mana, in a second
+const LIGHTS_MANA: f32 = 0.075
+const LIGHTS_REST: f32 = 0.6           // so many more seconds of rest for abilities in a second
+const PLACES: i32 = 6
+/// Whether they are down, how far they have come (0 to 1, and back to 0 at the end), and seconds until they come or go.
+@copy
+pub struct Lights { pub down: bool, pub near: f32, pub age: f32, pub left: f32 }
+pub fn lights(land: i32, clock: f32) -> Lights {
+    let t = clock - LIGHTS_FROM
+    if land != PALE || t < 0.0 { return Lights { down: false, near: 0.0, age: -1.0, left: 0.0 - t } }
+    let u = t - floor(t / LIGHTS_EVERY) * LIGHTS_EVERY
+    if u < LIGHTS_WARN { return Lights { down: false, near: u / LIGHTS_WARN * 0.35, age: u, left: LIGHTS_WARN - u } }
+    let end = LIGHTS_WARN + LIGHTS_FOR
+    if u < end { return Lights { down: true, near: min(0.35 + (u - LIGHTS_WARN) * 1.3, 1.0) * ramp(0.0, 1.2, end - u), age: u, left: end - u } }
+    Lights { down: false, near: 0.0, age: -1.0, left: LIGHTS_EVERY - u }
+}
+/// Where they come down this time, `half` 0 or 1. In the first place both are one, in the middle of the lane.
+pub fn lights_at(w: World, half: i32) -> vec2 {
+    let p = match w.lights { 0 => uv(0.0, 0.0), 1 => uv(-19.3, 11.5), 2 => uv(19.5, 17.0), 3 => uv(0.0, 13.0), 4 => uv(-41.0, 17.0), _ => uv(-9.0, -10.0) }
+    if half == 1 { half_turn(p) } else { p }
+}
+fn lights_go_on(mut w: World) {
+    let l = lights(w.map, w.clock)
+    if l.age < 0.0 { return }
+    // another place than the last time
+    if l.age < DT * 0.99 { w.lights = (w.lights + 1 + w.dice.below(PLACES - 1)) % PLACES
+        if w.clock < LIGHTS_FROM + 1.0 { say(mut w, SAY_LIGHTS, -1, -1, 0.0) } }
+    if !l.down { return }
+    for half in 0..(if w.lights == 0 { 1 } else { 2 }) { let at = lights_at(w, half)
+        let mut in_it = [0; 2]
+        let mut who = [-1; 2]
+        for i in 0..SEATS { if w.units[i].hp <= 0.0 || dist(w.units[i].pos, at) > LIGHTS_R { continue }
+            in_it[w.units[i].team] += 1
+            who[w.units[i].team] = i
+            w.units[i].mana = min(w.units[i].mana + w.units[i].mana_max * LIGHTS_MANA * DT, w.units[i].mana_max)
+            for q in 0..4 { w.seats[i].cool[q] = max(w.seats[i].cool[q] - LIGHTS_REST * DT, 0.0) }
+            if w.tick % 15 == 0 { let x = w.units[i].hp_max * LIGHTS_HEAL * 0.5
+                mend(mut w, i, x, i) } }
+        if w.tick % 15 == 0 { for t in 0..2 { if in_it[t] > 0 && in_it[1 - t] == 0 { burst(mut w, who[t], at, LIGHTS_R + 1.0, 0.16) } } } }
+}
+
+/// One tick of whatever is alive in this land.
+pub fn land_goes_on(mut w: World) {
+    if w.map == CROWN { lake_goes_on(mut w) }
+    if w.map == PALE { lights_go_on(mut w) }
+}

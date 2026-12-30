@@ -26,6 +26,7 @@ mod oolo
 mod solenne
 mod vanda
 mod murmur
+mod lands
 use crate.place.{draw, ill, mmss}
 use crate.bench.{ALL, LATE, quiet_with, Tally, anywhere, before_wall, bid, close_to, expect, grown, halt_all, put, quiet, step_on, wait, well_placed}
 
@@ -495,7 +496,7 @@ fn end_trial(mut w: World, mut t: Tally) {
     bid(mut w, 4, O_BOT, 3, -1, vec2(0.0, 0.0))
     bid(mut w, 3, O_GIVE_UP, 1, -1, vec2(0.0, 0.0))
     expect(mut t, w.winner == 1, "all persons of a side are")
-    expect(mut t, respawn_time(1, 60.0) < respawn_time(9, 600.0) && respawn_time(15, 700.0) < respawn_time(15, 1200.0), "waiting to return grows with level and time")
+    expect(mut t, respawn_time(0, 1, 60.0) < respawn_time(0, 9, 600.0) && respawn_time(0, 15, 700.0) < respawn_time(0, 15, 1200.0), "waiting to return grows with level and time")
 }
 /// Going home takes six seconds and a blow breaks it off; a fallen champion returns.
 fn home_trial(mut w: World, mut t: Tally) {
@@ -661,7 +662,7 @@ fn camp_trial(mut w: World, mut t: Tally) {
     for c in 0..12 { if camp_beast(c) != 2 { continue }
         let mut ring = true
         for i in SEATS..UNITS { if w.units[i].kind != K_BEAST || w.units[i].home != c { continue }
-            if !close_to(dist(w.units[i].pos, camp(c)), 1.1, 0.25) { ring = false }
+            if !close_to(dist(w.units[i].pos, camp(w.map, c)), 1.1, 0.25) { ring = false }
             for j in i + 1..UNITS { if w.units[j].kind == K_BEAST && w.units[j].home == c && dist(w.units[i].pos, w.units[j].pos) < 1.5 { ring = false } } }
         expect(mut t, ring, "the Wisps of camp {c} circle its middle and keep apart") }
     for side in 0..2 { let near = if side == 0 { vec2(-60.0, 0.0) } else { vec2(60.0, 0.0) }
@@ -683,8 +684,8 @@ fn camp_trial(mut w: World, mut t: Tally) {
 /// All of them, or with `one` above 0 only the trial of champion `one` - 1.
 pub fn trials(mut w: World, one: i32) -> i32 uses { Clock, Console } {
     let mut t = Tally { ok: 0, bad: 0 }
-    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "the small camps", "Kessa", "Mossgar", "Ysmere", "Veyra", "Kindle", "Thimble", "Azhur", "Tock", "Halvard", "Oolo", "Solenne", "Vanda", "Murmur", "combos", "what bots see", "whole matches", "fairness"]
-    for k in 0..29 { if one > 0 && k != 11 + one { continue }
+    let names = ["walking", "a crowd", "dashes", "armour", "winding up", "surges", "tower order", "tower aim", "the shop", "home and return", "giving up", "the small camps", "Kessa", "Mossgar", "Ysmere", "Veyra", "Kindle", "Thimble", "Azhur", "Tock", "Halvard", "Oolo", "Solenne", "Vanda", "Murmur", "combos", "what bots see", "whole matches", "the lands", "fairness"]
+    for k in 0..30 { if one > 0 && k != 11 + one { continue }
         let from = Clock.now_ns()
         let before = t.bad
         match k {
@@ -719,6 +720,7 @@ pub fn trials(mut w: World, one: i32) -> i32 uses { Clock, Console } {
             25 => { combo_trial(mut w, mut t) }
             26 => { sight_trial(mut w, mut t) }
             27 => { match_trial(mut w, mut t) }
+            28 => { lands.trial(mut w, mut t) }
             _ => { fair_trial(mut w, mut t) }
         }
         let word = if t.bad == before { "good" } else { "WRONG" }

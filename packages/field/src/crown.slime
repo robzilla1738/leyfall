@@ -1,0 +1,120 @@
+//! The Cinder Crown: the top of a mountain that burns. Two lanes run round a lake of fire. In the lake lie two isles, joined to each other and to both
+//! shores by causeways; round it runs a path along the shore, and behind the lanes, under the rim, another one.
+//! Now and then the lake cools and carries: `packages/sim/src/tides.slime`.
+use kit.*
+use crate.shape.*
+
+pub const CUTS: i32 = 39
+/// Dawn's half, and what is the same for both. The first two are the home ground, then six for the lanes, then the trails.
+pub fn passage(i: i32) -> Cut {
+    match i {
+        0 => cut(-47.0, 47.0, -47.0, 47.0, 13.4),
+        1 => cut(-54.0, 54.0, -50.0, 50.0, 7.0),
+        // the lane on the north-west side; the other one is its half turn
+        2 => slant(-57.0, 9.0, -42.0, 25.0, 5.6),
+        3 => slant(-42.0, 25.0, -22.0, 34.5, 5.6),
+        4 => slant(-22.0, 34.5, 0.0, 38.0, 5.6),
+        5 => slant(0.0, 38.0, 22.0, 34.5, 5.6),
+        6 => slant(22.0, 34.5, 42.0, 25.0, 5.6),
+        7 => slant(42.0, 25.0, 57.0, 9.0, 5.6),
+        // from home into the inner wild, and its two camps
+        8 => slant(-54.0, 0.0, -42.0, 0.0, 3.0),
+        9 => slant(-42.0, 0.0, -36.0, 10.5, 2.7),
+        10 => slant(-42.0, 0.0, -36.0, -10.5, 2.7),
+        11 => slant(-35.5, 11.5, -35.5, 11.5, 5.0),
+        12 => slant(-35.5, -11.5, -35.5, -11.5, 5.0),
+        13 => slant(-35.5, 11.5, -20.0, 15.5, 2.6),
+        14 => slant(-35.5, -11.5, -20.0, -15.5, 2.6),
+        // out to the lanes
+        15 => slant(-35.5, 11.5, -37.0, 25.0, 2.5),
+        16 => slant(-35.5, -11.5, -37.0, -25.0, 2.5),
+        // the path along the shore, and a camp on it
+        17 => slant(0.0, 25.0, -13.0, 21.5, 2.9),
+        18 => slant(-13.0, 21.5, -21.5, 13.0, 2.9),
+        19 => slant(-21.5, 13.0, -25.0, 0.0, 2.9),
+        20 => slant(-25.0, 0.0, -21.5, -13.0, 2.9),
+        21 => slant(-21.5, -13.0, -13.0, -21.5, 2.9),
+        22 => slant(-13.0, -21.5, 0.0, -25.0, 2.9),
+        23 => slant(-26.6, 0.0, -26.6, 0.0, 4.5),
+        // from the lanes down to the shore
+        24 => slant(-17.0, 35.0, -13.5, 22.0, 2.7),
+        25 => slant(-17.0, -35.0, -13.5, -22.0, 2.7),
+        26 => slant(0.0, 37.0, 0.0, 25.0, 3.4),
+        // causeways and isles
+        27 => slant(0.0, 25.0, 0.0, 12.0, 3.2),
+        28 => slant(0.0, 10.8, 0.0, 10.8, 6.2),
+        29 => slant(0.0, 5.0, 0.0, 0.0, 3.3),
+        // under the rim
+        30 => slant(-31.0, 31.0, -28.0, 43.0, 2.7),
+        31 => slant(-28.0, 43.0, -18.0, 53.0, 2.7),
+        32 => slant(-18.0, 53.5, -18.0, 53.5, 4.7),
+        33 => slant(-18.0, 53.5, 0.0, 57.0, 2.7),
+        34 => slant(0.0, 57.5, 0.0, 57.5, 4.4),
+        35 => slant(0.0, 57.0, 18.0, 53.5, 2.7),
+        36 => slant(18.0, 53.5, 18.0, 53.5, 4.7),
+        37 => slant(18.0, 53.0, 28.0, 43.0, 2.7),
+        _ => slant(28.0, 43.0, 31.0, 31.0, 2.7),
+    }
+}
+/// How far the lake reaches from the middle.
+const SHORE: f32 = 23.0
+/// How far inside open ground `p` is while the lake burns.
+pub fn open(p: vec2) -> f32 {
+    let q = half_turn(p)
+    let mut best = -40.0
+    for i in 0..CUTS { best = reach(best, passage(i), p, q) }
+    within_rim(best + wander(p) * 0.8, p)
+}
+/// How far inside the lake `p` is, below zero on land.
+pub fn pool(p: vec2) -> f32 { let l = len2(p)
+    if l > 30.0 { SHORE - l } else { min(SHORE - l, 0.0 - open(p)) } }
+/// For whoever paints the shore: as `vale.river`, whose bank lies at 4.3.
+pub fn river(p: vec2) -> f32 { 4.3 - pool(p) }
+pub fn lane_off(p: vec2) -> f32 {
+    let q = half_turn(p)
+    let mut d = 99.0
+    for i in 2..8 { d = min(d, off(passage(i), p, q)) }
+    d
+}
+pub const BEDS: i32 = 8
+pub fn reed_bed(i: i32) -> Cut {
+    match i {
+        // outside of both lanes, and inside
+        0 => slant(-13.0, 40.6, -6.0, 41.8, 1.5),
+        1 => slant(-13.0, -40.6, -6.0, -41.8, 1.5),
+        2 => slant(-33.0, 25.0, -28.0, 27.2, 1.4),
+        3 => slant(-33.0, -25.0, -28.0, -27.2, 1.4),
+        // under the rim, and on the shore
+        4 => slant(-3.2, 58.6, 3.2, 58.6, 1.7),
+        5 => slant(-19.0, 16.6, -16.4, 19.2, 1.5),
+        6 => slant(-19.0, -16.6, -16.4, -19.2, 1.5),
+        _ => slant(-46.0, -1.0, -46.0, 1.0, 1.5),
+    }
+}
+/// Dawn's road along a lane: 0 the north-west one, 2 the south-east one. There is no middle one.
+pub fn road(lane: i32, step: i32) -> vec2 {
+    let side = if lane == 2 { -1.0 } else { 1.0 }
+    match step { 0 => uv(-55.0, 12.0 * side), 1 => uv(-42.0, 25.0 * side), 2 => uv(-15.0, 36.2 * side), 3 => uv(15.0, 36.2 * side), 4 => uv(42.0, 25.0 * side), _ => vec2(46.0, -46.0) }
+}
+pub fn tower(i: i32) -> vec2 {
+    match i {
+        0 => post(-20.0, 37.4), 2 => post(-20.0, -37.4),
+        3 => post(-43.6, 26.6), 5 => post(-43.6, -26.6),
+        6 => vec2(-44.0, 38.5), 7 => vec2(-38.5, 44.0),
+        _ => post(-30.0, 0.0),
+    }
+}
+pub fn camp(i: i32) -> vec2 {
+    match i {
+        0 => post(-35.5, 11.5), 1 => post(-18.0, 53.5), 2 => post(-26.6, 0.0),
+        3 => post(-35.5, -11.5), 4 => post(-18.0, -53.5), 5 => post(-35.5, 0.0),
+        12 => post(0.0, -10.8), _ => post(0.0, 10.8),
+    }
+}
+pub fn height(p: vec2) -> f32 {
+    let roll = (layers(p.x * 0.07 + 11.0, p.y * 0.07 + 31.0, 3, 9u32) - 0.5) * 0.9
+    // down to the shore, and flat where one walks on the crust
+    let l = len2(p)
+    let w = ramp(SHORE + 6.0, SHORE - 0.5, l)
+    roll * (1.0 - w) - 0.16 * w
+}

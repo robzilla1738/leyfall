@@ -1,7 +1,8 @@
 //! Levels, gold, and what all of it is worth: base, level, relics, sigils, gifts, ground and boons become the numbers of a champion, anew every tick.
-//! Feel: XP_FIRST and XP_UP set how fast levels come, TRICKLE and the gold on minions how fast relics do.
+//! Feel: XP_FIRST and XP_UP set how fast levels come, `lands.trickle` and the gold on minions how fast relics do.
 use kit.*
 use crate.types.*
+use crate.lands.*
 use crate.relics.*
 use crate.magic.*
 use crate.body.*
@@ -9,13 +10,12 @@ use crate.state.*
 use crate.fight.*
 use crate.bloom.*
 use crate.kits.{base, ability, able, tally}
+use crate.tides.RIDE
 
 pub const TOP_LEVEL: i32 = 15
 const XP_FIRST: f32 = 170.0        // from level 1 to 2
 const XP_UP: f32 = 92.0            // more for each level after
-pub const TRICKLE: f32 = 3.0       // gold a second for everyone
 pub const REST: f32 = 5.0          // seconds without a fight until health and mana return faster
-pub const START_GOLD: f32 = 500.0
 
 /// Experience from `level` to the next. `seat.xp` counts from zero in every level.
 pub fn xp_need(level: i32) -> f32 { XP_FIRST + XP_UP * (level - 1).to_f32() }
@@ -41,7 +41,7 @@ pub fn learn(mut w: World, seat: i32, xp: f32) {
 pub fn teach(mut w: World, team: i32, p: vec2, xp: f32) {
     let f = champs_near(w, team, p, 13.0)
     if f.n == 0 { return }
-    let each = xp * match f.n { 1 => 1.0, 2 => 0.65, 3 => 0.48, 4 => 0.39, _ => 0.33 }
+    let each = xp * wiser(w.map) * match f.n { 1 => 1.0, 2 => 0.65, 3 => 0.48, 4 => 0.39, _ => 0.33 }
     for k in 0..f.n { learn(mut w, f.id[k], each) }
 }
 
@@ -59,7 +59,7 @@ fn taken(w: World, seat: i32) -> i32 { let mut n = 0
     for k in 0..3 { if w.seats[seat].sigils[k] >= 0 { n += 1 } }
     n }
 /// Three different ones from the row whose turn it is.
-fn offer(mut w: World, seat: i32) {
+pub fn offer(mut w: World, seat: i32) {
     let row = taken(w, seat) * 8
     let a = w.dice.below(8)
     let b = (a + 1 + w.dice.below(7)) % 8
@@ -136,6 +136,7 @@ pub fn reckon_numbers(mut w: World, i: i32) {
     let mine = own_ground(w, i)
     let rested = w.units[i].quiet > REST
     if mine { n.speed += if sign_on(w, i, SIG_BAREFOOT) { 0.20 } else { 0.08 } }
+    n.speed += RIDE * w.seats[i].ride
     n.regen += 0.002 * n.hp * g[WILD_MAGIC].to_f32()
     if rested {
         if foe_ground(w, i) { n.regen = 0.0

@@ -3,6 +3,7 @@
 use kit.*
 use field.*
 use crate.types.*
+use crate.lands.*
 use crate.body.*
 use crate.ground.*
 use crate.state.*
@@ -12,7 +13,6 @@ use crate.bloom.*
 use crate.verbs.*
 
 pub const FIRST_WAVE: f32 = 20.0
-pub const WAVE: f32 = 25.0
 const GROW: f32 = 0.055            // stronger by this share for each minute
 const BREAK_UP: f32 = 0.40         // more harm to stone for each minute after the Leyfall: no match goes forever
 const NOTICE: f32 = 6.2            // how far they look for a foe
@@ -65,8 +65,8 @@ fn make(mut w: World, team: i32, lane: i32, form: i32, row: i32) {
     u.ward = if form == 3 { 20.0 } else { 0.0 }
     u.speed = if form == 2 { 3.2 } else { 3.3 }
     // one behind the other, away from the road's first corner
-    let a = road(team, lane, 0)
-    let back = dir2(a - road(team, lane, 1))
+    let a = road(w.map, team, lane, 0)
+    let back = dir2(a - road(w.map, team, lane, 1))
     u.pos = open_spot(w, a + back * (row.to_f32() * 1.25), u.radius)
     u.face = bearing(vec2(0.0 - back.x, 0.0 - back.y))
     u.step = 1
@@ -83,23 +83,24 @@ pub fn waves(mut w: World) {
     if w.clock < FIRST_WAVE { return }
     w.wave_t -= DT
     if w.wave_t > 0.0 { return }
-    w.wave_t += WAVE
+    w.wave_t += wave_every(w.map)
     w.wave += 1
     let n = w.wave
-    let siege = n % 3 == 0 || w.clock > LEYFALL && n % 2 == 0
+    let siege = n % 3 == 0 || w.clock > leyfall(w.map) && n % 2 == 0
     for l in 0..3 { for side in 0..2 { let team = (side + n) % 2
         // Dusk's top lane is the half turn of Dawn's bottom
         let lane = if team == 0 { l } else { 2 - l }
+        if !lane_there(w.map, lane) { continue }
         // the lane is open once the inner tower at its far end has fallen
         let brute = w.down[1 - team][3 + tower_of(1 - team, lane)]
         let mut row = 0
         if brute { make(mut w, team, lane, 3, row)
             row += 1 }
-        for k in 0..3 { make(mut w, team, lane, 0, row)
+        for k in 0..3 + more_folk(w.map) { make(mut w, team, lane, 0, row)
             row += 1 }
         if siege { make(mut w, team, lane, 2, row)
             row += 1 }
-        for k in 0..3 { make(mut w, team, lane, 1, row)
+        for k in 0..3 + more_folk(w.map) { make(mut w, team, lane, 1, row)
             row += 1 } } }
 }
 // ---------------------------------------------------------------- one tick of one
@@ -107,7 +108,7 @@ fn on_road(w: World, i: i32) -> f32 {
     let t = w.units[i].team
     let l = w.units[i].lane
     let s = clamp(w.units[i].step.to_f32(), 1.0, 5.0).trunc_i32()
-    seg_dist(w.units[i].pos, road(t, l, s - 1), road(t, l, s))
+    seg_dist(w.units[i].pos, road(w.map, t, l, s - 1), road(w.map, t, l, s))
 }
 fn good(w: World, i: i32, t: i32) -> bool { t >= 0 && shown(w, t, w.units[i].team) && w.units[t].team != w.units[i].team && w.units[t].team < 2 && !guarded(w, t) }
 /// Whom to strike. In this order: a champion who strikes a friend beside me, a minion doing so, whatever is closest: minions, stone, champions.
@@ -188,10 +189,10 @@ pub fn march(mut w: World, i: i32) {
     if bound { return }
     // along the road
     if !walking(w, i) { let mut s = w.units[i].step
-        while s < 5 && dist(w.units[i].pos, road(team, w.units[i].lane, s)) < 4.0 { s += 1 }
+        while s < 5 && dist(w.units[i].pos, road(w.map, team, w.units[i].lane, s)) < 4.0 { s += 1 }
         w.units[i].step = s
         let end = if s >= 5 { next_stone(w, i) } else { -1 }
-        let goal = (if end >= 0 { w.units[end].pos + dir2(w.units[i].pos - w.units[end].pos) * (w.units[end].radius + 1.2) } else { road(team, w.units[i].lane, s) }) + vec2(((w.units[i].id % 5) - 2).to_f32() * 0.5, ((w.units[i].id % 3) - 1).to_f32() * 0.5)
+        let goal = (if end >= 0 { w.units[end].pos + dir2(w.units[i].pos - w.units[end].pos) * (w.units[end].radius + 1.2) } else { road(w.map, team, w.units[i].lane, s) }) + vec2(((w.units[i].id % 5) - 2).to_f32() * 0.5, ((w.units[i].id % 3) - 1).to_f32() * 0.5)
         let _ = seek(mut w, i, goal) }
     if travel(mut w, i) { run_shown(mut w, i) }
 }
@@ -203,7 +204,7 @@ fn blow(mut w: World, i: i32) {
         return }
     let form = w.units[i].form
     let mut x = w.units[i].attack + much(w, i, S_MIGHT)
-    if stone(w, t) { x *= (match form { 0 => 0.6, 1 => 0.4, 2 => 1.8, _ => 1.1 }) * (1.0 + BREAK_UP * max(w.clock - LEYFALL, 0.0) / 60.0) } else if is_champ(w, t) { x *= if form == 3 { 0.75 } else { 0.8 } }
+    if stone(w, t) { x *= (match form { 0 => 0.6, 1 => 0.4, 2 => 1.8, _ => 1.1 }) * (1.0 + BREAK_UP * max(w.clock - leyfall(w.map), 0.0) / 60.0) } else if is_champ(w, t) { x *= if form == 3 { 0.75 } else { 0.8 } }
     if form == 0 || form == 3 { harm(mut w, i, t, x, H_BODY, -1, 0)
         return }
     let k = shoot_at(mut w, i, -1, if form == 1 { L_SPARKER } else { L_LOBBER }, t, if form == 1 { 13.0 } else { 9.0 }, x)

@@ -1,0 +1,43 @@
+//! What all lands are made of: passages carved out of solid ground.
+//! The two later lands are laid out along and across the line between the homes: `uv(u, v)` is `u` units from the middle
+//! toward Dusk's home and `v` to the north-west of that line.
+use kit.*
+
+/// A passage carved out of solid ground: from `(ax, az)` to `(bx, bz)`, `r` wide to each side.
+@copy
+pub struct Cut { pub ax: f32, pub az: f32, pub bx: f32, pub bz: f32, pub r: f32 }
+impl Cut {
+    pub fn from(self) -> vec2 { vec2(self.ax, self.az) }
+    pub fn to(self) -> vec2 { vec2(self.bx, self.bz) }
+}
+pub fn cut(ax: f32, az: f32, bx: f32, bz: f32, r: f32) -> Cut { Cut { ax: ax, az: az, bx: bx, bz: bz, r: r } }
+pub fn uv(u: f32, v: f32) -> vec2 { vec2((u - v) * 0.7071068, (0.0 - u - v) * 0.7071068) }
+/// `uv` for things that stand on the walking grid: on whole halves, so that both sides get the same.
+pub fn post(u: f32, v: f32) -> vec2 { let p = uv(u, v)
+    vec2(floor(p.x * 2.0 + 0.5) * 0.5, floor(p.y * 2.0 + 0.5) * 0.5) }
+/// `uv` the other way round.
+pub fn along(p: vec2) -> vec2 { vec2((p.x - p.y) * 0.7071068, (0.0 - p.x - p.y) * 0.7071068) }
+pub fn slant(au: f32, av: f32, bu: f32, bv: f32, r: f32) -> Cut { let a = uv(au, av)
+    let b = uv(bu, bv)
+    cut(a.x, a.y, b.x, b.y, r) }
+pub fn half_turn(p: vec2) -> vec2 { vec2(0.0 - p.x, 0.0 - p.y) }
+/// Distance from a passage or its half turn, whichever is closer. `q` is the half turn of `p`.
+pub fn off(c: Cut, p: vec2, q: vec2) -> f32 { let a = c.from()
+    let b = c.to()
+    min(seg_dist(p, a, b), seg_dist(q, a, b)) }
+/// The room at `p` once passage `c` has been added to what gave `best`.
+pub fn reach(best: f32, c: Cut, p: vec2, q: vec2) -> f32 {
+    let a = vec2(c.ax, c.az)
+    let b = vec2(c.bx, c.bz)
+    let d1 = seg_dist(p, a, b)
+    let d2 = seg_dist(q, a, b)
+    let s = c.r - if d1 < d2 { d1 } else { d2 }
+    // round the corners where two passages meet
+    let h = sat(0.5 + (s - best) / 3.0)
+    let m = blend(best, s, h) + 0.75 * h * (1.0 - h)
+    m
+}
+/// Edges wander a little so nothing is straight: the same on both halves.
+pub fn wander(p: vec2) -> f32 { (noise2(p.x * 0.31 + 40.0, p.y * 0.31 + 40.0, 71u32) + noise2(40.0 - p.x * 0.31, 40.0 - p.y * 0.31, 71u32) - 1.0) * 1.1 }
+/// The rim of the basin.
+pub fn within_rim(room: f32, p: vec2) -> f32 { min(room, 57.5 - max(abs(p.x), abs(p.y))) }

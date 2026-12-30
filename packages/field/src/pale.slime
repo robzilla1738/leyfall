@@ -1,0 +1,100 @@
+//! The Pale Reach: a sea that froze in the middle of a storm. One wide lane winds between the homes; on both sides of it lie coves, and behind them on the
+//! one side the great waves stand, on the other the dark water is still open.
+//! Now and then the northern lights come down here: `packages/sim/src/tides.slime`.
+use kit.*
+use crate.shape.*
+
+pub const CUTS: i32 = 29
+pub fn passage(i: i32) -> Cut {
+    match i {
+        0 => cut(-47.0, 47.0, -47.0, 47.0, 13.4),
+        1 => cut(-54.0, 54.0, -50.0, 50.0, 7.0),
+        // the lane; its other half is the half turn
+        2 => slant(-58.0, 0.0, -46.0, -4.6, 6.8),
+        3 => slant(-46.0, -4.6, -31.0, -8.6, 7.0),
+        4 => slant(-31.0, -8.6, -14.0, -6.0, 7.2),
+        5 => slant(-14.0, -6.0, 0.0, 0.0, 7.4),
+        // bays beside it
+        6 => slant(-24.0, -0.6, -24.0, -0.6, 3.6),
+        7 => slant(-9.0, -11.0, -9.0, -11.0, 3.8),
+        // the coves of the north-west side, from Dawn's home to Dusk's
+        8 => slant(-53.0, 9.0, -41.0, 17.5, 3.2),
+        9 => slant(-41.0, 17.5, -29.0, 22.5, 3.0),
+        10 => slant(-28.0, 22.5, -28.0, 22.5, 5.0),
+        11 => slant(-28.0, 22.5, -13.0, 24.0, 3.0),
+        12 => slant(-13.0, 24.0, 0.0, 27.5, 3.2),
+        13 => slant(0.0, 28.0, 0.0, 28.0, 6.2),
+        14 => slant(0.0, 27.5, 13.0, 25.5, 3.2),
+        15 => slant(13.0, 25.5, 29.0, 25.0, 3.0),
+        16 => slant(29.0, 25.0, 29.0, 25.0, 5.0),
+        17 => slant(29.0, 25.0, 42.0, 20.0, 3.0),
+        18 => slant(42.0, 20.0, 53.0, 9.0, 3.2),
+        // from the lane into them
+        19 => slant(-40.0, -4.0, -40.5, 16.0, 2.7),
+        20 => slant(-19.0, -4.0, -19.5, 23.0, 2.9),
+        21 => slant(0.0, 0.0, 0.0, 24.0, 3.3),
+        22 => slant(19.0, 8.0, 20.0, 24.0, 2.9),
+        23 => slant(41.0, 6.0, 42.0, 19.0, 2.7),
+        // where the lights come down
+        24 => slant(-19.3, 11.5, -19.3, 11.5, 4.6),
+        25 => slant(19.5, 17.0, 19.5, 17.0, 3.6),
+        26 => slant(0.0, 13.0, 0.0, 13.0, 4.2),
+        27 => slant(-41.0, 17.0, -41.0, 17.0, 3.8),
+        _ => slant(42.0, 19.5, 42.0, 19.5, 3.8),
+    }
+}
+pub fn open(p: vec2) -> f32 {
+    let q = half_turn(p)
+    let mut best = -40.0
+    for i in 0..CUTS { best = reach(best, passage(i), p, q) }
+    within_rim(best + wander(p), p)
+}
+/// How far out in the open water `p` is: south-east of everything one can reach.
+pub fn pool(p: vec2) -> f32 { let c = along(p)
+    let far = 0.0 - c.y - 35.5 - 2.6 * sine(c.x * 0.11) + (noise2(p.x * 0.12, p.y * 0.12, 211u32) - 0.5) * 6.0
+    if far < -6.0 { far } else { min(far, 0.0 - open(p) - 1.6) } }
+pub fn river(p: vec2) -> f32 { 4.3 - pool(p) }
+pub fn lane_off(p: vec2) -> f32 {
+    let q = half_turn(p)
+    let mut d = 99.0
+    for i in 2..6 { d = min(d, off(passage(i), p, q)) }
+    d
+}
+pub const BEDS: i32 = 8
+pub fn reed_bed(i: i32) -> Cut {
+    match i {
+        0 => slant(-26.0, 1.0, -22.0, 1.0, 1.6),
+        1 => slant(-11.0, -12.8, -7.0, -12.2, 1.6),
+        2 => slant(-37.0, -13.6, -32.0, -14.2, 1.5),
+        3 => slant(-42.6, 18.6, -39.4, 19.6, 1.5),
+        4 => slant(-16.0, 25.8, -11.0, 25.8, 1.5),
+        5 => slant(-16.0, -26.8, -11.0, -27.0, 1.5),
+        6 => slant(-19.6, 5.6, -19.6, 7.0, 1.6),
+        _ => slant(-44.2, -20.8, -40.6, -22.0, 1.5),
+    }
+}
+/// Dawn's road along the only lane.
+pub fn road(lane: i32, step: i32) -> vec2 {
+    match step { 0 => uv(-54.0, -1.5), 1 => uv(-34.0, -8.0), 2 => uv(-13.0, -5.6), 3 => uv(13.0, 5.6), 4 => uv(34.0, 8.0), _ => vec2(46.0, -46.0) }
+}
+pub fn tower(i: i32) -> vec2 {
+    match i {
+        1 => post(-17.5, -9.2), 4 => post(-38.0, -3.4),
+        6 => vec2(-44.0, 38.5), 7 => vec2(-38.5, 44.0),
+        _ => post(-30.0, -8.0),
+    }
+}
+pub fn camp(i: i32) -> vec2 {
+    match i {
+        0 => post(-28.0, 22.5), 3 => post(-29.0, -25.0),
+        12 => post(0.0, -28.0), 13 => post(0.0, 28.0),
+        _ => post(-30.0, -8.0),
+    }
+}
+pub fn height(p: vec2) -> f32 {
+    let roll = (layers(p.x * 0.07 + 11.0, p.y * 0.07 + 31.0, 3, 9u32) - 0.5) * 0.9
+    // long low swells, as the sea had them when it froze
+    let swell = sine(p.x * 0.21 - p.y * 0.34 + 1.6 * noise2(p.x * 0.06, p.y * 0.06, 17u32)) * 0.13
+    let w = ramp(-1.0, 2.5, pool(p))
+    (roll * 0.6 + swell) * (1.0 - w) - 0.2 * w
+}

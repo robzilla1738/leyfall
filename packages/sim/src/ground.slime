@@ -16,25 +16,30 @@ pub const WELL_R: f32 = 2.7
 fn nav_at(p: vec2) -> i32 { let x = clamp((p.x + 60.0) * 2.0, 0.0, 239.0).trunc_i32()
     let y = clamp((p.y + 60.0) * 2.0, 0.0, 239.0).trunc_i32()
     y * NAV + x }
-fn nav_mid(c: i32) -> vec2 { vec2((c % NAV).to_f32() * 0.5 - 59.75, (c / NAV).to_f32() * 0.5 - 59.75) }
-fn as_room(r: f32) -> i32 { clamp(r * FINE + ZERO, 0.0, 255.0).trunc_i32() }
+pub fn nav_mid(c: i32) -> vec2 { vec2((c % NAV).to_f32() * 0.5 - 59.75, (c / NAV).to_f32() * 0.5 - 59.75) }
+pub fn as_room(r: f32) -> i32 { clamp(r * FINE + ZERO, 0.0, 255.0).trunc_i32() }
 
 /// Reads the field once: both halves are the same, so one half is enough work.
 pub fn lay_ground(mut w: World) {
     for k in 0..28800 { let p = nav_mid(k)
-        let o = open(p)
+        let o = open(w.map, p)
         let v = as_room(o)
         w.room[k] = v
         w.room[57599 - k] = v
-        let b = if o < -0.4 { ROCK } else { reeds(p) }
+        let b = if o >= -0.4 { reeds(w.map, p) } else if pool(w.map, p) > -0.3 { 0 } else { ROCK }
         w.reed[k] = b
         w.reed[57599 - k] = if b == 0 || b == ROCK { b } else if b > REEDS { b - REEDS } else { b + REEDS } }
-    for t in 0..2 { for i in 0..TOWERS { stamp(mut w, tower(t, i), TOWER_R) }
+    for t in 0..2 { for i in 0..TOWERS { if tower_there(w.map, i) { let p = tower(w.map, t, i)
+        stamp(mut w, p, TOWER_R) } }
         stamp(mut w, seat(HEART, t), WELL_R) }
     tidy(mut w, 0, 0, NAV - 1, NAV - 1)
     for c in 0..LAND * LAND { let p = vec2((c % LAND).to_f32() * 1.25 - 59.375, (c / LAND).to_f32() * 1.25 - 59.375)
-        w.soil[c] = if open(p) > 0.1 { 1 } else { 0 } }
+        w.soil[c] = if open(w.map, p) > 0.1 { 1 } else { 0 } }
 }
+/// `room` where a place that has `other` room is joined to one that has `v`, without a seam.
+pub fn joined(v: i32, other: f32) -> i32 { let a = (v.to_f32() - ZERO) / FINE
+    let h = sat(0.5 + (other - a) / 3.0)
+    max(v, as_room(blend(a, other, h) + 0.75 * h * (1.0 - h))) }
 /// A round thing one cannot walk through.
 fn stamp(mut w: World, at: vec2, r: f32) {
     let far = r + 4.0
@@ -45,7 +50,7 @@ fn stamp(mut w: World, at: vec2, r: f32) {
         if v < w.room[k] { w.room[k] = v } } }
 }
 /// `walk` and `wide` follow from `room`.
-fn tidy(mut w: World, x0: i32, y0: i32, x1: i32, y1: i32) {
+pub fn tidy(mut w: World, x0: i32, y0: i32, x1: i32, y1: i32) {
     for y in y0..y1 + 1 { for x in x0..x1 + 1 { let k = y * NAV + x
         w.walk[k] = if w.room[k] > as_room(0.0) { 1 } else { 0 } } }
     for y in y0 / 2..y1 / 2 + 1 { for x in x0 / 2..x1 / 2 + 1 { let k = y * 2 * NAV + x * 2
@@ -59,7 +64,7 @@ pub fn clear_stone(mut w: World, at: vec2) {
     let x1 = min(x0 + 25, NAV - 1)
     let y1 = min(y0 + 25, NAV - 1)
     for y in y0..y1 + 1 { for x in x0..x1 + 1 { let k = y * NAV + x
-        w.room[k] = as_room(open(nav_mid(k))) } }
+        w.room[k] = as_room(open(w.map, nav_mid(k))) } }
     for i in STONES..OTHERS { if live(w, i) && dist(w.units[i].pos, at) < 14.0 { let p = w.units[i].pos
         let r = w.units[i].radius
         stamp(mut w, p, r) } }

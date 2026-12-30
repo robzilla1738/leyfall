@@ -3,6 +3,7 @@
 use kit.*
 use field.*
 use crate.types.*
+use crate.lands.*
 use crate.relics.*
 use crate.magic.*
 use crate.body.*
@@ -38,8 +39,9 @@ pub fn hearken(mut w: World) {
         if is_champ(w, e.target) && w.units[e.target].hp > 0.0 { hurt(mut w, e.target, e.who, e.amount, e.a) } }
 }
 /// Seconds a champion of this level waits at this moment of the match.
-pub fn respawn_time(level: i32, clock: f32) -> f32 {
-    let late = 1.0 + 0.35 * sat((clock - 480.0) / 360.0) + 0.55 * sat((clock - LEYFALL) / 360.0)
+pub fn respawn_time(land: i32, level: i32, clock: f32) -> f32 {
+    let end = leyfall(land)
+    let late = 1.0 + 0.35 * sat((clock - end + 360.0) / 360.0) + 0.55 * sat((clock - end) / 360.0)
     (RESPAWN + RESPAWN_UP * level.to_f32()) * late
 }
 pub fn reckon(mut w: World) {
@@ -97,7 +99,7 @@ fn fell(mut w: World, i: i32) {
         for k in 0..f.n { harm(mut w, i, f.id[k], x, H_MAGIC, ASIDE, 0) }
         burst(mut w, i, p, 6.0, 1.2) }
     lie_down(mut w, i, struck_by)
-    w.seats[i].back_in = respawn_time(lv, w.clock)
+    w.seats[i].back_in = respawn_time(w.map, lv, w.clock)
     w.seats[i].deaths += 1
     w.seats[i].going_home = 0.0
     w.seats[i].armed = [0.0; 4]

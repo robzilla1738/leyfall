@@ -2,6 +2,7 @@
 use kit.*
 use field.*
 use crate.types.*
+use crate.lands.*
 use crate.relics.*
 use crate.magic.*
 use crate.body.*
@@ -22,6 +23,7 @@ use crate.reckon.*
 use crate.folk.*
 use crate.spires.*
 use crate.wilds.*
+use crate.tides.*
 
 const SPRING_HEAL: f32 = 0.14      // share of health and mana a second at one's own spring
 
@@ -58,8 +60,9 @@ pub fn champions_act(mut w: World) {
         for s in 0..SEATS { w.seats[i].credit[s] = min(w.seats[i].credit[s] + DT, 99.0) }
         w.seats[i].multi_t = max(w.seats[i].multi_t - DT, 0.0)
         wane(mut w, i)
-        let trickle = TRICKLE + (if carried_off(w, i, Z_SHARE) { 1.2 } else { 0.0 })
-        earn(mut w, i, trickle * DT)
+        let drip = trickle(w.map) + (if carried_off(w, i, Z_SHARE) { 1.2 } else { 0.0 })
+        earn(mut w, i, drip * DT)
+        ride(mut w, i)
         reckon_numbers(mut w, i)
         if w.units[i].hp <= 0.0 { for q in 0..7 { w.seats[i].cool[q] = max(w.seats[i].cool[q] - DT, 0.0) }
             if w.seats[i].back_in > 0.0 { w.seats[i].back_in -= DT
@@ -115,6 +118,7 @@ pub fn world_goes_on(mut w: World) {
     clear_fallen(mut w)
     waves(mut w)
     camps(mut w)
+    land_goes_on(mut w)
     heralds(mut w)
 }
 fn at_time(w: World, t: f32) -> bool { w.tick == (t * 30.0).trunc_i32() }
@@ -123,10 +127,10 @@ fn heralds(mut w: World) {
     if at_time(w, 2.0) { say(mut w, SAY_WELCOME, -1, -1, 0.0) }
     if at_time(w, FIRST_WAVE - 10.0) { say(mut w, SAY_WAVES_SOON, -1, -1, 10.0) }
     if at_time(w, FIRST_WAVE) { say(mut w, SAY_WAVES, -1, -1, 0.0) }
-    if at_time(w, WYRM_FROM - 30.0) { let wyrm_magic = w.wyrm_magic.to_f32()
+    if at_time(w, first_wake(w.map, 12) - 30.0) { let wyrm_magic = w.wyrm_magic.to_f32()
         say(mut w, SAY_WYRM_SOON, -1, -1, wyrm_magic) }
-    if at_time(w, LEYFALL - 60.0) { say(mut w, SAY_LEYFALL_SOON, -1, -1, 60.0) }
-    if at_time(w, LEYFALL) { say(mut w, SAY_LEYFALL, -1, -1, 0.0) }
+    if at_time(w, leyfall(w.map) - 60.0) { say(mut w, SAY_LEYFALL_SOON, -1, -1, 60.0) }
+    if at_time(w, leyfall(w.map)) { say(mut w, SAY_LEYFALL, -1, -1, 0.0) }
 }
 /// Somebody has won: everything rests, the winners rejoice, the land goes over to them.
 pub fn afterwards(mut w: World) {

@@ -12,10 +12,7 @@ use crate.fight.*
 use crate.walk.*
 use crate.verbs.*
 
-pub const CAMPS_FROM: f32 = 40.0
-pub const WYRM_FROM: f32 = 240.0
 pub const WYRM_BACK: f32 = 240.0
-pub const HORN_FROM: f32 = 540.0
 pub const HORN_BACK: f32 = 300.0
 const BACK: f32 = 95.0             // small camps
 const RUNE_BACK: f32 = 150.0       // the two with a rune
@@ -109,11 +106,9 @@ fn make(mut w: World, c: i32, form: i32, at: vec2) {
         let p = w.units[i].pos
         note(mut w, event(E_WAKE, i, -1, form, c, 0.0, p, vec2(0.0, 0.0))) }
 }
-/// When each camp wakes for the first time.
-pub fn first_wake(c: i32) -> f32 { if c == 12 { WYRM_FROM } else if c == 13 { HORN_FROM } else { CAMPS_FROM } }
 pub fn camps(mut w: World) {
     for c in 0..CAMPS {
-        if w.camp_live[c] > 0 { continue }
+        if w.camp_live[c] > 0 || !camp_there(w.map, c) { continue }
         if w.camp_live[c] == 0 && w.camp_t[c] <= 0.0 { // it was emptied just now
             w.camp_live[c] = -1
             let f = camp_beast(c)
@@ -124,7 +119,7 @@ pub fn camps(mut w: World) {
         w.camp_t[c] = 0.0
         w.camp_live[c] = 0
         let form = camp_beast(c)
-        let p = camp(c)
+        let p = camp(w.map, c)
         let s = if c >= 6 && c < 12 { -1.0 } else { 1.0 }
         match form {
             2 => { for k in 0..3 { let d = from_heading(k.to_f32() * TAU / 3.0)
@@ -225,7 +220,7 @@ pub fn prowl(mut w: World, i: i32) {
 }
 /// Undisturbed Wisps circle the middle of their camp, a third of the ring apart. `goal` stays where each was born.
 fn dance(mut w: World, i: i32) {
-    let mid = camp(w.units[i].home)
+    let mid = camp(w.map, w.units[i].home)
     let p = w.units[i].pos
     let a = bearing(w.units[i].goal - mid) + w.clock * 0.5
     let d = fit(w, mid + from_heading(a) * RING, w.units[i].radius) - p
