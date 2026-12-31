@@ -81,7 +81,7 @@ To try it without any of this, open `dist/index.html` in two tabs of one browser
 
 ## Put it on the internet
 
-`live/` and `wrangler.jsonc` are ready for Cloudflare: the page as a file, and a room for each group of friends (`cloud/worker.mjs`). Once, in the Cloudflare dashboard: Workers & Pages, Create application, import this repository, name it `leyfall`, leave the build command empty and the deploy command as it is (`npx wrangler deploy`). From then on every push to `main` goes live. After a change to the game:
+**[docs/DEPLOY.md](docs/DEPLOY.md) is the whole of it, step by step.** In short: `live/` and `wrangler.jsonc` are ready for Cloudflare: the page as a file, and a room for each group of friends (`cloud/worker.mjs`). Once, in the Cloudflare dashboard: Workers & Pages, Create application, import this repository, name it `leyfall`, leave the build command empty and the deploy command as it is (`npx wrangler deploy`). From then on every push to `main` goes live. After a change to the game:
 
 ```sh
 tools/build.sh && tools/live.sh      # puts the new build into live/, then commit and push

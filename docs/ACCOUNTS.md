@@ -8,7 +8,7 @@ People can play Slimefall as guests, with nothing but the page. Whoever signs in
 
 The development instance at Clerk exists, and its publishable key is in `wrangler.jsonc`. So:
 
-1. `tools/build.sh && tools/live.sh`, commit, push to `main`. Cloudflare does the rest, the new database included.
+1. Put it live: [DEPLOY.md](DEPLOY.md), four commands. Nothing has to be built, and the new database makes itself.
 2. Open the live address, press "Sign in", and try one of the three ways: a code by e-mail, Google, Discord.
 
 That is all. No secret is needed anywhere, neither at Cloudflare nor in the repository.
