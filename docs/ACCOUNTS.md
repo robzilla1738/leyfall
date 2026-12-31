@@ -16,7 +16,11 @@ People can play Slimefall as guests, with nothing but the page. Whoever signs in
 | OAuth redirect URI | `https://clerk.slimefall.slimelang.org/v1/oauth_callback` |
 | Email | Verification code at sign-up and sign-in |
 
-Google sign-in uses the Slimefall Production web client in the `slimefall-slimelang` project. The audience is external and published. The JavaScript origin is the game origin above. The [privacy policy](https://slimefall.slimelang.org/privacy) is served from `live/page/privacy.html`. Discord is disabled until its production credentials are ready. Manage providers in Clerk under **Users → SSO connections**.
+Google sign-in uses the Slimefall Production web client in the `slimefall-slimelang` project. The audience is external and published. The JavaScript origin is the game origin above. The [privacy policy](https://slimefall.slimelang.org/privacy) is served from `live/page/privacy.html`.
+
+Discord sign-in uses the Slimefall application in the Discord Developer Portal. It requests only `identify` and `email`. Both providers use the production callback above. Manage their credentials in Clerk under **Users → SSO connections**.
+
+To return to the same player profile, use the same sign-in account. Google and Discord accounts with different email addresses can create separate profiles.
 
 Clerk is configured as a secondary application under `slimelang.org`. Keep its authentication and mail records under `slimefall.slimelang.org`. The parent domain belongs to a separate Clerk application. Keep the five Clerk CNAMEs DNS-only and check email verification and certificate status in the Clerk dashboard under **Developer → Domains**.
 
