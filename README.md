@@ -12,7 +12,7 @@ Play it from above, or press `V` and go down there: over the shoulder of your ch
 
 [Open the game](https://slimefall.slimelang.org/) on a computer, tablet or phone with WebGL 2. Choose **Play** for a solo game with bots, **Find a match** to join the queue or **Play with friends** to share a room. Guests can play all three ways.
 
-Sign in with an email code at [slimefall.slimelang.org](https://slimefall.slimelang.org/) to keep your name, rank, match history, friends and settings. See [accounts](docs/ACCOUNTS.md) for details.
+Sign in with Google or an email code at [slimefall.slimelang.org](https://slimefall.slimelang.org/) to keep your name, rank, match history, friends and settings. See [accounts](docs/ACCOUNTS.md) and the [privacy policy](https://slimefall.slimelang.org/privacy) for details.
 
 For offline play, open `live/page/index.html` directly in a browser. Local files support solo play and rooms between tabs in the same browser.
 

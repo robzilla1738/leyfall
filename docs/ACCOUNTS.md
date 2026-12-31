@@ -16,7 +16,7 @@ People can play Slimefall as guests, with nothing but the page. Whoever signs in
 | OAuth redirect URI | `https://clerk.slimefall.slimelang.org/v1/oauth_callback` |
 | Email | Verification code at sign-up and sign-in |
 
-Google and Discord are disabled in production pending dedicated OAuth credentials. To enable them, register the redirect URI above with each provider, set the Google web origin to the game origin and publish the external audience. Save each client ID and secret in Clerk under **Users → SSO connections**. Test each provider with a fresh browser session.
+Google sign-in uses the Slimefall Production web client in the `slimefall-slimelang` project. The audience is external and published. The JavaScript origin is the game origin above. The [privacy policy](https://slimefall.slimelang.org/privacy) is served from `live/page/privacy.html`. Discord is disabled until its production credentials are ready. Manage providers in Clerk under **Users → SSO connections**.
 
 Clerk is configured as a secondary application under `slimelang.org`. Keep its authentication and mail records under `slimefall.slimelang.org`. The parent domain belongs to a separate Clerk application. Keep the five Clerk CNAMEs DNS-only and check email verification and certificate status in the Clerk dashboard under **Developer → Domains**.
 
@@ -53,7 +53,7 @@ Cloudflare's dashboard, Workers & Pages, `leyfall`, Logs, shows what the Hall co
 
 ### Who is somebody?
 
-Clerk's script is fetched only when somebody presses "Sign in" or was signed in the last time. The game starts without waiting for it. When it is there, the page asks Clerk for a token, which lives one minute, and sends it to the Hall and to the room it enters. Both check it themselves (`cloud/token.mjs`): signed with RS256 and no other way, by a key that Clerk publishes at `/.well-known/jwks.json`; from this very instance (`iss`); for this very page (`azp`); not too old and not too young. The keys are kept for six hours, for two days when Clerk cannot be reached.
+Clerk's script is fetched only when somebody presses "Sign in" or returns from a sign-in attempt or a previous session. The game starts without waiting for it. When it is there, the page asks Clerk for a token, which lives one minute, and sends it to the Hall and to the room it enters. Both check it themselves (`cloud/token.mjs`): signed with RS256 and no other way, by a key that Clerk publishes at `/.well-known/jwks.json`; from this very instance (`iss`); for this very page (`azp`); not too old and not too young. The keys are kept for six hours, for two days when Clerk cannot be reached.
 
 What a page *says* about who it is counts for nothing. The Hall finds an account by a SHA-256 sum over Clerk's number of the user, and gives everybody a short random number of their own; that and the name are all that others ever see.
 

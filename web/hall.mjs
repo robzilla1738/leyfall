@@ -213,7 +213,12 @@ export function hall({deliver, room, store, touch = () => false, page = globalTh
     try {
       const c = await fetched()
       if (show && c.session) { gone = false; was = null; changed({session:c.session, user:c.user}); return }
-      if (show) { window_open(() => c.openSignIn({oauthFlow:touch() ? 'redirect' : 'popup', withSignUp:true, fallbackRedirectUrl:page.href, signUpFallbackRedirectUrl:page.href, appearance:looks})) }
+      if (show) {
+        // Production OAuth can return to a clean URL. This hint only triggers a
+        // session check. Clerk and the Hall still verify the actual sign-in.
+        keep('leyfall-signed', 'pending')
+        window_open(() => c.openSignIn({oauthFlow:touch() ? 'redirect' : 'popup', withSignUp:true, fallbackRedirectUrl:page.href, signUpFallbackRedirectUrl:page.href, appearance:looks}))
+      }
       // after a round over Google the window may be open again by itself, with a question
       else if (/[?&]__clerk_modal_state=/.test(page.search)) window_open(() => {})
       else if (!c.session) { keep('leyfall-signed', null); tell(door, SIGN.OUT) }
