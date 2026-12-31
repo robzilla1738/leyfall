@@ -1,6 +1,6 @@
 # Slimefall
 
-**[Play Slimefall](https://leyfall.terminalmail.workers.dev/)** · [Multiplayer](docs/MULTIPLAYER.md) · [Accounts](docs/ACCOUNTS.md) · [Deployment](docs/DEPLOY.md)
+**[Play Slimefall](https://slimefall.slimelang.org/)** · [Multiplayer](docs/MULTIPLAYER.md) · [Accounts](docs/ACCOUNTS.md) · [Deployment](docs/DEPLOY.md)
 
 Five against five, for a land that is alive. Two sides wake the ley under the ground: wherever they fight, the earth takes their colour, carries them and works for them, and whoever breaks the other side's Heartwell wins. Thirteen champions, none of them human, fight with six magics that react with each other, in three lands that each play by a rule of their own.
 
@@ -10,9 +10,9 @@ Play it from above, or press `V` and go down there: over the shoulder of your ch
 
 ## Play
 
-[Open the game](https://leyfall.terminalmail.workers.dev/) on a computer, tablet or phone with WebGL 2. Choose **Play** for a solo game with bots, **Find a match** to join the queue or **Play with friends** to share a room. Guests can play all three ways.
+[Open the game](https://slimefall.slimelang.org/) on a computer, tablet or phone with WebGL 2. Choose **Play** for a solo game with bots, **Find a match** to join the queue or **Play with friends** to share a room. Guests can play all three ways.
 
-Sign in with an email code, Google or Discord to keep your name, rank, match history, friends and settings. The live game currently uses a [Clerk development instance](docs/ACCOUNTS.md) with a default limit of 100 accounts.
+Sign in with an email code at [slimefall.slimelang.org](https://slimefall.slimelang.org/) to keep your name, rank, match history, friends and settings. See [accounts](docs/ACCOUNTS.md) for details.
 
 For offline play, open `live/page/index.html` directly in a browser. Local files support solo play and rooms between tabs in the same browser.
 
@@ -73,7 +73,7 @@ Settings has the size of the buttons.
 
 ## Play with friends
 
-[Create a room](https://leyfall.terminalmail.workers.dev/?room=new) and share its link or five-letter code. Up to ten people can play and six can watch. Bots take the open seats. If you disconnect, reopen the room link in the same browser to rejoin.
+[Create a room](https://slimefall.slimelang.org/?room=new) and share its link or five-letter code. Up to ten people can play and six can watch. Bots take the open seats. If you disconnect, reopen the room link in the same browser to rejoin.
 
 ### Host a LAN game
 

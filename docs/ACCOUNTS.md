@@ -6,46 +6,29 @@ People can play Slimefall as guests, with nothing but the page. Whoever signs in
 
 ### Live configuration
 
-[Slimefall](https://leyfall.terminalmail.workers.dev/) uses the Clerk development instance configured by the public `CLERK_KEY` in `wrangler.jsonc`. Email sign-up and sign-in use verification codes. Google and Discord use Clerk's shared credentials. Users can delete their own Clerk account.
+[Slimefall](https://slimefall.slimelang.org/) uses a dedicated Clerk production instance. The `leyfall` Worker serves its public `CLERK_KEY` at [`/hall`](https://slimefall.slimelang.org/hall). No Clerk secret key or OAuth client secret belongs in the repository or the Worker.
 
-The `leyfall` Worker serves the key at [`/hall`](https://leyfall.terminalmail.workers.dev/hall). The Hall Durable Object stores player records and manages matchmaking. No Clerk secret key goes in the Worker or the repository. See [deployment checks](DEPLOY.md#verify-a-release) to test a release.
+| Service | Production setting |
+| --- | --- |
+| Game and sign-in origin | `https://slimefall.slimelang.org` |
+| Clerk Frontend API | `https://clerk.slimefall.slimelang.org` |
+| Account portal | `https://accounts.slimefall.slimelang.org` |
+| OAuth redirect URI | `https://clerk.slimefall.slimelang.org/v1/oauth_callback` |
+| Email | Verification code at sign-up and sign-in |
 
-### Development limits
+Google and Discord are disabled in production pending dedicated OAuth credentials. To enable them, register the redirect URI above with each provider, set the Google web origin to the game origin and publish the external audience. Save each client ID and secret in Clerk under **Users → SSO connections**. Test each provider with a fresh browser session.
 
-- The default limit is **100 users**. The hundred and first person can still play as a guest, but cannot make an account. ([Clerk: instances](https://clerk.com/docs/guides/development/managing-environments))
-- Its safety is "more relaxed" on purpose, and Clerk says it is not made for real use.
-- Its e-mails say that they come from a development instance, and Google and Discord ask people whether they want to sign in to something at `accounts.dev`, because Clerk lends the game its own entry there.
-- It keeps the session with the help of a parameter in the address (`__clerk_db_jwt`), since the game and Clerk have different addresses.
+Clerk is configured as a secondary application under `slimelang.org`. Keep its authentication and mail records under `slimefall.slimelang.org`. The parent domain belongs to a separate Clerk application. Keep the five Clerk CNAMEs DNS-only and check email verification and certificate status in the Clerk dashboard under **Developer → Domains**.
 
-Use this instance for testing with friends. Switch to production before a wider launch.
+Development and production have separate identities. Players who used the development instance start with a new profile in production. The former records remain in the Hall. Browser settings stored locally at the original Workers address stay there.
 
-### Production on a custom domain
+See [release checks](DEPLOY.md#verify-a-release) and [Clerk production setup](https://clerk.com/docs/guides/development/deployment/production).
 
-A production instance needs a domain you own. `workers.dev` belongs to Cloudflare and will not do. About an hour of work, and then some waiting.
-
-1. **The domain at Cloudflare.** Buy one or bring one (dashboard, "Domains"). For this Worker custom domain, manage its DNS in Cloudflare.
-2. **The game on it.** Workers & Pages, `leyfall`, Settings, Domains & Routes, Add, Custom Domain: for example `play.example.org`. ([Cloudflare: custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/))
-3. **The production instance.** In the [Clerk dashboard](https://dashboard.clerk.com), at the top, "Development", then "Create production instance". Take over the settings of the development instance and give it the domain. Clerk does not copy the ways to sign in (Google, Discord), nor the people. ([Clerk: deploying to production](https://clerk.com/docs/guides/development/deployment/production))
-4. **The records Clerk asks for.** Its page "Domains" lists a few CNAME records. Add them at Cloudflare, DNS, Records, and switch each to **"DNS only"** (the grey cloud): with the orange one Clerk cannot check them. It can take up to 48 hours until everybody sees them. Then press "Deploy certificates" at Clerk.
-5. **Your own entry at Google.** Clerk, SSO connections, Add connection, For all users, Google, with "Use custom credentials" on; keep the page open, it shows an "Authorized Redirect URI". At the [Google Cloud Console](https://console.cloud.google.com/): a new project, APIs & Services, Credentials, Create credentials, OAuth client ID, Web application; "Authorized JavaScript origins" is the address of the game, "Authorized redirect URIs" is what Clerk shows. Put the client ID and secret into Clerk's page. Last, in Google's "Audience", set the publishing status to **"In production"**, or only 100 test users can come in. ([Clerk: Google](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/google))
-6. **Your own entry at Discord.** Clerk, SSO connections, Add connection, Discord, "Use custom credentials". At the [Discord developer portal](https://discord.com/developers/applications): New Application, OAuth2, Add Redirect with the address Clerk shows, Save Changes; put the client ID and secret into Clerk's page. ([Clerk: Discord](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/discord))
-7. **One line in the game.** In Clerk, "API keys", copy the *publishable* key (`pk_live_…`) and put it in place of the old one in `wrangler.jsonc`:
-
-   ```jsonc
-   "vars": {"CLERK_KEY": "pk_live_…"},
-   ```
-
-   Commit and push to `main` to deploy automatically. The secret key (`sk_live_…`) is not needed. Never put it into the repository.
-
-Two things to know beforehand. **Everybody begins anew**: the accounts of the development instance belong to it, so names, ranks and records made there are not taken over (they lie in the database until they are removed). And after the change people can sign in **only at your own domain**: at the old `workers.dev` address the game still works, but as a guest.
-
-Clerk's prices are on [its page](https://clerk.com/pricing); look there before you begin, they change.
-
-### If something is wrong
+## If something is wrong
 
 | What you see | What it is |
 | --- | --- |
-| No "Sign in" on the title at all | the page does not come from the Worker, or `CLERK_KEY` is empty or misspelt. `https://leyfall.terminalmail.workers.dev/hall` must answer with the key |
+| No "Sign in" on the title at all | the page does not come from the Worker, or `CLERK_KEY` is empty or misspelt. `https://slimefall.slimelang.org/hall` must answer with the key |
 | "The window did not come. Is the net there? Try again." | the browser could not fetch Clerk's script: an ad blocker, or at a new domain the certificates are not ready |
 | "We couldn't verify your browser" when making an account | Clerk's guard against robots could not load its script from `cdn.protect.clerk.com`: most often an ad blocker |
 | Signed in at Clerk, still a guest in the game | the Hall does not accept the token. Most often the page is open at an address that is not the domain of the instance |
@@ -96,7 +79,7 @@ A match alone against bots happens in one page only, and the Hall has to believe
 
 | Kept | Where | For how long |
 | --- | --- | --- |
-| E-mail, or the account at Google or Discord | at Clerk, never in the game | until the person deletes the account at Clerk |
+| Email address and any linked sign-in providers | at Clerk, never in the game | until the person deletes the account at Clerk |
 | A sum over Clerk's number of the user, a random public number, the name, when it was changed, first and last visit | the Hall, table `players` | until deleted |
 | Rating, how many matches counted, the record, the last twenty matches | the same | the same |
 | Settings and last choices | the same | the same |
@@ -205,4 +188,4 @@ REAL=pk_test_… node tools/halltabs.mjs                         # behind a prox
 
 It signs in as `ada+clerk_test@example.com` and `bo+clerk_test@example.com`, two people who exist in the development instance for this alone. Clerk [keeps such addresses for tests](https://clerk.com/docs/guides/development/testing/test-emails-and-phones): no letter is sent, the code is 424242. New accounts cannot be made by a program, Clerk's guard against robots stops them ("We couldn't verify your browser"), so that a new person can sign up, and that Google and Discord work, has to be tried by hand, once, at the live address. With a real key the Hall keeps to real time, whatever `PACE` says.
 
-To try it by hand: `npx wrangler dev`, then `http://localhost:8787`. Signing in there uses the real development instance.
+For local sign-in, run `npx wrangler@4 dev --var "CLERK_KEY:pk_test_…"` with your development publishable key and open `http://localhost:8787`. Keep the production key in `wrangler.jsonc` unchanged.

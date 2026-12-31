@@ -1,8 +1,8 @@
 # Deploy Slimefall
 
-[Play the live game](https://leyfall.terminalmail.workers.dev/) · [Source on GitHub](https://github.com/robzilla1738/slimefall)
+[Play the live game](https://slimefall.slimelang.org/) · [Source on GitHub](https://github.com/robzilla1738/slimefall)
 
-The Cloudflare Worker is still named `leyfall`. Keep that name to preserve the existing address, browser saves and Durable Objects.
+Keep the Worker named `leyfall` to preserve the existing Durable Objects and the original `leyfall.terminalmail.workers.dev` address. The custom domain in `wrangler.jsonc` serves the same game. Use `slimefall.slimelang.org` for production sign-in. Browser saves are local to each address.
 
 ## Automatic deployments
 
@@ -28,7 +28,7 @@ Check the commit and status under **leyfall → Deployments**. If the Git connec
 From the checkout of the deployed commit, run these commands in fish. The browser test requires Node, Playwright and Chromium.
 
 ```fish
-set game https://leyfall.terminalmail.workers.dev
+set game https://slimefall.slimelang.org
 curl -fsS "$game/" | cmp - live/page/index.html && echo "Live page matches"
 curl -fsS "$game/hall"
 node tools/nettabs.mjs $game
@@ -37,7 +37,7 @@ node tools/nettabs.mjs $game
 - The page should match byte for byte once the deployment propagates. The Hall should return JSON with the public `key` from `wrangler.jsonc`.
 - The room test checks joining, synchronized play, reconnecting to the same seat and leaving.
 - Open two separate browser profiles and choose **Find a match** in each. With two players queued for the same land, both should reach champion selection in the same room after about 20 seconds.
-- Check **Sign in** with an email code, Google and Discord in separate sessions. Confirm the game shows a player profile and remembers it after reload. See [account setup and production limits](ACCOUNTS.md#development-limits).
+- Check **Sign in** with an email code and test each enabled social provider in a separate session. Confirm the game shows a player profile and remembers it after reload. See [production configuration](ACCOUNTS.md#live-configuration).
 
 ## Manual deployment
 

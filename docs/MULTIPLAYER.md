@@ -4,7 +4,7 @@ Up to ten players and six watchers share a room, named by five letters such as `
 
 ## Play online
 
-[Start a room](https://leyfall.terminalmail.workers.dev/?room=new) and share the link or code. For public matchmaking, open [Slimefall](https://leyfall.terminalmail.workers.dev/) and choose **Find a match**. Two or more players can start after about 20 seconds. A solo player gets the option to play with bots after 30 seconds. See [matchmaking rules](ACCOUNTS.md#finding-a-match).
+[Start a room](https://slimefall.slimelang.org/?room=new) and share the link or code. For public matchmaking, open [Slimefall](https://slimefall.slimelang.org/) and choose **Find a match**. Two or more players can start after about 20 seconds. A solo player gets the option to play with bots after 30 seconds. See [matchmaking rules](ACCOUNTS.md#finding-a-match).
 
 ## Hosting
 
@@ -74,7 +74,7 @@ DynamicUser=yes
 **On Cloudflare** no server is needed. `wrangler.jsonc` describes one Worker, `leyfall`: Cloudflare hands out `live/page/index.html` by itself, and `cloud/worker.mjs` answers `/ws`. Every room is a Durable Object of its own, which runs the same rules for rooms as the relay does, compiled from the same Slime (`live/net.wasm`, from `packages/net`). It wakes when somebody comes. With nobody connected it waits ten minutes for those who are only away (a phone drops the line as soon as it shows something else), five while a match runs, one when all have left on purpose; it also closes after two hours in which nobody does anything. The page names its room in the address of the line (`/ws?room=KFKQB`, `/ws?room=new`), because Cloudflare has to know the room before it can open the line.
 
 ```sh
-npx wrangler@4 dev                    # serve the committed game locally
+npx wrangler@4 dev --var "CLERK_KEY:"  # local private rooms without Clerk
 # In another terminal with Playwright and Chromium installed
 node tools/nettabs.mjs http://127.0.0.1:8787
 ```
