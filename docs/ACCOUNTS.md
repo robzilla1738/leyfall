@@ -4,29 +4,26 @@ People can play Slimefall as guests, with nothing but the page. Whoever signs in
 
 ## What the owner does
 
-### Now: nothing but putting it live
+### Live configuration
 
-The development instance at Clerk exists, and its publishable key is in `wrangler.jsonc`. So:
+[Slimefall](https://leyfall.terminalmail.workers.dev/) uses the Clerk development instance configured by the public `CLERK_KEY` in `wrangler.jsonc`. Email sign-up and sign-in use verification codes. Google and Discord use Clerk's shared credentials. Users can delete their own Clerk account.
 
-1. Put it live: [DEPLOY.md](DEPLOY.md), four commands. Nothing has to be built, and the new database makes itself.
-2. Open the live address, press "Sign in", and try one of the three ways: a code by e-mail, Google, Discord.
+The `leyfall` Worker serves the key at [`/hall`](https://leyfall.terminalmail.workers.dev/hall). The Hall Durable Object stores player records and manages matchmaking. No Clerk secret key goes in the Worker or the repository. See [deployment checks](DEPLOY.md#verify-a-release) to test a release.
 
-That is all. No secret is needed anywhere, neither at Cloudflare nor in the repository.
+### Development limits
 
-What a **development instance** cannot do, from Clerk's own documentation:
-
-- It holds **100 users** at most. The hundred and first person can still play as a guest, but cannot make an account. ([Clerk: instances](https://clerk.com/docs/guides/development/managing-environments))
+- The default limit is **100 users**. The hundred and first person can still play as a guest, but cannot make an account. ([Clerk: instances](https://clerk.com/docs/guides/development/managing-environments))
 - Its safety is "more relaxed" on purpose, and Clerk says it is not made for real use.
 - Its e-mails say that they come from a development instance, and Google and Discord ask people whether they want to sign in to something at `accounts.dev`, because Clerk lends the game its own entry there.
 - It keeps the session with the help of a parameter in the address (`__clerk_db_jwt`), since the game and Clerk have different addresses.
 
-This is good for trying it among friends. Before telling the world, do the next part.
+Use this instance for testing with friends. Switch to production before a wider launch.
 
-### Later, for real: a domain of your own
+### Production on a custom domain
 
 A production instance needs a domain you own. `workers.dev` belongs to Cloudflare and will not do. About an hour of work, and then some waiting.
 
-1. **The domain at Cloudflare.** Buy one or bring one (dashboard, "Domains"). It must be managed by Cloudflare.
+1. **The domain at Cloudflare.** Buy one or bring one (dashboard, "Domains"). For this Worker custom domain, manage its DNS in Cloudflare.
 2. **The game on it.** Workers & Pages, `leyfall`, Settings, Domains & Routes, Add, Custom Domain: for example `play.example.org`. ([Cloudflare: custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/))
 3. **The production instance.** In the [Clerk dashboard](https://dashboard.clerk.com), at the top, "Development", then "Create production instance". Take over the settings of the development instance and give it the domain. Clerk does not copy the ways to sign in (Google, Discord), nor the people. ([Clerk: deploying to production](https://clerk.com/docs/guides/development/deployment/production))
 4. **The records Clerk asks for.** Its page "Domains" lists a few CNAME records. Add them at Cloudflare, DNS, Records, and switch each to **"DNS only"** (the grey cloud): with the orange one Clerk cannot check them. It can take up to 48 hours until everybody sees them. Then press "Deploy certificates" at Clerk.
@@ -38,7 +35,7 @@ A production instance needs a domain you own. `workers.dev` belongs to Cloudflar
    "vars": {"CLERK_KEY": "pk_live_…"},
    ```
 
-   Commit and push. The secret key (`sk_live_…`) is not needed. Never put it into the repository.
+   Commit and push to `main` to deploy automatically. The secret key (`sk_live_…`) is not needed. Never put it into the repository.
 
 Two things to know beforehand. **Everybody begins anew**: the accounts of the development instance belong to it, so names, ranks and records made there are not taken over (they lie in the database until they are removed). And after the change people can sign in **only at your own domain**: at the old `workers.dev` address the game still works, but as a guest.
 
@@ -48,7 +45,7 @@ Clerk's prices are on [its page](https://clerk.com/pricing); look there before y
 
 | What you see | What it is |
 | --- | --- |
-| No "Sign in" on the title at all | the page does not come from the Worker, or `CLERK_KEY` is empty or misspelt. `https://YOUR-ADDRESS/hall` must answer with the key |
+| No "Sign in" on the title at all | the page does not come from the Worker, or `CLERK_KEY` is empty or misspelt. `https://leyfall.terminalmail.workers.dev/hall` must answer with the key |
 | "The window did not come. Is the net there? Try again." | the browser could not fetch Clerk's script: an ad blocker, or at a new domain the certificates are not ready |
 | "We couldn't verify your browser" when making an account | Clerk's guard against robots could not load its script from `cdn.protect.clerk.com`: most often an ad blocker |
 | Signed in at Clerk, still a guest in the game | the Hall does not accept the token. Most often the page is open at an address that is not the domain of the instance |

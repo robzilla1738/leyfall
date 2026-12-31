@@ -1,6 +1,6 @@
 # Sculpting and moving a creature
 
-Everything needed to make a creature for LEYFALL: how to shape it, colour it, hang it on bones and make it move. The bench is `packages/sculpt`, the movement kit is `packages/cast/src/rig.slime`. Two finished champions show how it all fits together: `kessa.slime` (two legs, cloth of feathers, a bow in two hands) and `mossgar.slime` (four legs, stone, a garden, three birds). `runeling.slime` shows how far 1 800 triangles go.
+Everything needed to make a creature for Slimefall: how to shape it, colour it, hang it on bones and make it move. The bench is `packages/sculpt`, the movement kit is `packages/cast/src/rig.slime`. Two finished champions show how it all fits together: `kessa.slime` (two legs, cloth of feathers, a bow in two hands) and `mossgar.slime` (four legs, stone, a garden, three birds). `runeling.slime` shows how far 1 800 triangles go.
 
 ## 1. The rules
 

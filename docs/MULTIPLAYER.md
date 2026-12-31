@@ -2,6 +2,10 @@
 
 Up to ten players and six watchers share a room, named by five letters such as `KFKQB`. Open places are taken by bots. Playing alone goes through the same code without a wire.
 
+## Play online
+
+[Start a room](https://leyfall.terminalmail.workers.dev/?room=new) and share the link or code. For public matchmaking, open [Slimefall](https://leyfall.terminalmail.workers.dev/) and choose **Find a match**. Two or more players can start after about 20 seconds. A solo player gets the option to play with bots after 30 seconds. See [matchmaking rules](ACCOUNTS.md#finding-a-match).
+
 ## Hosting
 
 One program, the relay, serves the game's page and passes orders between the players. It is written in Slime (`packages/relay`).
@@ -51,9 +55,9 @@ To keep it running, for example with systemd:
 
 ```
 [Service]
-WorkingDirectory=/srv/leyfall
+WorkingDirectory=/srv/slimefall
 Environment=SLIME_GRANT_NET=127.0.0.1:7777 SLIME_GRANT_FS_ROOT=dist SLIME_GRANT_FS_RO=1
-ExecStart=/srv/leyfall/build/relay/relay --host 127.0.0.1
+ExecStart=/srv/slimefall/build/relay/relay --host 127.0.0.1
 Restart=always
 DynamicUser=yes
 ```
@@ -70,15 +74,14 @@ DynamicUser=yes
 **On Cloudflare** no server is needed. `wrangler.jsonc` describes one Worker, `leyfall`: Cloudflare hands out `live/page/index.html` by itself, and `cloud/worker.mjs` answers `/ws`. Every room is a Durable Object of its own, which runs the same rules for rooms as the relay does, compiled from the same Slime (`live/net.wasm`, from `packages/net`). It wakes when somebody comes. With nobody connected it waits ten minutes for those who are only away (a phone drops the line as soon as it shows something else), five while a match runs, one when all have left on purpose; it also closes after two hours in which nobody does anything. The page names its room in the address of the line (`/ws?room=KFKQB`, `/ws?room=new`), because Cloudflare has to know the room before it can open the line.
 
 ```sh
-tools/build.sh && tools/live.sh       # live/ holds what is served, and is kept in the repository: Cloudflare has no Slime compiler
-npx wrangler dev                      # the whole of it on this computer, at http://localhost:8787
-npx wrangler deploy                   # needs a login; not needed when the repository is connected in the dashboard
-node tools/nettabs.mjs http://127.0.0.1:8787        # two pages meet there and must see the same world
+npx wrangler@4 dev                    # serve the committed game locally
+# In another terminal with Playwright and Chromium installed
+node tools/nettabs.mjs http://127.0.0.1:8787
 ```
 
 Beside the rooms stands one more Durable Object, the Hall: accounts, who is online, and matches for whoever has nobody to play with. It is in [ACCOUNTS.md](ACCOUNTS.md). Rooms of friends do not need it, and go on when it is away.
 
-Page and rooms must come from the same build, which `tools/live.sh` sees to; whoever still has an older page open is told to reload. When a new version goes live, rooms in play are cut off sooner or later, as with a relay that is started again. It has been tried in Cloudflare's own runtime on one computer, not yet across the internet.
+Page and rooms must come from the same build, which `tools/live.sh` sees to; whoever still has an older page open is told to reload. When a new version goes live, rooms in play are cut off sooner or later, as with a relay that is started again. The [release checks](DEPLOY.md#verify-a-release) cover live rooms, reconnects and matchmaking.
 
 **A page elsewhere** can use a relay with `?relay=wss://play.example.org`. A page served by `https` can only reach `wss`.
 

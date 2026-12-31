@@ -1,14 +1,20 @@
 # Slimefall
 
+**[Play Slimefall](https://leyfall.terminalmail.workers.dev/)** · [Multiplayer](docs/MULTIPLAYER.md) · [Accounts](docs/ACCOUNTS.md) · [Deployment](docs/DEPLOY.md)
+
 Five against five, for a land that is alive. Two sides wake the ley under the ground: wherever they fight, the earth takes their colour, carries them and works for them, and whoever breaks the other side's Heartwell wins. Thirteen champions, none of them human, fight with six magics that react with each other, in three lands that each play by a rule of their own.
 
 Play it from above, or press `V` and go down there: over the shoulder of your champion, aiming with a cross. The rules are the same, so both kinds of players meet in one match.
 
-Everything is written in [Slime](https://github.com/robzilla1738/slime): rules, bots, models, animation, shaders, pictures, sound and the server. There are no asset files. The whole game is one HTML page of about 13 MB, for computers, tablets and phones.
+[Slime](https://github.com/robzilla1738/slime) powers the game rules, bots, models, animation, shaders, sound and room logic. The browser client fits in one HTML file. A Cloudflare Worker runs online rooms and matchmaking.
 
 ## Play
 
-Open `live/page/index.html` in a browser; it is the finished game, all of it. (`tools/build.sh` makes the same page as `dist/index.html`.) It needs WebGL 2 and a graphics card; Chrome, Edge, Firefox and Safari have it. Alone, bots take the other nine places.
+[Open the game](https://leyfall.terminalmail.workers.dev/) on a computer, tablet or phone with WebGL 2. Choose **Play** for a solo game with bots, **Find a match** to join the queue or **Play with friends** to share a room. Guests can play all three ways.
+
+Sign in with an email code, Google or Discord to keep your name, rank, match history, friends and settings. The live game currently uses a [Clerk development instance](docs/ACCOUNTS.md) with a default limit of 100 accounts.
+
+For offline play, open `live/page/index.html` directly in a browser. Local files support solo play and rooms between tabs in the same browser.
 
 ### With a mouse
 
@@ -67,7 +73,11 @@ Settings has the size of the buttons.
 
 ## Play with friends
 
-One small program serves the page and passes orders between the players; nothing else is needed.
+[Create a room](https://leyfall.terminalmail.workers.dev/?room=new) and share its link or five-letter code. Up to ten people can play and six can watch. Bots take the open seats. If you disconnect, reopen the room link in the same browser to rejoin.
+
+### Host a LAN game
+
+To run a standalone relay on your network, use the following commands.
 
 ```sh
 export SLIME=/path/to/slime          # see "Build and change"
@@ -75,21 +85,11 @@ tools/build.sh                       # makes dist/index.html, if you do not have
 $SLIME run packages/relay --backend native --grant-net 'listen:0.0.0.0:7777' --grant-fs ./dist --grant-fs-ro
 ```
 
-Everybody on the same network opens `http://YOUR-ADDRESS:7777/`, one of them chooses "Play with friends" and makes a room, and the others type its five letters or open its link. Up to ten play and six watch; bots fill the open places, whoever loses the line comes back into the running match. For the internet, put the program on a server behind something that speaks TLS (the few lines for that are in [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)), or let Cloudflare do it: see below.
+Players on the same network open `http://YOUR-ADDRESS:7777/`. The [standalone relay](docs/MULTIPLAYER.md) supports private rooms. Accounts and public matchmaking run on the live Worker.
 
-To try it without any of this, open `dist/index.html` in two tabs of one browser: they find each other by the five letters.
+## Deploy
 
-## Put it on the internet
-
-**[docs/DEPLOY.md](docs/DEPLOY.md) is the whole of it, step by step.** In short: `live/` and `wrangler.jsonc` are ready for Cloudflare: the page as a file, and a room for each group of friends (`cloud/worker.mjs`). Once, in the Cloudflare dashboard: Workers & Pages, Create application, import this repository, name it `leyfall`, leave the build command empty and the deploy command as it is (`npx wrangler deploy`). From then on every push to `main` goes live. After a change to the game:
-
-```sh
-tools/build.sh && tools/live.sh      # puts the new build into live/, then commit and push
-```
-
-[docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) has the details, and how to host it on a server of your own.
-
-There, and only there, people can also sign in (a code by e-mail, Google or Discord), keep a name, a rank and a record, see who is online, mark friends and find a match with strangers. Nothing has to be set up for that; what it can do for now, what a real opening needs (a domain and one line in `wrangler.jsonc`), what is kept about people and what it costs is in [docs/ACCOUNTS.md](docs/ACCOUNTS.md).
+Cloudflare deploys every push to `main` from the files checked into this repository. See the [deployment guide](docs/DEPLOY.md) for release checks and recovery. When you change the game client or room logic, follow the build instructions below and run `tools/live.sh` to update both files in `live/` before committing.
 
 ## Build and change
 
