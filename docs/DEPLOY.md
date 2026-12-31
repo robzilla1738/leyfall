@@ -7,7 +7,7 @@ For whoever does it, person or agent. Everything that is served is already built
 ## Do this
 
 ```sh
-git clone https://github.com/robzilla1738/lol && cd lol      # or, where it is already: git checkout main && git pull --ff-only
+git clone https://github.com/robzilla1738/leyfall && cd leyfall   # or, where it is already: git checkout main && git pull --ff-only
 npx wrangler@4 whoami                                        # not logged in? npx wrangler@4 login, a person has to agree in the browser
 npx wrangler@4 deploy --dry-run                              # must list ROOMS, HALL, KNOCKS, DOORS and CLERK_KEY
 npx wrangler@4 deploy
